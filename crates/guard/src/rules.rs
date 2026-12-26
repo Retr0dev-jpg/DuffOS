@@ -26,7 +26,7 @@
 //! | System | the rest of `/System`, `/Apps` | read | read; change as administrator |
 //! | Bin | the user's Recycle Bin | read, with a permission | everything |
 //! | Home | the home folder of the user | with a permission | everything |
-//! | Other homes | everybody else's, and their bins; `/Recovered` | nothing | as administrator |
+//! | Other homes | everybody else's, their bins, and their backups on any volume; `/Recovered` | nothing | as administrator |
 //! | Open | `/`, `/docs`, `/samples`, `/readme.txt` | read | read; change as administrator |
 //! | Temporary | `/tmp` | everything | everything |
 //! | Volumes | `/Volumes` | with a permission | everything |
@@ -76,6 +76,10 @@ const TEMPORARY: &str = "/tmp";
 const RECOVERED: &str = "/Recovered";
 /// Where the other volumes are.
 const VOLUMES: &str = "/Volumes";
+/// The folder at the top of a volume with the backups of all computers, and the one for those of
+/// the users in that of a computer. They are called so in `duffos-backup`.
+const BACKUPS: &str = "DuffOS Backup";
+const BACKUPS_OF_USERS: &str = "Users";
 /// The program that prints.
 const PRINT: &str = "/System/Apps/print.app";
 /// The guide of the first start, and what it keeps for the whole computer: that it is still to
@@ -151,7 +155,9 @@ pub fn zone(view: &View, path: &str) -> Zone {
         if is_a_bin { Zone::OtherHomes } else { Zone::Secret }
     } else if is_in(REGISTRY) {
         Zone::Secret
-    } else if view.has_accounts() && (is_in(HOMES) || is_in(HOME) || is_in(BIN) || is_in(RECOVERED)) {
+    } else if view.has_accounts()
+        && (is_in(HOMES) || is_in(HOME) || is_in(BIN) || is_in(RECOVERED) || is_a_backup_of_others(view, path))
+    {
         // `/Home` and its bin are the folders of the first user, if they could not
         // be moved to him.
         Zone::OtherHomes
@@ -166,6 +172,41 @@ pub fn zone(view: &View, path: &str) -> Zone {
     } else {
         Zone::Elsewhere
     }
+}
+
+/// The names on the way to `path` behind the folder with the backups of a volume, if it is that
+/// folder or lies in it.
+fn below_backups(path: &str) -> Option<impl Iterator<Item = &str>> {
+    let mut names = path::components(path);
+    if below(path, VOLUMES).is_some() {
+        // `/Volumes`, and the name of the volume.
+        names.by_ref().take(2).for_each(drop);
+    }
+    same(names.next()?, BACKUPS).then_some(names)
+}
+
+/// Whether a file belongs to the backups of somebody else, or to those of the whole computer, in
+/// which there is something of everybody.
+///
+/// On FAT32 a file belongs to nobody, and what a volume says that can be carried from one computer
+/// to another does not count here either. So it goes by the names of the folders, for whoever comes
+/// through DuffOS: `DuffOS Backup/<computer>/Users/<user>` is that user's, and the folders above it
+/// are everybody's, so that each can make his own.
+fn is_a_backup_of_others(view: &View, path: &str) -> bool {
+    let Some(mut names) = below_backups(path) else { return false };
+    let (_computer, users, user) = (names.next(), names.next(), names.next());
+    let own = view.home().and_then(path::file_name);
+    match (users, user) {
+        (None, _) => false,
+        (Some(users), None) => !same(users, BACKUPS_OF_USERS),
+        (Some(users), Some(user)) => !same(users, BACKUPS_OF_USERS) || !own.is_some_and(|own| same(user, own)),
+    }
+}
+
+/// Whether `path` is a folder above the backups of several users: under another name of it they
+/// would be anybody's.
+fn holds_backups(path: &str) -> bool {
+    below_backups(path).is_some_and(|names| names.count() <= 2)
 }
 
 /// Whether `path` is the folder of everything, or of all other volumes.
@@ -361,16 +402,19 @@ pub fn place<E>(
 /// paths that were looked up.
 ///
 /// The folder of a sealed file stays where it is as long as the file is there:
-/// under another name of the folder it could be read. With the other zones that
-/// cannot happen: whoever may move the folder above one may do what he likes
-/// with what is in it.
+/// under another name of the folder it could be read. For the same reason the
+/// folders above the backups of the users are moved by an administrator only.
+/// With the other zones that cannot happen: whoever may move the folder above
+/// one may do what he likes with what is in it.
 pub fn rename<E>(
     asker: &Asker<'_>,
     from: &str,
     to: &str,
     mut look: impl FnMut(&str) -> Result<Option<Metadata>, E>,
 ) -> Result<Verdict, E> {
-    let verdicts = [from, to].map(|path| file(asker, path, Need::Write));
+    let verdicts = [from, to].map(|path| {
+        if asker.view.has_accounts() && holds_backups(path) { administrator(asker) } else { file(asker, path, Need::Write) }
+    });
     // The user is not asked for something that is refused in the end.
     for refused in verdicts {
         if matches!(refused, Verdict::No(_)) {

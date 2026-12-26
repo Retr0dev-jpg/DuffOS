@@ -79,6 +79,7 @@ fn letter(verdict: Verdict) -> char {
         Verdict::No(NEEDS_ADMINISTRATOR) => 'A',
         Verdict::No(ANOTHER_USER) => 'U',
         Verdict::No(HOLDS_SUCH_A_FILE) => 'H',
+        Verdict::No(ONLY_THE_SYSTEM_DOES) => 'D',
         Verdict::No(why) if why == Word::Files.refusal() => 'W',
         Verdict::No(why) if why == Word::FilesRead.refusal() => 'L',
         Verdict::No(why) => panic!("{why}"),
@@ -170,6 +171,19 @@ fn what_a_program_may_do_for_a_user() {
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/a.txt
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/System/random seed
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/Users/bruno/x
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk/Users
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk/Users/anna
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/duffos backup/desk/users/ANNA/objects/3f
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/Users/bruno
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/duffos backup/desk/users/Bruno/snapshots/x.txt
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/Users/anna2
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/objects
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/snapshots/x.txt
+        AAA YYY UUU UUU UUU UUU UUU  /DuffOS Backup/desk/snapshots/x.txt
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/Old/DuffOS Backup/desk/objects
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/DuffOS Backup/desk/objects
         YAA YYY YAA YAA LAA LAA ?AA  /Other folder/file.txt
         YAA YYY YAA YAA LAA LAA ?AA  /new.txt
         YAA YYY YAA YAA LAA LAA ?AA  /Systems/x
@@ -211,6 +225,8 @@ fn what_a_program_may_do_without_accounts() {
         YYY YYY YYY YWW LWW LWW ???  /Users
         YYY YYY YYY YWW LWW LWW ???  /Users/x.txt
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/a.txt
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk/objects/3f
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk/Users/anna/objects/3f
         YYY YYY YYY YWW LWW LWW ???  /new.txt
         YYY YYY YYY YWW LWW LWW ???  /Recovered/folder 17/letter.txt
     ";
@@ -227,6 +243,7 @@ fn what_a_program_may_do_for_nobody() {
         AAA YYY UUU UUU UUU UUU UUU  /System/Recycle/x
         AAA YYY UUU UUU UUU UUU UUU  /Users/anna/notes.txt
         AAA YYY UUU UUU UUU UUU UUU  /System/Users/1/Recycle/old.txt
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/Users/anna
         AAA YYY RSS RSS RSS RSS RSS  /System/Users/users.txt
         YAA YYY YSS YSS YSS YSS YSS  /System/Apps/notepad.app
         YYY YYY YYY YYY YYY YYY YYY  /tmp/x.txt
@@ -617,6 +634,12 @@ fn both_ends_of_a_move_count() {
         (temporary, "/System/network secret", "PPPPPPP"),
         ("/System", "/old", "AHSSSSS"),
         (home, "/Volumes/STICK/a", "YYYWWW?"),
+        // The folders above the backups of the users stay what they are called.
+        ("/Volumes/STICK/DuffOS Backup", "/Volumes/STICK/a", "AYDDDDD"),
+        ("/Volumes/STICK/duffos backup/desk", "/Volumes/STICK/a", "AYDDDDD"),
+        ("/Volumes/STICK/a", "/Volumes/STICK/DuffOS Backup/desk/Users", "AYDWWWD"),
+        ("/Volumes/STICK/DuffOS Backup/desk/Users/bruno", "/Volumes/STICK/a", "AYUUUUU"),
+        ("/Volumes/STICK/DuffOS Backup/desk/Users/anna", "/Volumes/STICK/a", "YYYWWW?"),
     ] {
         let found: String = ASKERS.iter().map(|who| may(who, from, to)).collect();
         assert_eq!(found, letters, "{from} to {to}");
