@@ -28,7 +28,7 @@ use crate::drivers::disk;
 use crate::gui::window::Window;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
-use crate::mm::user::UserMapError;
+use crate::mm::user::{UserMapError, set_aside_anyhow};
 use crate::rights;
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{Level, TaskError};
@@ -284,7 +284,7 @@ pub(super) fn start_image(
         Some(spec) => {
             // Its pixels are some megabytes. If there is nothing that swap can make room for them with, the
             // window may still get them.
-            let _room = windows::room_for(options.place.size_for(spec.size, spec.min_size));
+            let _room = set_aside_anyhow(windows::frames_for(options.place.size_for(spec.size, spec.min_size)));
             let program = apps::Identity::new(path, &loaded.about);
             let window = apps::open_window(program, spec.size, spec.min_size, options.place);
             if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, first_argument(arguments))

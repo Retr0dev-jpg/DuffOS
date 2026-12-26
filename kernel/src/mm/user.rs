@@ -113,11 +113,25 @@ pub(super) fn reserved_frames() -> usize {
 /// kernel would not stay whole, this waits until memory of programs is on the disk, if there is swap.
 /// `None` if there is not enough.
 pub fn set_aside(frames: usize) -> Option<Booked> {
+    let (booked, is_enough) = book(frames);
+    is_enough.then_some(booked)
+}
+
+/// The same for somebody who asks for the memory even if that leaves less than is kept back for the kernel, and is
+/// told then whether he may have it (`room.rs`). The frames are set aside in any case: if programs went on taking
+/// them between that answer and the last frame, he would take what is missing from the kernel, and a program would
+/// have to go for it.
+pub fn set_aside_anyhow(frames: usize) -> Booked {
+    book(frames).0
+}
+
+/// Sets frames aside and waits for them. Returns whether they are there.
+fn book(frames: usize) -> (Booked, bool) {
     let booked = Booked::new(frames);
     // Others may have booked some as well.
     let is_enough = || phys::frame_counts().0.saturating_sub(swap::booked().max(frames)) >= reserved_frames();
-    or_wait(|| is_enough().then_some(()))?;
-    Some(booked)
+    let is_enough = or_wait(|| is_enough().then_some(())).is_some();
+    (booked, is_enough)
 }
 
 /// A frame for a program, filled with zeros, unless that would eat into what is
