@@ -1,6 +1,6 @@
 //! What a backup does when nothing goes wrong.
 
-use duffos_fs::{Access, FileSystem, FsError, WriteMode};
+use duffos_fs::{Access, FileSystem, FsError, Timestamp, WriteMode};
 
 use super::*;
 use crate::{Kind, Step};
@@ -409,12 +409,16 @@ fn fat32_takes_what_it_can_keep_and_says_what_it_cannot() {
     let mut there = disk::mount(disk::empty());
     let (restored, result) = restore_into(&mut volume, name, EVERYTHING, &mut there, Answer::Stop);
     assert_eq!((result, restored.failed, restored.files), (Ok(()), vec![], 10));
-    assert!(restored.without_times && restored.without_access);
+    assert!(!restored.without_times && restored.without_access);
     for path in files().paths() {
         match files().get(&path) {
             Some(data) => assert_eq!(read(&mut there, &path), data),
             None => assert!(there.metadata(&path).unwrap().is_dir),
         }
+        // It has every second one of the seconds.
+        let before = files().metadata(&path).unwrap().modified.unwrap();
+        let kept = Timestamp { second: before.second & !1, ..before };
+        assert_eq!(there.metadata(&path).unwrap().modified, Some(kept), "{path}");
     }
     assert_eq!(there.check().unwrap().damage, None);
 }
