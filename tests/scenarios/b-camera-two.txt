@@ -25,10 +25,15 @@ sleep 500
 shot b-camera-two-3-menu
 key esc
 wait-serial "desktop| menu closed" 10
+# On a busy computer the line about the one before may come again, with "many of them damaged" behind it.
+usb-lab unplug
+wait-serial "camera| Lab Camera (2) was pulled out" 20
 usb-lab plug two
 wait-serial "camera| shows Lab Camera (2), 176 x 144" 60
 key c
 wait-serial "camera| shows Lab Camera, 320 x 240" 20
+usb-lab unplug
+wait-serial "camera| Lab Camera was pulled out" 20
 usb-lab plug bulk
 wait-usb "camera: is to send MJPEG, 320 x 240, 10 a second" 30
 wait-serial "camera| shows Lab Camera, 320 x 240" 30
