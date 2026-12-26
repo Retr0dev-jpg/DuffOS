@@ -2,7 +2,8 @@
 # language and with the layout that were chosen: both are in the copy of the settings on the EFI
 # partition, and nothing else. Wrong passwords have to wait. The one that opens the disk is
 # Anna's own as well, so she is signed in without typing it again. What was typed is in no line
-# of the log, and not in the memory when the desktop is there.
+# of the log, and not in the memory when the desktop is there. Nor is the key it leads to, but
+# for what the cipher needs.
 option users Anna:Perché-7-Quark Bruno:marble-stairs
 option encrypt Perché-7-Quark HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E
 option start-settings "keyboard layout = it" "language = it"
@@ -40,6 +41,7 @@ wait-serial "shell? /> " 120
 wait-idle
 shot s5-disk-lock-3-desktop
 reject-memory "Perché-7-Quark"
+reject-disk-key
 quit
 reject-serial "Quark"
 reject-serial "[FAILED]"

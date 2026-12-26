@@ -1,0 +1,20 @@
+# A panic with an encrypted volume on an NVMe disk with sectors of 4096 bytes. The report goes past
+# the file system and past the heap, but not past the cipher: it is on the disk, whole, and
+# nobody who does not know the password can read it.
+option file-system duff
+option encrypt Quark-7-Zebra
+option boot-options "unlock=Quark-7-Zebra"
+option disk-bus nvme
+option sector-size 4096
+option features test-mirror,start-windows,crash-test,test-unlock
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 120
+wait-serial "KiB from sector {n} of disk 0, encrypted)" 20
+wait-serial "shell? /> " 120
+line "crash"
+wait-serial "Reason:   crash requested at the command prompt" 20
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-file "/System/Logs/failure.raw" "Reason:   crash requested at the command prompt"
+host-absent "Reason:   crash requested at the command prompt"

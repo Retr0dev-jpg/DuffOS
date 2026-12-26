@@ -116,5 +116,6 @@ host-locked "Quark-7-Zebr"
 host-unlock "Quark-7-Zebra"
 host-file "/Home/raven.txt" "The raven has flown over the fence."
 host-absent "The raven has flown"
-host-absent "Welcome.txt"
+# As FAT32 has the name.
+host-absent "WELCOME TXT"
 host-absent "Quark-7-Zebra"

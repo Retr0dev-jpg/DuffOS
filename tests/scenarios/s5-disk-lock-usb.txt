@@ -1,0 +1,47 @@
+# A computer that has nothing but USB: the encrypted disk, the keyboard and the mouse, and nobody
+# has started any of that for a desktop when the password is asked for. The keyboard is pulled out in the
+# middle of the word and put into another port, and the mouse does what the keys do: it goes to
+# the recovery key, and the disk is opened with that.
+option disk-bus usb
+option usb keyboard mouse
+option qemu -machine i8042=off
+option encrypt Quark-7-Zebra HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E
+option features test-mirror,start-windows
+wait-serial "[ INFO ] The disk is encrypted; waiting for its password" 120
+wait-serial "guard| disk: DuffOS, field empty" 20
+wait-idle
+line "Quark-7-Zebr"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (1 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty; \"That is not the password.\"" 10
+type "Quark"
+wait-serial "guard| disk: DuffOS, field filled" 10
+usb-unplug keyboard
+wait-serial "was removed: QEMU USB Keyboard [0627:0001], keyboard" 20
+usb-plug keyboard
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port" 20
+wait-idle
+shot s5-disk-lock-usb-1-half
+mouse-to 745 444
+mouse-click
+wait-serial "guard| recovery key, field empty" 10
+line "HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E"
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; recovery key)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+# Both are what they were before the desktop came, and started once.
+line "echo The raven has flown over the fence. > Home/raven.txt"
+wait-serial "shell? /> " 20
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 4 items, selected " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-serial "[  OK  ] Forgot the key of the disk" 60
+wait-exit 60
+reject-serial "Started input subsystem (keyboard: no"
+reject-serial "HPTMP"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Home/raven.txt" "The raven has flown over the fence."

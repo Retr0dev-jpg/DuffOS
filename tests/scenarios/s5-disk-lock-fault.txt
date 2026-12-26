@@ -1,0 +1,62 @@
+# The disk fails while Settings changes what opens it, part 1 of 2: the first copy of the key area
+# (sector 83968) cannot be written. It is the one that is written last, so the new password opens
+# the disk already when the change fails, and the page does not claim that nothing was changed. The
+# next change begins with the copy that cannot be written, and the disk hears nothing of the new
+# recovery key. Nobody can tell the two apart, so the page goes on showing that key.
+option file-system duff
+option encrypt Quark-7-Zebra HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E
+option boot-options "unlock=Quark-7-Zebra"
+option disk-fault write 83968
+option features test-mirror,crash-test,start-windows,test-unlock
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 120
+wait-serial "shell? /> " 120
+line "crash detached /System/Apps/settings.app encryption"
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, keyboard on Pages" 30
+key tab
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, keyboard on Password" 10
+wait-idle
+reject-serial "[ WARN ]"
+key ret
+wait-serial "guard| new password: the disk, field empty, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "marble-stairs"
+key tab
+line "marble-stairs"
+wait-serial "[ WARN ] Lock of the disk — device reported an error; it may be the old one or the new one that opens it" 60
+wait-serial "dialog| Password of the disk: The change is not complete: disk error (device reported an error). It may be the old one or the new one that opens the disk now. Keep both, and try again. [OK]" 20
+wait-idle
+shot s5-disk-lock-fault-1-password
+key ret
+wait-idle
+key tab
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, keyboard on RecoveryKey" 10
+key ret
+wait-serial "settings| recovery key: {key:new}" 20
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, a new one shows, keyboard on Written" 10
+key ret
+wait-serial "dialog| New recovery key: Type the key as you have written it down. [Continue | Cancel]" 10
+type "{key:new}"
+key ret
+wait-serial "guard| new recovery key, field empty" 20
+sleep 1500
+# The second copy has the new password, and it is the later one.
+line "marble-stairs"
+wait-serial "dialog| New recovery key: The change is not complete: " 60
+key ret
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, a new one shows, keyboard on Written" 10
+wait-idle
+shot s5-disk-lock-fault-2-key
+key alt-f4
+wait-idle
+line "shutdown"
+wait-serial "[  OK  ] Forgot the key of the disk" 60
+wait-exit 60
+reject-serial "marble"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-unlock "marble-stairs"
+host-locked "Quark-7-Zebra"
+host-locked "{key:new}"
+host-unlock "HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E"

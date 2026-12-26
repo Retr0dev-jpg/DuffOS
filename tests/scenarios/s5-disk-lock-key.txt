@@ -53,6 +53,8 @@ wait-serial "guard| sign in: Anna, field empty" 120
 wait-idle
 shot s5-disk-lock-key-6-sign-in
 reject-memory "Perché-7-Quark"
+reject-memory "hptmp x9za6 j1vsy mqj0c 4e7pn 8f7x3 mvjw7 3571e"
+reject-disk-key
 # The layout is the one of the registry from here on.
 keyboard us
 line "marble-stairs"
@@ -75,4 +77,5 @@ wait-exit 60
 reject-serial "Quark"
 reject-serial "HPTMP"
 reject-serial "[FAILED]"
-host-absent "Welcome.txt"
+# As FAT32 has the name.
+host-absent "WELCOME TXT"

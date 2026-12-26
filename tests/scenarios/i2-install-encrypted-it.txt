@@ -120,4 +120,5 @@ reject-serial "kernel panic"
 host-on target
 host-same-outside "EFI system partition" "DuffOS"
 host-unlock "Perché-7-Quark"
-host-absent "Welcome.txt"
+# As FAT32 has the name.
+host-absent "WELCOME TXT"

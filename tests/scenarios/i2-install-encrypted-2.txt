@@ -68,6 +68,7 @@ wait-serial "[  OK  ] Changed the recovery key of the disk" 60
 wait-idle
 shot i2-install-encrypted-18-done
 reject-memory "marble-stairs"
+reject-disk-key
 key alt-f4
 wait-idle
 line "reboot"
