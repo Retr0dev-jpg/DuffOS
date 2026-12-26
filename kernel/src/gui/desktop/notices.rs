@@ -203,6 +203,13 @@ pub fn withdraw(process: &Process, number: u32) -> bool {
     withdrawn
 }
 
+/// The system takes back what it has told about a folder, which is not there any more: a
+/// click on such a notice would lead nowhere. Any task may call this.
+pub fn withdraw_about(folder: &str) {
+    let withdrawn = TOLD.lock().notices.withdraw_about(|source| source.folder.as_deref() == Some(folder));
+    withdrawn.into_iter().for_each(|number| post(Command::Withdrawn(number)));
+}
+
 /// Throws all notices away: they were for the user who has signed out.
 pub(super) fn forget() {
     TOLD.lock().notices.clear();

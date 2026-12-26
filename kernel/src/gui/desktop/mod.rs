@@ -90,6 +90,7 @@ mod windows;
 
 pub use notices::{
     Notification, keep_answer, log_start, log_stop, notice, notify, notify_as, notify_from, notify_with_folder, withdraw,
+    withdraw_about,
 };
 
 use alloc::boxed::Box;

@@ -352,7 +352,13 @@ pub fn disk_came(disk: &DiskRef) {
             return;
         }
         match opened {
-            Ok(()) => volume.tell_that_it_came(),
+            Ok(()) => {
+                volume.tell_that_it_came();
+                // Whoever closes it takes that back, but only what was told by then.
+                if !volume.is_open() {
+                    desktop::withdraw_about(&volume.path());
+                }
+            }
             Err(error) => volume.tell_that_it_stays_closed(&error),
         }
         is_told = true;
@@ -438,6 +444,7 @@ fn disk_went(disk: &DiskRef) {
         (volumes, is_any_open)
     };
     fs::note_change();
+    volumes.iter().for_each(|volume| desktop::withdraw_about(&volume.path()));
     // Without the task there was no room for one more of them. Whoever uses a volume last
     // closes it then, without a word.
     if is_any_open && TASK.lock().is_some() {
