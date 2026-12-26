@@ -13,8 +13,9 @@
 
 /// `(code)`: ends the program. Does not return.
 pub const EXIT: u64 = 0;
-/// `(bytes)`: writes to the output of the program. Answers the number of
-/// bytes taken, which is all of them unless the program is being ended.
+/// `(bytes)`: writes to the output of the program, which is what its handle 1
+/// stands for. Answers the number of bytes taken, which is all of them unless the
+/// program is being ended.
 pub const WRITE: u64 = 1;
 /// `()`: milliseconds since the system started.
 pub const UPTIME: u64 = 2;
@@ -468,8 +469,10 @@ pub const FS_VOLUME: u64 = 162;
 /// [`super::Error::Unsupported`] where a volume has no place for it, as FAT32,
 /// and where it does not count, as on a stick.
 pub const FS_ACCESS: u64 = 163;
-/// `(text path, time)`: changes when a file or folder is said to have been
-/// changed last.
+/// `(text path, *const DateTime)`: changes when a file or folder is said to have
+/// been changed last. A volume may know fewer times than there are: FAT32 has
+/// the years from 1980 on, and every second one of the seconds.
+/// [`super::Error::BadArgument`] if there is no such time.
 pub const FS_SET_TIME: u64 = 164;
 /// `(bytes buffer)`: the volumes the system knows, a record for each, its own
 /// one first. Answers how many bytes they take; if that is more than the
@@ -486,26 +489,37 @@ pub const VOLUME_CONTROL: u64 = 169;
 pub const VOLUME_REPORT: u64 = 170;
 
 // Handles: numbers for what a program has open, which remember how far it has
-// read. 0, 1 and 2 are its input, its output and the place for its errors.
+// read ([`super::handle`]). 0, 1 and 2 are its input, its output and the place for
+// its errors. All are closed when the program ends. A number that stands for
+// nothing is [`super::Error::BadHandle`].
+//
+// Whether the program may read or write a file is decided when it is opened, and
+// holds for as long as it is open. In that time nobody removes the file, gives it or a
+// folder above it another name, or puts another one in its place: that is
+// [`super::Error::InUse`], and so is closing its volume. If the disk is pulled out,
+// everything about the file answers [`super::Error::DiskRemoved`].
 
-/// `(text path, flags)`: opens a file; the flags say whether it is read or
-/// written, and whether it is made, emptied or added to. Answers the lowest
-/// handle that is free.
+/// `(text path, flags)`: opens a file; the flags of [`super::handle`] say whether
+/// it is read or written, and whether it is made, emptied or added to. Answers the
+/// lowest handle that is free, or [`super::Error::TooManyOpen`] if there is none.
 pub const FILE_OPEN: u64 = 176;
 /// `(handle, bytes buffer, offset, milliseconds)`: reads from this place in
-/// the file, or, with a value of its own, from where the handle is. Answers
-/// the number of bytes, zero at the end. A pipe waits until there are some.
+/// the file, or, with [`super::handle::CURRENT`], from where the handle is. Answers
+/// the number of bytes, zero at the end. Nobody waits for a file; the time is for
+/// what comes from others.
 pub const HANDLE_READ: u64 = 177;
 /// `(handle, bytes data, offset, milliseconds)`: writes, with the place given
-/// as in [`HANDLE_READ`]. Answers how many bytes were taken.
+/// as in [`HANDLE_READ`]. What lies between the end of the file and that place is
+/// filled with zeros. Answers how many bytes were taken: fewer than there are if
+/// something went wrong on the way, or the time was over.
 pub const HANDLE_WRITE: u64 = 178;
-/// `(handle, distance, from)`: moves the place the handle is at, counted from
-/// the start (0), from where it is (1) or from the end (2). Answers the new
-/// place.
+/// `(handle, distance, from)`: moves the place the handle is at, by a number with a
+/// sign, counted from the start (0), from where it is (1) or from the end (2).
+/// Answers the new place. It can lie behind the end of the file.
 pub const HANDLE_SEEK: u64 = 179;
-/// `(handle, bytes buffer)`: what the handle stands for: its kind, its size
-/// and where it is. Writes as much of the record as the buffer holds and
-/// answers how long the whole is.
+/// `(handle, bytes buffer)`: what the handle stands for, a
+/// [`super::HandleState`]: its kind, its size and where it is. Writes as much
+/// of the record as the buffer holds and answers how long the whole is.
 pub const HANDLE_STATE: u64 = 180;
 /// `(handle, size)`: cuts a file to this size, or makes it as long as that
 /// with zeros.
@@ -514,11 +528,15 @@ pub const HANDLE_SIZE: u64 = 181;
 /// itself.
 pub const HANDLE_SYNC: u64 = 182;
 /// `(handle, start, length, kind)`: keeps other programs from a part of the
-/// file: 1 lets them read there, 2 does not, 0 gives the part free. Never
-/// waits: [`super::Error::InUse`] if somebody else has some of it.
+/// file: 1 lets them read there, 2 does not, 0 gives the part free. Without a length
+/// it goes on to the end, however long the file gets. Never waits:
+/// [`super::Error::InUse`] if somebody else has some of it, and that is also what
+/// they get who read or write there all the same. What a program keeps is free when
+/// it has closed the file as often as it has opened it, or ends.
 pub const HANDLE_LOCK: u64 = 183;
 /// `(handle, to)`: a second handle for the same thing, with this number or,
-/// with a value of its own, the lowest one that is free. Answers the number.
+/// with [`super::handle::ANY`], the lowest one that is free. What the number stood for
+/// before is closed. The two handles are always at the same place. Answers the number.
 pub const HANDLE_COPY: u64 = 184;
 /// `(handle)`: lets go of what the handle stands for.
 pub const HANDLE_CLOSE: u64 = 185;

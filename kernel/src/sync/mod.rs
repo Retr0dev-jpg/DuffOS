@@ -57,6 +57,11 @@
 //!   disk comes before the controller that it shares with others (`nvme`). Whoever asks the
 //!   firmware for something (`firmware`) writes that to a file first, and who asks for
 //!   something at the next start (`next-start`) writes to a disk or asks the firmware.
+//! * Files that are open: whoever reads through a handle keeps the place it is at
+//!   (`file-position`) until he has moved it on. Meanwhile he uses the volume, and then the memory
+//!   of the program. Which files are open (`open-files`) is looked up with a volume in the hand
+//!   and with nothing after it. The handles of a program (`program-handles`) are looked at with
+//!   nothing else.
 //! * The users: who looks at a password (`users-check`) counts the wrong ones, which changes the
 //!   list of them (`users-change`). With that held files are moved and settings change hands, so
 //!   it comes before the registry and the volume. Who is signed in (`users`) is looked up for a
@@ -161,7 +166,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 37] = [
+const RULES: [&[&str]; 40] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
     &["program-memory", "window-surface", "swap", "disk", "nvme"],
@@ -172,6 +177,9 @@ const RULES: [&[&str]; 37] = [
     &["registry-file", "root-volume", "disk", "nvme"],
     &["volume-look", "volume", "volume-table"],
     &["volume-look", "volume", "disk"],
+    &["file-position", "root-volume", "open-files"],
+    &["file-position", "volume", "open-files"],
+    &["file-position", "program-memory"],
     &["next-start", "firmware", "root-volume"],
     &["next-start", "disks"],
     &["next-start", "disk"],

@@ -36,11 +36,12 @@ use core::mem::{offset_of, size_of};
 
 use crate::{
     Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, DateTime, DirEntry, DiskLockInfo, DiskRecord,
-    Endpoint, Error, ExitInfo, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NewDiskLock, PickRequest, PingReply,
-    PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList, TaskRecord,
-    ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access,
-    bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended, energy, event, layout, level, library, log, net,
-    note, notify, pick, power, power_control, random, session, sound, task, test, thread, usb, user, volume, window,
+    Endpoint, Error, ExitInfo, HandleState, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NewDiskLock, PickRequest,
+    PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList,
+    TaskRecord, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec,
+    access, bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended, energy, event, handle, layout, level,
+    library, log, net, note, notify, pick, power, power_control, random, session, sound, task, test, thread, usb, user,
+    volume, window,
 };
 
 /// A system call.
@@ -357,6 +358,13 @@ pub const NUMBERS: &[Number] = numbers! {
     2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM],
     // Sound.
     2 => [event::MEDIA],
+    // Files that stay open.
+    2 => [
+        handle::INPUT, handle::OUTPUT, handle::ERRORS, handle::READ, handle::WRITE, handle::CREATE, handle::NEW,
+        handle::EMPTY, handle::APPEND, handle::REMOVE_WHEN_CLOSED, handle::CURRENT, handle::ANY, handle::FROM_START,
+        handle::FROM_HERE, handle::FROM_END, handle::FREE, handle::SHARED, handle::ALONE, handle::NOTHING, handle::FILE,
+        handle::WRITTEN,
+    ],
     2 => [
         sound::RATE, sound::FRAME_BYTES, sound::PLAY, sound::RECORD, sound::PAUSE, sound::GO_ON, sound::THROW_AWAY,
         sound::LEVEL, sound::FINISH, sound::PAUSED, sound::NOT_HEARD, sound::IN_USE, sound::HEADPHONES, sound::EMPTY,
@@ -413,6 +421,8 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [notify::MAX_BYTES],
     // Sound.
     2 => [sound::MAX_STREAMS, sound::QUEUE_FRAMES],
+    // Files that stay open.
+    2 => [handle::MAX_HANDLES, handle::MAX_PARTS],
     // Buses and devices.
     2 => [usb::MAX_BYTES, usb::MAX_OPEN, bluetooth::SCAN_MS],
 };
@@ -502,6 +512,10 @@ pub const RECORDS: &[Record] = records! {
     2 => VolumeRecord {
         id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,
         first_sector: u64, sectors: u64, cluster_bytes: u32, name_len: u16, path_len: u16,
+    },
+    // Files that stay open.
+    2 => HandleState {
+        kind: u32, flags: u32, size: u64, position: u64, changed: DateTime, volume: u32, reserved: u32, file: u64,
     },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },

@@ -213,6 +213,30 @@ pub enum At {
     PulledOut,
 }
 
+impl At {
+    /// The number of the volume, which is 0 for the root and wherever there is none.
+    pub fn number(&self) -> u32 {
+        match self {
+            At::Volume(volume, _) => volume.id,
+            _ => 0,
+        }
+    }
+}
+
+/// Where the file is that somebody has open on the volume with this number, which knows it by
+/// the path `inside`. As long as he has it open the volume is not closed, so if it is not there
+/// its disk was pulled out.
+pub fn at(id: u32, inside: &str) -> At {
+    if id == 0 {
+        return At::Root;
+    }
+    let table = TABLE.lock();
+    match table.volumes.iter().find(|volume| volume.id == id && volume.is_open()) {
+        Some(volume) => At::Volume(volume.clone(), inside.into()),
+        None => At::PulledOut,
+    }
+}
+
 /// Finds the volume that a normalized path leads to. Asks no disk.
 pub fn find(path: &str) -> At {
     let mut components = path::components(path);
@@ -612,11 +636,12 @@ pub fn eject(id: u32) -> Result<(), FsError> {
 /// The volume with this number, once it is closed.
 fn closed(id: u32) -> Result<Arc<Volume>, FsError> {
     let volume = by_id(id)?;
-    if files::open_on(id).is_some() {
-        return Err(FsError::InUse);
-    }
     {
         let mut mounted = volume.take()?;
+        // Whoever opens a file has the volume locked, too.
+        if files::open_on(id).is_some() {
+            return Err(FsError::InUse);
+        }
         if mounted.is_none() {
             // It is closed already. If somebody has done that while this waited for it, that
             // may have been because its disk was pulled out.

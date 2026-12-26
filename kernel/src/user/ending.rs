@@ -12,7 +12,7 @@ use duffos_kcore::tasks::TaskSet;
 use super::fault::{self, Exception, Fault};
 use super::telling::About;
 use super::thread::{self, JOIN_TIMEOUT_MS, Thread};
-use super::{BY_TASK, Child, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net, shortage, usb};
+use super::{BY_TASK, Child, Ended, PROCESSES, Process, STOPPING, current_thread, disks, files, net, shortage, usb};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
 use crate::audio;
@@ -123,6 +123,7 @@ fn wind_up(process: &Process, ended: Ended) {
             );
         });
     }
+    files::closed(process);
     let streams = audio::close_all(process, matches!(ended, Ended::Exited(_)));
     if streams > 0 {
         process.tells(About::Programs, || {

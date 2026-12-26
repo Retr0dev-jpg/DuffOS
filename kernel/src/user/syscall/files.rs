@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, call};
 use duffos_fs::access::Want;
 use duffos_fs::block::BlockError;
-use duffos_fs::{FsError, Metadata, WriteMode, path, words};
+use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path, words};
 use duffos_guard::rules::Need;
 use duffos_guard::view::HOME;
 
@@ -104,18 +104,19 @@ pub(super) fn path_for<T>(
 ) -> Result<T, Error> {
     rights::with_files(process, |judge| {
         let (files, path) = (judge.files(), judge.file(path, need)?);
-        match what(&files, &path) {
+        let result = match what(&files, &path) {
             Err(FsError::NotFound) if matches!(need, Need::Write | Need::Change) && judge.makes_data_folder(&path)? => {
                 what(&files, &path)
             }
             result => result,
-        }
+        };
+        judge.note_who_has(result, &[&path])
     })
 }
 
-/// Adds the record of one file or folder to `bytes`.
-fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
-    let modified = entry.modified.map_or(DateTime::default(), |time| DateTime {
+/// A time as a program gets it, or that there is none.
+pub(in crate::user) fn date_time(time: Option<Timestamp>) -> DateTime {
+    time.map_or(DateTime::default(), |time| DateTime {
         year: time.year,
         month: time.month,
         day: time.day,
@@ -123,7 +124,12 @@ fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
         minute: time.minute,
         second: time.second,
         valid: 1,
-    });
+    })
+}
+
+/// Adds the record of one file or folder to `bytes`.
+fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
+    let modified = date_time(entry.modified);
     let header = DirEntry {
         size: entry.size,
         modified,
@@ -267,10 +273,11 @@ pub(super) fn take_to(
     let to = path_in(process, to, to_len)?;
     rights::with_files(process, |judge| {
         let (files, [from, to]) = (judge.files(), judge.rename(&from, &to)?);
-        match how(&files, &from, &to) {
+        let result = match how(&files, &from, &to) {
             Err(FsError::NotFound) if judge.makes_data_folder(&to)? => how(&files, &from, &to),
             result => result,
-        }
+        };
+        judge.note_who_has(result, &[&from, &to])
     })?;
     Ok(0)
 }

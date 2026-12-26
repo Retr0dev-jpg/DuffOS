@@ -162,7 +162,7 @@ pub struct NotTaken {
 
 impl NotTaken {
     /// To be made right after the call that has failed.
-    fn of(error: Error) -> Self {
+    pub fn of(error: Error) -> Self {
         let by = if error == Error::InUse { fs::error_detail() } else { String::new() };
         Self { error, by: Some(by).filter(|by| !by.is_empty()) }
     }
@@ -216,7 +216,7 @@ impl OpenDisk {
             volume.disk == disk.number && volume.path.is_some() && !volume.is_root && parts.iter().any(holds)
         };
         for volume in volumes::list().map_err(NotTaken::of)?.iter().filter(|volume| is_in_the_way(volume)) {
-            volumes::close(volume.id).map_err(|error| NotTaken { error, by: None })?;
+            volumes::close(volume.id).map_err(NotTaken::of)?;
             open.closed.push(volume.id);
         }
         open.claim_all(parts)?;

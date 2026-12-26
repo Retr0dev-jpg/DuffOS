@@ -69,3 +69,88 @@ pub mod access {
     pub const OTHERS_READ: u32 = 4;
     pub const OTHERS_WRITE: u32 = 8;
 }
+
+/// Handles: numbers for what a program has open.
+pub mod handle {
+    /// What a program reads, what it writes, and where it says what went wrong: these are
+    /// open when it starts.
+    pub const INPUT: u32 = 0;
+    pub const OUTPUT: u32 = 1;
+    pub const ERRORS: u32 = 2;
+    /// How many handles a program can have at a time, those three among them.
+    pub const MAX_HANDLES: u32 = 64;
+
+    // What [`crate::call::FILE_OPEN`] is asked for.
+    /// The file is read.
+    pub const READ: u32 = 1;
+    /// It is written.
+    pub const WRITE: u32 = 2;
+    /// It is made if it is not there. This and those that follow, but for the last one, are
+    /// for a file that is written.
+    pub const CREATE: u32 = 4;
+    /// It is made, and must not be there. Of two programs that want the same one, one gets it.
+    pub const NEW: u32 = 8;
+    /// What is in it is thrown away.
+    pub const EMPTY: u32 = 16;
+    /// Whatever is written goes to its end, wherever that is by then.
+    pub const APPEND: u32 = 32;
+    /// It is removed when nobody has it open any more, however the program ends.
+    pub const REMOVE_WHEN_CLOSED: u32 = 64;
+
+    /// In the place of an offset: from where the handle is, which moves on by what was read or
+    /// written.
+    pub const CURRENT: u64 = u64::MAX;
+    /// In the place of a number: the lowest one that is free.
+    pub const ANY: u64 = u64::MAX;
+
+    // From where [`crate::call::HANDLE_SEEK`] counts.
+    pub const FROM_START: u32 = 0;
+    pub const FROM_HERE: u32 = 1;
+    pub const FROM_END: u32 = 2;
+
+    // How [`crate::call::HANDLE_LOCK`] keeps a part of a file.
+    /// Not any more.
+    pub const FREE: u32 = 0;
+    /// Others may read there and keep it in this way as well.
+    pub const SHARED: u32 = 1;
+    pub const ALONE: u32 = 2;
+    /// How many parts of one file a program can keep. Those that touch and are kept in the
+    /// same way are one.
+    pub const MAX_PARTS: u32 = 256;
+
+    // What a handle can stand for.
+    /// Nothing: whoever reads from it is at the end.
+    pub const NOTHING: u32 = 0;
+    pub const FILE: u32 = 1;
+    /// What the program writes for whoever has started it.
+    pub const WRITTEN: u32 = 2;
+}
+
+/// What a handle stands for, as [`crate::call::HANDLE_STATE`] writes it. Everything
+/// behind the flags is zero if that is not a file. More may follow behind these fields one
+/// day.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct HandleState {
+    /// [`handle::NOTHING`], [`handle::FILE`] or [`handle::WRITTEN`].
+    pub kind: u32,
+    /// How it was opened: [`handle::READ`], [`handle::WRITE`], [`handle::APPEND`] and
+    /// [`handle::REMOVE_WHEN_CLOSED`].
+    pub flags: u32,
+    /// How long the file is.
+    pub size: u64,
+    /// Where the handle is.
+    pub position: u64,
+    /// When the file was last changed; `valid` is zero if nothing is recorded.
+    pub changed: DateTime,
+    /// The volume it is on, by its number; 0 is the one the system runs from.
+    pub volume: u32,
+    pub reserved: u32,
+    /// The number of the file. Everybody who has it open now gets the same one, and it is
+    /// that of no other file that is open.
+    pub file: u64,
+}
+
+// SAFETY: integers and a `DateTime`, which is `Plain` itself, one behind the other; the
+// test `plain_structures_have_no_gaps` adds them up.
+unsafe impl Plain for HandleState {}

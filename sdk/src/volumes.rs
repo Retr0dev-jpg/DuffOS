@@ -306,7 +306,9 @@ pub fn open(id: u32) -> Result<(), Error> {
 }
 
 /// Closes a volume once everything is written to it, and gets its disk ready to be taken
-/// out, if that is one for it and nothing else on it is in use.
+/// out, if that is one for it and nothing else on it is in use. [`Error::InUse`] if a program
+/// has a file on it open: who that is says [`crate::disk::NotTaken::of`], also for the other calls
+/// here.
 pub fn eject(id: u32) -> Result<(), Error> {
     control(abi::CONTROL_EJECT, id)
 }

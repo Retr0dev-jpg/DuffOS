@@ -19,6 +19,7 @@ use duffos_kcore::threads::Threads;
 use duffos_lang::{Plain, Say, Speaker, say};
 
 use super::access::Named;
+use super::files::Handles;
 use super::picking::Picking;
 use super::process::{Children, Memory, OUTPUT_BYTES, Pipe};
 use super::telling::{About, Account, caller_tells};
@@ -417,6 +418,7 @@ fn start_loaded(
         output,
         watchers: WaitList::new(),
         children: Mutex::new("program-children", Children::default()),
+        handles: Handles::new(),
         folder: Mutex::new("program-folder", String::from(folder)),
         long_data: Mutex::new("program-long-data", ()),
         windows: Windows::new(window),

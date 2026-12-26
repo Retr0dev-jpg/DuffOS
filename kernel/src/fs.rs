@@ -26,6 +26,7 @@
 mod files;
 mod mounted;
 pub mod open;
+pub mod opened;
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -236,7 +237,12 @@ pub fn quietly(
 /// Puts every change made so far on the volume that `path` is on, whether something is
 /// there or not, on the medium, where a power cut does not take it away again.
 pub fn sync(path: &str) -> Result<(), FsError> {
-    match volumes::find(path) {
+    sync_at(volumes::find(path))
+}
+
+/// The same for a path that has led to `at`.
+fn sync_at(at: At) -> Result<(), FsError> {
+    match at {
         At::Root | At::Reserved => ROOT.lock().as_mut().ok_or(FsError::NotMounted)?.write_out(false),
         At::Volume(volume, _) => volume.sync(),
         At::Folder | At::Nothing => Err(FsError::NotFound),

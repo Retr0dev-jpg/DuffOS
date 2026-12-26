@@ -18,6 +18,7 @@ use duffos_kcore::tasks::TaskSet;
 use duffos_kcore::threads::{MOST_THREADS, Threads};
 
 use super::fault::{Fault, InFile};
+use super::files::Handles;
 use super::library::{self, Library, LibraryName};
 use super::picking::Picking;
 use super::telling::Account;
@@ -332,6 +333,8 @@ pub struct Process {
     pub(super) watchers: WaitList,
     /// The programs it has started and not let go of yet.
     pub(super) children: Mutex<Children>,
+    /// What it has open, by the numbers it knows it by.
+    pub(super) handles: Mutex<Handles>,
     /// Its current folder, a normalized absolute path: where the paths it
     /// passes are read from that do not begin at the root.
     pub(super) folder: Mutex<String>,

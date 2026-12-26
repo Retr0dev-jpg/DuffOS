@@ -1,12 +1,565 @@
-//! Which files the programs have open.
+//! What a program has open: its handles.
 //!
-//! None, ever: every call names the file it is about, and has let go of it when it returns.
-//! Step 9.24 gives programs files that stay open, and answers this question then. Whoever
-//! closes a volume asks it already.
+//! A handle is a number, the lowest that is free, for one of the [`MAX_HANDLES`] places in
+//! the table that a program has. 0, 1 and 2 are there from the start: what it reads, what it
+//! writes, and where it says what went wrong. What a handle stands for ([`Open`]) has a place
+//! that moves on when something is read or written, and which two handles have together if one is
+//! a copy of the other. Threads that read through one handle get one piece each and none twice,
+//! because the place is locked for as long as one of them reads.
+//!
+//! Whether a program may use a file is asked when it opens it ([`open`]), like for every other
+//! call that names one. From then on the handle is the right. What the kernel knows of the file
+//! is in [`crate::fs::opened`].
+//!
+//! Nothing here waits for another program, but for the reader of what the program writes. A long
+//! request is done in pieces: between two of them others get at the volume, and a program that
+//! somebody has ended ends.
 
+use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::mem;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use duffos_abi::handle::{self as abi, MAX_HANDLES};
+use duffos_abi::{Error, FOREVER, HandleState};
+use duffos_fs::FsError;
+use duffos_fs::opened::{Keep, LockError, MOST_PARTS};
+use duffos_guard::rules::Need;
+
+use super::access::{Named, check, copy_in, copy_out, length, record_out};
+use super::process::{OUTPUT_BYTES, Pipe, WAIT_STEP_MS};
+use super::syscall::date_time;
+use super::Process;
+use crate::arch::cpu;
+use crate::fs::opened::{self, How, Make, Opened};
+use crate::klog::log_info;
+use crate::sync::{Mutex, MutexGuard};
+use crate::{rights, room, task, time};
+
+/// What is read or written in one request to a volume, and what is asked for if there is no
+/// memory for that.
+const PIECE_BYTES: usize = 1024 * 1024;
+const SMALL_PIECE_BYTES: usize = 64 * 1024;
+/// By how much a file grows at a time that is to be much longer. Others that use the volume wait
+/// for as long as it takes to write so many zeros.
+const STEP_BYTES: u64 = 4 * 1024 * 1024;
+/// The largest place in a file: what answers one is no error.
+const LAST_PLACE: u64 = i64::MAX as u64;
+
+/// What a handle stands for.
+enum Thing {
+    /// Nothing: whoever reads is at the end.
+    Nothing,
+    /// What the program writes for whoever has started it ([`Process::output`]).
+    Written,
+    File(Opened),
+}
+
+/// Something that is open. Handles that are copies of each other have the same one.
+pub(super) struct Open {
+    thing: Thing,
+    /// How it was opened, as the program has said it.
+    flags: u32,
+    /// Where it is in the file.
+    position: Mutex<u64>,
+    /// How far the file went when this was last seen, for [`fill_up_to`].
+    end_seen: AtomicU64,
+}
+
+impl Open {
+    fn new(thing: Thing, flags: u32) -> Arc<Self> {
+        Arc::new(Self { thing, flags, position: Mutex::new("file-position", 0), end_seen: AtomicU64::new(0) })
+    }
+
+    /// The file, if it is one that was opened for this.
+    fn file(&self, flag: u32) -> Result<&Opened, Error> {
+        match &self.thing {
+            Thing::File(file) if self.flags & flag != 0 => Ok(file),
+            _ => Err(Error::BadHandle),
+        }
+    }
+}
+
+/// One place in the table.
+enum Slot {
+    Free,
+    /// For something that is being opened.
+    Taken,
+    Open(Arc<Open>),
+}
+
+/// The handles of a program.
+pub(super) struct Handles(Vec<Slot>);
+
+impl Handles {
+    /// Those that a program has when it starts.
+    pub(super) fn new() -> Mutex<Self> {
+        let written = Open::new(Thing::Written, abi::WRITE);
+        let slots = [Open::new(Thing::Nothing, abi::READ), written.clone(), written];
+        Mutex::new("program-handles", Self(slots.into_iter().map(Slot::Open).collect()))
+    }
+
+    /// Takes the lowest number that is free.
+    fn take(&mut self) -> Result<usize, Error> {
+        let number = self.0.iter().position(|slot| matches!(slot, Slot::Free)).unwrap_or(self.0.len());
+        if number >= MAX_HANDLES as usize {
+            return Err(Error::TooManyOpen);
+        }
+        self.put(number, Slot::Taken)?;
+        Ok(number)
+    }
+
+    /// Puts something into a place, and returns what was there.
+    fn put(&mut self, number: usize, new: Slot) -> Result<Slot, Error> {
+        if number >= self.0.len() {
+            self.0.try_reserve(number + 1 - self.0.len()).map_err(|_| Error::NoMemory)?;
+            self.0.resize_with(number + 1, || Slot::Free);
+        }
+        Ok(mem::replace(&mut self.0[number], new))
+    }
+
+    /// What is open under a number that a program has named.
+    fn get(&self, number: u64) -> Result<&Arc<Open>, Error> {
+        let slot = usize::try_from(number).ok().filter(|number| *number < self.0.len()).ok_or(Error::BadHandle)?;
+        cpu::speculation_barrier();
+        match &self.0[slot] {
+            Slot::Open(open) => Ok(open),
+            Slot::Free | Slot::Taken => Err(Error::BadHandle),
+        }
+    }
+}
 
 /// The program that has a file open on the volume with this number, if there is one.
-pub fn open_on(_volume: u32) -> Option<String> {
-    None
+pub fn open_on(volume: u32) -> Option<String> {
+    opened::on(volume)
 }
+
+/// What is open under this number. It stays open for as long as the caller has it, also if
+/// another thread closes the handle meanwhile.
+fn of(process: &Process, number: u64) -> Result<Arc<Open>, Error> {
+    process.handles.lock().get(number).cloned()
+}
+
+/// How a file is opened with these flags.
+fn how(flags: u32) -> Result<How, Error> {
+    let has = |flag: u32| flags & flag != 0;
+    let all = abi::READ | abi::WRITE | abi::CREATE | abi::NEW | abi::EMPTY | abi::APPEND | abi::REMOVE_WHEN_CLOSED;
+    let (reads, writes) = (has(abi::READ), has(abi::WRITE));
+    let is_for_writing = has(abi::CREATE | abi::NEW | abi::EMPTY | abi::APPEND);
+    if flags & !all != 0 || !(reads || writes) || is_for_writing && !writes {
+        return Err(Error::BadArgument);
+    }
+    let makes = match (has(abi::NEW), has(abi::CREATE)) {
+        (true, _) => Some(Make::New),
+        (false, true) => Some(Make::IfMissing),
+        (false, false) => None,
+    };
+    Ok(How { reads, writes, makes, empties: has(abi::EMPTY), passes: has(abi::REMOVE_WHEN_CLOSED) })
+}
+
+/// Opens a file, if the program may do with it what it wants to.
+pub(super) fn open(process: &Process, path: &Named, flags: u64) -> Result<u64, Error> {
+    let flags = u32::try_from(flags).map_err(|_| Error::BadArgument)?;
+    let how = how(flags)?;
+    let number = process.handles.lock().take()?;
+    let needs = [(Need::Read, how.reads), (Need::Write, how.writes), (Need::Change, how.passes)];
+    let opened = rights::with_files(process, |judge| {
+        let mut disk = String::new();
+        for (need, _) in needs.iter().filter(|(_, is_needed)| *is_needed) {
+            disk = judge.file(path, *need)?;
+        }
+        let result = match judge.files().open(&disk, &how) {
+            Err(FsError::NotFound) if how.makes.is_some() && judge.makes_data_folder(&disk)? => {
+                judge.files().open(&disk, &how)
+            }
+            result => result,
+        };
+        judge.note_who_has(result, &[&disk])
+    });
+    let (slot, answer) = match opened {
+        Ok(file) => {
+            let kept = flags & (abi::READ | abi::WRITE | abi::APPEND | abi::REMOVE_WHEN_CLOSED);
+            (Slot::Open(Open::new(Thing::File(file), kept)), Ok(number as u64))
+        }
+        Err(error) => (Slot::Free, Err(error)),
+    };
+    // Another thread may have made a copy of something with this number meanwhile. It is closed
+    // when nobody holds the table any more.
+    let before = process.handles.lock().put(number, slot);
+    before.map(drop)?;
+    answer
+}
+
+/// Turns the error of a file that is open into the code for the program, and keeps its words.
+fn refused(process: &Process, file: &Opened, error: FsError) -> Error {
+    rights::refused_by(process, error, file.who_has(process.id()))
+}
+
+/// Where something is read or written.
+enum Place<'a> {
+    /// Where the handle is, which nobody else moves meanwhile.
+    Here(MutexGuard<'a, u64>),
+    There(u64),
+}
+
+impl<'a> Place<'a> {
+    fn of(open: &'a Open, at: u64) -> Self {
+        if at == abi::CURRENT { Place::Here(open.position.lock()) } else { Place::There(at) }
+    }
+
+    fn get(&self) -> u64 {
+        match self {
+            Place::Here(place) => **place,
+            Place::There(place) => *place,
+        }
+    }
+
+    fn set(&mut self, new: u64) {
+        match self {
+            Place::Here(place) => **place = new,
+            Place::There(place) => *place = new,
+        }
+    }
+}
+
+/// Room for one piece of `bytes`.
+fn piece(bytes: usize) -> Result<Vec<u8>, Error> {
+    room::zeros(bytes.min(PIECE_BYTES))
+        .or_else(|_| room::zeros(bytes.min(SMALL_PIECE_BYTES)))
+        .map_err(|_| Error::NoMemory)
+}
+
+/// What a request in pieces comes to: what was done counts, and what went wrong after that the
+/// next one finds out.
+fn as_far_as_it_went(done: usize, result: Result<(), Error>) -> Result<u64, Error> {
+    match result {
+        Err(error) if done == 0 => Err(error),
+        _ => Ok(done as u64),
+    }
+}
+
+/// Fails if nothing can be there.
+fn in_a_file(place: u64, bytes: usize) -> Result<u64, Error> {
+    place.checked_add(bytes as u64).filter(|end| *end <= LAST_PLACE).ok_or(Error::BadArgument)
+}
+
+/// Reads into the memory of the program at `address`, `bytes` at most.
+pub(super) fn read(process: &Process, number: u64, [address, bytes]: [u64; 2], at: u64) -> Result<u64, Error> {
+    let open = of(process, number)?;
+    let wanted = length(bytes)?;
+    if let Thing::Nothing = open.thing {
+        return if at == abi::CURRENT { Ok(0) } else { Err(Error::BadHandle) };
+    }
+    let file = open.file(abi::READ)?;
+    check(process, address, wanted, true)?;
+    let mut place = Place::of(&open, at);
+    in_a_file(place.get(), wanted)?;
+    let mut piece = piece(wanted)?;
+    let mut done = 0;
+    let mut go_on = || {
+        while done < wanted {
+            if process.is_killed() {
+                return Err(Error::Interrupted);
+            }
+            let ask = (wanted - done).min(piece.len());
+            let count = file
+                .read_at(process.id(), place.get(), &mut piece[..ask])
+                .map_err(|error| refused(process, file, error))?;
+            copy_out(process, address + done as u64, &piece[..count])?;
+            done += count;
+            place.set(place.get() + count as u64);
+            if count < ask {
+                // The end of the file.
+                break;
+            }
+        }
+        Ok(())
+    };
+    let result = go_on();
+    as_far_as_it_went(done, result)
+}
+
+/// Writes `bytes` that lie at `address` in the memory of the program. The time counts for what waits
+/// for a reader.
+pub(super) fn write(
+    process: &Process,
+    number: u64,
+    [address, bytes]: [u64; 2],
+    at: u64,
+    timeout_ms: u64,
+) -> Result<u64, Error> {
+    let open = of(process, number)?;
+    let wanted = length(bytes)?;
+    if let Thing::Written = open.thing {
+        return if at == abi::CURRENT { write_out(process, address, wanted, timeout_ms) } else { Err(Error::BadHandle) };
+    }
+    let file = open.file(abi::WRITE)?;
+    check(process, address, wanted, false)?;
+    let mut place = Place::of(&open, at);
+    in_a_file(place.get(), wanted)?;
+    let mut piece = piece(wanted)?;
+    let mut done = 0;
+    let mut go_on = || {
+        while done < wanted {
+            if process.is_killed() {
+                return Err(Error::Interrupted);
+            }
+            let length = (wanted - done).min(piece.len());
+            copy_in(process, address + done as u64, &mut piece[..length])?;
+            let data = &piece[..length];
+            let end = if open.flags & abi::APPEND != 0 {
+                file.append(process.id(), data).map_err(|error| refused(process, file, error))?
+            } else {
+                fill_up_to(process, &open, file, place.get())?;
+                file.write_at(process.id(), place.get(), data).map_err(|error| refused(process, file, error))?;
+                place.get() + length as u64
+            };
+            open.end_seen.fetch_max(end, Ordering::Relaxed);
+            done += length;
+            place.set(end);
+        }
+        Ok(())
+    };
+    let result = go_on();
+    as_far_as_it_went(done, result)
+}
+
+/// Makes a file longer if it ends far before `place`, where something is to be written. A gap
+/// that is not that large the volume fills in the same step, and so it does with one that is, if
+/// somebody has made the file shorter since its end was seen: the others only wait longer then.
+fn fill_up_to(process: &Process, open: &Open, file: &Opened, place: u64) -> Result<(), Error> {
+    let is_near = |end: u64| place <= end.saturating_add(STEP_BYTES);
+    if is_near(open.end_seen.load(Ordering::Relaxed)) {
+        return Ok(());
+    }
+    let size = file.metadata().map_err(|error| refused(process, file, error))?.size;
+    open.end_seen.store(size, Ordering::Relaxed);
+    if is_near(size) { Ok(()) } else { lengthen(process, file, size, place) }
+}
+
+/// Makes a file with `from` bytes `to` bytes long, a step at a time. If that comes to nothing
+/// the file is as it was. Nothing happens if somebody else gives it another length meanwhile and
+/// it is long enough by that.
+fn lengthen(process: &Process, file: &Opened, from: u64, to: u64) -> Result<(), Error> {
+    let by = process.id();
+    let refused = |error| refused(process, file, error);
+    file.has_room(to, to - from).map_err(refused)?;
+    let mut size = from;
+    while size < to {
+        let next = ((size / STEP_BYTES + 1) * STEP_BYTES).min(to);
+        let result = if process.is_killed() {
+            Err(Error::Interrupted)
+        } else {
+            file.set_len(by, size, next).map_err(refused)
+        };
+        match result {
+            Ok(true) => size = next,
+            Ok(false) => size = file.metadata().map_err(refused)?.size,
+            Err(error) => {
+                if size != from {
+                    // If this fails as well there is nothing left to be done about it.
+                    let _ = file.set_len(by, size, from);
+                }
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Moves a handle: by `distance`, a number with a sign, from the start, from where it is, or
+/// from the end.
+pub(super) fn seek(process: &Process, number: u64, distance: u64, from: u64) -> Result<u64, Error> {
+    let open = of(process, number)?;
+    let file = open.file(abi::READ | abi::WRITE)?;
+    let mut position = open.position.lock();
+    let base = match u32::try_from(from) {
+        Ok(abi::FROM_START) => 0,
+        Ok(abi::FROM_HERE) => *position,
+        Ok(abi::FROM_END) => file.metadata().map_err(|error| refused(process, file, error))?.size,
+        _ => return Err(Error::BadArgument),
+    };
+    let new = base.checked_add_signed(distance as i64).filter(|place| *place <= LAST_PLACE);
+    let new = new.ok_or(Error::BadArgument)?;
+    *position = new;
+    Ok(new)
+}
+
+/// Says what a handle stands for.
+pub(super) fn state(process: &Process, number: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let open = of(process, number)?;
+    let mut state = HandleState { flags: open.flags, ..HandleState::default() };
+    match &open.thing {
+        Thing::Nothing => state.kind = abi::NOTHING,
+        Thing::Written => state.kind = abi::WRITTEN,
+        Thing::File(file) => {
+            let found = file.metadata().map_err(|error| refused(process, file, error))?;
+            state.kind = abi::FILE;
+            state.size = found.size;
+            state.position = *open.position.lock();
+            state.changed = date_time(found.modified);
+            state.volume = file.volume();
+            state.file = file.number();
+        }
+    }
+    record_out(process, &state, buffer, buffer_len)
+}
+
+/// Gives a file another length.
+pub(super) fn set_size(process: &Process, number: u64, size: u64) -> Result<u64, Error> {
+    let open = of(process, number)?;
+    let file = open.file(abi::WRITE)?;
+    in_a_file(size, 0)?;
+    loop {
+        let now = file.metadata().map_err(|error| refused(process, file, error))?.size;
+        if size > now {
+            lengthen(process, file, now, size)?;
+            return Ok(0);
+        }
+        if size == now || file.set_len(process.id(), now, size).map_err(|error| refused(process, file, error))? {
+            return Ok(0);
+        }
+        // Somebody else has changed it in this moment.
+        if process.is_killed() {
+            return Err(Error::Interrupted);
+        }
+    }
+}
+
+pub(super) fn sync(process: &Process, number: u64) -> Result<u64, Error> {
+    let open = of(process, number)?;
+    let file = open.file(abi::READ | abi::WRITE)?;
+    file.sync().map_err(|error| refused(process, file, error))?;
+    Ok(0)
+}
+
+/// Keeps others from a part of a file. Who can only read it cannot have it alone: he could keep
+/// everybody from a file that he may not change.
+pub(super) fn lock(process: &Process, number: u64, start: u64, length: u64, kind: u64) -> Result<u64, Error> {
+    let open = of(process, number)?;
+    let (keep, flag) = match u32::try_from(kind) {
+        Ok(abi::FREE) => (None, abi::READ | abi::WRITE),
+        Ok(abi::SHARED) => (Some(Keep::Shared), abi::READ | abi::WRITE),
+        Ok(abi::ALONE) => (Some(Keep::Alone), abi::WRITE),
+        _ => return Err(Error::BadArgument),
+    };
+    let file = open.file(flag)?;
+    let end = if length == 0 { Some(u64::MAX) } else { start.checked_add(length) };
+    let end = end.filter(|end| start < *end).ok_or(Error::BadArgument)?;
+    file.lock(process.id(), start..end, keep).map_err(|error| match error {
+        LockError::InUse => refused(process, file, FsError::InUse),
+        LockError::TooMany => Error::TooManyOpen,
+        LockError::NoMemory => Error::NoMemory,
+    })?;
+    Ok(0)
+}
+
+/// Makes a second handle for the same thing, with this number or the lowest that is free.
+pub(super) fn copy(process: &Process, number: u64, to: u64) -> Result<u64, Error> {
+    let (to, before) = {
+        let mut handles = process.handles.lock();
+        let open = handles.get(number)?.clone();
+        let to = match to {
+            abi::ANY => handles.take()?,
+            to if to == number => return Ok(number),
+            to => usize::try_from(to).ok().filter(|to| *to < MAX_HANDLES as usize).ok_or(Error::BadHandle)?,
+        };
+        cpu::speculation_barrier();
+        (to, handles.put(to, Slot::Open(open))?)
+    };
+    // To close what was there can take a disk, and others need the table meanwhile.
+    drop(before);
+    Ok(to as u64)
+}
+
+pub(super) fn close(process: &Process, number: u64) -> Result<u64, Error> {
+    let before = {
+        let mut handles = process.handles.lock();
+        handles.get(number)?;
+        handles.put(number as usize, Slot::Free)?
+    };
+    drop(before);
+    Ok(0)
+}
+
+/// Closes everything that a program has open whose last thread is leaving.
+pub(super) fn closed(process: &Process) {
+    let slots = mem::take(&mut process.handles.lock().0);
+    let mut files: Vec<Arc<Open>> = Vec::new();
+    for slot in slots {
+        if let Slot::Open(open) = slot
+            && matches!(open.thing, Thing::File(_))
+            && !files.iter().any(|other| Arc::ptr_eq(other, &open))
+        {
+            files.push(open);
+        }
+    }
+    if !files.is_empty() && !process.quiet {
+        log_info!(
+            "Closed {} that {} (program {}) had open",
+            if files.len() == 1 { String::from("the file") } else { format!("the {} files", files.len()) },
+            process.name,
+            process.id
+        );
+    }
+}
+
+/// Puts as much of `bytes` into the pipe as there is room for, and waits for room for the rest,
+/// for `timeout_ms` at most. Returns how many bytes were taken. Without a reader they go
+/// nowhere, and are taken all the same.
+fn pipe_write(process: &Process, pipe: &Pipe, bytes: &[u8], started: u64, timeout_ms: u64) -> usize {
+    let mut done = 0;
+    loop {
+        pipe.writers.enter();
+        if pipe.abandoned.load(Ordering::Acquire) {
+            // Nobody reads any more.
+            done = bytes.len();
+            break;
+        }
+        let taken = {
+            let mut data = pipe.data.lock();
+            let taken = OUTPUT_BYTES.saturating_sub(data.len()).min(bytes.len() - done);
+            // Room for this much was set aside when the pipe was made.
+            data.extend(&bytes[done..done + taken]);
+            taken
+        };
+        done += taken;
+        if taken > 0 {
+            process.watchers.wake_all_soon();
+        }
+        let waited = time::ms_of(time::ticks().saturating_sub(started));
+        if done == bytes.len() || process.is_killed() || timeout_ms != FOREVER && waited >= timeout_ms {
+            break;
+        }
+        task::wait_timeout(WAIT_STEP_MS);
+    }
+    pipe.writers.leave();
+    done
+}
+
+/// Writes for whoever has started the program.
+fn write_out(process: &Process, address: u64, length: usize, timeout_ms: u64) -> Result<u64, Error> {
+    check(process, address, length, false)?;
+    let started = time::ticks();
+    let mut buffer = [0u8; 512];
+    let mut done = 0;
+    while done < length {
+        let piece = (length - done).min(buffer.len());
+        copy_in(process, address + done as u64, &mut buffer[..piece])?;
+        // Without a reader the bytes go nowhere.
+        let taken = match &process.output {
+            Some(pipe) => pipe_write(process, pipe, &buffer[..piece], started, timeout_ms),
+            None => piece,
+        };
+        done += taken;
+        if taken < piece {
+            break;
+        }
+    }
+    Ok(done as u64)
+}
+
+// The numbers of the contract are those of the crate.
+const _: () = assert!(abi::MAX_PARTS as usize == MOST_PARTS && MAX_HANDLES > abi::ERRORS);
