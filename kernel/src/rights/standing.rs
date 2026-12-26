@@ -299,8 +299,17 @@ impl Standing {
             return Err(StartError::TooManyStarters);
         }
         let here = installed.as_ref().and_then(|installed| identity::installed_as(installed, program.path, program.id));
+        let has_own_id = match &installed {
+            Some(installed) => here.is_some() || is_free(program.id, installed),
+            // One of the system that limits itself keeps its settings like any other program. Whoever has started
+            // it does not get at them that way.
+            None => {
+                let known = programs::of_the_system(program.id);
+                starters.is_empty() && known.is_some_and(|known| known.file.eq_ignore_ascii_case(program.path))
+            }
+        };
         Ok(Arc::new(Self {
-            has_own_id: installed.as_ref().is_some_and(|installed| here.is_some() || is_free(program.id, installed)),
+            has_own_id,
             folder: here.map(|here| here.folder.clone()),
             holders: Arc::new(Holders { own, starters }),
             files: Mutex::new("permissions-files", Vec::new()),
