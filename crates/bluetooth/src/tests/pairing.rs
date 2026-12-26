@@ -441,7 +441,7 @@ fn a_device_that_proves_nothing_and_is_not_wanted() {
         let mut world = doubted();
         let [low, high] = world.adapter.handle(device.address).to_le_bytes();
         world.adapter.event_in(1, 0x08, &[0, low, high, 0]);
-        assert_eq!(failure(&mut world, 1000), Why::NotEncrypted);
+        assert_eq!(failure(&mut world, 11_000), Why::NotEncrypted);
     }
 }
 

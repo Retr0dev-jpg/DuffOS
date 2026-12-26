@@ -124,6 +124,7 @@ fn events_about_a_device() {
         address,
         is_for_data,
         handle,
+        is_encrypted: false,
     };
     let keyed = [&[7; 16][..], &[5]].concat();
     let new_key = Event::NewKey {

@@ -78,6 +78,7 @@ impl Status {
             0x1A => "the device cannot do that",
             0x22 => "the device has stopped answering",
             0x23 | 0x2A => "both ends wanted something at the same time",
+            0x24 | 0x32 => "not possible as long as the other end is at something else",
             0x25 => "the encryption is not possible",
             0x37 => "the device cannot be paired in this way",
             0x38 => "the device is being paired with another one",
@@ -567,6 +568,9 @@ pub(crate) enum Event<'a> {
         address: Address,
         is_for_data: bool,
         handle: Result<u16, Status>,
+        /// The two ends have shown who they are before that, and what they say is
+        /// encrypted.
+        is_encrypted: bool,
     },
     Disconnected { handle: u16, why: Status },
     /// Both ends have shown that they have the same key, or one has not.
@@ -659,6 +663,7 @@ impl<'a> Event<'a> {
                     address: Address::from_bytes(reader.array()?),
                     is_for_data: reader.byte()? == FOR_DATA,
                     handle: status.check().map(|()| handle),
+                    is_encrypted: reader.byte()? != 0,
                 }
             }
             event::DISCONNECTED => {

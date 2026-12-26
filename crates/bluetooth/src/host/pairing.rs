@@ -86,6 +86,14 @@ impl Host {
         self.pairing.as_mut().filter(|pairing| is_now && pairing.address == address)
     }
 
+    /// The same for a device of the old kind. It can want a code before the
+    /// connection is announced: some show who they are first of all.
+    fn pairing_with_code(&mut self, address: Address) -> Option<&mut Pairing> {
+        let index = self.link_to(address)?;
+        let is_now = matches!(self.links[index].stage, Stage::Calling | Stage::Proving(_));
+        self.pairing.as_mut().filter(|pairing| is_now && pairing.address == address)
+    }
+
     pub(super) fn has_new_key(&self) -> bool {
         self.pairing.as_ref().is_some_and(|pairing| pairing.key.is_some())
     }
@@ -166,11 +174,13 @@ impl Host {
     /// connected, so that what goes wrong in the adapter does not spread keys.
     pub(super) fn on_key_wanted(&mut self, address: Address) {
         let is_connected = self.link_to(address).is_some_and(|index| !self.links[index].is_leaving());
-        let known = self.known(address).filter(|_| is_connected);
-        let answer = match known {
-            Some(known) => Command::Key {
+        let known = self.known(address).map(|known| &known.bond.key);
+        // A key that was made just now has to be shown as well.
+        let new = || self.pairing.as_ref().filter(|pairing| pairing.address == address)?.key.as_ref().map(|(key, _)| key);
+        let answer = match known.or_else(new).filter(|_| is_connected) {
+            Some(key) => Command::Key {
                 address,
-                key: known.bond.key.clone(),
+                key: key.clone(),
             },
             None => Command::NoKey(address),
         };
@@ -179,7 +189,7 @@ impl Host {
 
     /// A device of the old kind is to be paired with a code.
     pub(super) fn on_code_wanted(&mut self, address: Address) {
-        let Some(pairing) = self.pairing_now(address) else {
+        let Some(pairing) = self.pairing_with_code(address) else {
             return self.tell(Command::NoCode(address));
         };
         let digits = pairing.code.clone();
@@ -188,6 +198,7 @@ impl Host {
             self.news.push_back(News::Type { address, digits });
         }
         self.tell(Command::Code { address, digits });
+        self.give_time_to_type(address);
     }
 
     pub(super) fn on_abilities_wanted(&mut self, address: Address) {
@@ -233,8 +244,10 @@ impl Host {
     }
 
     pub(super) fn on_new_key(&mut self, address: Address, key: LinkKey, kind: u8) {
-        if let Some(pairing) = self.pairing_now(address) {
-            match KeyKind::from_number(kind) {
+        let kind_of_key = KeyKind::from_number(kind);
+        let pairing = if kind_of_key == Some(KeyKind::Code) { self.pairing_with_code(address) } else { self.pairing_now(address) };
+        if let Some(pairing) = pairing {
+            match kind_of_key {
                 Some(kind) => pairing.key = Some((key, kind)),
                 None => {
                     if let Some(index) = self.link_to(address) {

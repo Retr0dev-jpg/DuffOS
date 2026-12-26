@@ -1,6 +1,7 @@
 //! The computer's end against an adapter and devices that are played.
 
 mod channels;
+mod documents;
 mod kept;
 mod links;
 mod moments;

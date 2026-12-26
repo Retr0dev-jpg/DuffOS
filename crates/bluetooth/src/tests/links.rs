@@ -243,7 +243,10 @@ fn a_connection_that_is_not_encrypted_any_more() {
     world.news.clear();
     let [low, high] = world.adapter.handle(device.address).to_le_bytes();
     world.adapter.event_in(1, 0x08, &[0, low, high, 0]);
-    world.run(100);
+    // The two ends may be changing places, which takes a moment.
+    world.run(9000);
+    assert_eq!(world.news, []);
+    world.run(1100);
     let address = address_of(&device);
     assert_eq!(world.news, [News::Lost { address, why: Why::NotEncrypted }]);
     assert!(!world.adapter.is_connected(device.address));

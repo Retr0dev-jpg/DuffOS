@@ -48,8 +48,9 @@ const LEAVE_MS: u64 = 5000;
 /// often it is tried again, and after what time.
 const MAX_COLLISIONS: u8 = 5;
 const COLLISION_MS: u64 = 200;
-/// Both ends have begun it, or the other one is at it.
-const COLLISIONS: [Status; 3] = [Status(0x0C), Status(0x23), Status(0x2A)];
+/// Both ends have begun it, or the other one is at it: it encrypts already, or the
+/// two are just changing places.
+const COLLISIONS: [Status; 5] = [Status(0x0C), Status(0x23), Status(0x24), Status(0x2A), Status(0x32)];
 
 /// The shortest key that is taken, in bytes. Somebody on the way can talk two
 /// adapters into using fewer, down to one.
@@ -221,6 +222,9 @@ pub(super) struct Link {
     /// The device was called from here, and did not call.
     is_ours: bool,
     is_encrypted: bool,
+    /// It was encrypted and is not for the moment. Until when it has to be again.
+    /// Nothing is said or heard on it before that.
+    encrypted_by: Option<u64>,
     /// A call of the device was refused while it was being called from here. The
     /// adapter reports that as if the call from here had failed.
     has_refused: bool,
@@ -241,6 +245,7 @@ impl Link {
             stage,
             until,
             is_encrypted: false,
+            encrypted_by: None,
             has_refused: false,
             frames: Frames::default(),
             channels: Channels::new(),
@@ -388,7 +393,12 @@ impl Host {
                 let is_proven = matches!(link.stage, Stage::Encrypting(_));
                 self.tell(if is_proven { Command::Encrypt { handle } } else { Command::Prove { handle } });
             }
-            if !self.is_past(self.links[index].until) {
+            let link = &self.links[index];
+            if !link.is_leaving() && link.encrypted_by.is_some_and(|until| self.is_past(until)) {
+                self.leave(index, Why::NotEncrypted);
+                continue;
+            }
+            if !self.is_past(link.until) {
                 continue;
             }
             match self.links[index].stage {
@@ -428,7 +438,7 @@ impl Host {
         });
     }
 
-    pub(super) fn on_connected(&mut self, address: Address, is_for_data: bool, handle: Result<u16, Status>) {
+    pub(super) fn on_connected(&mut self, address: Address, is_for_data: bool, handle: Result<u16, Status>, is_encrypted: bool) {
         let expected = self.links.iter().position(|link| link.address == address && link.handle.is_none());
         match (expected, handle) {
             (Some(index), Err(_)) if core::mem::take(&mut self.links[index].has_refused) => {}
@@ -442,6 +452,8 @@ impl Host {
                     self.set_stage(old, Stage::Leaving { is_ending: true }, 0);
                 }
                 self.links[index].handle = Some(handle);
+                // Devices of the old kind can see to that before they are done.
+                self.links[index].is_encrypted = is_encrypted;
                 if self.links[index].is_leaving() {
                     // It was not wanted any more, and came about all the same.
                     return self.end_link(index);
@@ -451,6 +463,13 @@ impl Host {
             }
             // Nobody has asked for this one.
             (_, Ok(handle)) => self.tell(Command::Disconnect { handle }),
+        }
+    }
+
+    /// Somebody has to type something on a device before its connection is there.
+    pub(super) fn give_time_to_type(&mut self, address: Address) {
+        if let Some(index) = self.link_to(address).filter(|&index| self.links[index].stage == Stage::Calling) {
+            self.set_stage(index, Stage::Calling, PROVE_MS);
         }
     }
 
@@ -481,29 +500,32 @@ impl Host {
 
     pub(super) fn on_encrypted(&mut self, handle: u16, result: Result<bool, Status>) {
         let Some(index) = self.link_with(handle) else { return };
-        if let Err(status) = result
-            && COLLISIONS.contains(&status)
-        {
-            // The device has begun it, too, and perhaps it is encrypted already. This
-            // only says that nothing was changed by the wish from here.
-            let is_over = match &mut self.links[index].stage {
-                Stage::Encrypting(attempt) => !attempt.is_repeated(status, self.now),
-                _ => false,
-            };
-            if is_over {
-                self.leave(index, Why::NotEncrypted);
+        let is_on = match result {
+            Ok(is_on) => is_on,
+            Err(status) => {
+                // Only the wish from here has failed, and nothing was changed. The device can have
+                // begun it, too, and perhaps it is encrypted already.
+                let is_over = match &mut self.links[index].stage {
+                    Stage::Encrypting(attempt) => !attempt.is_repeated(status, self.now),
+                    _ => false,
+                };
+                if is_over {
+                    self.leave(index, Why::NotEncrypted);
+                }
+                return;
             }
-            return;
-        }
-        let is_on = result.unwrap_or(false);
+        };
         self.links[index].is_encrypted = is_on;
         match self.links[index].stage {
             Stage::Encrypting(_) if is_on => self.measure(index),
+            Stage::Encrypting(_) => self.leave(index, Why::NotEncrypted),
             // The device has begun it. It has not shown yet who it is.
             Stage::Proving(_) | Stage::Leaving { .. } => {}
-            // It was on and is not any more, or never was: nothing is said or
-            // heard in the open.
-            _ if !is_on => self.leave(index, Why::NotEncrypted),
+            // Two ends of which one is older than Bluetooth 2.1 have to stop it to
+            // change places, and nobody says that this is why.
+            _ if !is_on => self.links[index].encrypted_by = Some(self.after(ENCRYPT_MS)),
+            // The key can be another one now, and a shorter one.
+            _ if self.links[index].encrypted_by.is_some() => self.tell(Command::ReadKeySize { handle }),
             _ => {}
         }
     }
@@ -519,11 +541,16 @@ impl Host {
     /// does not know the question, which came up with Bluetooth 3.0.
     pub(super) fn on_key_size(&mut self, handle: u16, bytes: Option<u8>) {
         let Some(index) = self.link_with(handle) else { return };
-        if self.links[index].stage != Stage::Measuring {
+        let link = &mut self.links[index];
+        if link.is_leaving() || !link.is_encrypted {
             return;
         }
         if bytes.is_some_and(|bytes| bytes < LEAST_KEY_BYTES) {
             return self.leave(index, Why::NotEncrypted);
+        }
+        link.encrypted_by = None;
+        if link.stage != Stage::Measuring {
+            return;
         }
         // From here on it is who it says it is, and nobody can listen.
         self.links[index].channels.trust();
@@ -616,7 +643,8 @@ impl Host {
             return;
         };
         let link = &mut self.links[index];
-        if link.is_leaving() {
+        // A device that ends it itself closes its channels, and waits for the answers.
+        if link.stage == (Stage::Leaving { is_ending: true }) || link.encrypted_by.is_some() {
             return;
         }
         let Some((channel, content)) = link.frames.add(&read) else { return };
@@ -895,6 +923,7 @@ impl Host {
             let mut has_sent = false;
             for link in &mut self.links {
                 if self.room > 0
+                    && link.encrypted_by.is_none()
                     && let Some(packet) = link.waiting.pop_front()
                 {
                     link.in_adapter += 1;

@@ -156,7 +156,8 @@ fn is_connected(news: &[News], wanted: Address) -> bool {
 }
 
 /// Questions about the keys of the device that the user has chosen, before there
-/// is a connection to it, and after the key was made.
+/// is a connection to it, and after the key was made. Only a code can be wanted so
+/// early.
 #[test]
 fn keys_are_exchanged_only_while_it_is_time() {
     let device = mouse();
@@ -164,21 +165,22 @@ fn keys_are_exchanged_only_while_it_is_time() {
     let mut world = ByHand::new(&[]);
     world.host.order(Order::Pair { address, chance: CHANCE }, world.now);
     assert_eq!(world.told(), [0x0405]);
-    let ask_too_early_or_too_late = |world: &mut ByHand| {
+    let ask_too_early_or_too_late = |world: &mut ByHand, code: u16, key: u16| {
         world.event(0x16, &[&device.address]);
         world.event(0x31, &[&device.address]);
         world.event(0x3B, &[&device.address, &[1, 0, 0, 0]]);
         world.event(0x18, &[&device.address, &[9; 16], &[4]]);
-        assert_eq!(world.told(), [0x040E, 0x0434]);
+        world.event(0x17, &[&device.address]);
+        assert_eq!(world.told(), [code, 0x0434, key]);
         assert_eq!(world.news(), []);
     };
-    ask_too_early_or_too_late(&mut world);
+    ask_too_early_or_too_late(&mut world, 0x040D, 0x040C);
     world.connected(&device, 5);
     world.event(0x18, &[&device.address, &[7; 16], &[4]]);
     world.event(0x06, &[&[0, 5, 0]]);
     world.event(0x08, &[&[0, 5, 0, 1]]);
     assert_eq!(world.told(), [0x0411, 0x0413, KEY_SIZE, 0x0419]);
-    ask_too_early_or_too_late(&mut world);
+    ask_too_early_or_too_late(&mut world, 0x040E, 0x040B);
 }
 
 /// The key of a device is told to an adapter that has a connection to it, and
@@ -816,6 +818,7 @@ fn an_end_counts_once() {
     world.event(0x08, &[&[0, 5, 0, 1]]);
     assert_eq!(world.told(), [0x0411, 0x0413, KEY_SIZE]);
     world.event(0x08, &[&[0, 5, 0, 0]]);
+    world.run(10_000);
     assert_eq!(world.told(), [DISCONNECT]);
     world.event(0x05, &[&[0, 5, 0, 0x16]]);
     world.run(1900);
@@ -839,6 +842,8 @@ fn what_waits_for_an_ended_connection() {
     assert_eq!((world.told(), world.data.len()), (vec![], 10));
     world.event(0x08, &[&[0, 5, 0, 0]]);
     world.event(0x13, &[&[1, 5, 0, 10, 0]]);
+    assert_eq!((world.told(), world.data.len()), (vec![], 10));
+    world.run(10_000);
     assert_eq!((world.told(), world.data.len()), (vec![DISCONNECT], 10));
 }
 
