@@ -38,6 +38,7 @@ pub fn begin() -> Option<Question> {
     if session() != Session::SignedOut {
         return None;
     }
+    let unlocked_by = unlocked_by.filter(|(number, typed)| is_password_of(*number, typed)).map(|(number, _)| number);
     let (users, _) = all();
     for (number, delay) in STATE.lock().delays.iter() {
         guard::wait(*number, delay.until_ms());
@@ -46,10 +47,7 @@ pub fn begin() -> Option<Question> {
         enter(user.number);
         return None;
     }
-    if let Some((number, typed)) = unlocked_by
-        && is_password_of(number, &typed)
-        && enter(number)
-    {
+    if unlocked_by.is_some_and(enter) {
         return None;
     }
     Some(question())
