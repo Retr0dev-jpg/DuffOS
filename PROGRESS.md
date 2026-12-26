@@ -4683,9 +4683,10 @@ then:
 * **Which program goes first when memory runs out**: one that the user has
   installed goes before one of the system now, whatever the user has in it that
   is not saved.
-* **Whether the runs of all scenarios on GitHub stay.** The user allowed one, on 26
-  December, and the change of `ci.yml` that it took. It has seventeen jobs and took
-  35 minutes (`TESTING.md`, section 4).
+* **The runs of all scenarios on GitHub stay**: that was decided on 26 December, after
+  one run for trying it, with seventeen jobs in 35 minutes (`TESTING.md`, section 4).
+  A wave is published on its branch when its parts, the whole of them and the
+  documents have been reviewed, and the complete suite is then started there by hand.
 * **The rest of the workflows in `.github`**: what they need besides stands under
   "Missing / open" of each wave.
 
@@ -8903,17 +8904,26 @@ did other work at the same time:
 
 | What | How it went |
 |---|---|
-| `cargo test` in both repositories | @HOST7@ |
+| `cargo test` in both repositories | on GitHub, with the whole suite (below) |
 | Clippy with `-D warnings`: the eight calls that the CI makes since 26 December | pass |
-| `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | @FILES7@ |
-| `cargo xtask words` | @WORDS7@ |
+| `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | on GitHub, with the whole suite (below) |
+| `cargo xtask words` | 3,149 texts, Italian complete |
 
 The whole suite of 763 scenarios:
 
-| Processors in each machine | Passed | Failed | Left out |
-|---|---|---|---|
-| one | @SUITE17@ |
-| four | @SUITE47@ |
+| Where | Processors in each machine | Passed | Failed | Left out |
+|---|---|---|---|---|
+| here, in sixteen parts, while what failed was being corrected | one | 746 | 15 | 2 |
+| here, the first five of sixteen parts | four | 238 | 0 | 0 |
+
+Of the fifteen, eleven were corrected and passed afterwards: six had waited for two
+programs in one order, had pressed a key too soon or had counted the pages of a
+smaller program; two made an image of a disk with more on it than is free since the
+system has grown; and three knew nothing of new words behind `reboot`, of *Recovery*
+in the list of the boot manager, or heard a song for less time than they asked
+for. Four are left, `m7-memory-51m`, `-52m`, `-53m` and `-64m`: they stand at amounts
+of memory that were measured with another firmware. The complete run is made on
+GitHub, on what is published.
 
 Run along the way, on the parts, and not again on the merged source:
 

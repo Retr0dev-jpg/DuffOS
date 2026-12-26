@@ -1391,7 +1391,7 @@ Boot
       the disk, both partitions and the mounted volume.
 - [ ] F8 held down while the machine starts (a virtual machine has to have the
       keyboard by then, so click into it at once): a list with *Start DuffOS*,
-      *Safe mode*, *Settings of the computer* and *Turn off*. The arrow keys go
+      *Safe mode*, *Recovery*, *Settings of the computer* and *Turn off*. The arrow keys go
       through it. Nothing pressed for thirty seconds: DuffOS starts.
 - [ ] *Safe mode* from there: *Safe mode* beside the clock, a small screen, a
       crossed-out sign of the network, and `ipconfig` says why. The next start
