@@ -1,0 +1,58 @@
+# Phase 7, step 5.11: what the Installer says of the permissions, and the page "Permissions" of Settings, on the smallest
+# screen there is, in English and light, and in Italian and dark. The pictures are there to be looked at: all
+# of it has to be on the screen, or to be reached with the scroll bar.
+option features test-mirror,start-windows,small-screen
+option signed-package /samples/peek.app anna /Home/other.duff asks-usb+camera+microphone+printer+files
+option signed-package /samples/peek.app anna /Home/old.duff before-permissions
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480, 2 windows)" 20
+line "/System/Apps/installer.app /Home/other.duff"
+wait-serial "installer| asks: " 60
+wait-idle
+shot s5-permissions-page-640x480-1
+key pgdn
+wait-idle
+shot s5-permissions-page-640x480-2-further
+key ret
+wait-serial "installer| installed peek " 60
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app permissions"
+wait-serial "settings| Permissions: programs: Peek " 30
+key tab
+key ret
+wait-serial "settings| Permissions: Peek: files yes, printer yes, camera yes, usb yes, microphone yes" 10
+wait-idle
+shot s5-permissions-page-640x480-3
+key alt-f4
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/old.duff"
+wait-serial "installer| asks: " 60
+wait-idle
+shot s5-permissions-page-640x480-4-it
+key esc
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app permissions"
+wait-serial "settings| Permissions: programs: Peek " 30
+wait-idle
+shot s5-permissions-page-640x480-5-it
+key tab
+key ret
+key end
+key spc
+wait-serial "settings| Permissions: Peek: files yes, printer yes, camera yes, usb yes, microphone no; marked microphone" 10
+wait-idle
+shot s5-permissions-page-640x480-6-it
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -1,0 +1,69 @@
+# Phase 7, step 5.11: in Italian and dark: what the Installer says of the permissions, for a new program and for a version
+# that asks for more, and the page "Permessi" of Settings. The pictures are there to be looked at: no
+# text may be cut off.
+option features test-mirror,start-windows
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option signed-package /samples/peek.app test-maker /Home/before.duff before-files+network+programs
+option signed-package /samples/peek.app test-maker /Home/now.duff asks-files+network+network-listen+programs
+option signed-package /samples/peek.app anna /Home/other.duff asks-usb+camera+microphone+printer+files
+option signed-package /samples/peek.app anna /Home/old.duff before-permissions
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/other.duff"
+wait-serial "installer| the program asks for: files, printer, camera, usb, microphone; new are: " 60
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-permissions-page-it-1-others
+key esc
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/old.duff"
+wait-serial "installer| asks: " 30
+wait-idle
+shot s5-permissions-page-it-2-old
+key esc
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/before.duff"
+wait-serial "installer| asks: " 60
+wait-idle
+key ret
+wait-serial "installer| installed peek " 60
+wait-idle
+shot s5-permissions-page-it-3-installed
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/now.duff"
+wait-serial "installer| the program asks for: files, network, network-listen, programs; new are: network-listen" 60
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-permissions-page-it-4-more
+key esc
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app permissions"
+wait-serial "settings| Permissions: programs: Peek (files, network, programs); marked Peek, keyboard on Pages" 30
+wait-idle
+shot s5-permissions-page-it-5-programs
+key tab
+key ret
+wait-serial "settings| Permissions: Peek: " 10
+key spc
+wait-serial "settings| Permissions: Peek: files no, network yes, programs yes" 10
+wait-idle
+shot s5-permissions-page-it-6-switches
+key esc
+key tab
+key ret
+wait-serial "settings| Permissions: all of them" 10
+wait-idle
+shot s5-permissions-page-it-7-permissions
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

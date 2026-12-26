@@ -29,6 +29,11 @@ wait-idle
 key ret
 wait-aside "desktop| focus 2" 10
 wait-serial "shell? /> " 20
+# What was allowed to it when it was installed is taken back: the question is to be looked at.
+line "answer=$(reg system/permissions | grep '/may = ')"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
+wait-serial "shell? /> " 20
 line "reg set system/language = it"
 wait-serial "shell? /> " 20
 line "reg set system/appearance/theme = dark"

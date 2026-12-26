@@ -1,6 +1,7 @@
 # Phase 7, step 5.9: whose program it is. One that was installed from a signed package is the program of its
 # maker: the question says who that is, and the next version keeps what the user has allowed. When
-# it is taken off the system, that goes with it. A program with the same name of somebody else is another
+# it is taken off the system, that goes with it. The Installer has asked for all that a program needs, so here what
+# was allowed for everybody then is taken back each time, for the question to come. A program with the same name of somebody else is another
 # program: it has none of it, not even where the answer about the first one is still there.
 option features test-mirror,start-windows
 option signed-package /samples/peek.app test-maker /Home/peek.duff build-1
@@ -17,6 +18,11 @@ wait-serial "is installed." 10
 wait-idle
 key ret
 wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+
+line "answer=$(reg system/permissions | grep '/may = ')"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
 wait-serial "shell? /> " 20
 
 # The file is not one of the samples: it has a byte more. The file that is named behind it needs no permission,
@@ -44,7 +50,7 @@ wait-serial "shell| user/permissions/makers/ca6a907de5d792922902cf1b19d45ef227ca
 wait-serial "shell| user/permissions/makers/ca6a907de5d792922902cf1b19d45ef227caaacc713f999d/peek/may = files-read" 10
 wait-serial "shell? /> " 20
 
-# Another file, the same maker.
+# Another file, the same maker. What the Installer says to it is taken back once more.
 line "/System/Apps/installer.app /Home/newer.duff"
 wait-serial "installer| signed by Test maker" 30
 wait-serial "installer| asks: " 10
@@ -54,6 +60,10 @@ wait-serial "installer| installed peek " 30
 wait-idle
 key ret
 wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "answer=$(reg system/permissions | grep '/may = ')"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
 wait-serial "shell? /> " 20
 line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
 wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 30
@@ -79,6 +89,9 @@ wait-serial "shell? /> " 20
 line "reg user/permissions"
 wait-serial "nothing is stored at or below this key" 20
 wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
 
 # The program of Anna is called like it. Not even an answer that was left behind helps it.
 line "reg set user/permissions/makers/ca6a907de5d792922902cf1b19d45ef227caaacc713f999d/peek/may = files-read"
@@ -92,6 +105,10 @@ wait-serial "installer| installed peek " 30
 wait-idle
 key ret
 wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "answer=$(reg system/permissions | grep '/may = ')"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
 wait-serial "shell? /> " 20
 line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
 wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60
