@@ -8529,8 +8529,8 @@ found is below.
 * **The Properties say it**, in words for the user, and *Rights...* changes it
   for one thing. The command `rights` at the prompt shows and changes it for
   several, and gives something to somebody else.
-* **Without users it protects against oneself**: what is protected against
-  changes is not deleted by mistake.
+* **Without users it protects against oneself**: a file that is protected is
+  not changed by mistake, and in a folder that is, nothing is deleted.
 * **Nothing of the kind is kept on FAT32, and nothing is asked on other
   volumes**: on a stick user 2 may be anybody.
 
@@ -8558,7 +8558,7 @@ found is below.
 
 * **`update.app` has a window**, the last of the tools in the Menu, and a
   `.dsu` file opens there: which versions there are, a new one from a file,
-  with a bar and *Stop*, *Restart now* and *Later*, and the way back to the one
+  with a bar and *Cancel*, *Restart now* and *Later*, and the way back to the one
   before for good.
 * **A catalogue on the network** says which programs and which versions of
   DuffOS there are. It is one text file with a signature, on any web server;
@@ -8897,7 +8897,7 @@ Run along the way, on the parts, and not again on the merged source:
 * **Disks**: the ten with one processor, with four, and on DuffFS; what DuffOS
   had written was looked at by `sgdisk` and `fsck.vfat`.
 * **Memory on the disk**: eleven scenarios with each, and the older ones about
-  memory; two programs together with twice the memory of the machine, 946 MiB
+  memory; three programs together with twice the memory of the machine, 946 MiB
   out and 744 back, every number still there; and what lies on the partition
   looks like chance in every one of its 4 KiB. One processor of the emulator
   moves 9 to 10 MiB a second, and all of that is the cipher.
@@ -8916,7 +8916,7 @@ will be at the end of the phase.
   its size is caught, and how fast memory goes to a disk and back.
 * **There is no key, no address and no release** (see "For the user to say"),
   so the real way of an update was never gone: HTTPS to a server somewhere, a
-  file of 23 MB over a slow line. The names and the descriptions in a catalogue
+  file of 31 MB over a slow line. The names and the descriptions in a catalogue
   are in English only.
 * **Whoever changes from FAT32 to DuffFS has to install anew** and take the
   files along. No other system reads a volume with DuffFS; `cargo xtask volume`
@@ -8953,7 +8953,7 @@ will be at the end of the phase.
 * **There is no backup yet**: the crate is written, and no program uses it
   (9.23).
 * **The Installer does nothing with a second package** that is opened while its
-  window is there. A version that never came to its first start keeps its 21 MB
+  window is there. A version that never came to its first start keeps its 31 MB
   in `/System/Versions` until a later one is used.
 * **Whether the cipher or the disk sets the pace for memory on the disk**
   decides whether the instructions of the processor for it are worth having in

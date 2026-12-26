@@ -1808,12 +1808,13 @@ and **Rights...** there changes it: *You can change it*, *Others can read it*,
 *Others can change it*, and for a folder *The same for everything in it*. Without
 the tick at the first one nothing that one does changes the file by mistake, until
 it is put back. On a computer without [users](#users) only this one is there. A
-file that is protected, or whose folder is, is not deleted, renamed or written,
-and the window says so ("It is protected, or its folder is. The rights can be
-changed in Properties."). FAT32 has no place for owners and rights, and on a stick
-or a second disk they do not count, for a user there may be somebody else on every
-computer: *Properties* do not speak of them. What the rights mean for several
-users is in [Users](#users).
+file that is protected is not written, and in a folder that is protected nothing
+is made, renamed or deleted; the window says so ("It is protected, or its folder
+is. The rights can be changed in Properties."). So a file that is to stay needs a
+folder that is protected: its own protection keeps what is in it. FAT32 has no
+place for owners and rights, and on a stick or a second disk they do not count,
+for a user there may be somebody else on every computer: *Properties* do not speak
+of them. What the rights mean for several users is in [Users](#users).
 
 **Archives** are unpacked and made from the menu of the right mouse button.
 *Extract here* unpacks one where it lies, and gives what comes out of it a
@@ -2475,7 +2476,9 @@ user has allowed.** Without asking it has:
 * what it keeps for itself: its branch of the registry, and the folder
   `/Home/AppData/<its id>`, which is made when it first writes there,
 * its own file, and the folder it was installed in,
-* `/docs`, `/samples` and `/readme.txt` to read, `/tmp` to read and to change,
+* `/docs`, `/samples` and `/readme.txt` to read, and what is in `/Apps` and
+  `/System`, the log too, but not the registry, the users and the two files with
+  secrets of the system; `/tmp` to read and to change,
 * and every file that the user points at (below).
 
 For more it has to name in its file what it needs, and the user has to allow it:
@@ -2535,10 +2538,12 @@ for himself; with *For everybody on this computer* ticked the switches are those
 for all, a change takes an administrator, and what is refused there nobody can
 switch on for himself.
 
-The log has a line for each answer and one when a program is refused something. It
-names the program, and not the files. What it does not protect from: a program
-that may read all files and use the network can send them. That is what the two
-lines say together, and whoever does not want that refuses one of them.
+The log has a line for each answer, one for each file that a program is given, and
+one when a program is refused something, once for each kind of thing. It names the
+program and the file; on a computer with [users](#users) it says only "a file of a
+user" of what is in a home folder. What all of this does not protect from: a
+program that may read all files and use the network can send them. That is what the
+two lines say together, and whoever does not want that refuses one of them.
 
 ### Programs and Updates
 
@@ -3086,14 +3091,14 @@ away that has proved itself, it runs with those that are there, and a notice
 says so.
 
 **The file a new version comes in** is called `DuffOS-<version>.dsu` and has
-all of the version in it, some 20 MB: the kernel, the boot manager, the
+all of the version in it, some 30 MB: the kernel, the boot manager, the
 programs and their library, the languages and the fonts. [Programs and
 Updates](#programs-and-updates) takes it in a window, wherever the file came from,
 and so does the same program at the Command Prompt:
 
 ```
 /> /System/Apps/update.app /Home/DuffOS-0.8.0.dsu
-DuffOS 0.8.0 of 2027-01-15, signed by Test maker: 47 files, 21.1 MB.
+DuffOS 0.8.0 of 2027-01-15, signed by Test maker: 57 files, 31.4 MB.
 Writing it...
 Reading it again...
 DuffOS 0.8.0 is ready. It is used from the next start.
@@ -4256,7 +4261,7 @@ instruction, so that what is typed at once is kept for it. Two lines go
 to the log, one of user space and one of the program manager:
 
 ```
-[  OK  ] Started Notepad (program 9, /System/Apps/notepad.app, a program of the system; 472 KiB in 4 parts and a stack of 256 KiB)
+[  OK  ] Started Notepad (program 9, /System/Apps/notepad.app, a program of the system; 544 KiB in 4 parts and a stack of 256 KiB)
 [  OK  ] Started notepad (window 3, opening /Home/Documents/Welcome.txt)
 ```
 
@@ -5620,7 +5625,7 @@ changed:
 [  OK  ] Started taskbar (list of programs, no button for a window yet, one button for all windows of a program, sign of the network, clock)
 [  OK  ] Started notifications (50 are kept)
 [  OK  ] Started guard (asks for passwords and permissions; up to 8 questions wait)
-[  OK  ] Started Desktop (program 7, /System/Apps/desktop.app, a program of the system; 644 KiB in 4 parts and a stack of 256 KiB)
+[  OK  ] Started Desktop (program 7, /System/Apps/desktop.app, a program of the system; 696 KiB in 4 parts and a stack of 256 KiB)
 [  OK  ] Started desktop icons (window 0)
 [  OK  ] Started desktop (1280x800, no window is open)
 [  OK  ] Started memory keeper (if less than 15.9 MiB are left, it ends a program)
@@ -7695,7 +7700,7 @@ How far each part could be run:
 | Headsets and loudspeakers on a USB cable | heard in QEMU, from its loudspeaker (USB audio 1.0) and from a headset of the build tool: 1.0 and 2.0, a clock that is too fast and one that is too slow, 44,100 frames a second, a converter, one that says nonsense, one that stands still; plugged in and pulled out while something plays. On the build machine three devices with every byte of what they say about themselves changed. **No real device was ever heard.** Never run: one at 12 Mbit/s behind a hub for 480, as in nearly every docking station; a bus that has no room for it; USB 3 |
 | USB devices for programs | run in QEMU with a device that sends back what it gets, and with printers, all played by the build tool at the speed of USB 1: bytes both ways, a device that refuses, one that never answers, one that takes a part only, one with more interfaces than a program can have, one that is a keyboard as well, one that is pulled out in the middle, and a program that is ended with a transfer under way. **Never run**: a real device of any kind |
 | The PDF Viewer | run in QEMU with ten documents made for it: one of 26 pages, one of 2,000, one with a password, a plan, two that want all the memory or all the time there is, one with 400,000 letters in one place, three that are damaged or none, and with nine of those that its library is tested with: five were written by a browser, an office program and a library for reports, the others were put together for what those programs do not use. Its library met more than a hundred thousand documents that were damaged at random, on the build machine. **How fast it is was not measured** on DuffOS, and nobody has opened the documents he has at home with it |
-| Programs and Updates, and the catalogue | run in QEMU: versions from a file, with the disk that fails, the volume and the EFI partition full, stopped, closed in the middle, by keyboard and mouse, and the way back; and from a server that the build tool plays, over HTTP and HTTPS: programs and versions, one that hangs up, falls silent, sends something else or has a catalogue that is wrong, older or somebody else's, the check once a day. **There is no catalogue anywhere yet**: a real server, an address that leads to another one, a file of 23 MB over a slow line were never tried |
+| Programs and Updates, and the catalogue | run in QEMU: versions from a file, with the disk that fails, the volume and the EFI partition full, stopped, closed in the middle, by keyboard and mouse, and the way back; and from a server that the build tool plays, over HTTP and HTTPS: programs and versions, one that hangs up, falls silent, sends something else or has a catalogue that is wrong, older or somebody else's, the check once a day. **There is no catalogue anywhere yet**: a real server, one that sends the program on to another before the file comes, as GitHub does, and a file of 31 MB over a slow line were never tried |
 | Recovery, and the repair of the start | run in QEMU with OVMF: a kernel that is gone, one in a sector that cannot be read, a boot record that is damaged or cannot be written, the power cut in the middle of the repair, settings that keep a computer from working, a list of users that nobody can read, Secure Boot with a key of the tests; on two sizes of the screen, in both languages. On the build machine the power was cut at every write. **Never on a real board**: what its firmware does with an entry that is written anew |
 | Disks | run in QEMU: a new disk with FAT32 and DuffFS, one beside Windows and Linux whose other sectors were compared afterwards, a stick that was open, one with sectors of 4096 bytes, images made and written, a partition table that is damaged, a stick pulled out at every moment that came to mind, and the disks that it refuses; Linux's programs find nothing wrong with the tables and the FAT32 volumes. The Windows and the Linux were made for the tests. **No real stick** was ever formatted or written: one that lies about its size, a slow card reader and a computer that starts from a stick written here are what to try |
 | Bluetooth, an encrypted disk, backups | the crates `bluetooth` and `backup`, and what `crypt` and `secrets` have for a whole disk: tested on the build machine, and **nothing in the running system calls them yet**, so nobody can make a backup with DuffOS or bring one back. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
@@ -8225,13 +8230,13 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **Processors**: at most 64. All interrupts of devices go to the first one. Of
   the programs of the system only the PDF Viewer and Player have more than one
   thread all the time, and Install DuffOS, Disks, Recovery, Programs and Updates,
-  Print, Notepad and Settings while they are at some longer work;
-  each of the others runs on one processor at a time. A program or a task
-  is moved to any processor that is free, without regard to which cores are fast
-  and which are slow, or which two are threads of one core. A processor with
-  nothing to do is halted; nothing makes it use less power beyond that, and
-  nothing changes its speed. How much faster anything is with several was not
-  measured yet.
+  Print, Notepad, Settings and the File Explorer while they are at some longer
+  work, the last one only for what it asks of a disk; each of the others runs on
+  one processor at a time. A program or a task is moved to any processor that is
+  free, without regard to which cores are fast and which are slow, or which two
+  are threads of one core. A processor with nothing to do is halted; nothing makes
+  it use less power beyond that, and nothing changes its speed. How much faster
+  anything is with several was not measured yet.
 * **Who goes first**: the levels are strict. On a computer with one processor
   a program in front that never rests leaves the others 10 of every 500
   milliseconds. The user can give a program a low priority until it ends, and
@@ -8257,20 +8262,19 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   on the two threads of a core beyond what STIBP does. A program that is not
   trusted does not belong on this system (see "Processors that guess" under
   [User space](#user-space)).
-* **Programs**: sixteen at once, twelve of them with a window, each with a
-  quarter of the memory and the swap together at most (127.5 MiB of 512 without
-  swap) and never more than 4 GiB. But for the one
-  that encrypts there are no shared libraries: every program carries its own
-  copy of the SDK, the font and the controls, which is why the smallest one of
-  the system is a file of 143 KiB, the File Explorer one of 970 KiB and
-  Disks one of two megabytes. That copy is in memory once if the same program
-  runs twice, and twice if two different ones do. A package cannot bring a
-  library along. The PDF Viewer is the largest, with 5.2 MB, two thirds of
-  which are program code; the fourteen fonts it brings are a quarter of a
-  megabyte. The
-  system calls are a stable interface from version 0.7 on (see "The promise"
-  under [User space](#user-space)); that covers a program that was built, not
-  the functions of the SDK, which may change for whoever builds one again.
+* **Programs**: sixteen at once, twelve of them with a window, each with a quarter
+  of the memory and the swap together at most (127.5 MiB of 512 without swap) and
+  never more than 4 GiB. But for the one that encrypts there are no shared
+  libraries: every program carries its own copy of the SDK, the font and the
+  controls, which is why the smallest one of the system with a window is a file of
+  314 KiB, the File Explorer one of 974 KiB and Disks one of two megabytes;
+  `curl`, which has none, has 230 KiB. That copy is in memory once if the same
+  program runs twice, and twice if two different ones do. A package cannot bring a
+  library along. The PDF Viewer is the largest, with 5.5 MB, two thirds of which
+  are program code; the fourteen fonts it brings are a quarter of a megabyte. The
+  system calls are a stable interface from version 0.7 on (see "The promise" under
+  [User space](#user-space)); that covers a program that was built, not the
+  functions of the SDK, which may change for whoever builds one again.
 * **Permissions**: they hold programs that did not come with the system; those in
   `/System/Apps` may what the user may. The unit is the program, not the thing it
   wants: `network` is every address and `files` every file of the user, and nothing
