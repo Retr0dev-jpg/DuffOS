@@ -173,6 +173,10 @@ pub fn find_drivers(device: &DeviceInfo) -> (Vec<Claim>, Vec<ClassCode>) {
         if group.interfaces().any(|number| taken.contains(&number)) {
             continue;
         }
+        // A device can say that it has very many. Those that there is no memory for have no driver.
+        if claims.try_reserve(1).is_err() {
+            break;
+        }
         if let Some(claim) = CLASSES.iter().find_map(|class| class.claim(device, &group)) {
             taken.extend_from_slice(&claim.interfaces);
             claims.push(claim);
