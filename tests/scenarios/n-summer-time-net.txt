@@ -1,0 +1,54 @@
+# Summer time with the time from the network. The lab's time server says when it is,
+# and the place that is chosen says what the clock shows then: in Sydney at two on a
+# Sunday morning in October the clocks go to three. "ipconfig" and the page of
+# Settings name the zone as it is now. In Rome they go back at the end of the same
+# month. The computer's own clock keeps universal time here: the system has found
+# that out, and goes on from it without the network.
+option features test-mirror,start-windows
+option network lab
+option lab time 2027-10-02 15:00:00
+option clock 2027-10-02 15:00:30
+wait-serial " UTC; zone +00:00 by the clock of the computer)" 120
+wait-serial "shell? /> " 120
+wait-log "desktop| clock shows 2 Oct 2027 15:0" 20
+lab time 2027-10-02 15:58:50
+line "reg set system/network/time zone = Sydney"
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2027-10-02 15:5" 20
+wait-serial " UTC; zone +10:00 as set for Sydney)" 5
+wait-log "desktop| clock shows 3 Oct 2027 01:5" 20
+wait-log "[ INFO ] The clocks have changed in Sydney: they are +11:00 from universal time now, +10:00 before" 100
+wait-log "desktop| clock shows 3 Oct 2027 03:00" 20
+line "ipconfig /all"
+wait-serial " ago, zone +11:00" 20
+wait-serial "shell? /> " 10
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: from the network yes, it is 2027-10-03 03:0" 30
+wait-serial ", zone Sydney, keyboard on Pages" 5
+wait-idle
+shot n-summer-time-net-1-sydney
+key alt-f4
+wait-aside "desktop| focus 2" 10
+
+# Rome, at the end of the month. The server is asked again when the place changes.
+lab time 2027-10-31 00:58:50
+line "reg set system/network/time zone = Rome"
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2027-10-31 00:5" 20
+wait-serial " UTC; zone +02:00 as set for Rome)" 5
+wait-log "desktop| clock shows 31 Oct 2027 02:5" 20
+wait-log "[ INFO ] The clocks have changed in Rome: they are +01:00 from universal time now, +02:00 before" 100
+wait-log "desktop| clock shows 31 Oct 2027 02:00" 20
+
+# Back to the day of the computer's own clock, which is in universal time.
+lab time 2027-10-02 15:06:00
+line "reg set system/network/time server = 10.77.0.1"
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2027-10-02 15:0" 20
+wait-serial " UTC; zone +02:00 as set for Rome)" 5
+wait-log "[  OK  ] Changed registry (system/clock/ahead = +00:00; saved to /System/Registry/system.txt)" 20
+line "reg set system/network/time from the network = no"
+wait-serial "[ INFO ] The time from the network is switched off; the clock of the computer is used again" 20
+line "date +%F%z"
+wait-serial "shell| 2027-10-02+0200" 20
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
