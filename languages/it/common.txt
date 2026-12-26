@@ -242,6 +242,7 @@
 "There is no disk to keep files on." = "Non c'è un disco su cui tenere i file."
 "That cannot be done from one disk to another." = "Non si può fare da un disco a un altro."
 "It is in use at the moment." = "In questo momento è in uso."
+"It is encrypted, and nobody has typed its password." = "È cifrato, e nessuno ha scritto la sua password."
 
 # --- The errors of the system, as they stand behind a colon -----------------------
 
