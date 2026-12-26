@@ -12,7 +12,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::slice::Iter;
 
-use duffos_lang::{Plain, Say, said};
+use duffos_fs::FsError;
+use duffos_lang::{Name, Plain, Say, said};
 
 use crate::output::Output;
 
@@ -46,6 +47,15 @@ pub(crate) fn lacks_a_value(output: &mut Output<'_>, option: &str) -> Told {
 pub(crate) fn failed(output: &mut Output<'_>, subject: &str, reason: &dyn Say) -> Told {
     output.error(subject, reason);
     Told
+}
+
+/// The same for what the files or a volume have just answered: if somebody else is using it, it
+/// says who.
+pub(crate) fn refused(output: &mut Output<'_>, subject: &str, error: FsError) -> Told {
+    match output.env().who_is_using_it().filter(|_| error == FsError::InUse) {
+        Some(program) => failed(output, subject, &said!("{program} is using it", program = Name(&program))),
+        None => failed(output, subject, &error),
+    }
 }
 
 /// What a `-` with a number behind it is.

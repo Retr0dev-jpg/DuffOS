@@ -121,6 +121,12 @@ pub trait Env {
     /// for good.
     fn sync(&mut self, path: &str) -> Result<(), FsError>;
 
+    /// The name of the program that is in the way, if the last thing that was asked for came to
+    /// [`FsError::InUse`] because a program has a file open.
+    fn who_is_using_it(&mut self) -> Option<String> {
+        None
+    }
+
     // Whose files are. An environment that says nothing about it does not keep it, and has
     // no users.
 
