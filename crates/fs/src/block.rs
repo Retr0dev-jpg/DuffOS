@@ -75,6 +75,8 @@ pub enum BlockError {
     Removed,
     /// Neither the device nor its driver can do this, now or later.
     Unsupported,
+    /// Its medium is write-protected: it can be read, and nothing can be written to it.
+    WriteProtected,
 }
 
 impl Say for BlockError {
@@ -85,6 +87,7 @@ impl Say for BlockError {
             BlockError::Timeout => say!(to, "device did not respond"),
             BlockError::Removed => say!(to, "device is no longer connected"),
             BlockError::Unsupported => say!(to, "device cannot do this"),
+            BlockError::WriteProtected => say!(to, "device is write-protected"),
         }
     }
 }

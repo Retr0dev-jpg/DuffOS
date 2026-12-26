@@ -55,6 +55,7 @@ pub fn error(error: Error) -> FsError {
         Error::FileTooLarge => FsError::FileTooLarge,
         Error::Corrupt => FsError::Corrupt(detail()),
         Error::Unsupported => FsError::Unsupported(detail()),
+        Error::ReadOnlyVolume => FsError::ReadOnly(detail()),
         Error::NotMounted => FsError::NotMounted,
         Error::OtherVolume => FsError::OtherVolume,
         Error::InUse => FsError::InUse,

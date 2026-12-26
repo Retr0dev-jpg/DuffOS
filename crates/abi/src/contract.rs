@@ -298,7 +298,7 @@ pub const NUMBERS: &[Number] = numbers! {
         boot::NEXT_PREVIOUS, boot::NEXT_RECOVERY, boot::NEXT_SAFE, boot::RECOVERY, boot::SAFE,
         boot::SECURE_BOOT_NOT_OFFERED, boot::SECURE_BOOT_OFF,
         boot::SECURE_BOOT_ON, boot::SECURE_BOOT_SETUP, boot::TRIAL, boot::WENT_BACK, disk::BUS_MEMORY, disk::BUS_NVME,
-        disk::BUS_SATA, disk::BUS_USB, disk::HOLDS_ROOT, disk::NONE, disk::REMOVABLE, disk::STARTED_FROM,
+        disk::BUS_SATA, disk::BUS_USB, disk::HOLDS_ROOT, disk::NONE, disk::REMOVABLE, disk::STARTED_FROM, disk::WRITE_PROTECTED,
         test::PANIC_IN_A_REQUEST, test::PANIC_IN_THE_SCHEDULER, test::PANIC_WHILE_WRITING,
         test::REPORT_PLACE, test::REPORT_PLACE_DAMAGED, test::REPORT_PLACE_WRONG,
         test::FIRMWARE, test::FIRMWARE_CRASHES, test::FIRMWARE_HANGS, test::FIRMWARE_WRITTEN_TO, test::FIRMWARE_OUTSIDE,
@@ -306,7 +306,7 @@ pub const NUMBERS: &[Number] = numbers! {
     // Disks and file systems.
     2 => [
         volume::ROOT, volume::OPEN, volume::REMOVABLE, volume::READ_ONLY, volume::DAMAGED, volume::LOCKED, volume::BUSY,
-        volume::SYSTEM, volume::ENCRYPTED, volume::UNKNOWN, volume::EMPTY, volume::FAT32, volume::DUFF,
+        volume::SYSTEM, volume::ENCRYPTED, volume::WRITE_PROTECTED, volume::UNKNOWN, volume::EMPTY, volume::FAT32, volume::DUFF,
         volume::ENCRYPTED_DUFF, volume::FAT16, volume::EXFAT, volume::NTFS, volume::BITLOCKER, volume::EXT, volume::LUKS,
         volume::SWAP, volume::CONTROL_OPEN, volume::CONTROL_EJECT, volume::CONTROL_CHECK, volume::CONTROL_REPAIR,
         access::KEEP, access::OTHERS_READ, access::OTHERS_WRITE, access::OWNER_READS, access::OWNER_WRITES,

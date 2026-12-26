@@ -38,7 +38,7 @@ use duffos_fs::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, Vo
 use duffos_lang::{locale, tf, tr};
 
 pub use files::Files;
-pub use mounted::{Done, Mounted};
+pub use mounted::{Done, Mounted, WRITE_PROTECTED};
 
 use crate::drivers::disk::InUse;
 use crate::gui::desktop::{self, Notification};
@@ -126,12 +126,12 @@ pub fn note_change() {
 
 /// Which file system the root volume has, and how it is doing.
 pub fn kind_and_health() -> Result<(VolumeKind, Health), FsError> {
-    read_only(path::ROOT, |root, _| Ok((root.kind(), root.health())))
+    ROOT.lock().as_ref().map(|root| (root.volume.kind(), root.health())).ok_or(FsError::NotMounted)
 }
 
 /// Why nothing can be changed on the root volume, if that is so.
 pub fn only_to_read() -> Option<&'static str> {
-    ROOT.lock().as_ref()?.volume.health().read_only
+    ROOT.lock().as_ref()?.health().read_only
 }
 
 /// Wakes the task that looks after the root volume, if `wake` says so.
@@ -212,6 +212,9 @@ pub fn quietly(
     let Some(root) = root.as_mut() else {
         return Some(Err(FsError::NotMounted));
     };
+    if root.is_write_protected() {
+        return Some(Err(WRITE_PROTECTED));
+    }
     let was_marked = root.volume.health().marked;
     let result = f(&mut *root.volume);
     let health = root.volume.health();

@@ -1,10 +1,10 @@
 //! What stands between the installation and a disk.
 
-use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
+pub use duffos_fs::shelter::Untouched;
 
 /// Units of 512 bytes in a mebibyte. What DuffOS makes on a disk begins and
 /// ends with one, which is a whole number of sectors on every disk.
@@ -46,56 +46,6 @@ impl Run {
     /// Whether a request for `bytes` bytes at `first` lies in it.
     fn holds(&self, first: u64, bytes: usize) -> bool {
         first >= self.first && first.saturating_add((bytes / SECTOR_SIZE) as u64) <= self.end()
-    }
-}
-
-/// How much [`Untouched`] keeps: 8 MiB. The check of a volume writes less, or
-/// there is so much wrong with the volume that nobody should write to it.
-const MOST_SECTORS: usize = 8 * MIB as usize;
-
-/// A disk that nothing is written to: what is written stays in memory, and is
-/// read from there. So a volume can be checked, repairs included, to find out
-/// how it is doing, while the disk stays as it is.
-pub struct Untouched<D> {
-    disk: D,
-    written: BTreeMap<u64, [u8; SECTOR_SIZE]>,
-}
-
-impl<D: BlockDevice> Untouched<D> {
-    pub fn new(disk: D) -> Self {
-        Self { disk, written: BTreeMap::new() }
-    }
-}
-
-impl<D: BlockDevice> BlockDevice for Untouched<D> {
-    fn sector_count(&self) -> u64 {
-        self.disk.sector_count()
-    }
-
-    fn native_sector_bytes(&self) -> u32 {
-        self.disk.native_sector_bytes()
-    }
-
-    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
-        self.disk.read(lba, buffer)?;
-        let sectors = (buffer.len() / SECTOR_SIZE) as u64;
-        for (&at, sector) in self.written.range(lba..lba + sectors) {
-            buffer[(at - lba) as usize * SECTOR_SIZE..][..SECTOR_SIZE].copy_from_slice(sector);
-        }
-        Ok(())
-    }
-
-    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
-        duffos_fs::block::check_range(self.sector_count(), lba, data.len())?;
-        if self.written.len() + data.len() / SECTOR_SIZE > MOST_SECTORS {
-            return Err(BlockError::Unsupported);
-        }
-        self.written.extend((lba..).zip(data.as_chunks().0.iter().copied()));
-        Ok(())
-    }
-
-    fn flush(&mut self) -> Result<(), BlockError> {
-        Ok(())
     }
 }
 

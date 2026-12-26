@@ -424,16 +424,15 @@ fn stop_storage(action: Action) {
                 if root.syncs == 1 { "sync" } else { "syncs" },
                 root.settles
             );
-            let volume = &mut root.volume;
-            match volume.sync() {
+            match root.volume.sync() {
                 Ok(()) => log_ok!("Wrote cached file system data of / to its disk"),
                 Err(error) => log_fail!("Writing cached file system data of / — {error}"),
             }
-            match volume.unmount() {
-                Ok(()) if volume.health().marked => {
+            match root.volume.unmount() {
+                Ok(()) if root.health().marked => {
                     log_warn!("Unmounted / — the volume stays marked for checking");
                 }
-                Ok(()) if volume.health().read_only.is_some() => {
+                Ok(()) if root.health().read_only.is_some() => {
                     log_ok!("Unmounted / (nothing was changed on it)");
                 }
                 Ok(()) => log_ok!("Unmounted / (volume marked clean)"),

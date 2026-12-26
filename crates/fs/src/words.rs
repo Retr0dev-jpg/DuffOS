@@ -24,6 +24,8 @@ pub const FORMAT_NOT_READ: &str = t!("DuffOS cannot read its format");
 /// Why nothing is opened on a disk that another system has divided anew: its newer table is in
 /// order and still says what was there before.
 pub const TWO_TABLES: &str = t!("it has two partition tables that do not say the same");
+/// Why nothing can be changed on a volume that is in order.
+pub const WRITE_PROTECTED: &str = t!("its disk is write-protected");
 /// Why the volume of the system is not closed or checked while it runs.
 pub const RUNS_FROM_IT: &str = t!("the system runs from it");
 /// Why a program that was not brought along with the system may not repair a volume.
@@ -45,7 +47,7 @@ pub const KEY_AREA_UNKNOWN: &str = t!("encrypted by a newer version of DuffOS");
 
 /// Those that have a name here.
 #[cfg(test)]
-const NAMED: [&str; 16] = [
+const NAMED: [&str; 17] = [
     ONLY_THE_SYSTEM,
     NO_PROGRAM,
     HOLDS_SUCH_A_FILE,
@@ -53,6 +55,7 @@ const NAMED: [&str; 16] = [
     NOT_FOR_FILES,
     FORMAT_NOT_READ,
     TWO_TABLES,
+    WRITE_PROTECTED,
     RUNS_FROM_IT,
     ONLY_BY_THE_SYSTEM,
     NOT_BY_ITS_DISK,
@@ -73,6 +76,7 @@ pub const REASONS: &[&str] = &[
     NOT_FOR_FILES,
     FORMAT_NOT_READ,
     TWO_TABLES,
+    WRITE_PROTECTED,
     RUNS_FROM_IT,
     ONLY_BY_THE_SYSTEM,
     NOT_BY_ITS_DISK,

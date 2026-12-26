@@ -37,7 +37,7 @@ use alloc::string::String;
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 use core::fmt;
-use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, Whole};
 use duffos_fs::disk::{About, Disk, PciBridge, PciPath, Place, SectorsInUse};
@@ -69,6 +69,9 @@ struct Slot {
     native_sector_bytes: u32,
     /// Whether the disk is there: one of the numbers in [`presence`].
     presence: AtomicU8,
+    /// Nothing can be written to it. It has said so itself, or has refused a write for that
+    /// reason: nobody tries again.
+    is_write_protected: AtomicBool,
     /// Requests the disk did not carry out.
     failures: AtomicU64,
     in_use: Mutex<SectorsInUse>,
@@ -132,7 +135,7 @@ pub fn register(name: String, place: Place, disk: impl Disk + 'static) -> Result
     } else {
         Box::new(Whole::new(disk).ok_or(OddSectors(native_sector_bytes))?)
     };
-    let (about, sectors) = (disk.about(), disk.sector_count());
+    let (about, sectors, is_write_protected) = (disk.about(), disk.sector_count(), disk.is_write_protected());
     let mut disks = DISKS.lock();
     let number = disks.iter().position(Entry::is_free).unwrap_or(disks.len());
     let slot = Arc::new(Slot {
@@ -144,6 +147,7 @@ pub fn register(name: String, place: Place, disk: impl Disk + 'static) -> Result
         sectors,
         native_sector_bytes,
         presence: AtomicU8::new(presence::THERE),
+        is_write_protected: AtomicBool::new(is_write_protected),
         failures: AtomicU64::new(0),
         in_use: Mutex::new("disk-sectors", SectorsInUse::new(sectors)),
         disk: Mutex::new("disk", Some(disk)),
@@ -249,6 +253,13 @@ pub fn pci_path(location: pci::Location) -> PciPath {
 pub struct InUse {
     slot: Arc<Slot>,
     first: u64,
+}
+
+impl InUse {
+    /// Whether nothing can be written to the disk ([`DiskRef::is_write_protected`]).
+    pub fn is_write_protected(&self) -> bool {
+        self.slot.is_write_protected.load(Ordering::Acquire)
+    }
 }
 
 impl Drop for InUse {
@@ -442,6 +453,13 @@ impl DiskRef {
         self.slot.is_gone()
     }
 
+    /// Whether nothing can be written to the disk: its medium has a switch for that, or it says
+    /// so for another reason. A write is refused without asking it. That can also be found
+    /// out later, by the first write, and is so until the end then.
+    pub fn is_write_protected(&self) -> bool {
+        self.slot.is_write_protected.load(Ordering::Acquire)
+    }
+
     /// How many requests the disk has not carried out so far.
     pub fn failures(&self) -> u64 {
         self.slot.failures.load(Ordering::Relaxed)
@@ -493,6 +511,9 @@ impl DiskRef {
         if error == BlockError::Removed {
             self.miss();
         }
+        if error == BlockError::WriteProtected {
+            self.slot.is_write_protected.store(true, Ordering::Release);
+        }
         // The disk has been let go of by now: writing the log takes time,
         // and nobody should have to wait for a disk because of it.
         let failures = self.slot.failures.fetch_add(1, Ordering::Relaxed) + 1;
@@ -535,6 +556,10 @@ impl BlockDevice for DiskRef {
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        // Before anybody can hear of it as a failure of the disk, which it is not.
+        if self.is_write_protected() && !self.is_gone() {
+            return Err(BlockError::WriteProtected);
+        }
         let bytes = data.len();
         self.request(Request::Write { lba, bytes }, |disk| disk.write(lba, data))
     }

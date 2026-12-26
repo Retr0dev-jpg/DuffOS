@@ -81,6 +81,8 @@ pub struct Info {
     pub revision: Label<4>,
     /// Whether the device says its medium can be taken out; sticks do.
     pub removable: bool,
+    /// Whether it says that nothing can be written to its medium.
+    pub is_write_protected: bool,
     pub sectors: Sectors,
 }
 
@@ -152,11 +154,16 @@ impl UsbDisk {
             line_of_it.units[unit].has_no_sectors();
             return Ok(None);
         }
+        let is_write_protected = line_of_it.is_write_protected(unit);
+        if line_of_it.units[unit].number() != medium {
+            return Ok(None);
+        }
         let info = Info {
             vendor: inquiry.vendor,
             product: inquiry.product,
             revision: inquiry.revision,
             removable: inquiry.removable,
+            is_write_protected,
             sectors: Sectors { count: capacity.sectors, bytes: capacity.sector_bytes },
         };
         Ok(Some(Self { line: line.clone(), place, unit, medium, info, explained: 0 }))
@@ -218,6 +225,10 @@ impl Disk for UsbDisk {
             serial: String::new(),
             removable: self.info.removable,
         }
+    }
+
+    fn is_write_protected(&self) -> bool {
+        self.info.is_write_protected
     }
 
     fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
@@ -282,6 +293,10 @@ impl BlockDevice for UsbDisk {
     }
 
     fn flush(&mut self) -> Result<(), BlockError> {
-        self.optional(&Command::synchronize_cache())
+        match self.optional(&Command::synchronize_cache()) {
+            // Nothing was ever written to it, so there is nothing to put on the medium.
+            Err(BlockError::WriteProtected) if self.info.is_write_protected => Ok(()),
+            result => result,
+        }
     }
 }

@@ -21,7 +21,7 @@ use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
 use crate::disklock::{self, Locked};
-use crate::fs::open::Device;
+use crate::fs::open;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
 use crate::util::Mib;
@@ -435,9 +435,9 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
     let (first, sectors) = (partition.first_lba, partition.sectors());
     let place = disk::open(number).and_then(|disk| {
         let in_use = disk.set_in_use(first, sectors)?;
-        Some((Partition::new(disk, first, sectors).ok()?, in_use))
+        Some((disk, in_use))
     });
-    let Some((mut place, in_use)) = place else {
+    let Some((disk, in_use)) = place else {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return None;
     };
@@ -446,11 +446,11 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         root::was_not_opened(error, was_unlocked);
         None
     };
-    let found = probe::look(&mut place);
-    let device = match lock_of(number, &partition, found) {
-        Ok(None) => Device::Plain(place),
+    let found = Partition::new(disk.clone(), first, sectors).and_then(|mut place| probe::look(&mut place));
+    let encryption = match lock_of(number, &partition, found) {
+        Ok(None) => None,
         Ok(Some(locked)) => match disklock::unlock_root(locked, settings) {
-            Ok(device) => device,
+            Ok(encryption) => Some(encryption),
             Err(why) => {
                 log_fail!("Root file system (disk {number}, partition {}) — {why}", partition.number);
                 return None;
@@ -458,8 +458,11 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         },
         Err(error) => return not_opened(error, false),
     };
-    let encryption = device.encryption();
-    let opened = match root::open(device, partition.type_guid, first, settings.language) {
+    if disk.is_write_protected() {
+        open::log_write_protection(open::ROOT);
+    }
+    let device = open::device(disk, first, sectors, encryption.as_ref());
+    let opened = match device.map_err(FsError::from).and_then(|device| root::open(device, partition.type_guid, first, settings.language)) {
         Ok(opened) => opened,
         Err(error) => return not_opened(error, encryption.is_some()),
     };

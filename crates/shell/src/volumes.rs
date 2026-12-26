@@ -29,6 +29,8 @@ pub struct Volume {
     pub is_removable: bool,
     pub is_read_only: bool,
     pub is_damaged: bool,
+    /// Nothing can be written to its disk.
+    pub is_write_protected: bool,
     /// The computer starts from it, or another system keeps it for itself.
     pub is_system: bool,
     /// How far a check of it is, in thousandths, while there is one.

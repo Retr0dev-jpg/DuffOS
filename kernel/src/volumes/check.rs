@@ -51,6 +51,9 @@ pub fn check(id: u32, repair: bool) -> Result<(), FsError> {
     if !volume.is_open() {
         return Err(FsError::NotMounted);
     }
+    if repair && volume.disk.is_write_protected() {
+        return Err(fs::WRITE_PROTECTED);
+    }
     let mut checker = CHECKER.lock();
     if let Some(before) = *checker
         && !task::join(before, 0)
@@ -91,7 +94,7 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
                 let mut say = |now| volume.progress.store(now, Ordering::Relaxed);
                 let when = lang::date_and_time(locale());
                 let write_report = |repair: &Repair| report_text(repair, &when, &|text| tr(text));
-                let (result, _) = mounted.change(|volume| {
+                let (result, _) = mounted.look_into(|volume| {
                     let result = volume.inspect(if repair { Some(&write_report) } else { None }, &mut say);
                     let left = match &result {
                         Ok(Findings::DamagedFat32 { repair: Ok(repair), is_repaired: true, .. }) => {

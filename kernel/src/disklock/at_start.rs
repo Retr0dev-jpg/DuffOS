@@ -19,7 +19,7 @@ use duffos_secrets::keyarea::{Kind, Slot};
 
 use super::{LOCK, Locked, Opened, Tries, note_root};
 use crate::drivers::framebuffer;
-use crate::fs::open::Device;
+use crate::fs::open::Encryption;
 use crate::gui::desktop::guard;
 use crate::klog::{log_info, log_ok};
 use crate::power::{self, Action};
@@ -45,7 +45,7 @@ struct Key {
 /// Opens the volume of the system: somebody has to type its password, or its recovery key. If it
 /// stays closed, the answer is why. Does not come back if the computer is to be restarted or
 /// switched off.
-pub fn unlock_root(mut locked: Locked, settings: &StartSettings) -> Result<Device, String> {
+pub fn unlock_root(mut locked: Locked, settings: &StartSettings) -> Result<Encryption, String> {
     #[cfg(feature = "test-unlock")]
     let known = test_unlock::open(&mut locked);
     #[cfg(not(feature = "test-unlock"))]
@@ -61,9 +61,9 @@ pub fn unlock_root(mut locked: Locked, settings: &StartSettings) -> Result<Devic
     {
         *UNLOCKED_BY.lock() = Some((user.into(), key.typed));
     }
-    note_root(&opened.device);
+    note_root(&opened.encryption);
     *LOCK.lock() = Some(locked);
-    Ok(opened.device)
+    Ok(opened.encryption)
 }
 
 /// The user whose slot has opened the disk, with what was typed for it. Only once.

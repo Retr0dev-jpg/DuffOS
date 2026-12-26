@@ -46,6 +46,7 @@ pub mod path;
 pub mod probe;
 mod progress;
 pub mod report;
+pub mod shelter;
 pub mod swap;
 pub mod upkeep;
 pub mod words;
@@ -131,6 +132,8 @@ pub enum FsError {
     Corrupt(&'static str),
     /// The volume is not something this driver can use.
     Unsupported(&'static str),
+    /// Nothing can be changed on the volume, and nothing is wrong with it.
+    ReadOnly(&'static str),
     /// The disk reported an error.
     Disk(BlockError),
     /// There is no volume to work on.
@@ -163,6 +166,7 @@ impl Say for FsError {
             FsError::NoMemory => say!(to, "not enough memory"),
             FsError::Corrupt(what) => say!(to, "file system is damaged ({what})", what = Word(what)),
             FsError::Unsupported(what) => say!(to, "unsupported volume ({what})", what = Word(what)),
+            FsError::ReadOnly(why) => say!(to, "the volume can only be read ({why})", why = Word(why)),
             FsError::Disk(error) => say!(to, "disk error ({error})", error = error),
             FsError::NotMounted => say!(to, "no file system is mounted"),
             FsError::OtherVolume => say!(to, "it is on another volume"),
