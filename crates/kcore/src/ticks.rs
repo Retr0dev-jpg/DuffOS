@@ -126,25 +126,6 @@ impl Long {
     }
 }
 
-/// The pace of the timer as it is found again and again. One result can be wrong, because somebody
-/// was held up in the middle; two that say the same are right.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Found(u64);
-
-impl Found {
-    /// Nothing has been found yet.
-    pub const NOTHING: Self = Self(0);
-
-    /// The pace is taken to be `now`, and `found` has been found. Returns the pace to go on
-    /// with, if that is another one.
-    pub fn another(&mut self, found: u64, now: u64) -> Option<u64> {
-        let is_near = |one: u64, other: u64, part: u64| one.abs_diff(other) <= one.max(other) / part;
-        let before = core::mem::replace(&mut self.0, found);
-        // A processor that rests deeply takes a moment to wake, and that is no reason.
-        (is_near(found, before, 200) && !is_near(found, now, 100)).then_some(found)
-    }
-}
-
 /// How many ticks have begun when the counter says `now`, if the one with the number zero
 /// began at `zero` ([`Ticks::begin_of`]) and each takes `length` steps.
 pub fn begun(now: u64, zero: u64, length: u64) -> u64 {
@@ -248,6 +229,14 @@ impl Ticks {
         let ticks = (self.left / length).max(0);
         self.left -= ticks * length;
         ticks as u64
+    }
+
+    /// Whether the last interrupt was so far beside the beginning of a tick that the timer is to
+    /// be set anew, for the beginning of the next one. Else one that is a little too fast would
+    /// come twice in the same tick now and then, and whoever waits for the next would
+    /// wait for two. Only for a clock that goes by the counter alone.
+    pub fn is_beside(&self) -> bool {
+        self.goes_by_counter && self.left.unsigned_abs() > self.length / 8
     }
 
     /// Steps of the counter up to the beginning of the next tick, as of the last interrupt.
@@ -540,17 +529,20 @@ mod tests {
     }
 
     #[test]
-    fn the_pace_of_the_timer_is_another_one_if_two_results_say_so() {
-        let mut found = Found::NOTHING;
-        // It is right, and one result is not. Then it takes a little time to wake, always.
-        for one in [625_000, 625_010, 700_000, 624_990, 622_000, 622_100] {
-            assert_eq!(found.another(one, 625_000), None);
+    fn a_timer_that_is_set_anew_when_it_is_beside_comes_once_in_each_tick() {
+        for thousandth in [980, 999, 1_000, 1_001, 1_020] {
+            let mut ticks = Ticks::new(LENGTH, 0);
+            ticks.go_by(LENGTH);
+            let (mut now, mut next, mut anew) = (0, LENGTH, 0);
+            for _ in 0..10_000 {
+                now += next * thousandth / 1000;
+                assert_eq!(ticks.interrupt(now), 1, "{thousandth}");
+                anew += u32::from(ticks.is_beside());
+                next = if ticks.is_beside() { ticks.to_next() } else { LENGTH };
+            }
+            // Seldom, if it is nearly right.
+            assert!(anew < if thousandth.abs_diff(1_000) > 1 { 2_000 } else { 100 }, "{anew} times with {thousandth}");
         }
-        // It was wrong from the start.
-        assert_eq!(found.another(624_990, 678_920), Some(624_990));
-        assert_eq!(found.another(800_000, 624_990), None);
-        assert_eq!(found.another(625_300, 624_990), None);
-        assert_eq!(found.another(0, 0), None);
     }
 
     #[test]

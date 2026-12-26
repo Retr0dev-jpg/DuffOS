@@ -3,7 +3,8 @@
 //! The local APIC timer drives a periodic interrupt at [`TICK_HZ`]. Its input
 //! frequency is not documented anywhere, so it is measured at boot against a
 //! clock with a known frequency: the PIT, or the ACPI power management timer
-//! on machines whose PIT does not respond. The same measurement gives the
+//! on machines whose PIT does not respond, and where the system was held up
+//! whenever the PIT was asked. The same measurement gives the
 //! frequency of the CPU's time-stamp counter, which is used for short delays
 //! and timeouts that must work with interrupts masked.
 //!
@@ -28,8 +29,7 @@
 //!
 //! That speed was measured at the start, for a moment, and somebody may have held up the
 //! system then. So it is measured once more, for some seconds, against a clock of the board
-//! ([`measure_on`]). From then on the clock goes by the counter alone. And whenever the timer has
-//! stood still for a while, what it has counted meanwhile says how fast it is ([`rest_ends`]).
+//! ([`measure_on`]). From then on the clock goes by the counter alone.
 //!
 //! Some have to be looked at with every tick: a device that does not interrupt, a key that is
 //! held down and repeats. As long as there is one of them the clock ticks on
@@ -41,7 +41,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use duffos_kcore::acpi::{AddressSpace, Fadt, GenericAddress};
 use duffos_kcore::deadline::{self, Span};
-use duffos_kcore::ticks::{self as counting, Counted, Found, Long, Look, Ticks};
+use duffos_kcore::ticks::{self as counting, Counted, Long, Look, Ticks};
 
 use crate::acpi::{self, registers};
 use crate::arch::cpu::IrqGuard;
@@ -101,12 +101,6 @@ static CAN_STOP: AtomicBool = AtomicBool::new(false);
 static ZERO_BEGAN: AtomicU64 = AtomicU64::new(0);
 /// The tick for which it comes then.
 static COMES_FOR: AtomicU64 = AtomicU64::new(0);
-/// When the timer of the clock was set to come once for that, by the time-stamp counter, and
-/// after how many counts.
-static SET_AT: AtomicU64 = AtomicU64::new(0);
-static SET_TO: AtomicU32 = AtomicU32::new(0);
-/// What was found out about its pace. For the first processor alone.
-static PACE: SpinLock<Found> = SpinLock::new("timer-pace", Found::NOTHING);
 /// It has been set to come once, for the next tick, and ticks from there on.
 static COMES_ONCE: AtomicBool = AtomicBool::new(false);
 /// The last tick with which the timer has come.
@@ -247,8 +241,8 @@ impl Measurement {
 }
 
 /// Measures with one reference clock until the result is sure. If none is, the one with the
-/// least doubt counts.
-fn measure_until_sure(measure: impl Fn() -> Option<Measurement>) -> Result<Calibration, TimeError> {
+/// least doubt counts. Says as well whether it is sure.
+fn measure_until_sure(measure: impl Fn() -> Option<Measurement>) -> Result<(Calibration, bool), TimeError> {
     let mut best = measure().ok_or(TimeError::NoReferenceClock)?;
     for _ in 1..MOST_MEASUREMENTS {
         if best.tsc.is_sure() {
@@ -259,20 +253,25 @@ fn measure_until_sure(measure: impl Fn() -> Option<Measurement>) -> Result<Calib
             best = again;
         }
     }
-    best.evaluate().ok_or(TimeError::Implausible)
+    Ok((best.evaluate().ok_or(TimeError::Implausible)?, best.tsc.is_sure()))
 }
 
 /// Measures the local APIC timer and the TSC. The local APIC must be enabled
 /// and interrupts must be masked.
 pub fn calibrate(fadt: Option<&Fadt>) -> Result<Calibration, TimeError> {
     let with_pit = match measure_until_sure(measure_with_pit) {
-        Ok(calibration) => return Ok(calibration),
-        Err(error) => error,
+        Ok((calibration, true)) => return Ok(calibration),
+        with_pit => with_pit,
     };
-    match measure_until_sure(|| fadt.and_then(measure_with_pm_timer)) {
-        Ok(calibration) => Ok(Calibration { rejected: Some("PIT"), ..calibration }),
-        Err(TimeError::NoReferenceClock) => Err(with_pit),
-        Err(error) => Err(error),
+    let with_pm_timer = measure_until_sure(|| fadt.and_then(measure_with_pm_timer));
+    match (with_pit, with_pm_timer) {
+        // The PIT only says that the time is over, and not since when. On a computer with much else
+        // to do a virtual machine is seldom there at that moment. The other one says how late it is.
+        (Ok(_), Ok((calibration, true))) => Ok(calibration),
+        (Ok((calibration, _)), _) => Ok(calibration),
+        (Err(_), Ok((calibration, _))) => Ok(Calibration { rejected: Some("PIT"), ..calibration }),
+        (Err(error), Err(TimeError::NoReferenceClock)) => Err(error),
+        (Err(_), Err(error)) => Err(error),
     }
 }
 
@@ -313,7 +312,14 @@ fn on_tick(_frame: &mut InterruptFrame) {
     if COMES_ONCE.swap(false, Ordering::Relaxed) {
         start_on_this_cpu();
     }
-    let passed = COUNT.lock().as_mut().map_or(1, |count| count.interrupt(stamp()));
+    let (passed, anew) = COUNT.lock().as_mut().map_or((1, None), |count| {
+        let passed = count.interrupt(stamp());
+        (passed, count.is_beside().then(|| count.to_next()))
+    });
+    if let Some(to_next) = anew {
+        COMES_ONCE.store(true, Ordering::Relaxed);
+        apic::timer_start_once(counts_of(to_next));
+    }
     let now = TICKS.fetch_add(passed, Ordering::Relaxed) + passed;
     LAST.store(now, Ordering::Relaxed);
     if now >= LOOK_AT.load(Ordering::Relaxed) {
@@ -375,9 +381,8 @@ fn measure_on(now: u64) {
     let Some(look) = look_at_both() else { return };
     let Some(hz) = LONG.lock().as_mut().and_then(|long| long.look(look, at_first)) else { return };
     LOOK_AT.store(u64::MAX, Ordering::Relaxed);
-    // A virtual machine is held up for as long as the other programs of the computer want. On a
-    // real one nothing explains so much: one of the clocks is not what it should be.
-    if hz.abs_diff(at_first) > at_first / 10 && !idle::abilities().is_virtual {
+    // Nothing explains so much: one of the clocks is not what it should be.
+    if hz.abs_diff(at_first) > at_first / 10 {
         log_warn!(
             "Clock — by the ACPI PM timer the time-stamp counter makes {} MHz, and {} were measured at the start; it goes on as before",
             hz / 1_000_000,
@@ -455,30 +460,7 @@ pub fn rest_begins(cpu: &PerCpu) {
     COMES_FOR.store(until, Ordering::Relaxed);
     // One step more or less is nothing, and zero stands for a clock that ticks.
     ZERO_BEGAN.store(zero | 1, Ordering::Release);
-    let now = stamp();
-    let counts = counts_of((due.wrapping_sub(now) as i64).max(0) as u64);
-    apic::timer_start_once(counts);
-    SET_AT.store(now, Ordering::Relaxed);
-    SET_TO.store(counts, Ordering::Relaxed);
-}
-
-/// The timer of the clock has counted since it was set to come once, and says how fast it is.
-/// It was measured at the start for a moment only, and somebody waits too long for a timer that
-/// is slower than it was taken for.
-fn put_pace_right() {
-    let counts = u64::from(SET_TO.load(Ordering::Relaxed).saturating_sub(apic::timer_left()));
-    let steps = stamp().saturating_sub(SET_AT.load(Ordering::Relaxed));
-    let in_a_tick = TICK_STEPS.load(Ordering::Relaxed);
-    // A few microseconds go by between two looks. In ten ticks that is nothing.
-    if steps < in_a_tick * 10 {
-        return;
-    }
-    let found = u128::from(counts) * u128::from(in_a_tick) / u128::from(steps);
-    let before = TICK_COUNT.load(Ordering::Relaxed);
-    let another = PACE.lock().another(found as u64, before.into());
-    if let Some(another) = another.and_then(|another| u32::try_from(another).ok()) {
-        TICK_COUNT.store(another, Ordering::Release);
-    }
+    apic::timer_start_once(counts_of((due.wrapping_sub(stamp()) as i64).max(0) as u64));
 }
 
 /// The rest of this processor, whose record is `cpu`, is over: its timer ticks again, if it did
@@ -491,7 +473,6 @@ pub fn rest_ends(cpu: &PerCpu) {
         start_on_this_cpu();
         return;
     }
-    put_pace_right();
     let counted = TICKS.load(Ordering::Relaxed);
     let most = COMES_FOR.load(Ordering::Relaxed).saturating_sub(counted);
     let (passed, to_next) = match COUNT.lock().as_mut() {
