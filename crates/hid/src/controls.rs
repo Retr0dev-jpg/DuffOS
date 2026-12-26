@@ -50,13 +50,16 @@ impl Control {
 
 /// The usages that are known, and what they ask for. The switches for the whole
 /// computer are in two pages: older keyboards have them in the first.
-const KNOWN: [(Usage, Control); 13] = [
+const KNOWN: [(Usage, Control); 15] = [
     (Usage::new(page::DESKTOP, 0x81), Control::Power),
     (Usage::new(page::DESKTOP, 0x82), Control::Sleep),
     (Usage::new(page::CONSUMER, 0x30), Control::Power),
     (Usage::new(page::CONSUMER, 0x32), Control::Sleep),
     (Usage::new(page::CONSUMER, 0x6F), Control::BrightnessUp),
     (Usage::new(page::CONSUMER, 0x70), Control::BrightnessDown),
+    // Some remote controls and headsets have a key for each of the two.
+    (Usage::new(page::CONSUMER, 0xB0), Control::PlayPause),
+    (Usage::new(page::CONSUMER, 0xB1), Control::PlayPause),
     (Usage::new(page::CONSUMER, 0xB5), Control::Next),
     (Usage::new(page::CONSUMER, 0xB6), Control::Previous),
     (Usage::new(page::CONSUMER, 0xB7), Control::Stop),

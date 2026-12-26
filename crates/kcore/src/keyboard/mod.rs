@@ -172,6 +172,8 @@ fn meaning(usage: u8) -> Meaning {
         0x55 => Key::Character('*'),
         0x56 => Key::Character('-'),
         0x57 => Key::Character('+'),
+        // The number pads of some makers have this one beside the others.
+        0x67 => Key::Character('='),
         0x59 => return Keypad(Some(Key::End), '1'),
         0x5A => return Keypad(Some(Key::Down), '2'),
         0x5B => return Keypad(Some(Key::PageDown), '3'),
@@ -197,6 +199,9 @@ fn meaning(usage: u8) -> Meaning {
 /// The key beside the zero of the number pad, whose character is another one in
 /// other countries.
 const DECIMAL: u8 = 0x63;
+/// The number pad of Brazil and that of some makers has a second one, with the sign that the
+/// first does not have.
+const OTHER_DECIMAL: u8 = 0x85;
 /// The first of the eight modifier keys. They stand in the order Ctrl, Shift,
 /// Alt and system key, those on the left first.
 const FIRST_MODIFIER: u8 = 0xE0;
@@ -437,6 +442,10 @@ impl Keyboard {
                 navigation.map_or(Events::NONE, |key| self.other_key(key, pressed))
             }
             Meaning::Text if usage == SPACE => self.text(Key::Character(' '), pressed, ' '),
+            Meaning::Text if usage == OTHER_DECIMAL => {
+                let character = if self.layout().decimal == ',' { '.' } else { ',' };
+                self.text(Key::Character(character), pressed, character)
+            }
             Meaning::Text => self.layout_key(usage, pressed),
         }
     }
@@ -960,6 +969,9 @@ mod tests {
         // The number pad has the sign for decimals that the country has.
         assert_eq!(typed_by_usage(&mut keyboard, &[0x59, DECIMAL, 0x5D]), "1,5");
         assert_eq!(typed_by_usage(&mut Keyboard::new(), &[0x59, DECIMAL, 0x5D]), "1.5");
+        // Some have both signs there, and one to see what comes of it.
+        assert_eq!(typed_by_usage(&mut keyboard, &[0x59, OTHER_DECIMAL, 0x5D, 0x67]), "1.5=");
+        assert_eq!(typed_by_usage(&mut Keyboard::new(), &[0x59, OTHER_DECIMAL, 0x5D, 0x67]), "1,5=");
     }
 
     #[test]

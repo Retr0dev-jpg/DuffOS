@@ -178,6 +178,8 @@ fn keys_for_the_whole_computer() {
         (0x0C, 0x01, 0x32, Some(Control::Sleep)),
         (0x0C, 0x01, 0x6F, Some(Control::BrightnessUp)),
         (0x0C, 0x01, 0x70, Some(Control::BrightnessDown)),
+        (0x0C, 0x01, 0xB0, Some(Control::PlayPause)),
+        (0x0C, 0x01, 0xB1, Some(Control::PlayPause)),
         (0x0C, 0x01, 0xB5, Some(Control::Next)),
         (0x0C, 0x01, 0xB6, Some(Control::Previous)),
         (0x0C, 0x01, 0xB7, Some(Control::Stop)),
