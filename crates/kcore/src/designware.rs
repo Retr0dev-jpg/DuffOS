@@ -525,7 +525,8 @@ impl Controller {
                 waiter.wait(if is_urgent { Wait::Hurry } else { Wait::For(events) });
             }
         });
-        stop(registers, result.is_ok());
+        // A transfer that the controller has broken off is over, and it has let go of the bus.
+        stop(registers, !matches!(result, Err(Fault::BusHeld | Fault::Late)));
         result
     }
 

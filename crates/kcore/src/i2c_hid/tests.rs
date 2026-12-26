@@ -1,4 +1,4 @@
-use duffos_hid::samples::TOUCHPAD;
+use duffos_hid::samples::{BOOT_KEYBOARD, TOUCHPAD};
 use duffos_hid::{Action, ContactMap, Features, FrameReader, PadFacts, Preferences, Role, Touchpad};
 
 use super::*;
@@ -9,7 +9,8 @@ use crate::i2c_played::{Habits, Hand, Pad, Played, Trouble as Wrong};
 /// Where the tables say that the descriptor is.
 const AT: u16 = 0x20;
 
-/// The descriptor of a touchpad as the standard shows one, with a register for output.
+/// The descriptor of a touchpad, with a register for output. The one that the standard itself shows is
+/// in [`the_device_of_the_standard`].
 const EXAMPLE: [u8; DESCRIPTOR_BYTES] = [
     0x1E, 0x00, 0x00, 0x01, 0xDB, 0x01, 0x21, 0x00, 0x24, 0x00, 0x1B, 0x00, 0x25, 0x00, 0x11, 0x00, 0x22, 0x00, 0x23, 0x00, 0xF3, 0x04, 0x70, 0x06, 0x00,
     0x01, 0, 0, 0, 0,
@@ -38,6 +39,34 @@ fn the_descriptor_is_read() {
     assert_eq!((descriptor.vendor, descriptor.product), (0x04F3, 0x0670));
     // One that cannot be sent anything through a register.
     assert_eq!(with(|bytes| bytes[14] = 0).unwrap().output, None);
+}
+
+/// The device of section 13 of the standard, an accelerometer: the words of its descriptor, and what is written
+/// to it.
+#[test]
+fn the_device_of_the_standard() {
+    let words: [u16; 15] = [0x001E, 0x0100, 0x00E5, 0x0002, 0x0003, 0x000B, 0x0004, 0, 0x0005, 0x0006, 0x049F, 0x0101, 0x0100, 0, 0];
+    let mut bytes = [0; DESCRIPTOR_BYTES];
+    words.iter().zip(bytes.as_chunks_mut().0).for_each(|(word, bytes)| *bytes = word.to_le_bytes());
+    let device = Descriptor::parse(&bytes).unwrap();
+    assert_eq!((device.report_descriptor, device.report_descriptor_bytes), (2, 229));
+    // Nine bytes and the length before them; and nothing that it could be sent.
+    assert_eq!((device.input_bytes(9, 1_026), device.output), (11, None));
+    assert_eq!((device.vendor, device.product), (0x049F, 0x0101));
+    assert_eq!(device.reset().as_slice(), [5, 0, 0, 1]);
+    assert_eq!(device.set_power(false).as_slice(), [5, 0, 1, 8]);
+    // Without numbers for its reports: 13 bytes that it can be told.
+    assert_eq!(device.get_report(Kind::Feature, 0).as_slice(), [5, 0, 0x30, 2, 6, 0]);
+    assert_eq!(device.set_report(Kind::Feature, 0, 13).unwrap().as_slice(), [5, 0, 0x30, 3, 6, 0, 15, 0]);
+}
+
+#[test]
+fn a_report_is_fetched_with_the_length_that_the_device_says() {
+    let device = Descriptor::parse(&EXAMPLE).unwrap();
+    assert_eq!(device.input_bytes(20, 1_026), 0x1B);
+    // It has described a longer one, and one that is too long for anybody.
+    assert_eq!(device.input_bytes(30, 1_026), 32);
+    assert_eq!(with(|bytes| bytes[10..12].fill(0xFF)).unwrap().input_bytes(20, 1_026), 1_026);
 }
 
 #[test]
@@ -107,34 +136,77 @@ fn a_device_that_nobody_touches_is_asked_less_often() {
     assert_eq!(pace.next_ms(69_000, true), 10);
 }
 
+/// What [`Trust`] says to the same trouble so many times in a row.
+fn verdicts(trust: &mut Trust, occasion: Occasion, trouble: Trouble, times: u32) -> Vec<Verdict> {
+    (0..times).map(|_| trust.wrong(occasion, &trouble)).collect()
+}
+
+/// Whether the last of them is this one and all others are to go on.
+fn ends_with(verdicts: &[Verdict], last: Verdict) -> bool {
+    verdicts.split_last().is_some_and(|(end, others)| *end == last && others.iter().all(|&verdict| verdict == Verdict::GoOn))
+}
+
 #[test]
 fn a_device_that_answers_wrongly_is_not_asked_for_ever() {
-    let wrong = |trust: &mut Trust| (0..Trust::MOST).map(|_| trust.wrong()).collect::<Vec<_>>();
+    let wrong = |trust: &mut Trust| verdicts(trust, Occasion::Called, Trouble::Rubbish(1), Trust::MOST);
     let mut trust = Trust::default();
-    let verdicts = wrong(&mut trust);
-    assert!(verdicts[..49].iter().all(|&verdict| verdict == Verdict::GoOn));
-    assert_eq!(verdicts[49], Verdict::GiveUp);
+    assert!(ends_with(&wrong(&mut trust), Verdict::GiveUp));
 
     // Now and then something may go wrong.
     let mut trust = Trust::default();
     for _ in 0..1_000 {
-        assert_eq!(trust.wrong(), Verdict::GoOn);
+        assert_eq!(trust.wrong(Occasion::NoLine, &Trouble::Rubbish(1)), Verdict::GoOn);
         trust.right(false);
     }
     // One that has reported something is started anew, but not for ever, and one that reports nothing
     // after that is given up.
     let mut trust = Trust::default();
     trust.right(true);
-    assert_eq!(wrong(&mut trust)[49], Verdict::StartAnew);
+    assert!(ends_with(&wrong(&mut trust), Verdict::StartAnew));
     trust.right(false);
-    assert_eq!(wrong(&mut trust)[49], Verdict::GiveUp);
+    assert!(ends_with(&wrong(&mut trust), Verdict::GiveUp));
     let mut trust = Trust::default();
     for _ in 0..5 {
         trust.right(true);
-        assert_eq!(wrong(&mut trust)[49], Verdict::StartAnew);
+        assert!(ends_with(&wrong(&mut trust), Verdict::StartAnew));
     }
     trust.right(true);
-    assert_eq!(wrong(&mut trust)[49], Verdict::GiveUp);
+    assert!(ends_with(&wrong(&mut trust), Verdict::GiveUp));
+}
+
+/// A computer can be on for weeks, and something can go wrong every few days.
+#[test]
+fn a_device_that_has_worked_for_long_has_a_good_name_again() {
+    let mut trust = Trust::default();
+    for _ in 0..100 {
+        (0..1_000).for_each(|_| trust.right(true));
+        assert!(ends_with(&verdicts(&mut trust, Occasion::Called, Trouble::Rubbish(1), Trust::MOST), Verdict::StartAnew));
+    }
+}
+
+/// How a device behaves that is asked although it has not called is written nowhere.
+#[test]
+fn what_a_device_does_that_has_not_called_is_not_held_against_it() {
+    const NOBODY: Trouble = Trouble::Bus(Fault::NobodyAnswers(0x2C));
+    // With a line that is whatever it does, and without one that it does not listen.
+    for (occasion, trouble) in [(Occasion::InCase, Trouble::Rubbish(1)), (Occasion::InCase, NOBODY), (Occasion::NoLine, NOBODY)] {
+        let mut trust = Trust::default();
+        for _ in 0..100 {
+            assert!(ends_with(&verdicts(&mut trust, occasion, trouble, Trust::MOST), Verdict::Ask));
+        }
+        // It has not answered when it had to.
+        assert_eq!(trust.is_gone(), Verdict::GiveUp);
+        trust.right(true);
+        assert_eq!((trust.is_gone(), trust.is_gone()), (Verdict::StartAnew, Verdict::GiveUp));
+        // What it did before does not count when it has answered since.
+        verdicts(&mut trust, occasion, trouble, Trust::MOST - 1);
+        trust.right(false);
+        assert!(ends_with(&verdicts(&mut trust, occasion, trouble, Trust::MOST), Verdict::Ask));
+    }
+    // Everything else is, and that nobody answers after a call.
+    for (occasion, trouble) in [(Occasion::NoLine, Trouble::Rubbish(1)), (Occasion::NoLine, Trouble::Bus(Fault::BusHeld)), (Occasion::Called, NOBODY)] {
+        assert!(ends_with(&verdicts(&mut Trust::default(), occasion, trouble, Trust::MOST), Verdict::GiveUp));
+    }
 }
 
 /// Everything until the device can report.
@@ -153,8 +225,17 @@ fn a_device_is_started() {
     let (_, bytes) = start(&mut bench).unwrap();
     assert_eq!(bytes, TOUCHPAD);
     assert!(bench.pad().is_on() && !bench.pad().pulls());
-    assert!(bench.now_ms() < 200, "{}", bench.now_ms());
+    assert!(bench.now_ms() < 250, "{}", bench.now_ms());
     bench.assert_clean();
+}
+
+/// It says at once that there is no news, which looks as if it had begun anew already.
+#[test]
+fn a_device_that_is_slow_to_begin_anew_is_not_asked_too_early() {
+    let mut slow = bench(Habits { is_slow: 4, ..Habits::default() });
+    let (_, bytes) = start(&mut slow).unwrap();
+    assert!(bytes == TOUCHPAD);
+    slow.assert_clean();
 }
 
 #[test]
@@ -166,7 +247,7 @@ fn a_device_may_be_slow_and_forgetful() {
     // It says nothing at all when there is no news, but it does say that it has begun anew.
     let mut silent = bench(Habits { no_news: 0xFF, ..Habits::default() });
     assert!(start(&mut silent).is_ok());
-    assert!(silent.now_ms() < 200);
+    assert!(silent.now_ms() < 250);
     // It forgets to. It is waited for a second then and not five.
     let mut forgetful = bench(Habits { no_news: 0xFF, forgets_reset: true, ..Habits::default() });
     assert!(start(&mut forgetful).is_ok());
@@ -191,10 +272,11 @@ fn why_a_device_cannot_be_used_is_known() {
     let mut busy = bench(Habits { is_busy: usize::MAX, ..Habits::default() });
     assert_eq!(start(&mut busy), Err(Trouble::Bus(Fault::NobodyAnswers(0x2C))));
     assert!((5_000..6_000).contains(&busy.now_ms()), "{}", busy.now_ms());
-    let troubles = [Trouble::TooLong(9_000), Trouble::NoReport, Trouble::Stopped, Trouble::Bus(Fault::Refused)];
+    let troubles = [Trouble::TooLong(9_000), Trouble::NoReport, Trouble::Rubbish(1), Trouble::Stopped, Trouble::Bus(Fault::Refused)];
     assert_eq!(troubles.map(|trouble| trouble.to_string()), [
         "it wants to say 9000 bytes at once, which is too much",
         "it did not answer with the report that it was asked for",
+        "it answers with reports that cannot be right (of 1 bytes)",
         "the computer is being switched off",
         "it did not take what was written to it",
     ]);
@@ -281,6 +363,31 @@ fn a_touchpad_is_told_to_be_one() {
     bench.assert_clean();
 }
 
+/// Section 7.2.1 of the standard: a device may begin anew at any time, and says so with an empty report. A
+/// touchpad is a mouse then, until it is told again.
+#[test]
+fn a_touchpad_that_has_begun_anew_is_told_again() {
+    let mut bench = bench(Habits::default());
+    let (descriptor, bytes) = start(&mut bench).unwrap();
+    let (described, map) = map_of(&bytes);
+    let way = |bench: &mut Bench, again: bool| {
+        let mut way = Way(bench, &descriptor);
+        if again {
+            duffos_hid::set_up(&described, &map, &mut way).unwrap();
+        }
+        duffos_hid::is_set_up(&described, &map, &mut way)
+    };
+    assert!(way(&mut bench, true));
+    bench.pad().reset();
+    assert!(bench.pad().pulls());
+    let mut room = [0; 22];
+    bench.exchange(&[], &mut room).unwrap();
+    assert_eq!(answer(&room), Answer::Nothing);
+    assert!(!bench.pad().is_touchpad() && !way(&mut bench, false));
+    assert!(way(&mut bench, true) && bench.pad().is_touchpad());
+    bench.assert_clean();
+}
+
 #[test]
 fn one_that_does_not_want_to_be_a_touchpad_is_noticed() {
     // It takes commands, and nothing that is as long as a report with what stands before it.
@@ -346,12 +453,65 @@ fn a_device_that_babbles_is_understood_as_soon_as_it_stops() {
     for _ in 0..50 {
         bench.exchange(&[], &mut room).unwrap();
         assert_eq!(answer(&room), Answer::Rubbish(0x5A5A));
-        verdict = trust.wrong();
+        verdict = trust.wrong(Occasion::NoLine, &Trouble::Rubbish(0x5A5A));
     }
     assert_eq!(verdict, Verdict::GiveUp);
     bench.look(Hand { fingers: 1, at: (100, 100), is_pressed: true });
     bench.exchange(&[], &mut room).unwrap();
     assert!(matches!(answer(&room), Answer::Report(report) if report.len() == 20));
+}
+
+/// A pad that does not even listen when it has no news. It has to be told from one that is gone.
+#[test]
+fn a_device_that_is_deaf_without_news_is_still_there() {
+    let mut bench = bench(Habits { is_deaf: true, ..Habits::default() });
+    set_up(&mut bench).unwrap();
+    let (mut trust, mut room) = (Trust::default(), [0; 22]);
+    let mut ask = |bench: &mut Bench| {
+        for _ in 1..Trust::MOST {
+            let fault = bench.exchange(&[], &mut room).unwrap_err();
+            assert_eq!(trust.wrong(Occasion::NoLine, &fault.into()), Verdict::GoOn);
+        }
+        let fault = bench.exchange(&[], &mut room).unwrap_err();
+        assert_eq!(trust.wrong(Occasion::NoLine, &fault.into()), Verdict::Ask);
+        Descriptor::read(bench, AT)
+    };
+    assert!(ask(&mut bench).is_ok() && ask(&mut bench).is_ok());
+    bench.assert_clean();
+    bench.pad().is_dark = true;
+    assert_eq!(ask(&mut bench), Err(Trouble::Bus(Fault::NobodyAnswers(0x2C))));
+    // It hears that there is something.
+    bench.pad().is_dark = false;
+    bench.look(Hand { fingers: 1, at: (100, 100), is_pressed: true });
+    bench.exchange(&[], &mut room).unwrap();
+    assert!(matches!(answer(&room), Answer::Report(_)));
+}
+
+/// A keyboard has something that it is sent, and a register for that.
+#[test]
+fn a_keyboard_reports_its_keys_and_is_told_its_lights() {
+    let mut bench = Bench::with_pad(Pad::keyboard(0x2C, BOOT_KEYBOARD));
+    let (descriptor, bytes) = start(&mut bench).unwrap();
+    assert_eq!(bytes, BOOT_KEYBOARD);
+    let described = duffos_hid::parse(&bytes).unwrap();
+    let Some(Role::Keyboard(map)) = duffos_hid::roles(&described).pop() else { panic!("it is something else") };
+    let mut room = [0; 16];
+    let lights = map.light_report(0b010).unwrap();
+    descriptor.send(&mut bench, Kind::Output, lights.number, &lights.bytes, &mut room).unwrap();
+    assert_eq!(bench.pad().lights(), Some(0b010));
+
+    let mut keys = duffos_hid::KeyReader::new(map);
+    let mut room = [0; 10];
+    let mut heard = Vec::new();
+    for (modifiers, key) in [(0x02, 0x04), (0x02, 0x04), (0, 0)] {
+        bench.pad().press(modifiers, key);
+        bench.exchange(&[], &mut room).unwrap();
+        if let Answer::Report(report) = answer(&room) {
+            keys.report(report, &mut |change| heard.push((change.usage, change.pressed)));
+        }
+    }
+    assert_eq!(heard, [(0xE1, true), (0x04, true), (0xE1, false), (0x04, false)]);
+    bench.assert_clean();
 }
 
 /// Two devices behind one controller do not get into each other's way.

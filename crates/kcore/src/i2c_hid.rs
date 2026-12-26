@@ -15,13 +15,15 @@
 //!
 //! A device pulls a line of its own when it has something to report. In most laptops that
 //! line ends at a chip that every chipset has another of, for which there is no driver, so
-//! the device has to be asked again and again ([`Pace`]). It answers then that there
-//! is no news, or it answers nothing at all, which reads as a length of 0xFFFF: the wire is
-//! high when nobody pulls it. That is no fault, and some pads do it each time.
-//! Other lengths that cannot be are, and somebody who answers with nothing else is not
-//! asked for ever ([`Trust`]).
+//! the device has to be asked again and again ([`Pace`]). The standard does not say what it does
+//! then. It answers that there is no news, or it answers nothing at all, which reads as a length
+//! of 0xFFFF: the wire is high when nobody pulls it. Or it does not even listen to its address.
+//! None of that is a fault, and some pads do it each time. Other lengths that cannot be are, and
+//! somebody who answers with nothing else is not asked for ever ([`Trust`]).
 
 use core::fmt;
+
+use crate::designware::Fault;
 
 mod talk;
 
@@ -101,6 +103,13 @@ impl Descriptor {
             return Err(DescriptorFault::NothingToReport);
         }
         Ok(descriptor)
+    }
+
+    /// How many bytes are read when a report is fetched: as many as the device says that its longest
+    /// has, which is what the standard asks for. `described` is the longest that its report
+    /// descriptor speaks of, without the length before it, and `most` as many as anybody wants to read.
+    pub fn input_bytes(&self, described: usize, most: usize) -> usize {
+        usize::from(self.longest_input).max(LENGTH_BYTES + described).min(most)
     }
 
     /// A command without anything behind it. `low` is what the command is about.
@@ -278,13 +287,27 @@ impl Pace {
     }
 }
 
-/// Whether it is worth going on with a device.
+/// Why a device was asked for a report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Occasion {
+    /// It has pulled its line.
+    Called,
+    /// It has a line and has not pulled it. An interrupt can get lost.
+    InCase,
+    /// It has no line, so nobody knows whether there is something.
+    NoLine,
+}
+
+/// Whether it is worth going on with a device. It is kept as long as anybody has to do with the
+/// device, also when that is started anew.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Trust {
-    /// So many times in a row it has answered wrongly, or not at all.
+    /// So many times in a row it has answered wrongly, and so many times in a way that is
+    /// nothing to hold against it.
     wrong: u32,
-    /// It has reported something since it was started, and how often it was started anew.
-    has_reported: bool,
+    excused: u32,
+    /// How often it has reported something since it was started, and how often it was started anew.
+    reports: u32,
     starts: u32,
 }
 
@@ -293,6 +316,9 @@ pub struct Trust {
 pub enum Verdict {
     /// It happens.
     GoOn,
+    /// It may be gone. Ask it for something that it always has to answer, and say what came of it
+    /// ([`Trust::right`], [`Trust::is_gone`]).
+    Ask,
     /// It has worked, so it is started once more.
     StartAnew,
     GiveUp,
@@ -303,23 +329,45 @@ impl Trust {
     pub const MOST: u32 = 50;
     /// So often it is started anew. One that needs it again and again is broken.
     const MOST_STARTS: u32 = 5;
+    /// Whoever has reported so much since is as good as one that was never started anew. That is some
+    /// ten seconds with a finger on the pad.
+    const MANY_REPORTS: u32 = 1_000;
 
     /// The device has answered as it should, with a report or that there is none.
     pub fn right(&mut self, is_report: bool) {
-        self.wrong = 0;
-        self.has_reported |= is_report;
+        (self.wrong, self.excused) = (0, 0);
+        if is_report {
+            self.reports = self.reports.saturating_add(1);
+        }
+        if self.reports >= Self::MANY_REPORTS {
+            self.starts = 0;
+        }
     }
 
-    /// It has not.
-    pub fn wrong(&mut self) -> Verdict {
-        self.wrong += 1;
-        if self.wrong < Self::MOST {
-            return Verdict::GoOn;
+    /// It has not. How one behaves that is asked although it has not called is written nowhere:
+    /// some answer nonsense then, and others do not even listen, which without a line happens each
+    /// time that there is no news. So that says nothing about the device, but that it is there has
+    /// to be seen some other way now and then.
+    pub fn wrong(&mut self, occasion: Occasion, trouble: &Trouble) -> Verdict {
+        let is_excused = match occasion {
+            Occasion::Called => false,
+            Occasion::InCase => true,
+            Occasion::NoLine => matches!(trouble, Trouble::Bus(Fault::NobodyAnswers(_))),
+        };
+        if is_excused {
+            self.excused += 1;
+            return if self.excused.is_multiple_of(Self::MOST) { Verdict::Ask } else { Verdict::GoOn };
         }
-        if !self.has_reported || self.starts == Self::MOST_STARTS {
+        self.wrong += 1;
+        if self.wrong < Self::MOST { Verdict::GoOn } else { self.is_gone() }
+    }
+
+    /// It is there no more, or it might as well not be.
+    pub fn is_gone(&mut self) -> Verdict {
+        if self.reports == 0 || self.starts == Self::MOST_STARTS {
             return Verdict::GiveUp;
         }
-        *self = Self { wrong: 0, has_reported: false, starts: self.starts + 1 };
+        *self = Self { starts: self.starts + 1, ..Self::default() };
         Verdict::StartAnew
     }
 }

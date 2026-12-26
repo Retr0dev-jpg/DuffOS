@@ -9,8 +9,8 @@
 //!
 //! It is a strict one. What a driver may not do with a real controller it counts
 //! ([`Played::mistakes`]): to give a command where there is no room, to let bytes come when nobody
-//! has room for them, to change the address or the speed while it is on. What can go wrong with a
-//! real one can be told to happen ([`Trouble`], and [`Habits`] for the device).
+//! has room for them, to change the address or the speed while it is on, to break off what is over.
+//! What can go wrong with a real one can be told to happen ([`Trouble`], and [`Habits`] for the device).
 //!
 //! Like the driver, this was written from what others say about the controller, so the two of them
 //! can be wrong together. Only a real one can show that.
@@ -294,6 +294,10 @@ impl Played {
     fn switch(&mut self, value: u32) {
         let (on, is_to_break_off) = (value & 1 != 0, value & 2 != 0);
         if on && is_to_break_off && self.is_on {
+            // Whether a real one then forgets that it was told is not known.
+            if self.stays & event::STOP != 0 {
+                self.mistake("a transfer was to be broken off that was over");
+            }
             self.is_breaking_off = self.trouble == Trouble::Held;
             if !self.is_breaking_off {
                 self.break_off(reason::USER);

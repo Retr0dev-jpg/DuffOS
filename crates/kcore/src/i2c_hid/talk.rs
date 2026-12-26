@@ -30,6 +30,8 @@ pub enum Trouble {
     TooLong(usize),
     /// It has answered with something else than what it was asked for.
     NoReport,
+    /// Its report has a length that cannot be.
+    Rubbish(u16),
     /// The computer is being switched off.
     Stopped,
 }
@@ -47,6 +49,7 @@ impl fmt::Display for Trouble {
             Trouble::Descriptor(fault) => write!(f, "what it says about itself makes no sense: {fault}"),
             Trouble::TooLong(bytes) => write!(f, "it wants to say {bytes} bytes at once, which is too much"),
             Trouble::NoReport => f.write_str("it did not answer with the report that it was asked for"),
+            Trouble::Rubbish(length) => write!(f, "it answers with reports that cannot be right (of {length} bytes)"),
             Trouble::Stopped => f.write_str("the computer is being switched off"),
         }
     }
@@ -62,6 +65,9 @@ const AWAKE_MS: u64 = 100;
 /// because there may be no line by which it says that it is done.
 const RESET_MS: u64 = 5_000;
 const RESET_LOOK_MS: u64 = 20;
+/// Without that line the empty report by which it says so looks like the one for no news, with which
+/// some answer while they are still at it. So it is not believed before this time.
+const RESET_LEAST_MS: u64 = 100;
 /// One that has said nothing at all until then, as some do, is not waited for any longer.
 const RESET_SILENT_MS: u64 = 1_000;
 
@@ -108,17 +114,23 @@ impl Descriptor {
     /// Waits until a device has begun anew, or until it is clear that it will not say so. Then
     /// it may well work.
     fn wait_for_reset(&self, bus: &mut impl Bus, room: &mut [u8]) -> Result<(), Trouble> {
+        // An empty report is what it says when it is done, and it says it once. That is not the same
+        // as to say nothing at all.
+        let mut has_said = false;
         for look in 1..=RESET_MS / RESET_LOOK_MS {
             if !bus.rest(RESET_LOOK_MS) {
                 return Err(Trouble::Stopped);
             }
+            let waited_ms = look * RESET_LOOK_MS;
             match bus.exchange(&[], room) {
-                // An empty report is what it says when it is done. That is not the same as to
-                // say nothing at all.
-                Ok(()) if room.starts_with(&[0; LENGTH_BYTES]) => break,
-                Ok(()) if look * RESET_LOOK_MS >= RESET_SILENT_MS => break,
+                Ok(()) => {
+                    has_said |= room.starts_with(&[0; LENGTH_BYTES]);
+                    if has_said && waited_ms >= RESET_LEAST_MS || waited_ms >= RESET_SILENT_MS {
+                        break;
+                    }
+                }
                 // It may be unable to listen just now.
-                Ok(()) | Err(Fault::NobodyAnswers(_)) => {}
+                Err(Fault::NobodyAnswers(_)) => {}
                 Err(fault) => return Err(fault.into()),
             }
         }

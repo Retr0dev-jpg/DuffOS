@@ -7,6 +7,10 @@
 //! worth it ([`Pace`]). A line that does not arrive, or that is pulled without anything to say, is
 //! given up in favour of that.
 //!
+//! A device may begin anew at any time, because of a spark or a fault, and a touchpad plays a mouse then.
+//! With a line it says so by an empty report. Without one that cannot be told from no news, and it shows
+//! when the mouse speaks ([`Device::remind`]).
+//!
 //! Each device has its task, and nobody else touches what is kept about it. So the task also repeats
 //! a key that is held down and ends a click, for which it wakes every hundredth of a second as long
 //! as there is one.
@@ -17,9 +21,9 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_aml::{Resource, Uuid, Value};
-use duffos_hid::{Features, FieldKind, MAX_BYTES};
+use duffos_hid::{ContactMap, Features, FieldKind, MAX_BYTES, Role};
 use duffos_kcore::designware::{Fault, Speed};
-use duffos_kcore::i2c_hid::{self, Answer, Descriptor, HID_DESCRIPTOR, Kind, LENGTH_BYTES, Pace, Trust, Verdict, answer};
+use duffos_kcore::i2c_hid::{self, Answer, Descriptor, HID_DESCRIPTOR, Kind, LENGTH_BYTES, Occasion, Pace, Trust, Verdict, answer};
 
 use super::bus::{Bus, Interrupting, Line};
 use super::{STOPPED, WAKE, is_stopping, log_not_used};
@@ -37,6 +41,10 @@ const LOOK_AGAIN_MS: u64 = 1_000;
 /// That it says nothing is noticed sooner: every hundredth of a second, as long as there is news.
 const MOST_SILENT: u32 = 10;
 const MOST_IDLE: u32 = 50;
+/// So often a device is told to begin anew whose report descriptor comes damaged, or empty.
+const DESCRIBE_TRIES: usize = 3;
+/// A touchpad that sends the reports of a mouse is asked this often at most whether it still is one.
+const DOUBT_MS: u64 = 1_000;
 /// The longest report there can be, with its length.
 const MOST_INPUT: usize = duffos_hid::MAX_REPORT_BYTES + LENGTH_BYTES;
 
@@ -185,8 +193,8 @@ impl Features for Settings<'_> {
 enum End {
     Stopped,
     /// It has worked and does not any more, so it is worth another start.
-    Anew(String),
-    Broken(String),
+    Anew(i2c_hid::Trouble),
+    Broken(i2c_hid::Trouble),
 }
 
 /// Looks after a device until the computer is switched off or the device is of no use any more.
@@ -196,6 +204,7 @@ pub fn run(number: usize, place: &Place, bus: &'static Bus) {
     // all the same, and if it is not, this is why.
     let switched_on = place.device.power_on();
     let mut way = Way { bus, address: place.address, number };
+    let mut trust = Trust::default();
     loop {
         let mut device = match Device::start(&mut way, place) {
             Ok(device) => device,
@@ -207,7 +216,7 @@ pub fn run(number: usize, place: &Place, bus: &'static Bus) {
                 });
             }
         };
-        let end = device.work(&mut way, &place.name);
+        let end = device.work(&mut way, place, &mut trust);
         device.input.release_all();
         if let Some(irq) = device.line.take() {
             irq::detach(irq);
@@ -234,6 +243,32 @@ struct Device {
     /// Room for its longest report, and for what is sent to it.
     report: Vec<u8>,
     room: Vec<u8>,
+    /// If it is a touchpad that says whether it still is one.
+    reminder: Option<Reminder>,
+}
+
+/// What is needed to tell a touchpad once more to be one.
+struct Reminder {
+    described: duffos_hid::Descriptor,
+    map: ContactMap,
+    /// When it was asked last whether it still is one.
+    asked_ms: u64,
+    /// The log has a line about it already.
+    was_said: bool,
+}
+
+/// Has a device begin anew and reads what it says about its reports. If that makes no sense, or there is
+/// nothing in it, it was asked too early or has not heard well: all of it is done once more.
+fn describe(hid: &Descriptor, way: &mut Way, room: &mut [u8]) -> Result<duffos_hid::Descriptor, Trouble> {
+    let longest = usize::from(hid.longest_input).min(MOST_INPUT);
+    let mut again = 1..DESCRIBE_TRIES;
+    loop {
+        hid.start(way, &mut room[..longest])?;
+        let described = duffos_hid::parse(hid.read_report_descriptor(way, room)?);
+        if described.as_ref().is_ok_and(|described| !described.fields.is_empty()) || again.next().is_none() {
+            return described.map_err(Trouble::Damaged);
+        }
+    }
 }
 
 impl Device {
@@ -241,14 +276,29 @@ impl Device {
     fn start(way: &mut Way, place: &Place) -> Result<Self, Trouble> {
         let hid = Descriptor::read(way, place.register)?;
         let mut room = room::zeros(MAX_BYTES)?;
-        hid.start(way, &mut room[..usize::from(hid.longest_input).min(MOST_INPUT)])?;
-        let described = duffos_hid::parse(hid.read_report_descriptor(way, &mut room)?).map_err(Trouble::Damaged)?;
+        let described = describe(&hid, way, &mut room)?;
+        // The standard has the host read as much as the device says that its longest report has.
+        let report = room::zeros(hid.input_bytes(described.longest(FieldKind::Input), MOST_INPUT))?;
 
-        let (mut input, pad) = Input::new(duffos_hid::roles(&described));
-        if let Some(map) = pad {
-            let mut settings = Settings { way, hid: &hid, room: &mut room };
+        let roles = duffos_hid::roles(&described);
+        let mut settings = Settings { way, hid: &hid, room: &mut room };
+        for role in &roles {
+            if let Role::TouchScreen(map) = role {
+                // One that does not take it is listened to all the same.
+                let _ = duffos_hid::set_up_screen(&described, map, &mut settings);
+            }
+        }
+        let (mut input, map) = Input::new(roles);
+        let mut reminder = None;
+        if let Some(map) = map {
             match duffos_hid::set_up(&described, &map, &mut settings) {
-                Ok(facts) => input.use_touchpad(map, &facts),
+                Ok(facts) => {
+                    input.use_touchpad(map.clone(), &facts);
+                    // One that denies it already now would be told for ever.
+                    if duffos_hid::is_set_up(&described, &map, &mut settings) {
+                        reminder = Some(Reminder { described, map, asked_ms: time::uptime_ms(), was_said: false });
+                    }
+                }
                 Err(trouble) if input.moves_the_pointer() => {
                     log_info!("I2C touchpad {} stays a mouse: it cannot be told to say where the fingers are ({trouble})", place.name);
                 }
@@ -258,8 +308,7 @@ impl Device {
         if input.is_unknown() {
             return Err(Trouble::Unknown);
         }
-        let report = room::zeros(LENGTH_BYTES + described.longest(FieldKind::Input))?;
-        let mut device = Self { hid, input, line: None, report, room };
+        let mut device = Self { hid, input, line: None, report, room, reminder };
         device.line = place.line.and_then(|line| listen(way.number, line, &place.name));
         for (driver, how) in device.input.drivers() {
             match &device.line {
@@ -272,21 +321,80 @@ impl Device {
 
     /// Asks the device for a report and does what it says. Returns whether there was one; an error
     /// is what it has done instead.
-    fn look(&mut self, way: &Way) -> Result<bool, String> {
-        way.bus.exchange(way.address, &[], &mut self.report).map_err(|fault| format!("{fault}"))?;
+    fn look(&mut self, way: &Way) -> Result<bool, i2c_hid::Trouble> {
+        way.bus.exchange(way.address, &[], &mut self.report)?;
         match answer(&self.report) {
             Answer::Nothing => Ok(false),
             Answer::Report(report) => {
                 self.input.report(report);
                 Ok(true)
             }
-            Answer::Rubbish(length) => Err(format!("it answers with reports that cannot be right (of {length} bytes)")),
+            Answer::Rubbish(length) => Err(i2c_hid::Trouble::Rubbish(length)),
+        }
+    }
+
+    /// Asks a touchpad that may have begun anew by itself whether it still is one, and tells it again
+    /// if it is not.
+    fn remind(&mut self, way: &mut Way, name: &str) {
+        let now = time::uptime_ms();
+        let Some(reminder) = self.reminder.as_mut().filter(|reminder| now.saturating_sub(reminder.asked_ms) >= DOUBT_MS) else {
+            return;
+        };
+        reminder.asked_ms = now;
+        let Reminder { described, map, was_said, .. } = reminder;
+        let mut settings = Settings { way, hid: &self.hid, room: &mut self.room };
+        if duffos_hid::is_set_up(described, map, &mut settings) {
+            return;
+        }
+        // What was held down is said by nobody any more.
+        self.input.release_all();
+        let told = duffos_hid::set_up(described, map, &mut settings);
+        if core::mem::replace(was_said, true) {
+            return;
+        }
+        match told {
+            Ok(_) => log_info!("The I2C touchpad {name} has begun anew by itself and was told once more to be one"),
+            Err(trouble) => log_info!("The I2C touchpad {name} has begun anew by itself and plays a mouse now: {trouble}"),
+        }
+    }
+
+    /// Whether the last report is none of the touchpad, as far as it is one.
+    fn is_of_another(&self) -> bool {
+        let report = if let Answer::Report(report) = answer(&self.report) { Some(report) } else { None };
+        self.reminder.as_ref().zip(report).is_some_and(|(reminder, report)| !reminder.map.is_report(report))
+    }
+
+    /// The device has done something else than to answer. Returns how the work with it ends, if it
+    /// is not worth going on.
+    fn judge(&self, way: &mut Way, register: u16, trust: &mut Trust, has_interrupted: bool, trouble: i2c_hid::Trouble) -> Option<End> {
+        let occasion = match self.line {
+            Some(_) if has_interrupted => Occasion::Called,
+            Some(_) => Occasion::InCase,
+            None => Occasion::NoLine,
+        };
+        let (verdict, why) = match trust.wrong(occasion, &trouble) {
+            // Its descriptor it has to have ready whether there is news or not.
+            Verdict::Ask => match Descriptor::read(way, register) {
+                Ok(_) => {
+                    trust.right(false);
+                    return None;
+                }
+                Err(i2c_hid::Trouble::Stopped) => return Some(End::Stopped),
+                Err(why) => (trust.is_gone(), why),
+            },
+            verdict => (verdict, trouble),
+        };
+        match verdict {
+            Verdict::GoOn | Verdict::Ask => None,
+            Verdict::StartAnew => Some(End::Anew(why)),
+            Verdict::GiveUp => Some(End::Broken(why)),
         }
     }
 
     /// Fetches the reports as long as there is somebody who wants them.
-    fn work(&mut self, way: &mut Way, name: &str) -> End {
-        let (mut trust, mut pace) = (Trust::default(), Pace::new(time::uptime_ms()));
+    fn work(&mut self, way: &mut Way, place: &Place, trust: &mut Trust) -> End {
+        let name = place.name.as_str();
+        let mut pace = Pace::new(time::uptime_ms());
         // So many times in a row there was news without an interrupt, and an interrupt without news.
         let (mut silent, mut idle) = (0, 0);
         let mut is_news = false;
@@ -316,15 +424,16 @@ impl Device {
                 irq::let_through(irq);
             }
             is_news = matches!(looked, Ok(true));
+            if has_interrupted && matches!(looked, Ok(false)) || is_news && self.is_of_another() {
+                self.remind(way, name);
+            }
             match looked {
                 Ok(is_report) => trust.right(is_report),
-                // Some answer nonsense if they are asked although they have not called.
-                Err(_) if self.line.is_some() && !has_interrupted => {}
-                Err(why) => match trust.wrong() {
-                    Verdict::GoOn => {}
-                    Verdict::StartAnew => return End::Anew(why),
-                    Verdict::GiveUp => return End::Broken(why),
-                },
+                Err(trouble) => {
+                    if let Some(end) = self.judge(way, place.register, trust, has_interrupted, trouble) {
+                        return end;
+                    }
+                }
             }
             if is_news {
                 pace.heard(time::uptime_ms());

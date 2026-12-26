@@ -1,9 +1,13 @@
-//! The device of [`super::Played`]: a touchpad of the precision kind behind HID over I2C.
+//! The device of [`super::Played`] behind HID over I2C: a touchpad of the precision kind, or a
+//! keyboard ([`Pad::keyboard`]).
 //!
 //! What it reports is as the sample descriptor of such pads in `duffos-hid` says
 //! (`samples::TOUCHPAD`): room for three fingers, a surface of 101.6 by 69.85 mm. Until it is told
 //! to be a touchpad it plays a mouse, and it does not listen to that before somebody has read its
 //! certificate. Nor does it report fingers or the button before each of the two was switched on.
+//!
+//! The keyboard has the report descriptor that it is given: a byte for the modifier keys, one with nothing
+//! in it and six keys, without a number, and a byte for its lights, which has a register of its own.
 
 use alloc::collections::VecDeque;
 use alloc::vec;
@@ -15,6 +19,8 @@ const REPORT_DESCRIPTOR: u16 = 0x21;
 const COMMAND: u16 = 0x22;
 const DATA: u16 = 0x23;
 const INPUT: u16 = 0x24;
+/// Where the lights of a keyboard are written to.
+const OUTPUT: u16 = 0x25;
 
 /// The numbers of its reports: the fingers, what kind of pad it is, whether it is a mouse or a
 /// touchpad, the two switches, the mouse, and the certificate.
@@ -30,8 +36,11 @@ const REPORTS_BUTTON: u8 = 1 << 1;
 
 /// So many fingers fit in one of its reports.
 const MOST_FINGERS: usize = 3;
-/// The longest of its reports, with its length.
+/// The longest of its reports, with its length, and that of a keyboard.
 const LONGEST: u16 = 22;
+const LONGEST_OF_KEYS: u16 = 10;
+/// What a keyboard is sent, with its length.
+const LIGHTS_BYTES: u16 = 3;
 /// The size of the surface in hundredths of a millimetre, and the highest number for a place on it.
 const SIZE: (u32, u32) = (10_160, 6_985);
 const MOST: u32 = 4_095;
@@ -59,6 +68,13 @@ pub struct Habits {
     pub no_news: u8,
     /// It does not say that it has begun anew.
     pub forgets_reset: bool,
+    /// So many times after it was reset it answers that there is no news, because it is still at it. It does
+    /// not know its report descriptor then.
+    pub is_slow: usize,
+    /// So many times its report descriptor comes with a byte that is another one.
+    pub garbles: usize,
+    /// It does not listen to its address when it is asked for a report and has none.
+    pub is_deaf: bool,
     /// So many times it answers with bytes that make no sense when it is asked for a report.
     pub rubbish: usize,
 }
@@ -75,6 +91,9 @@ impl Default for Habits {
             report_descriptor_bytes: None,
             no_news: 0,
             forgets_reset: false,
+            is_slow: 0,
+            garbles: 0,
+            is_deaf: false,
             rubbish: 0,
         }
     }
@@ -98,9 +117,21 @@ impl Hand {
     }
 }
 
+/// What is kept about the keys of a keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Keys {
+    modifiers: u8,
+    /// The only key that can be down beside them; zero if none is.
+    key: u8,
+    /// What it was told to show.
+    lights: Option<u8>,
+}
+
 pub struct Pad {
     address: u16,
     report_descriptor: &'static [u8],
+    /// It is a keyboard, and no touchpad.
+    keys: Option<Keys>,
     pub habits: Habits,
     /// It has no power at the moment.
     pub is_dark: bool,
@@ -117,6 +148,8 @@ pub struct Pad {
     hand: Hand,
     /// What was written to it and makes no sense.
     pub confused: usize,
+    /// It is still beginning anew, for so many questions.
+    begins: usize,
 }
 
 impl Pad {
@@ -124,6 +157,7 @@ impl Pad {
         Self {
             address,
             report_descriptor,
+            keys: None,
             habits: Habits::default(),
             is_dark: false,
             is_on: false,
@@ -135,12 +169,34 @@ impl Pad {
             answer: None,
             hand: Hand::default(),
             confused: 0,
+            begins: 0,
         }
+    }
+
+    /// A keyboard.
+    pub fn keyboard(address: u16, report_descriptor: &'static [u8]) -> Self {
+        Self { keys: Some(Keys::default()), ..Self::new(address, report_descriptor) }
     }
 
     pub fn with(mut self, habits: Habits) -> Self {
         self.habits = habits;
         self
+    }
+
+    /// The lights that a keyboard was told to show.
+    pub fn lights(&self) -> Option<u8> {
+        self.keys?.lights
+    }
+
+    /// Somebody holds these modifier keys of a keyboard down and this key, or none if it is zero.
+    pub fn press(&mut self, modifiers: u8, key: u8) {
+        let Some(keys) = &mut self.keys else {
+            return;
+        };
+        if (keys.modifiers, keys.key) != (modifiers, key) && self.is_on {
+            (keys.modifiers, keys.key) = (modifiers, key);
+            self.say(&[modifiers, 0, key, 0, 0, 0, 0, 0]);
+        }
     }
 
     /// Whether it pulls its line, because it has something to say.
@@ -161,7 +217,7 @@ impl Pad {
     /// `scan` is its own clock, in tenths of a millisecond.
     pub fn look(&mut self, hand: Hand, scan: u16) {
         let before = core::mem::replace(&mut self.hand, hand);
-        if !self.is_on || (hand.fingers == 0 && before == hand) {
+        if !self.is_on || self.keys.is_some() || (hand.fingers == 0 && before == hand) {
             return;
         }
         let report = if self.is_touchpad() { self.fingers(before, hand, scan) } else { mouse(before, hand) };
@@ -212,6 +268,10 @@ impl Pad {
                 return false;
             }
         }
+        // Whoever has written nothing wants a report.
+        if self.habits.is_deaf && is_read && self.written.is_empty() && self.waiting.is_empty() {
+            return false;
+        }
         if is_read {
             self.answer = Some(self.answer().into_iter());
         }
@@ -240,7 +300,11 @@ impl Pad {
     fn answer(&mut self) -> Vec<u8> {
         const COMMAND_BYTES: [u8; 2] = COMMAND.to_le_bytes();
         const DATA_BYTES: [u8; 2] = DATA.to_le_bytes();
-        let no_news = vec![self.habits.no_news; LONGEST.into()];
+        let no_news = vec![self.habits.no_news; self.longest().into()];
+        if self.begins > 0 {
+            self.begins -= 1;
+            return vec![0];
+        }
         match *self.written {
             [] if self.habits.rubbish > 0 => {
                 self.habits.rubbish -= 1;
@@ -248,7 +312,17 @@ impl Pad {
             }
             [] => self.waiting.pop_front().unwrap_or(no_news),
             [low, high] if u16::from_le_bytes([low, high]) == DESCRIPTOR => self.descriptor(),
-            [low, high] if u16::from_le_bytes([low, high]) == REPORT_DESCRIPTOR => self.report_descriptor.to_vec(),
+            [low, high] if u16::from_le_bytes([low, high]) == REPORT_DESCRIPTOR => {
+                let mut descriptor = self.report_descriptor.to_vec();
+                if self.habits.garbles > 0
+                    && let Some(last) = descriptor.last_mut()
+                {
+                    self.habits.garbles -= 1;
+                    // It is the beginning of an item that has data now.
+                    *last |= 1;
+                }
+                descriptor
+            }
             // For a feature report the command has a three, and for asking a two.
             [a, b, about, 2, c, d] if [a, b] == COMMAND_BYTES && [c, d] == DATA_BYTES && about >> 4 == 3 => match self.feature(about & 0x0F) {
                 Some(report) => with_length(&report),
@@ -261,18 +335,24 @@ impl Pad {
         }
     }
 
+    /// The longest of its reports, with its length.
+    fn longest(&self) -> u16 {
+        if self.keys.is_some() { LONGEST_OF_KEYS } else { LONGEST }
+    }
+
     fn descriptor(&self) -> Vec<u8> {
         let length = self.report_descriptor.len() as u16;
+        // A touchpad has nothing that it could be sent but features.
+        let (output, output_bytes) = if self.keys.is_some() { (OUTPUT, LIGHTS_BYTES) } else { (0, 0) };
         let words = [
             self.habits.descriptor_bytes,
             self.habits.version,
             self.habits.report_descriptor_bytes.unwrap_or(length),
             REPORT_DESCRIPTOR,
             INPUT,
-            LONGEST,
-            // It has nothing that it could be sent but features.
-            0,
-            0,
+            self.longest(),
+            output,
+            output_bytes,
             COMMAND,
             DATA,
             // The maker, the product and its version: of nobody.
@@ -286,6 +366,9 @@ impl Pad {
     }
 
     fn feature(&mut self, number: u8) -> Option<Vec<u8>> {
+        if self.keys.is_some() {
+            return None;
+        }
         Some(match number {
             // Three fingers, and the whole pad gives way.
             KIND => vec![KIND, MOST_FINGERS as u8],
@@ -306,6 +389,12 @@ impl Pad {
         let Some((register, rest)) = written.split_first_chunk() else {
             return false;
         };
+        if let (OUTPUT, Some(keys), &[length, 0, lights]) = (u16::from_le_bytes(*register), &mut self.keys, rest)
+            && u16::from(length) == LIGHTS_BYTES
+        {
+            keys.lights = Some(lights);
+            return true;
+        }
         if u16::from_le_bytes(*register) != COMMAND {
             return false;
         }
@@ -327,6 +416,7 @@ impl Pad {
 
     fn set(&mut self, number: u8, value: u8) -> bool {
         match number {
+            _ if self.keys.is_some() => return false,
             MODE if self.has_shown_certificate => self.mode = value,
             MODE => {}
             SWITCHES => self.switches = value,
@@ -335,10 +425,12 @@ impl Pad {
         true
     }
 
-    fn reset(&mut self) {
+    /// Begins anew, because it was told to or by itself.
+    pub fn reset(&mut self) {
         let fresh = Self::new(self.address, self.report_descriptor);
         let habits = Habits { sleeps: self.habits.is_busy, ..self.habits };
-        *self = Self { habits, is_on: true, confused: self.confused, ..fresh };
+        let keys = self.keys.map(|_| Keys::default());
+        *self = Self { habits, keys, is_on: true, is_dark: self.is_dark, confused: self.confused, begins: habits.is_slow, ..fresh };
         if !habits.forgets_reset {
             // An empty report: not even the two bytes of its length are counted.
             self.waiting.push_back(vec![0; 2]);
