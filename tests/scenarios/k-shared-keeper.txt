@@ -1,16 +1,17 @@
 # The memory runs out while two Pictures have their code together. That would not come back with
-# one of them, so the system ends Faults, although the first of the two Pictures is said to have more
-# than that. When only the other one is left, all it has would come back, and it goes before a Faults
-# that is as large as the first one was. Faults has half a megabyte more here than one of two Pictures
-# gives back, and half a megabyte less than the only one does. It is in the folder of the system for
-# this: any other program would go before those of the system, however little it has.
+# one of them, so the system ends Notepad, although the first of the two Pictures is said to have more
+# than that. When only the other one is left, all it has would come back, and it goes before a Notepad
+# that is as large as the first one was. The text that Notepad has open is as long as it takes to have
+# half a megabyte more than one of two Pictures gives back, and half a megabyte less than the only one
+# does. It has to be a program of the system: any other, and one that is held to permissions, would go
+# before those, however little it has.
 option features test-mirror,crash-test,start-windows
 option memory 160
 option add-file tests/files/pictures/valley-steps.jpg /Home/Pictures/Steps.jpg
 wait-serial "shell? /> " 120
 wait-log "[  OK  ] Started memory keeper (if less than {n} MiB are left, it ends a program)" 20
 wait-log "explorer| /Home: 3 items" 20
-line "cp /samples/faults.app /System/Apps/faults.app"
+line "seq 33000 > /Home/numbers.txt; seq 1000000000001 1000000017000 >> /Home/numbers.txt"
 wait-serial "shell? /> " 20
 
 line "crash detached /System/Apps/pictures.app /Home/Pictures/Steps.jpg"
@@ -26,12 +27,15 @@ wait-aside "pictures| /Home/Pictures/Steps.jpg, 600x450, Jpeg, " 60
 wait-idle
 key alt-tab
 wait-serial "desktop| focus 2 Command Prompt" 10
-line "crash detached /System/Apps/faults.app hold 4700"
-wait-aside "faults| has 4700 KiB and waits" 20
+line "crash detached /System/Apps/notepad.app /Home/numbers.txt"
+wait-aside "notepad| opened /Home/numbers.txt (50001 lines)" 30
+wait-serial "desktop| focus 5 " 30
 wait-idle
+key alt-tab
+wait-serial "desktop| focus 2 Command Prompt" 10
 line "crash memory end"
-wait-aside "[ WARN ] Memory — {n} MiB are left; ending Faults (program {n}), which has {n} MiB" 120
-wait-aside "[  OK  ] Stopped Faults (program {n}; it was ended from outside; {n} KiB given back)" 20
+wait-aside "[ WARN ] Memory — {n} MiB are left; ending Notepad (program {n}), which has {n} MiB" 120
+wait-aside "[  OK  ] Stopped Notepad (program {n}; it was ended from outside; {n} KiB given back)" 20
 wait-serial "shell| The kernel has taken {n} MiB, and the system has ended a program." 20
 wait-serial "shell? /> " 20
 wait-idle
@@ -45,9 +49,12 @@ key alt-f4
 wait-serial "[  OK  ] Stopped Pictures (program {n}; it ended with code 0; {n} KiB given back)" 20
 wait-serial "desktop| focus 2 Command Prompt" 10
 wait-idle
-line "crash detached /System/Apps/faults.app hold 4700"
-wait-aside "faults| has 4700 KiB and waits" 20
+line "crash detached /System/Apps/notepad.app /Home/numbers.txt"
+wait-aside "notepad| opened /Home/numbers.txt (50001 lines)" 30
+wait-serial "desktop| focus 6 " 30
 wait-idle
+key alt-tab
+wait-serial "desktop| focus 2 Command Prompt" 10
 line "crash memory end"
 wait-aside "[ WARN ] Memory — {n} MiB are left; ending Pictures (program {n}), which has {n} MiB" 120
 wait-aside "[  OK  ] Stopped Pictures (program {n}; it was ended from outside; {n} KiB given back)" 20
