@@ -24,6 +24,8 @@ wait-serial "guard| administrator: Command Prompt (The commands that are typed i
 sleep 1500
 line "Quark-7-Zebra"
 wait-aside "Changed registry (system/programs/hello = /samples/hello.app; " 40
+# A menu goes when its programs change, so it is opened when all three are there.
+wait-aside ", Curves, Hello, Peek)" 40
 wait-serial "shell? /> " 20
 wait-idle
 key ctrl-esc
