@@ -2241,8 +2241,9 @@ because the memory of the computer ran out". The one that is chosen is the one
 whose end costs the least: one that is not of the system before one that is, one
 without unsaved work before one that has some, one that is behind before the one
 in front, and a large one before a small one. **The program is not asked, and
-what is not saved in it is lost**; the Desktop is left alone. The computer has
-no swap file, so memory is all there is.
+what is not saved in it is lost**; the Desktop is left alone. On a computer with
+a partition for [swap](#swap) what the programs have not used for a while goes
+there first.
 
 **Registry Editor**
 
@@ -2280,16 +2281,17 @@ the field stays.
 
 ### Programs
 
-A program is a file whose name ends with `.app`. The nine in the Menu are in
+A program is a file whose name ends with `.app`. The eleven in the Menu are in
 `/System/Apps`, and so are nine that are not in it: Archive, Pictures, the PDF
 Viewer and the Installer, which open with a file, Desktop, which draws the
 icons of the desktop, Message, which shows in a window of its own what the
-Desktop has to say or to ask, Print, which brings a document to a printer, and
-two without a window, `curl.app`, the command `curl`, and `update.app`, which
-takes a new version of the system (see [Starting an installed
-system](#starting-an-installed-system)). Any other program runs from wherever
-its file is: a double click in the File Explorer starts it, and so does its
-path at the Command Prompt.
+Desktop has to say or to ask, and the panel in which a file is chosen for
+another program, Print, which brings a document to a printer,
+[Recovery](#recovery), and one without a window, `curl.app`, the command `curl`.
+Any other program runs from wherever its file is: a double click in the File
+Explorer starts it, and so does its path at the Command Prompt. It may do what
+it has asked for and the user has allowed (see [Permissions of
+programs](#permissions-of-programs)).
 
 ```
 /> /samples/hello.app /samples/hello.txt
@@ -2342,8 +2344,18 @@ Nothing lies over what there is to decide about.
 
 ![The Installer asking whether to install Clock](docs/installer.png)
 
+(The picture is older than the permissions, which stand between the facts and
+the question now.)
+
 * **Install** copies the program to a folder of its own, `/Apps/Clock`,
   and puts it into the Menu.
+* **"This program will be able to:"** is followed by a line and a picture for
+  each permission that the program asks for, or there stands "It asks for no
+  permissions." Whoever presses *Install* allows them, for everybody who uses the
+  computer, and the program does not ask any more when it runs. A newer version
+  that asks for more than the one that is installed shows only that, marked
+  "New:"; without a yes the older version stays, with what it had. What was
+  refused before stays refused.
 * The box at the lower left, *Put a shortcut on the desktop*, is ticked:
   the program gets an icon on the desktop, in the first free cell, with
   the picture it draws for itself. A click on the box, or Shift+Tab and
@@ -2381,7 +2393,8 @@ Nothing lies over what there is to decide about.
   nobody whom a user trusts can sign an update of DuffOS.
 * A package can say that it needs another program, or a DuffOS of some version
   or later. As long as something is missing the Installer refuses it and names
-  all that is; nothing is fetched by itself.
+  all that is; it fetches nothing. [Programs and
+  Updates](#programs-and-updates) does, where the catalogue has it.
 * On a computer with [users](#users) the system asks for an administrator when
   *Install* is pressed, once for the program and for a maker who is to be
   trusted.
@@ -2394,14 +2407,11 @@ Nothing lies over what there is to decide about.
 * If the computer goes off in the middle, the next start undoes what was
   begun, with a line in the log: the program is there whole, or nothing
   of it is.
-* **A signature says who, and not that a program is good.** An installed
-  program can do what any program outside `/System/Apps` can: read every file
-  but those of the registry, the list of the users and the seed of the random
-  numbers, and change everything outside `/System` and `/Apps`; on a computer
-  with [users](#users), what whoever has started it can. **There is no key of
-  DuffOS yet**, so no package today is one of the project (see [Keys of whoever
-  publishes DuffOS](#keys-of-whoever-publishes-duffos)). The two in `/samples`
-  are signed by nobody.
+* **A signature says who, and not that a program is good.** What an installed
+  program can do is what was allowed to it, whoever has signed it. **There is no
+  key of DuffOS yet**, so no package today is one of the project (see [Keys of
+  whoever publishes DuffOS](#keys-of-whoever-publishes-duffos)). The two in
+  `/samples` are signed by nobody.
 
 ![Clock 2.1.0, installed from its package and started from the Menu: the page Clock, and its icon on the desktop](docs/clock.png)
 
@@ -2439,8 +2449,9 @@ alarms) is in `apps/clock`.
 installed, each program with its version and with what its files hold on
 the volume. *Uninstall* (or Delete) asks, and then removes the folder of
 the program with everything in it, its line in the Menu, its shortcuts on
-the desktop (the question says that they go too), and what the program
-kept in the registry. A window of the program that is still open stays
+the desktop (the question says that they go too), what the program
+kept in the registry, and what was allowed to it. The files it has in
+`/Home/AppData` stay. A window of the program that is still open stays
 until it is closed. A shortcut to the program in another folder is not
 looked for: it stays, is shown with a warning, and says when it is opened that
 the program is not there. If another program needs this one, the question names
@@ -2452,6 +2463,128 @@ shortcut to the program that is marked.
 
 Writing a program, and making its package, is described in the README of
 the folder `DuffOS Apps`.
+
+### Permissions of programs
+
+A program of the system may do what whoever uses it may do. **Any other program,
+installed or simply started from its file, is held to what it asks for and the
+user has allowed.** Without asking it has:
+
+* its window, sound that it plays, the time, notifications,
+* what it keeps for itself: its branch of the registry, and the folder
+  `/Home/AppData/<its id>`, which is made when it first writes there,
+* its own file, and the folder it was installed in,
+* `/docs`, `/samples` and `/readme.txt` to read, `/tmp` to read and to change,
+* and every file that the user points at (below).
+
+For more it has to name in its file what it needs, and the user has to allow it:
+
+| The word in the file | What it is |
+|---|---|
+| `files`, `files-read` | read and change all files of the user; only read them |
+| `documents`, `pictures` | read and change what is in Documents, and in Pictures |
+| `network` | use the network |
+| `network-listen` | accept connections from the network |
+| `programs` | start other programs |
+| `printer` | use a printer on the USB directly. To have the system print something takes none |
+| `camera`, `usb` | use a camera; another device on the USB. The system gives no program a camera yet |
+| `microphone` | hear what is said in the room. DuffOS does not record sound yet |
+
+**With a program that is installed this is settled by *Install*.** Any other one
+asks when it needs something: the first time it does something of that kind the
+screen goes dark and the system asks, "Peek wants to", with everything the program
+asks for, the file it was started from, and the maker, or that nobody has checked
+it. The program waits meanwhile. *Allow* holds now and whenever it is started;
+*Refuse*, which is what Enter and Escape do, is told to the program, which goes on
+or ends as its maker has thought of it.
+
+* **One is asked once.** The no is remembered like the yes, so no program can ask
+  until somebody gives in, and since somebody has started something there are
+  three questions at most. The answer holds for that very program: if its file
+  changes it is another one, and is asked about again. Only the next version of a
+  signed program keeps what was said, if it comes from the same maker, and so does
+  one that is installed over an older one.
+* A program from before 0.7.0 does not say what it needs. It is asked about, or
+  shown by the Installer, with the four that it could do then: all files, the
+  network, connections from it, other programs.
+* No permission leads to the folders of the system, to the home folder of somebody
+  else or to the settings of other programs.
+* A program that is started by another one may not do more than that one.
+* Where nobody can answer, in safe mode for example, nothing is allowed and
+  nothing is remembered.
+* The samples come with the system and are not asked about.
+
+**A file that the user points at needs no permission.** The program gets that very
+file, or a folder with what is in it, and nothing beside it: when the file is
+opened with it in the File Explorer, when it is named behind the program at the
+prompt, when it is dragged to a window of the program and let go there, when it is
+pasted there, and when it is chosen in the panel that opens for *Open* and *Save
+as*. That panel is a window of the system for such a program and says so: "Peek
+may use the file that you choose here, until it ends." What else is looked at in
+it the program does not see. A file that is only carried over a window, or that
+lies on the clipboard for something else, stays closed. All of it ends with the
+program.
+
+**Settings has all of it on the page *Permissions***: for each program a switch
+for everything it asks for, or, turned round with *Show the permissions*, for each
+permission the programs that ask for it. What is switched off a program has no
+more at the next thing it does, while it runs. *Forget* takes back what was said
+about it: it asks again. On a computer with [users](#users) each of them switches
+for himself; with *For everybody on this computer* ticked the switches are those
+for all, a change takes an administrator, and what is refused there nobody can
+switch on for himself.
+
+The log has a line for each answer and one when a program is refused something. It
+names the program, and not the files. What it does not protect from: a program
+that may read all files and use the network can send them. That is what the two
+lines say together, and whoever does not want that refuses one of them.
+
+### Programs and Updates
+
+The last program of the Menu looks after new versions of DuffOS, on the page
+*Updates*, and after programs that one adds to it, on the page *Programs*. Ctrl+Tab
+goes from one to the other.
+
+**There is no address to ask yet, and no key**: a DuffOS of today asks for
+nothing, and says so. What is described here from the network was seen in the
+tests, with a key and a server that are made for them (see [A catalogue on the
+network](#a-catalogue-on-the-network)).
+
+* **Updates** names the version that runs and the one before. A file with a new
+  version (`DuffOS-<version>.dsu`) is opened with *From a file...*, dropped on the
+  window or opened in the File Explorer; the window says what it is, when it was
+  made and by whom, and what it costs if the version before has to make room.
+  *Install* writes it beside the one that runs. *Cancel* stops that, and nothing of
+  it stays, until the next start is being prepared. Then there are *Restart now*
+  and *Later*. What the next start does with it is in [Starting an installed
+  system](#starting-an-installed-system).
+* **Go back...** has the version before used again from the next start on, for
+  good. The one that runs stays in its place, so the same way leads back; until the
+  restart *Keep this version* takes it back.
+* **With a catalogue** the page says whether there is a later DuffOS, and *Install*
+  fetches it, holds it against its sum and takes it.
+* **Programs** is a list with a box to search in: every program of the catalogue
+  with its version, what it is about, and how it stands, which is the size of what
+  would be fetched, *installed*, or a newer version. *Install* and *Update now* are
+  for the marked one, *Update all* for all that have a newer version. If a program
+  needs others, the question names them, and they come with it. Everything is
+  fetched first and installed then.
+* **Look for new versions once a day** is a box, and it is not ticked. The computer
+  looks while somebody uses it, says once for each version that it is there, and
+  installs nothing by itself.
+
+A catalogue is used only if whoever makes DuffOS has signed it, and never one that
+is older than one that was there before. Every file is held against the length and
+the sum that stand there. A program in it need not be signed itself, for the
+catalogue answers for it; but a version of another maker does not take the place of
+one that is installed. A network that shows a page of its own first, as in a
+hotel, is told from a catalogue, and nothing is installed then.
+
+On a computer with [users](#users) an administrator is asked before anything is
+installed and before the box is ticked. A system that runs from an image cannot
+be updated here, but programs can be installed on it. At the prompt the same is
+`/System/Apps/update.app <file>`, and `update.app --check`, which says what is new.
+`/docs/update.txt` has all of it.
 
 ### Users
 
@@ -2522,13 +2655,15 @@ the program goes on where it was.
 
 | Who asks | When |
 |---|---|
-| Settings | the size of the screen, the processors, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened, what the next start does; and the users |
+| Settings | the size of the screen, the processors, swap, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened, what the next start does, what programs may do for everybody; and the users |
 | the Installer | *Install* |
 | *Install DuffOS* | at its start, to look at the disks |
-| the File Explorer | when files of the system, of an installed program or of another user are to be changed, or somebody else's folder is to be opened; and before a disk is repaired |
+| *Disks* | before the first change. Everybody can look |
+| *Programs and Updates* | before something is installed, before going back, before the box *once a day* is ticked |
+| *Recovery* | for everything that changes something |
+| the File Explorer | when files of the system, of an installed program or of another user are to be changed, or somebody else's folder is to be opened; when the rights of such a file are to be changed; and before a disk is repaired |
 | the Registry Editor | when a key of everybody's is changed |
 | the Command Prompt | for `uninstall`; for anything else only if one asks for it, with the command `admin` |
-| `update.app` | when it takes a new version of the system |
 
 * **The yes is for this one program, until it ends.** It is not asked again,
   and no time runs out: whoever allows something should see that the window is
@@ -2549,26 +2684,52 @@ the program goes on where it was.
 
 | | |
 |---|---|
-| each one's own | the home folder and the Recycle Bin; which program opens which files; what the programs keep in the registry; and of the settings the colours and the theme, the desktop, the taskbar, the keyboard, the mouse, the language, the notifications, what is heard and how loud, and the per cent beside the battery. What a user has not set is as the computer has it |
-| everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, what the power button and the lid do, what the next start does, the printers; the programs that are installed, and the version of the system; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS* and the repair of a stick; the users themselves. A user can change his own name, picture and password without one |
+| each one's own | the home folder and the Recycle Bin; which program opens which files; what the programs keep in the registry, and what they may do; and of the settings the colours and the theme, the desktop, the taskbar, the keyboard, the mouse, the language, the notifications, what is heard and how loud, and the per cent beside the battery. What a user has not set is as the computer has it |
+| everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, swap, what the power button and the lid do, what the next start does, the printers; the programs that are installed, and the version of the system; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS*, *Disks* and the repair of a stick; the users themselves. A user can change his own name, picture and password without one |
 
 Everybody can switch the computer off, restart it and choose the brightness of
-the screen. A program that is not of the system can read and change the files
-of the user who has started it and, as always, reach the network; it gets at
-nothing of another user, not by any name of a file.
+the screen. A program that is not of the system can do no more than whoever has
+started it, and of that only what it was allowed (see [Permissions of
+programs](#permissions-of-programs)); it gets at nothing of another user, not by
+any name of a file.
 
-**What users do not protect from.** The disk is not encrypted. Whoever starts
-another system on the computer, or takes the disk out, reads and changes
-everything on it, the registry and what the programs keep there included.
-Nobody can bring back a password that is forgotten; if it is that of the only
-administrator, there is no way yet to give him another one, but his files can
-still be copied from the installation medium. The log is one for all. It names
-the programs that were started and who has allowed what, and of the files of a
-user it says only that they are "a file of a user". If neither of the two lists
-can be read, the computer says "The list of users cannot be read. Start from
-the installation medium to repair it.", with *Restart* and *Shut down*, and
-lets nobody in; what is missing is the program that repairs it. Safe mode asks
-for the password like any other start.
+**Whose files are whose.** On a volume with [DuffFS](#dufffs), which is what a new
+installation has, each file and folder has an owner, and says what he and what all
+others can do with it.
+
+* What is in a home folder belongs to its user, and nobody else gets there but an
+  administrator.
+* A new file belongs to whoever makes it, and is as open as the folder it is in:
+  in `/tmp`, which is there for everybody, others can read and change it until its
+  owner says something else, in the Properties of the File Explorer or with
+  `rights`.
+* An administrator can use the files of the others, once he was asked, and give
+  them to somebody else (`rights -u`). What he has protected himself he does not change by
+  mistake either, until he has taken the protection away.
+* What is copied is a new file. What is moved keeps its owner and its rights; and
+  into his own home nobody takes a file that he cannot read.
+* **FAT32 has no owners.** On a system that runs from it the homes, the system and
+  the programs are closed to others all the same, by the folder they are in; for a
+  file anywhere else nothing can be said, and `rights` answers so. The log says at
+  the start which of the two it is. On a stick or a second disk nobody's rights
+  count, whatever format it has.
+
+**What users do not protect from.** The disk is not encrypted, but for
+[swap](#swap). Whoever starts another system on the computer, or takes the disk
+out, reads and changes everything on it, the registry and what the programs keep
+there included. Nobody can bring back a password that is forgotten; if it is that
+of the only administrator, there is no way yet to give him another one, but his
+files can still be copied from the installation medium. The log is one for all. It
+names the programs that were started and who has allowed what, and of the files of
+a user it says only that they are "a file of a user". Safe mode and
+[Recovery](#recovery) ask for the password like any other start.
+
+**If neither of the two lists of users can be read**, the computer says "The list
+of users cannot be read. Start from the installation medium to repair it.", with
+*Restart* and *Shut down*, and lets nobody in, Recovery neither: whoever could
+damage a file would otherwise be let into all of them. The sentence promises more
+than there is. The medium does not repair the lists; what one can do there is to
+copy the files. What it is to do is still to be decided.
 
 ### The registry
 
