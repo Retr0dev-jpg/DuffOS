@@ -7,13 +7,17 @@
 //! a copy of the other. Threads that read through one handle get one piece each and none twice,
 //! because the place is locked for as long as one of them reads.
 //!
+//! A program that starts another one can give it what it has open itself ([`give`]): the two
+//! have it together then, with the place it is at, and it is closed when both have let go of it. The new
+//! one gets nothing by that but what is behind this handle.
+//!
 //! Whether a program may use a file is asked when it opens it ([`open`]), like for every other
 //! call that names one. From then on the handle is the right. What the kernel knows of the file
 //! is in [`crate::fs::opened`].
 //!
-//! Nothing here waits for another program, but for the reader of what the program writes. A long
-//! request is done in pieces: between two of them others get at the volume, and a program that
-//! somebody has ended ends.
+//! Nothing here waits for another program, but for the reader of what the program writes, and for
+//! whoever has the other end of a pipe ([`super::pipe`]). A long request is done in pieces:
+//! between two of them others get at the volume, and a program that somebody has ended ends.
 
 use alloc::format;
 use alloc::string::String;
@@ -23,19 +27,21 @@ use core::mem;
 use core::sync::atomic::Ordering;
 
 use duffos_abi::handle::{self as abi, MAX_HANDLES};
-use duffos_abi::{Error, FOREVER, HandleState};
+use duffos_abi::start::NOTHING;
+use duffos_abi::{Error, FOREVER, HandleState, poll};
 use duffos_fs::FsError;
-use duffos_fs::opened::{Keep, LockError, MOST_PARTS};
+use duffos_fs::opened::{Keep, LockError, MOST_PARTS, Program};
 use duffos_guard::rules::Need;
 
 use super::access::{Named, check, copy_in, copy_out, length, record_out};
-use super::process::{OUTPUT_BYTES, Pipe, WAIT_STEP_MS};
+use super::pipe::{self, ReadEnd, WriteEnd};
+use super::process::{OUTPUT_BYTES, WAIT_STEP_MS};
 use super::syscall::date_time;
 use super::Process;
 use crate::arch::cpu;
 use crate::fs::opened::{self, How, Make, Opened};
 use crate::klog::log_info;
-use crate::sync::{Mutex, MutexGuard};
+use crate::sync::{Mutex, MutexGuard, WaitList};
 use crate::{rights, room, task, time};
 
 /// What is read or written in one request to a volume, and what is asked for if there is no
@@ -55,7 +61,12 @@ enum Thing {
     Nothing,
     /// What the program writes for whoever has started it ([`Process::output`]).
     Written,
+    /// The same of another program, which has given this one its own.
+    WrittenBy(Arc<Process>),
     File(Opened),
+    /// The ends of a pipe.
+    Reads(ReadEnd),
+    Writes(WriteEnd),
 }
 
 /// Something that is open. Handles that are copies of each other have the same one.
@@ -63,13 +74,22 @@ pub(super) struct Open {
     thing: Thing,
     /// How it was opened, as the program has said it.
     flags: u32,
-    /// Where it is in the file.
-    position: Mutex<u64>,
+    /// Where it is in the file. Programs that have given each other the file have this together.
+    position: Arc<Mutex<u64>>,
 }
 
 impl Open {
     fn new(thing: Thing, flags: u32) -> Arc<Self> {
-        Arc::new(Self { thing, flags, position: Mutex::new("file-position", 0) })
+        Arc::new(Self { thing, flags, position: Arc::new(Mutex::new("file-position", 0)) })
+    }
+
+    /// The same for the program that is given it. A file has to know who has it open.
+    fn for_another(self: &Arc<Self>, program: Program<'_>) -> Result<Arc<Self>, FsError> {
+        let Thing::File(file) = &self.thing else {
+            return Ok(self.clone());
+        };
+        let thing = Thing::File(file.for_another(program)?);
+        Ok(Arc::new(Self { thing, flags: self.flags, position: self.position.clone() }))
     }
 
     /// The file, if it was opened for this. What is no file has neither a place nor a length.
@@ -77,8 +97,75 @@ impl Open {
         match &self.thing {
             _ if self.flags & flag == 0 => Err(Error::BadHandle),
             Thing::File(file) => Ok(file),
-            Thing::Nothing | Thing::Written => Err(Error::BadArgument),
+            _ => Err(Error::BadArgument),
         }
+    }
+
+    /// Whose starter gets what is written here by `process`, if anybody does.
+    fn writes_for<'a>(&'a self, process: &'a Process) -> Option<&'a Process> {
+        match &self.thing {
+            Thing::Written => Some(process),
+            Thing::WrittenBy(other) => Some(other),
+            _ => None,
+        }
+    }
+
+    /// The tasks that are woken when `process` may be able to read or write here, if that is ever
+    /// otherwise than it is now.
+    pub(super) fn waiting<'a>(&'a self, process: &'a Process) -> Option<&'a WaitList> {
+        match &self.thing {
+            Thing::Nothing | Thing::File(_) => None,
+            Thing::Reads(end) => Some(end.waiting()),
+            Thing::Writes(end) => Some(end.waiting()),
+            Thing::Written | Thing::WrittenBy(_) => {
+                self.writes_for(process).and_then(|process| process.output.as_ref()).map(|output| &output.writers)
+            }
+        }
+    }
+
+    /// What of [`poll`] is so, for `process`, which waits for what `wanted` says. What it wants to do and
+    /// cannot has failed.
+    pub(super) fn found(&self, process: &Process, wanted: u32) -> u32 {
+        let wants = |what: u32| wanted & what != 0;
+        let can = |flag: u32| self.flags & flag != 0;
+        let asks_a_pipe = matches!(self.thing, Thing::Writes(_));
+        if wants(poll::READ) && !can(abi::READ) || wants(poll::WRITE) && !can(abi::WRITE) || wants(poll::ASKED) && !asks_a_pipe {
+            return poll::FAILED;
+        }
+        match &self.thing {
+            // Nobody waits for the end, or for a disk.
+            Thing::Nothing | Thing::File(_) => poll::READ | poll::WRITE,
+            Thing::Reads(end) => end.found(wants(poll::READ)),
+            Thing::Writes(end) => end.found(wants(poll::WRITE)),
+            Thing::Written | Thing::WrittenBy(_) => {
+                let output = self.writes_for(process).and_then(|process| process.output.as_ref());
+                if output.is_none_or(|output| output.has_room()) { poll::WRITE } else { 0 }
+            }
+        }
+    }
+}
+
+/// What a program is given by the one that starts it.
+pub(super) struct Given {
+    /// What it finds under its first three handles, where that is not what every program has there.
+    pub(super) handles: [Option<Arc<Open>>; 3],
+    pub(super) environment: Option<Arc<Vec<u8>>>,
+}
+
+/// What stands behind the handle `number` of `process`, for the program that it starts, which is to find it
+/// under its own handle `place`. `None` if it says that it gives nothing.
+pub(super) fn give(process: &Arc<Process>, number: u32, place: u32) -> Result<Option<Arc<Open>>, Error> {
+    if number == NOTHING {
+        return Ok(None);
+    }
+    let open = of(process, number.into())?;
+    if open.flags & if place == abi::INPUT { abi::READ } else { abi::WRITE } == 0 {
+        return Err(Error::BadHandle);
+    }
+    match open.thing {
+        // Whoever has started this program gets what that one writes.
+        Thing::Written => Ok(Some(Open::new(Thing::WrittenBy(process.clone()), open.flags))),
+        _ => Ok(Some(open)),
     }
 }
 
@@ -94,11 +181,16 @@ enum Slot {
 pub(super) struct Handles(Vec<Slot>);
 
 impl Handles {
-    /// Those that a program has when it starts.
-    pub(super) fn new() -> Mutex<Self> {
+    /// Those that a program has when it starts, with what it is given.
+    pub(super) fn new(program: Program<'_>, given: Option<&Given>) -> Result<Mutex<Self>, FsError> {
         let written = Open::new(Thing::Written, abi::WRITE);
-        let slots = [Open::new(Thing::Nothing, abi::READ), written.clone(), written];
-        Mutex::new("program-handles", Self(slots.into_iter().map(Slot::Open).collect()))
+        let mut slots = [Open::new(Thing::Nothing, abi::READ), written.clone(), written];
+        for (slot, open) in slots.iter_mut().zip(given.iter().flat_map(|given| &given.handles)) {
+            if let Some(open) = open {
+                *slot = open.for_another(program)?;
+            }
+        }
+        Ok(Mutex::new("program-handles", Self(slots.into_iter().map(Slot::Open).collect())))
     }
 
     /// Takes the lowest number that is free.
@@ -138,7 +230,7 @@ pub fn open_on(volume: u32) -> Option<String> {
 
 /// What is open under this number. It stays open for as long as the caller has it, also if
 /// another thread closes the handle meanwhile.
-fn of(process: &Process, number: u64) -> Result<Arc<Open>, Error> {
+pub(super) fn of(process: &Process, number: u64) -> Result<Arc<Open>, Error> {
     process.handles.lock().get(number).cloned()
 }
 
@@ -190,6 +282,34 @@ pub(super) fn open(process: &Process, path: &Named, flags: u64) -> Result<u64, E
     let before = process.handles.lock().put(number, slot);
     before.map(drop)?;
     answer
+}
+
+/// Makes a pipe, and writes the numbers of its two ends to `address`.
+pub(super) fn pipe(process: &Process, address: u64, flags: u64) -> Result<u64, Error> {
+    if flags & !abi::LIKE_A_TERMINAL != 0 {
+        return Err(Error::BadArgument);
+    }
+    check(process, address, size_of::<[u32; 2]>(), true)?;
+    let (reads, writes) = pipe::make(process, flags & abi::LIKE_A_TERMINAL != 0)?;
+    let [reads, writes] = [Open::new(Thing::Reads(reads), abi::READ), Open::new(Thing::Writes(writes), abi::WRITE)];
+    let numbers = {
+        let mut handles = process.handles.lock();
+        let first = handles.take()?;
+        match handles.take() {
+            Ok(second) => {
+                handles.put(first, Slot::Open(reads))?;
+                handles.put(second, Slot::Open(writes))?;
+                [first, second]
+            }
+            Err(error) => {
+                handles.put(first, Slot::Free)?;
+                return Err(error);
+            }
+        }
+    };
+    let [first, second] = numbers.map(|number| (number as u32).to_le_bytes());
+    copy_out(process, address, &[first, second].concat())?;
+    Ok(0)
 }
 
 /// Turns the error of a file that is open into the code for the program, and keeps its words.
@@ -245,12 +365,22 @@ fn in_a_file(place: u64, bytes: usize) -> Result<u64, Error> {
     place.checked_add(bytes as u64).filter(|end| *end <= LAST_PLACE).ok_or(Error::BadArgument)
 }
 
-/// Reads into the memory of the program at `address`, `bytes` at most.
-pub(super) fn read(process: &Process, number: u64, [address, bytes]: [u64; 2], at: u64) -> Result<u64, Error> {
+/// Reads into the memory of the program at `address`, `bytes` at most. The time counts for a pipe.
+pub(super) fn read(
+    process: &Process,
+    number: u64,
+    [address, bytes]: [u64; 2],
+    at: u64,
+    timeout_ms: u64,
+) -> Result<u64, Error> {
     let open = of(process, number)?;
     let wanted = length(bytes)?;
-    if let Thing::Nothing = open.thing {
-        return if at == abi::CURRENT { Ok(0) } else { Err(Error::BadArgument) };
+    match &open.thing {
+        // What is no file has no place.
+        Thing::Nothing | Thing::Reads(_) if at != abi::CURRENT => return Err(Error::BadArgument),
+        Thing::Nothing => return Ok(0),
+        Thing::Reads(end) => return end.read(process, address, wanted, timeout_ms),
+        _ => {}
     }
     let file = open.file(abi::READ)?;
     check(process, address, wanted, true)?;
@@ -292,8 +422,11 @@ pub(super) fn write(
 ) -> Result<u64, Error> {
     let open = of(process, number)?;
     let wanted = length(bytes)?;
-    if let Thing::Written = open.thing {
-        return if at == abi::CURRENT { write_out(process, address, wanted, timeout_ms) } else { Err(Error::BadArgument) };
+    match (&open.thing, open.writes_for(process)) {
+        (Thing::Writes(_), _) | (_, Some(_)) if at != abi::CURRENT => return Err(Error::BadArgument),
+        (Thing::Writes(end), _) => return end.write(process, address, wanted, timeout_ms),
+        (_, Some(writer)) => return write_out(process, writer, [address, wanted as u64], timeout_ms),
+        _ => {}
     }
     let file = open.file(abi::WRITE)?;
     check(process, address, wanted, false)?;
@@ -407,9 +540,15 @@ pub(super) fn seek(process: &Process, number: u64, distance: u64, from: u64) -> 
 pub(super) fn state(process: &Process, number: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let open = of(process, number)?;
     let mut state = HandleState { flags: open.flags, ..HandleState::default() };
+    let mut pipe = |(is_terminal, bytes): (bool, usize)| {
+        state.kind = if is_terminal { abi::TERMINAL } else { abi::PIPE };
+        state.size = bytes as u64;
+    };
     match &open.thing {
         Thing::Nothing => state.kind = abi::NOTHING,
-        Thing::Written => state.kind = abi::WRITTEN,
+        Thing::Written | Thing::WrittenBy(_) => state.kind = abi::WRITTEN,
+        Thing::Reads(end) => pipe(end.state()),
+        Thing::Writes(end) => pipe(end.state()),
         Thing::File(file) => {
             let found = file.metadata().map_err(|error| refused(process, file, error))?;
             state.kind = abi::FILE;
@@ -522,10 +661,13 @@ pub(super) fn closed(process: &Process) {
     }
 }
 
-/// Puts as much of `bytes` into the pipe as there is room for, and waits for room for the rest,
-/// for `timeout_ms` at most. Returns how many bytes were taken. Without a reader they go
-/// nowhere, and are taken all the same.
-pub(super) fn pipe_write(process: &Process, pipe: &Pipe, bytes: &[u8], started: u64, timeout_ms: u64) -> usize {
+/// Writes `bytes` for whoever has started `writer`: as much as there is room for, and waits for room for the
+/// rest, for `timeout_ms` at most. Returns how many bytes were taken. Without a reader they go nowhere, and
+/// are taken all the same. It is `process` that writes: mostly the same program.
+pub(super) fn pipe_write(process: &Process, writer: &Process, bytes: &[u8], started: u64, timeout_ms: u64) -> usize {
+    let Some(pipe) = &writer.output else {
+        return bytes.len();
+    };
     let mut done = 0;
     loop {
         pipe.writers.enter();
@@ -543,7 +685,7 @@ pub(super) fn pipe_write(process: &Process, pipe: &Pipe, bytes: &[u8], started: 
         };
         done += taken;
         if taken > 0 {
-            process.watchers.wake_all_soon();
+            writer.watchers.wake_all_soon();
         }
         let waited = time::ms_of(time::ticks().saturating_sub(started));
         if done == bytes.len() || process.is_killed() || timeout_ms != FOREVER && waited >= timeout_ms {
@@ -555,8 +697,9 @@ pub(super) fn pipe_write(process: &Process, pipe: &Pipe, bytes: &[u8], started: 
     done
 }
 
-/// Writes for whoever has started the program.
-fn write_out(process: &Process, address: u64, length: usize, timeout_ms: u64) -> Result<u64, Error> {
+/// Writes what lies in the memory of `process` for whoever has started `writer`.
+fn write_out(process: &Process, writer: &Process, [address, bytes]: [u64; 2], timeout_ms: u64) -> Result<u64, Error> {
+    let length = length(bytes)?;
     check(process, address, length, false)?;
     let started = time::ticks();
     let mut buffer = [0u8; 512];
@@ -564,11 +707,7 @@ fn write_out(process: &Process, address: u64, length: usize, timeout_ms: u64) ->
     while done < length {
         let piece = (length - done).min(buffer.len());
         copy_in(process, address + done as u64, &mut buffer[..piece])?;
-        // Without a reader the bytes go nowhere.
-        let taken = match &process.output {
-            Some(pipe) => pipe_write(process, pipe, &buffer[..piece], started, timeout_ms),
-            None => piece,
-        };
+        let taken = pipe_write(process, writer, &buffer[..piece], started, timeout_ms);
         done += taken;
         if taken < piece {
             break;

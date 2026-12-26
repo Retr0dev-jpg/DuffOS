@@ -70,7 +70,7 @@ use duffos_abi::{Error, call};
 
 pub use files::failed;
 pub(super) use files::{date_time, file_error};
-pub(super) use programs::hold;
+pub(super) use programs::{child_of, hold};
 
 use super::ending::{Leaves, finish};
 use super::{Ended, Thread, current_thread};

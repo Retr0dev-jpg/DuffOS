@@ -68,7 +68,7 @@ fn sleep(process: &Process, milliseconds: u64) -> Result<u64, Error> {
 fn memory_info(process: &Process, address: u64) -> Result<u64, Error> {
     let info = process.with_memory(|memory| {
         Ok(MemoryInfo {
-            used: memory.space.pages() as u64 * PAGE_SIZE,
+            used: memory.used_pages() as u64 * PAGE_SIZE,
             limit: memory.space.limit_pages() as u64 * PAGE_SIZE,
         })
     })?;

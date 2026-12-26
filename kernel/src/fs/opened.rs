@@ -141,6 +141,13 @@ impl Opened {
         Ok(Self { volume: on, path, number, program: program.number })
     }
 
+    /// The same file for another program, which is given it by the one that has it. What it is allowed
+    /// to do with it was asked when the file was opened.
+    pub fn for_another(&self, program: Program<'_>) -> Result<Self, FsError> {
+        OPEN.lock().enter_too(self.number, program)?;
+        Ok(Self { volume: self.volume, path: self.path.clone(), number: self.number, program: program.number })
+    }
+
     /// The number of the volume it is on.
     pub fn volume(&self) -> u32 {
         self.volume

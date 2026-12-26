@@ -323,6 +323,15 @@ fn stop_programs(desktop_task: Option<TaskId>) {
             log_ok!(
                 "Stopped sharing the code of programs ({starts} of them found {kilobytes} KiB of theirs in memory)"
             );
+            match user::pipes() {
+                (0, made) => log_ok!(
+                    "Stopped pipes of programs ({made} {} made since boot)",
+                    if made == 1 { "was" } else { "were" }
+                ),
+                (open, made) => {
+                    log_fail!("Stopping pipes of programs — nobody has them any more, but {open} of {made} are still there")
+                }
+            }
         } else {
             log_fail!("Stopping user space — {left} of {ended} programs did not end; their memory stays as it is");
         }

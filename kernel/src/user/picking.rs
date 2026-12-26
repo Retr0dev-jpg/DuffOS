@@ -97,7 +97,7 @@ pub(super) fn begin(process: &Arc<Process>, request: u64, request_len: u64) -> R
 /// who has asked cannot have that. The panel is still there then, and shows it.
 pub(super) fn chosen(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     process.set_detail(format_args!(""));
-    let (Some(picking), Some(output)) = (&process.picks_for, &process.output) else {
+    let Some(picking) = &process.picks_for else {
         return Err(Error::NotAllowed);
     };
     let named = path_in(process, path, path_len)?;
@@ -110,6 +110,6 @@ pub(super) fn chosen(process: &Process, path: u64, path_len: u64) -> Result<u64,
         return Err(error);
     }
     let path = named.shown().as_bytes();
-    let written = handles::pipe_write(process, output, path, time::ticks(), FOREVER);
+    let written = handles::pipe_write(process, process, path, time::ticks(), FOREVER);
     if written == path.len() { Ok(0) } else { Err(Error::Interrupted) }
 }

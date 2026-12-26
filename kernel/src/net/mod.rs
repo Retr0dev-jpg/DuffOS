@@ -469,6 +469,7 @@ impl Net {
         self.clock_turn(now_ms);
         self.table_upkeep(now_ms);
         self.publish();
+        let has_changed = self.table.has_changed(&self.sockets);
         let due = self.iface.poll_delay(instant(now_us), &self.sockets);
         Turn {
             sleep_ms: due
@@ -476,7 +477,7 @@ impl Net {
                 .min(MAX_SLEEP_MS)
                 .min(if unsettled && settle_in > 0 { settle_in } else { MAX_SLEEP_MS }),
             busy: self.port.sent || self.port.received,
-            changed: result == smoltcp::iface::PollResult::SocketStateChanged || self.port.received,
+            changed: has_changed || result == smoltcp::iface::PollResult::SocketStateChanged || self.port.received,
         }
     }
 

@@ -299,6 +299,13 @@ fn folder(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error>
 }
 
 fn set_folder(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
+    process.set_folder(folder_in(process, path, path_len)?);
+    Ok(0)
+}
+
+/// The folder that a program has named to be in, or for another one to start in: one that is there, and
+/// that it may look into.
+pub(super) fn folder_in(process: &Process, path: u64, path_len: u64) -> Result<String, Error> {
     let path = path_in(process, path, path_len)?;
     let found = path_for(process, &path, Need::Read, |files, path| {
         files.ask(path, Want::Read)?;
@@ -307,6 +314,5 @@ fn set_folder(process: &Process, path: u64, path_len: u64) -> Result<u64, Error>
     if !found.is_dir {
         return Err(Error::NotAFolder);
     }
-    process.set_folder(String::from(path.shown()));
-    Ok(0)
+    Ok(String::from(path.shown()))
 }

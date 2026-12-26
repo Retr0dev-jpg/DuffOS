@@ -75,6 +75,13 @@ pub(super) struct Pipe {
     pub(super) abandoned: AtomicBool,
 }
 
+impl Pipe {
+    /// Whether whoever writes would not have to wait.
+    pub(super) fn has_room(&self) -> bool {
+        self.abandoned.load(Ordering::Acquire) || self.data.lock().len() < OUTPUT_BYTES
+    }
+}
+
 /// The memory of a program: its address space, the list of what it has
 /// asked for while it ran, and the stacks of its threads.
 pub(super) struct Memory {
@@ -95,6 +102,9 @@ pub(super) struct Memory {
     free: Vec<(u64, usize)>,
     /// The libraries that the program has opened.
     libraries: Vec<Library>,
+    /// The pages of the pipes that it has made and that are still there. They are the kernel's, and
+    /// count as the program's.
+    pipes: Arc<AtomicUsize>,
     /// How many pages were taken from the program because the memory of the computer ran out. It
     /// is ending, and gets none any more. `None` as long as that has not happened.
     pub(super) given_up: Option<usize>,
@@ -114,6 +124,7 @@ impl Memory {
             blocks: Vec::new(),
             free: Vec::new(),
             libraries: Vec::new(),
+            pipes: Arc::default(),
             given_up: None,
         }
     }
@@ -124,7 +135,20 @@ impl Memory {
         if self.given_up.is_some() {
             return Err(Error::NoMemory);
         }
-        if pages <= self.space.limit_pages().saturating_sub(self.space.pages()) { Ok(pages) } else { Err(Error::NoMemory) }
+        if pages <= self.space.limit_pages().saturating_sub(self.used_pages()) { Ok(pages) } else { Err(Error::NoMemory) }
+    }
+
+    /// How many pages the program has of those that it may have.
+    pub(super) fn used_pages(&self) -> usize {
+        self.space.pages() + self.pipes.load(Ordering::Relaxed)
+    }
+
+    /// Counts a pipe of so many pages that the program makes, if it may have as much more. Whoever
+    /// clears the pipe away takes them off the number that this returns.
+    pub(super) fn count_pipe(&mut self, pages: usize) -> Result<Arc<AtomicUsize>, Error> {
+        self.pages_for(pages as u64 * PAGE_SIZE)?;
+        self.pipes.fetch_add(pages, Ordering::Relaxed);
+        Ok(self.pipes.clone())
     }
 
     /// Makes a stack of `bytes`, whole pages, for the thread `thread`. Returns the first address
@@ -329,6 +353,11 @@ pub struct Process {
     pub(super) released: AtomicBool,
     /// What it writes, if somebody reads it.
     pub(super) output: Option<Pipe>,
+    /// What it writes goes to the one that started it, or where that one has said: it is part of what
+    /// that one does.
+    pub(super) is_read: bool,
+    /// The environment that it was started with: variables, each ended by a zero byte.
+    pub(super) environment: Option<Arc<Vec<u8>>>,
     /// The tasks that wait for the program's output or end.
     pub(super) watchers: WaitList,
     /// The programs it has started and not let go of yet.
@@ -378,7 +407,8 @@ impl Process {
     /// Writes down how much memory the program has, for those who do not wait for the lock.
     pub(super) fn note_memory(&self, memory: &Memory) {
         self.pages.store(memory.space.frames_to_come_back(), Ordering::Relaxed);
-        self.counted.store(memory.space.counted_pages(), Ordering::Relaxed);
+        let pipes = memory.pipes.load(Ordering::Relaxed);
+        self.counted.store(memory.space.counted_pages() + pipes, Ordering::Relaxed);
     }
 
     /// The program has been told which disks there are, of the first `known` that there were
