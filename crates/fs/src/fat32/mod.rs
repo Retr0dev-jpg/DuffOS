@@ -243,6 +243,8 @@ pub struct Fat32<D: BlockDevice> {
     read_only: Option<&'static str>,
     /// Whether the dirty flag is currently set on disk.
     flag_set: bool,
+    /// Whether another system has noted the same in the FAT ([`bpb::says_open`]).
+    has_note: bool,
     /// Whether that is not certain, because the disk failed while the flag was
     /// being cleared. It has to be set once more.
     flag_unsure: bool,
@@ -284,11 +286,14 @@ impl<D: BlockDevice> Fat32<D> {
     fn new(mut device: D, geometry: Geometry, clock: Clock) -> Result<Self, FsError> {
         // The FSInfo hints are only believed if the volume was cleanly
         // unmounted; otherwise they may not match the FAT.
-        let (was_dirty, in_repair) = (geometry.dirty, geometry.in_repair);
+        let mut sector = [0u8; SECTOR_SIZE];
+        let fat = geometry.fat_start + geometry.active_fat.unwrap_or(0) as u64 * geometry.fat_sectors;
+        // What to do if that sector cannot be read is decided by those who need the FAT.
+        let has_note = device.read(fat, &mut sector).is_ok() && bpb::says_open(&sector);
+        let (was_dirty, in_repair) = (geometry.dirty || has_note, geometry.in_repair);
         let mut free_clusters = None;
         let mut next_free = 2;
         if let Some(info_sector) = geometry.fs_info_sector.filter(|_| !was_dirty) {
-            let mut sector = [0u8; SECTOR_SIZE];
             device.read(info_sector, &mut sector)?;
             if let Some(info) = bpb::parse_fs_info(&sector, &geometry) {
                 free_clusters = info.free_clusters;
@@ -297,6 +302,8 @@ impl<D: BlockDevice> Fat32<D> {
         }
 
         Ok(Self {
+            flag_set: geometry.dirty,
+            has_note,
             fat: FatTable::new(&geometry),
             device: Watched {
                 inner: device,
@@ -313,7 +320,6 @@ impl<D: BlockDevice> Fat32<D> {
             was_dirty,
             in_repair,
             read_only: None,
-            flag_set: was_dirty,
             flag_unsure: false,
             trusted: !was_dirty,
             has_seen_damage: false,
@@ -354,7 +360,7 @@ impl<D: BlockDevice> Fat32<D> {
     ///
     /// [`Self::has_seen_damage`] is what will be marked with the next settling.
     pub fn is_marked_dirty(&self) -> bool {
-        self.flag_set || self.flag_unsure || self.lost_boot_sector.is_some()
+        self.flag_set || self.flag_unsure || self.has_note || self.lost_boot_sector.is_some()
     }
 
     /// Whether somebody came across damage since the volume was mounted or checked. That
@@ -1394,6 +1400,14 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         // A volume that was found dirty keeps its mark unless a check has
         // shown it to be sound: it still needs to be looked at. So does one
         // whose disk failed a request, which may have cut an operation short.
+        if self.has_note && self.trusted && !self.device.failed {
+            // The FATs get this one after the other, and are not alike in between.
+            self.raise_mark()?;
+            self.fat.mark_closed(&mut self.device)?;
+            self.fat.flush(&mut self.device)?;
+            self.device.flush()?;
+            self.has_note = false;
+        }
         if self.flag_set && self.trusted && !self.device.failed {
             let mut sector = [0u8; SECTOR_SIZE];
             self.device.read(0, &mut sector)?;

@@ -5,7 +5,9 @@ use crate::block::{SECTOR_SIZE, is_sector_size, units_in};
 use crate::bytes::{put_u16, put_u32, u16_at, u32_at};
 
 /// Offset of the volume state byte in the boot sector. Bit 0 set means the
-/// volume was not cleanly unmounted. Windows, Linux and DuffOS all use it.
+/// volume was not cleanly unmounted. Linux and DuffOS note it here. The
+/// specification, and Windows with it, has two bits in the FAT for that
+/// ([`says_open`]): whoever wants to know looks at both.
 pub const STATE_OFFSET: usize = 0x41;
 /// "Volume is dirty" bit of the state byte.
 pub const STATE_DIRTY: u8 = 0x01;
@@ -209,6 +211,17 @@ pub fn is_start_of_fat(boot_sector: &[u8], sector: &[u8; SECTOR_SIZE]) -> bool {
     u32_at(sector, 0) & VALUE == 0x0FFF_FF00 | media && u32_at(sector, 4) & END == END
 }
 
+/// Where the first sector of a FAT has its second entry, and the two bits of it that are
+/// there as long as the volume was closed and its disk has not failed.
+pub const SECOND_ENTRY: usize = 4;
+pub const CLOSED_AND_SOUND: u32 = 0x0C00_0000;
+
+/// Whether the first sector of a FAT says that the volume was not closed, or that its disk
+/// has failed. This is how Windows notes it.
+pub fn says_open(sector: &[u8; SECTOR_SIZE]) -> bool {
+    u32_at(sector, SECOND_ENTRY) & CLOSED_AND_SOUND != CLOSED_AND_SOUND
+}
+
 const FS_INFO_LEAD_SIGNATURE: u32 = 0x4161_5252;
 const FS_INFO_STRUCT_SIGNATURE: u32 = 0x6141_7272;
 const FS_INFO_TRAIL_SIGNATURE: u32 = 0xAA55_0000;
@@ -387,6 +400,11 @@ pub(crate) mod tests {
         // the marks for a volume in use and for a disk that failed.
         for second in [0x0FFF_FFFF, 0x0FFF_FFF8, 0xFFFF_FFFF, 0x07FF_FFFF, 0x03FF_FFFF] {
             assert!(starts(0x0FFF_FFF8, second) && starts(0xFFFF_FFF8, second), "{second:#x}");
+        }
+        for (second, open) in [(0x0FFF_FFFF, false), (0x0FFF_FFF8, false), (0x07FF_FFFF, true), (0x0BFF_FFFF, true)] {
+            let mut sector = [0u8; SECTOR_SIZE];
+            put_u32(&mut sector, SECOND_ENTRY, second);
+            assert_eq!(says_open(&sector), open, "{second:#x}");
         }
         assert!(!starts(0x0FFF_FFF0, 0x0FFF_FFFF), "the byte for another kind of disk");
         assert!(!starts(0, 0));

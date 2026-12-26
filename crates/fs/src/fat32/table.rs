@@ -16,10 +16,10 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::ops::ControlFlow;
 
-use super::bpb::Geometry;
+use super::bpb::{CLOSED_AND_SOUND, Geometry, SECOND_ENTRY};
 use crate::FsError;
 use crate::block::{BlockDevice, SECTOR_SIZE};
-use crate::bytes::u32_at;
+use crate::bytes::{put_u32, u32_at};
 use crate::memory::zeros;
 use crate::progress::Progress;
 
@@ -321,6 +321,20 @@ impl FatTable {
     /// Marks `cluster` as taken by a repair, without anything that leads to it.
     pub fn mark_draft<D: BlockDevice>(&mut self, device: &mut D, cluster: u32) -> Result<(), FsError> {
         self.set_raw(device, cluster, ENTRY_DRAFT)
+    }
+
+    /// Notes that the volume was closed and that its disk is all right, as Windows does
+    /// ([`super::bpb::says_open`]).
+    pub fn mark_closed<D: BlockDevice>(&mut self, device: &mut D) -> Result<(), FsError> {
+        let slot = self.slot(device, 0)?;
+        let sector = &mut self.cache[slot];
+        let old = u32_at(&sector.data[..], SECOND_ENTRY);
+        let new = old | CLOSED_AND_SOUND;
+        if new != old {
+            put_u32(&mut sector.data[..], SECOND_ENTRY, new);
+            sector.dirty = true;
+        }
+        Ok(())
     }
 
     /// Marks `cluster` as free.
