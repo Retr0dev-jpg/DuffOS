@@ -142,7 +142,9 @@ sleep 1000
 mouse-up
 mouse-to 100 100
 key esc
-wait-serial "guard| the answer is no" 10
+wait-aside "guard| the answer is no" 10
+# A key that comes before the panel has gone is still for the panel.
+wait-serial "guard| closed" 10
 reject-serial "window 1 closed"
 key alt-tab
 wait-serial "desktop| focus 2" 10
