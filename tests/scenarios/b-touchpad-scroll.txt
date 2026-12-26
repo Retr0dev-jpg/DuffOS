@@ -11,6 +11,7 @@ line "notepad /docs/shell.txt"
 wait-serial "notepad| opened /docs/shell.txt (" 20
 wait-idle
 usb-lab touch 100,60 to 5,5 in 200
+wait-idle
 usb-lab touch 10,10 to 51.6,34.775 in 2600
 usb-lab touch 10,10 to 58,23.575 in 3400
 usb-lab tap

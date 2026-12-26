@@ -5,7 +5,8 @@
 #
 # A slow finger moves the pointer by 20 of 256 pixels for each hundredth of a millimetre, so
 # that a scenario can say where it goes: from the upper left corner of the screen, which a fast
-# stroke always reaches.
+# stroke always reaches. It goes on beyond the edge, and what comes next begins there only when
+# the desktop has looked: movement that nobody has looked at yet is added up.
 option features test-mirror,start-windows
 option usb-lab touchpad
 wait-serial "shell? /> " 120
@@ -19,7 +20,9 @@ reject-serial "Started USB mouse driver"
 
 # To the third row of the explorer. Touching the pad for a moment chooses it, and doing so
 # twice opens it.
+wait-idle
 usb-lab touch 100,60 to 5,5 in 200
+wait-idle
 usb-lab touch 10,10 to 51.6,34.775 in 2600
 usb-lab tap
 wait-serial "desktop| press Left at 325 194: Client(1)" 20
