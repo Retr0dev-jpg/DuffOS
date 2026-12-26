@@ -94,7 +94,7 @@ shot a9-archive-04-folder
 # A file is opened as a copy.
 key home
 key ret
-wait-serial "archive| opened /tmp/photos/caffè.txt with /System/Apps/notepad.app" 20
+wait-aside "archive| opened /tmp/photos/caffè.txt with /System/Apps/notepad.app" 20
 wait-serial "notepad| opened /tmp/photos/caffè.txt" 20
 wait-idle
 shot a9-archive-05-opened
