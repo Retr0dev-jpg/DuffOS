@@ -30,7 +30,7 @@ wait-serial "guard| volume: SAFE, field empty; \"That is not the password.\"" 10
 wait-idle
 shot s2-encrypted-stick-3-wrong
 key esc
-wait-serial "guard| closed" 10
+wait-aside "guard| closed" 10
 wait-serial "shell| disks: SAFE: the volume is locked" 10
 wait-serial "shell? /> " 20
 wait-idle
@@ -88,7 +88,7 @@ wait-idle
 line "disks -o SAFE"
 wait-serial "guard| volume: SAFE, field empty" 20
 usb-unplug target
-wait-serial "guard| closed" 20
+wait-aside "guard| closed" 20
 wait-serial "shell| disks: SAFE: disk error (device is no longer connected)" 10
 wait-serial "shell? /> " 20
 line "shutdown"
