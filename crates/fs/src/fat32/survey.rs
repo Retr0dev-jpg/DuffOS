@@ -772,7 +772,7 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Takes away the second entries of whatever has two.
     fn erase_gone(&mut self, survey: &mut Survey) -> Result<(), FsError> {
-        let gone = list(mem::take(&mut survey.gone).into_iter())?;
+        let gone = list(mem::take(&mut survey.gone))?;
         for spots in gone.chunk_by(|one, other| one.folder == other.folder) {
             let mut directory = self.view(survey, spots[0].folder)?;
             let before = copy(&directory.raw)?;
@@ -784,7 +784,7 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Gives the entries whose folders are gone empty ones.
     fn renew_folders(&mut self, survey: &mut Survey) -> Result<(), FsError> {
-        let renewed = list(mem::take(&mut survey.renewed).into_iter())?;
+        let renewed = list(mem::take(&mut survey.renewed))?;
         for spots in renewed.chunk_by(|one, other| one.folder == other.folder) {
             let folder = spots[0].folder;
             let mut directory = self.view(survey, folder)?;

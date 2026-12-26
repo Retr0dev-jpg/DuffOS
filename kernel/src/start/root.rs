@@ -162,7 +162,7 @@ pub fn open(mut device: Device, declared: Guid, first: u64, language: Language) 
     match probe::kind_to_open(&mut device, declared) {
         VolumeKind::Fat32 => {
             let mend = |volume: &mut _, damage| repair_fat32(volume, damage, language);
-            let opened = open::open_fat32(device, open::ROOT, |volume| look_around(volume), mend)?;
+            let opened = open::open_fat32(device, open::ROOT, look_around, mend)?;
             if opened.volume.health().read_only.is_some() {
                 log_warn!("Root file system — nothing can be changed on it; the next start tries again to put it in order");
                 hear(DAMAGED);
