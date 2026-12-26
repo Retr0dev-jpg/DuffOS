@@ -29,6 +29,7 @@ pub mod futex;
 pub mod heap;
 pub mod hid;
 pub mod holder;
+pub mod idle;
 pub mod i2c_hid;
 #[cfg(any(test, feature = "played"))]
 pub mod i2c_played;
@@ -53,6 +54,7 @@ pub mod sched;
 pub mod scsi;
 pub mod settings;
 pub mod speculation;
+pub mod speed;
 pub mod stackplaces;
 pub mod swap;
 pub mod tasks;
