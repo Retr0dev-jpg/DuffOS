@@ -96,7 +96,9 @@ impl From<Refused> for NoCatalogue {
 
 /// The address of the folder with the catalogue, if there is one.
 pub fn source() -> Option<String> {
-    registry::read_text(updates::SOURCE).filter(|source| !source.trim().is_empty())
+    let source = registry::read_text(updates::SOURCE)?;
+    // Whoever has typed it may have put a blank beside it.
+    Some(String::from(source.trim())).filter(|source| !source.is_empty())
 }
 
 /// The address of something that the catalogue has. `None` if there is no source any more.

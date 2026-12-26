@@ -308,12 +308,20 @@ pub fn uninstall(id: &str) -> Result<Removed, UninstallError> {
 }
 
 /// Undoes an installation that did not end, if there is one. One that another program is
-/// in the middle of is none of those.
+/// in the middle of is none of those: whoever puts right has the turn as well, so that nobody
+/// begins to install in the same folders meanwhile.
 pub fn recover() -> Result<Recovered, Failure> {
-    if install::is_at_work(&mut Here, env::program(), runs)? {
+    let here = &mut Here;
+    if !install::is_unfinished(here)? {
         return Ok(Recovered::Nothing);
     }
-    install::recover(&mut Here)
+    let _turn = match install::take_turn(here, env::program(), runs) {
+        Ok(true) => Some(Turn),
+        Ok(false) => return Ok(Recovered::Nothing),
+        // The volume may be full, of just what is taken away here.
+        Err(_) => None,
+    };
+    install::recover(here)
 }
 
 /// How long a program waits for another one that installs something, and how often it

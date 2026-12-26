@@ -184,6 +184,10 @@ impl System for Fake {
             return Err(failed(format!("{path} cannot be written")));
         }
         if data.len() as u64 > self.free {
+            // The name is there by then.
+            if self.node(path).is_none() {
+                self.put(path, Node::File(Vec::new()));
+            }
             return Err(failed("the volume is full"));
         }
         self.free -= data.len() as u64;
@@ -653,7 +657,12 @@ pub(crate) fn cut_at_every_step(before: &Fake, package: &[u8]) -> (usize, usize)
         assert!(result.is_ok() || cut < steps, "nothing was cut: {result:?}");
         // The power is back. The system looks at what was left.
         fake.cut = None;
+        let before_it = fake.nodes.clone();
+        let is_unfinished = super::is_unfinished(&mut fake).unwrap();
+        assert_eq!(fake.nodes, before_it, "a question changes nothing");
         let found = recover(&mut fake).unwrap_or_else(|failure| panic!("cut after {cut} steps: {failure}"));
+        assert!(is_unfinished || fake.nodes == before_it, "cut after {cut} steps: nobody would have put that right");
+        assert!(!super::is_unfinished(&mut fake).unwrap(), "cut after {cut} steps");
         let installed = whole(&fake, before, &after, &format!("cut after {cut} steps"));
         // What was said to be installed is.
         assert!(installed || result.is_err(), "cut after {cut} steps");
@@ -1318,6 +1327,8 @@ fn an_installation_that_was_begun_meanwhile_is_left_alone() {
 
 #[test]
 fn one_program_at_a_time_installs() {
+    use super::turn::is_at_work;
+
     let mut fake = Fake::new();
     let all_run = |_: u32| true;
     assert!(!is_at_work(&mut fake, 7, all_run).unwrap());
@@ -1350,6 +1361,13 @@ fn one_program_at_a_time_installs() {
     fake.write(turn::TURN, b"somebody", false).unwrap();
     assert!(!is_at_work(&mut fake, 8, all_run).unwrap());
     assert!(take_turn(&mut fake, 8, all_run).unwrap());
+    give_turn_back(&mut fake).unwrap();
+    // Without room for the number there is no turn, and nothing is left of the attempt.
+    let free = core::mem::take(&mut fake.free);
+    take_turn(&mut fake, 9, all_run).expect_err("the volume is full");
+    assert_eq!(fake.rubbish(), Vec::<String>::new());
+    fake.free = free;
+    assert!(take_turn(&mut fake, 9, all_run).unwrap());
 }
 
 #[test]

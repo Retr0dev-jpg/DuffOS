@@ -83,7 +83,7 @@ use crate::keys::Keyring;
 use crate::needs::{Lack, Lacks, Need, lacking};
 use crate::sign::{self, Maker};
 use crate::{File, Head, PackError, Sha256, check_program_name, is_id};
-pub use turn::{give_turn_back, is_at_work, take_turn};
+pub use turn::{give_turn_back, take_turn};
 
 /// The folder the programs are installed in, each in a folder of its own.
 pub const APPS: &str = "/Apps";
@@ -1014,6 +1014,20 @@ impl fmt::Display for Recovered {
             }
         }
     }
+}
+
+/// Whether there is something for [`recover`] to do: a journal, or something in the working
+/// folders. Changes nothing. A program asks this before it takes the turn for putting right.
+pub fn is_unfinished(system: &mut impl System) -> Result<bool, Failure> {
+    if system.find(JOURNAL)?.is_some() {
+        return Ok(true);
+    }
+    for folder in [NEW, OLD] {
+        if system.find(folder)? == Some(true) && !system.list(folder)?.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Undoes an installation that did not end: the one the journal tells of.

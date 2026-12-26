@@ -22,7 +22,7 @@ const NAME: &str = "at work";
 
 /// Whether another program than `own` is installing something. `runs` says whether there
 /// is a program with a number.
-pub fn is_at_work(system: &mut impl System, own: u32, runs: impl Fn(u32) -> bool) -> Result<bool, Failure> {
+pub(super) fn is_at_work(system: &mut impl System, own: u32, runs: impl Fn(u32) -> bool) -> Result<bool, Failure> {
     is_of_another(system, TURN, own, runs)
 }
 
@@ -45,7 +45,11 @@ pub fn take_turn(system: &mut impl System, own: u32, runs: impl Fn(u32) -> bool)
     // The file gets its name when the number is in it, and only one can get it: whoever
     // reads it finds a whole number, and two at once do not both have the turn.
     let beside = format!("{WORK}/{NAME} {own}.txt");
-    system.write(&beside, own.to_string().as_bytes(), false)?;
+    if let Err(why) = system.write(&beside, own.to_string().as_bytes(), false) {
+        // A volume that is full takes the name and not what is to be in it.
+        let _ = remove_tree(system, &beside, 0);
+        return Err(why);
+    }
     let Err(why) = system.rename(&beside, TURN) else { return Ok(true) };
     system.remove(&beside)?;
     if system.find(TURN)?.is_some() { Ok(false) } else { Err(why) }
