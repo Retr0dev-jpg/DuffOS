@@ -30,6 +30,8 @@ usb-lab touch 40,40 to 40,33 and 60,40 to 60,33 in 300
 wait-serial "tap yes, natural yes, ignored while typing yes, from block 1 on, keyboard on TapToClick" 10
 usb-lab touch 40,33 to 40,40 and 60,33 to 60,40 in 300
 wait-serial "tap yes, natural yes, ignored while typing yes, keyboard on TapToClick" 10
+# The last steps of the fingers may still be on their way.
+wait-idle
 key tab
 key tab
 wait-serial "from block 1 on, keyboard on IgnoreWhileTyping" 10

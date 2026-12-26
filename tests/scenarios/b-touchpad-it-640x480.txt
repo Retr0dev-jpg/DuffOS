@@ -33,6 +33,8 @@ wait-serial "ignored while typing no, keyboard on MouseSpeed" 10
 sleep 500
 usb-lab touch 40,45 to 40,30 and 60,45 to 60,30 in 500
 wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing no, from block 2 on, keyboard on MouseSpeed" 10
+# The last steps of the fingers may still be on their way.
+wait-idle
 mouse-wheel 1
 wait-serial "from block 1 on, keyboard on MouseSpeed" 10
 mouse-wheel 1

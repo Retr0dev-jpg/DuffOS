@@ -46,10 +46,12 @@ wait-serial "desktop| press Middle at 900 500: Client(2)" 20
 # side, and the left one everywhere else.
 usb-lab touch 95,60 in 100 pressed
 wait-serial "desktop| press Right at 900 500: Client(2)" 20
+wait-serial "desktop| menu at 900 500: " 20
 key esc
 wait-serial "desktop| menu closed" 10
 usb-lab touch 40,30 and 58,30 in 100 pressed
 wait-serial "desktop| press Right at 900 500: Client(2)" 20
+wait-serial "desktop| menu at 900 500: " 20
 key esc
 wait-serial "desktop| menu closed" 10
 usb-lab touch 95,30 in 100 pressed
