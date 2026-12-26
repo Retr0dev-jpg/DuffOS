@@ -4421,7 +4421,8 @@ asked.
 
 The plan is `PLAN-PHASE-7.md`: the user's list of twelve items, from the
 installer to the programs, as steps in nine areas and twelve waves (0 to
-11), whose order was changed during the third and again during the sixth. This
+11), whose order was changed during the third and three times on the day of the sixth
+and the seventh. This
 section is the working log. The work stands on a branch of its
 own in both repositories; nothing of it is on `main`, and nothing is
 tagged.
@@ -4440,7 +4441,8 @@ tagged.
 | 5, the first part, with what was left of 4 but for Secure Boot, and with printers from wave 6. *Install DuffOS*, also beside another system; users with a sign-in, a lock and a home each; printers on the network, and USB devices for programs; the battery, the temperatures and the brightness of the screen; versions of the system that bring their programs along, and the way back to the one before; the volume in the taskbar, the keys for it, and Player; large pieces of the kernel's memory that come back, and a program that is ended instead of the system when memory runs out | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 5, first part)" |
 | 5, the second part, with steps of 6 and 7. Users made in Settings, and an administrator who is asked where something belongs to everybody; volumes beside the one of the system, sticks that come and go, and all of them in the File Explorer; packages that say who has made them, and what they need; the file a new version comes in, and what the next start does; Secure Boot with a key of one's own; printers, headsets and loudspeakers on a USB cable; the settings that a start needs, whatever file system the volume has; the code of programs once in memory, and a library for what encrypts | done on 25 December 2026; what ran is in "Final checks (phase 7, wave 5, second part)" |
 | 6, with what was left of 5 and with steps of 7 and 8. DuffFS as what a new image and a new installation have, owners and rights of files, a repair for FAT32; permissions of programs, asked by the system, said by the Installer and changed in Settings, and files that the user gives a program by pointing at them; the window *Programs and Updates*, with a catalogue on the network; *Recovery*, and a repair of the start; *Disks*; memory that is moved to the disk | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 6)" |
-| 7 to 11 | in work. A camera, the guided first start, Backup and less painting are put together already and come next; an encrypted disk, Bluetooth, the touchpads of laptops, saving power and sleep, open files, pipes and a C library, and corrections of what was still open come after them. Nothing of it is in this tree yet but for the crates that are written ahead. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
+| 7. A camera; the guided first start, with summer time; Backup; a desktop that paints only what has changed | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 7)" |
+| 8 to 11 | in work: an encrypted disk, Bluetooth and touchpads on the USB come next; then the touchpads of laptops and saving power; then files that stay open, pipes and a C library; and the corrections of what was still open, as they are finished. Nothing of it is in this tree yet but for the crates that are written ahead. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -4583,6 +4585,21 @@ used for a while, always encrypted.
 server: the disks, the sticks, the servers and the power cuts were made for the
 tests, as before.
 
+Wave 7 is smaller, and all of it shows. **A computer that DuffOS was just installed
+on asks who it is for**: in one window, before the icons show, for the language, the
+keyboard, the place, the user, the name of the computer and its look. Whoever has a
+place has the right time all year, summer and winter. **Backup** keeps copies of
+somebody's files on a stick or a second disk, one a day by itself, and brings back
+one file or all of them. **A camera shows a picture**, and as long as any program has
+one a red sign says so, over the locked screen too. And the desktop does a fraction
+of the work it did for the same picture on the screen, down to a two-hundredth where
+something small moves.
+
+**No camera, no stick and no screen of a real computer was part of it.** The camera
+was played by the build tool, the days of the backups were clocks that were set, and
+how much less is painted is counted in pixels: how much time that saves is measured
+on a real computer or not at all.
+
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
 ## The order from here on (phase 7)
@@ -4599,23 +4616,37 @@ On 23 December 2026 the user decided two things about the rest of the plan:
   are done in part are finished, and only then new ones are begun. No more
   crates are written ahead that nothing uses.
 
-On 26 December 2026 the user decided two more:
+On 26 December 2026 the user decided more, at four moments of the day. Two things
+first:
 
 * **The browser is dropped**, and does not rest any more: it is too large for
   now. The steps 9.36 and 9.35, the sockets for programs in C that nothing else
   would use, are not built in this phase. The C library stays (9.32 to 9.34);
   it is a point of its own.
-* **What is left goes in this order**: first an encrypted disk, a camera,
-  Bluetooth and a guided first start; then saving power and sleep, the
-  touchpads of laptops and the C library; then painting less. **After that the
-  four points that still rest are taken up**: changing the resolution without a
-  restart, several screens and their scale, IPv6 and a firewall, and Wi-Fi
-  last.
+* **What is left got an order**: first an encrypted disk, a camera, Bluetooth
+  and a guided first start; then saving power, the touchpads of laptops and the
+  C library; then painting less.
 
-Later that day came a third: **what is finished is published, and does not wait
-for what is still in work.** So the sixth wave is published by itself, and
-painting less, which was ready sooner than planned, comes before the encrypted
-disk and Bluetooth, which are not through yet.
+Later came a third: **what is finished is published, and does not wait
+for what is still in work.** So the sixth wave was published by itself, and
+painting less, which was ready sooner than planned, is in the seventh, before the
+encrypted disk and Bluetooth, which were not through yet.
+
+In the evening the complete suite had run on GitHub in 42 minutes, and **the waves are
+smaller since**: a wave is what was reviewed by the time the one before it is
+published, and nothing waits for a whole run on one computer any more.
+
+And last: **five points rest, and whether they are built at all is decided when
+everything else is done.** Nothing of them was begun, no wave below has them, and no
+document promises them:
+
+| What rests | Its steps |
+|---|---|
+| sleep, light and deep, and the sound after it | 6.14 to 6.16, 9.10 |
+| another size of the screen without a restart | 8.16 to 8.18 |
+| several screens, and a scale for very fine ones | 8.14 but for what is built, 8.15, 8.19 |
+| IPv6, and a firewall | 7.10 to 7.13 |
+| Wi-Fi | 7.16 |
 
 And the notes of all steps were read once more for what is still open: 97 points,
 38 of them faults, which are 33 pieces of work with the numbers 10.1 to 10.33. Six
@@ -4626,8 +4657,10 @@ once, and a log that a program can fill (10.12); the clock, its alarms, and rand
 numbers on a computer without a generator (10.27); and the licences of what others
 have written (10.28). The panel has a number of its own, 10.4, and so has the
 write protection, 10.3; they are built with the first two. Controllers that the
-firmware left asleep (10.7) go with sleep, and the contract with programs and what
-never ran in a machine (10.33) wait for the end.
+firmware left asleep (10.7) are a correction by themselves, since sleep rests, and the
+contract with programs and what never ran in a machine (10.33) wait for the end. One
+came later: the scenarios about the least memory, whose amounts were measured with
+one firmware and fail with every other one (10.34).
 
 So the waves from here on are not those of the table in `PLAN-PHASE-7.md`,
 which stays as the record of the first order and says that this one holds; the
@@ -4641,11 +4674,11 @@ steps and their numbers are the same. The last wave is 11, as in that table:
 | 5, the first part (done on 24 December 2026) | from wave 4: 1.12; 4.14, 4.15; 1.13; 6.9 to 6.11; and 5.6; 9.6, 9.15; from wave 6: 3.14, 3.16 | the installer, also beside another system; users, a sign-in and a lock; printers on the network; the battery and the brightness; several versions on one disk, and the way back; the volume beside the clock and a player; memory that runs out costs a program and not the system |
 | 5, the second part (done on 25 December 2026) | from wave 4: 1.21; and the rest of 4.15; 5.7, 5.8; 2.16, 2.23; 1.14; from wave 6: 5.12; 3.17; 4.18, 4.19; 9.9; from wave 7: 1.17, the rest of 1.19; 2.17, 2.18 | Secure Boot; users made in Settings, and an administrator who is asked; several volumes, disks that come and go, and the File Explorer that shows them; signed packages, and what a package needs; the file of a new version, and what the next start does; printers and sound on a USB cable; what programs have in common once in memory |
 | 6 (done on 26 December 2026) | from wave 5: 1.15, 2.10, and what was left of 2.12; 5.9 to 5.11; 2.20, 2.24; from wave 7: 1.18, 1.20, 9.21, and with them and 2.18 what 2.19 asks for; from wave 8: 4.16 | DuffFS for everybody; owners and rights of files; volumes that are repaired; permissions; recovery; the window for updates, and a catalogue; disks that are divided and formatted; swap |
-| 7 | 3.18; 1.16; 9.23; 8.20 | a camera; the guided first start; backup; less painting |
-| 8 | 2.22, 5.17, 5.18, and 5.20, what a second reading of them has found; the rest of 3.19 and 3.20; 3.11, 3.13; 6.12 to 6.16, 9.10; 9.24, 9.25, 9.28; 9.32, 9.33 (and 9.34, if there is time); 10.1 to 10.4, 10.7, 10.10, 10.12, 10.27, 10.28 | an encrypted disk; Bluetooth; the touchpads of laptops; less power for a computer with little to do, and sleep; open files, pipes and jobs, and with them the first programs in C; the corrections that are begun |
-| 9 | the rest of 10.5 to 10.32 | the other corrections |
-| 10 | 8.16 to 8.18; 8.14, 8.15, 8.19; 7.10 to 7.13; 7.16 | the size of the screen changed without a restart; scale and several screens; a firewall and IPv6; Wi-Fi |
-| 11 | 9.37, 10.33, the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
+| 7 (done on 26 December 2026) | 3.18; 1.16; 9.23; 8.20 | a camera; the guided first start, and summer time; backup; less painting |
+| 8 | 2.22, 5.17, 5.18, and 5.20, what a second reading of them has found; the rest of 3.19 and 3.20; 3.11; those of 10.1 to 10.34 that are reviewed by then | an encrypted disk; Bluetooth; touchpads on the USB; the first corrections |
+| 9 | 3.13; 6.12, 6.13; and of 10.1 to 10.34 what is reviewed by then | the touchpads of laptops; less power for a computer with little to do |
+| 10 | 9.24, 9.25, 9.28; 9.32, 9.33 (and 9.34, if there is time) | files that stay open, pipes and jobs, and with them the first programs in C |
+| 11 | what is left of 10.1 to 10.34; 9.37; the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
 
 Without a place in it yet are 9.7 (sounds of the system, and a page for them),
 9.8 (recording), 7.14 (network adapters on USB), 8.10 (a picture as the
@@ -4683,6 +4716,23 @@ then:
 * **Which program goes first when memory runs out**: one that the user has
   installed goes before one of the system now, whatever the user has in it that
   is not saved.
+* **Whether the five points that rest are built at all**: sleep, another size of the
+  screen without a restart, several screens and scale, IPv6 with a firewall, Wi-Fi.
+  It is asked when everything else is done, and nothing is begun before.
+* **Whether the desktop is made to paint faster still** (8.21 with vector code, 8.22 on
+  several processors). That hangs on times that only a real computer can say; how to
+  measure them, and what follows from which, is in `TESTING.md`, section 6. If a
+  picture takes less than 8 milliseconds, neither is worth it.
+* **Which places are missing** in the list of 54 lines, and whether it needs a search.
+  Whoever lives elsewhere takes a town with the same time. When a country changes its
+  rules, only a new version of DuffOS knows.
+* **What Backup is still to do**: show the older states of one file, from the File
+  Explorer for instance; and back up all users of a computer by itself, for which an
+  administrator would have to say once that nobody is asked any more. Neither is
+  built, and neither is in a wave.
+* **What only the owner's computer can answer**: a camera, a stick with a week of
+  backups, the clock beside a Windows, the guide in front of somebody who has never
+  seen it. `TESTING.md`, section 6, has each of them step by step.
 * **The runs of all scenarios on GitHub stay**: that was decided on 26 December, after
   one run for trying it, with seventeen jobs in 35 minutes (`TESTING.md`, section 4).
   A wave is published on its branch when its parts, the whole of them and the
@@ -9073,3 +9123,311 @@ will be at the end of the phase.
   six jobs on Windows, which a push to `main` starts, are stopped after an hour, and
   by the times of 0.6.0 they need that or a little more today; it was not tried. The
   user decides about those files.
+
+## What was built (phase 7, wave 7)
+
+Four steps, 3.18, 1.16, 9.23 and 8.20, and summer time, which the design had put to
+the guided first start. They are some 80 commits in `DuffOS` and 30 in `DuffOS Apps`,
+made on four branches. Each step was reviewed by somebody who had not written it, and
+the lines were put together on the published sixth wave.
+
+**A camera** (3.18)
+
+* ***Camera*, in the Menu, shows what a camera on the USB sees and takes pictures**,
+  as PNG files in Pictures. It takes cameras that follow the rules for video on the
+  USB (UVC 1.0 to 1.5) and send YUY2, NV12 or MJPEG, by packets or in bulk, and offers
+  their sizes. A picture out of which a packet is missing is not shown. When there is
+  no picture the window says why in one of ten sentences, and goes on by itself where
+  that is possible.
+* **As long as any program has a camera there is a red sign in the taskbar**, and
+  resting on it says which program. The system draws it, no program can take it away,
+  and it is at the upper right while the screen is locked.
+* **A program from elsewhere needs the permission `camera`.** It is looked at for each
+  request now, for every kind of device on the USB, and not only when the program
+  takes one: what is switched off in Settings is over at the next picture.
+* **Programs get the packets of a stream as they come** (`USB_STREAM`), each with
+  whether something was lost before it. The system keeps 240 of them.
+* **What a camera says and sends is read by `crates/uvc`**, without a line of `unsafe`
+  and without the system: what comes from a device that somebody plugs in is damaged
+  there on purpose, in every bit.
+
+**The guided first start** (1.16)
+
+* **A DuffOS that was just installed asks**, in a window that opens before the icons
+  show: the language, the keyboard, the place, who uses the computer, its name, light
+  or dark. *Later* asks again at the next start, and so does a power cut; what was
+  chosen until then stays. *Start* ends it for good.
+* ***Install DuffOS* says to the new system what is still to be asked**: everything,
+  only who uses it, or nothing. An image, a live medium and an update never ask.
+* **The files and settings of the one who installs can go along**, or everybody's,
+  with their accounts and passwords, which takes the yes of an administrator.
+* **Before a new version is taken *Programs and Updates* says that Secure Boot may
+  refuse it**, when its kernel is not signed with the key of the one that runs.
+
+**Summer time**
+
+* **A place is chosen, and no longer a distance from universal time**: 54 lines with
+  one or several towns, 22 of which change their clocks, by ten rules. The clock goes
+  on or back in the second in which it is due, and Settings says when that is next.
+* **The clock inside the computer is not written for it.** The system remembers what
+  that clock is ahead of universal time, so a computer that was off in that night is
+  right. Where Windows is on the same computer, which changes that clock itself, it is
+  taken as it is.
+* **What somebody had set before stays as it was**: `+01:00` has no summer time, for
+  nobody can say whether it is Rome or Lagos, and the page says so.
+
+**Backup** (9.23)
+
+* **The files of a user are copied to another disk or a stick, every day by
+  itself**, and only what is new is written. The last week is kept day by day, two
+  months week by week, and what is older month by month. A backup is opened like a
+  folder, and a file, a folder or everything goes back where it was or somewhere
+  else. A file that is there is never replaced without a question.
+* **It is made when it can be**: after signing in, when the disk with the backups is
+  plugged in, or when a new day begins; and what is in the way is said once.
+* **Each user has his own**, and does not get at those of others through DuffOS,
+  on a stick with FAT32 neither. An administrator can back up everybody. The rights of
+  files come back, and what an administrator puts into somebody's home belongs to
+  that user.
+* **No password and no key goes in**, by its place in the registry and by the word in
+  its name.
+* **What is there can be read without DuffOS**: pieces packed with gzip, and lists that
+  are text. A scenario puts the files together again with `gzip` and `sha256sum`
+  alone. It is not encrypted, and the window says so.
+
+**Painting less** (8.20)
+
+* **The picture on the screen is the same to the pixel, and a part of the work is
+  done for it.** Painting begins at the topmost thing that covers what has changed;
+  of a program that hands over its whole window for one letter only the letter is
+  shown; nothing is painted because the pointer moves; finished letters are kept. The
+  memory of the screen is written to and never read, by the boot log neither.
+* Counted at 1280x800, with each layer of a pixel counted once:
+
+  | What the user does | Pixels drawn before | now |
+  |---|---:|---:|
+  | 40 letters in the Command Prompt | 102,074 | 27,808 |
+  | the pointer over the background, and a line in the Command Prompt | 109,416 | 6,112 |
+  | the Menu opened, and ten rows down | 5,837,720 | 1,866,232 |
+  | a window moved by its title | 3,906,916 | 1,441,660 |
+  | 40 letters in Notepad, and two changes of the window | 62,123,754 | 2,478,596 |
+  | a moving picture of 200x200 for three seconds | 100,708,134 | 463,972 |
+
+  (Step 8.20 measured this. With three programs more in the Menu its row is 2,104,652
+  today.)
+* **A test build can paint every picture twice** (`check-painting`), with as little
+  work as it needs and all of it from the back to the front, and stops at the first
+  pixel that differs.
+
+**The runner** has a camera to plug in, in three forms that work and six that do not
+(`option usb-lab camera`), looks at backups with programs of the build machine
+(`host-backup`, `host-backup-without`), and signs the kernel of an update with another
+key or not at all (`option update-file ... kernel-another`). `crash usb hold` takes any
+interface of a device, and `crash keys` says what was painted, also in `dmesg`.
+
+**The contract**: 138 calls are answered, one more than before: `USB_STREAM` (110).
+`ABI_VERSION` is still 1.
+
+**New keys of the registry**: `system/backup/...` and the same for each user,
+`system/clock/ahead` and `system/clock/hardware`, `system/first start`, and
+`apps/camera/...`. `system/network/time zone` holds a place now, or a distance, or
+`automatic`.
+
+**New on the volume**: `camera.app`, `backup.app` and `welcome.app` in `/System/Apps`
+(23 programs are there now), `/docs/camera.txt` and `/docs/backup.txt`, and on the
+disk with the backups a folder `DuffOS Backup`.
+
+**New crates**: `crates/uvc`; in `DuffOS Apps` the library `choices`, with what
+Settings and the guide both let one choose. From outside `miniz_oxide`, which the
+archives had already, packs the pictures of Camera, too. Of the crates written ahead
+only `bluetooth` has no use yet.
+
+**Scenarios**: 811, of which 48 are new: 19 for Backup, six for the camera, ten for the
+guide, four for what goes along with an installation, three for Secure Boot and an
+update, two for summer time, two for painting, one for the page *Network* and one for
+the room on a live system. 55 older ones were changed, nearly all because the Menu has
+two rows more.
+
+## Decisions that depart from the plan (phase 7, wave 7)
+
+* **The window of Camera is like a mirror, and the file never is.** The plan says
+  nothing about it. People know themselves like that, and a sheet of paper that is held
+  up has to be read in the file.
+* **Pictures are PNG and not JPEG**: nothing here writes JPEG, and PNG keeps every
+  point as it came.
+* **Nothing in Camera opens the File Explorer**, which would have no more
+  permissions than Camera: the camera and the folder Pictures.
+* **The sign is red where the others are grey**, and says who *has* a camera, not
+  whether pictures flow: whoever has it can have it film at any moment.
+* **The word that opens the guide is another one than *Install DuffOS* had written
+  until now.** With the old word an update would have asked everybody who
+  has long worked with his system who uses it.
+* **The guide does not ask for the password itself**, as the plan has it: the panel of
+  the system does, which no program can read. And it has a page more, light or dark.
+* **Which keys the firmware knows is not read.** So of another key nothing is said but
+  that the computer *may* not know it.
+* **Whose backups a user may see goes by the names of the folders**, and not by the
+  rights of the volume, which count on the disk of the system alone. So it holds on
+  FAT32.
+* **The backup of all users begins only by hand**: an administrator has to be asked,
+  and nobody is there when it begins by itself.
+* **The time of a file does not come back**, because a program cannot set it, and
+  **there is no *Older versions...* in the File Explorer**, which the design names.
+* **8.20 came without 8.19**: the copy of the screen is made for one screen.
+* **Letters are kept with their colour and their ground**, and not as rows for the
+  terminal alone: text on a plain ground is nearly all that is drawn.
+* **The counters have times beside the pixels**, and stand in the log: whether the
+  steps behind this one are worth it is decided by a real computer, and few of those
+  have a serial port.
+
+## Found on the way (phase 7, wave 7)
+
+Faults that were there before:
+
+* ***Take my files and settings along* took nothing along on a computer with
+  users**, and the plan of the installation did not say so. The old disk still had
+  all of it.
+* **A program of the system that is held to permissions had no keys of its own** in
+  the registry. The only one so far was `curl`, which keeps nothing.
+* **A window heard that it has the keyboard before the system knew it**, in one more
+  place than the wave before had found.
+* **Of a menu and the one that opens beside it both could keep a mark**, or neither,
+  for whoever went round them with the pointer. Painting less found that, or rather
+  the picture that is painted a second time.
+* **The boot log read the memory of the screen for every line it moved up**, which
+  takes some hundred times as long as writing it on a real computer.
+* **The programs of the system without a window had the picture of any program** in
+  their notices.
+* **The unfinished text of the closed keys went along to a new disk**, if the power
+  had failed while it was written.
+
+Of the new code, found by its review:
+
+* **A gap in the pictures of a camera could be forgotten**, and a picture with a hole
+  in it taken for a whole one. Cameras that send in bulk could not be switched on when
+  their packets have an odd length, and those that leave out the last mark of a
+  photograph showed nothing.
+* **A camera could stay on** when its program ended while it was being switched on, or
+  when the permission was taken back from one that sends in bulk.
+* **The sign could be hidden**: by a menu that a program opened over the taskbar, and
+  on the locked screen by a program with a very long name.
+* **Two changes of the clock at the same moment could undo each other**: a time server
+  that answers, somebody who sets the clock, and a new place.
+* **A user who is no administrator could end the asking for everybody**, by going
+  through the guide by hand.
+* **The prompt named one of two things that speak against an update**, and took it
+  when `-f` was typed for that one.
+* **A folder on a second disk that is not open ended every backup**, and that is every
+  second disk after a start. And a window opened a disk again that somebody had just
+  closed.
+* **A backup of a damaged disk called itself good** and had older ones deleted. It says
+  now that files can be missing, and deletes none.
+* **Two programs that began in the same moment could both be at work with the
+  backups**; and a disk on which nothing can be written any more kept its own user
+  from saving his files elsewhere.
+
+Found when the lines were put together:
+
+* **Who took his files along from a computer with several users could not have read
+  them on the new one**: they still belonged to his old number. He is the first user
+  there, and they are his now.
+* **What an administrator put back from a backup into somebody's home belonged to the
+  administrator**, for Backup was written before files had an owner.
+* **Backups had what is only true of one computer or one moment**, the clock, the first
+  start and the permissions of programs among it; and *Put the settings back* in
+  Recovery threw the first two away.
+* **A live system had 1.5 MB left**, and said by itself that the disk is nearly full.
+  Its disk has 44 MiB instead of 40. So it takes 112 MiB of memory at least, where it
+  took 106; 48 MiB would leave a computer with 128 no room for the icons.
+* **Three scenarios counted on room that three more programs have taken**, and one of
+  them passed without testing what it says any more.
+
+## Final checks (phase 7, wave 7)
+
+All on 26 December 2026, under Linux (Ubuntu 24.04, four processors, QEMU 8.2.2
+without an accelerator, Rust 1.98.1), on a computer that did other work at the same
+time. **The complete suite runs on GitHub, on what is published**; its numbers and
+those of the tests of the build machine are put in here when it is through.
+
+On the four lines put together, before the published sixth wave was merged into them:
+
+* `cargo xtask build` with all programs, the tests of the build machine in both
+  repositories, the eight calls of Clippy and one more with `check-painting`: pass.
+* `cargo xtask words`: Italian complete; 3,396 texts, with the sixth wave as it was
+  published.
+* The new scenarios with four processors: all pass, one of them after it was
+  corrected (`a9-backup-rights` had deleted a folder with a command that asks first).
+* What the scenarios found is above, under "Found when the lines were put together";
+  each passed after its correction, and `m7-disk-full` on both file systems.
+
+After the published sixth wave was merged into them, building, the checks and the
+scenarios of what had met in a conflict were begun once more, and the new scenarios with
+one processor; that was under way when this was written.
+
+Run along the way, on the parts, and not again on the merged source:
+
+* **The camera**: its six scenarios with one processor and with four; 45 older ones
+  whose Menu had changed, and 32 around USB, permissions, the lock and sound with
+  both. Every bit of what a camera says about itself, and every packet of its
+  pictures lost once, on the build machine.
+* **The guide and summer time**: its scenarios with both, and the older ones about
+  users, installing, updating, Settings and the clock, most with one processor; in the
+  review 57 together with four, of which one was run again because QEMU had ended by
+  itself. All 616 changes of the clocks until 2040 against the time zone database,
+  second by second around each; the long tests of the installer.
+* **Backup**: 18 scenarios with one processor and with four, and eight of them once more
+  with DuffFS on the computer; the 31 whose Menu had changed. 4,000 small files with
+  512 MiB of memory: 20 MiB for Backup, 286 seconds for the first backup and four for
+  the second with one processor of the emulator, 483 and five with four.
+* **Painting**: 960,000 pictures of desks that were put together by chance, painted in
+  both ways, and in the machine every picture of 23 scenarios and of six more in the
+  review: no pixel different. 210,000 pictures and windows against the code of
+  before: none different. Each of four mistakes that were put in on purpose was found.
+  50 older scenarios with one processor, eleven with four.
+* **The pictures of the new scenarios were looked at**, in both languages and both
+  themes where they have them.
+
+**No time was measured that says anything about a real computer.**
+
+## Missing / open (phase 7, wave 7)
+
+* **Nothing of it has run on a real computer, under Windows or in VMware.** What to try
+  is in `TESTING.md`, section 6, step by step: a camera, a backup onto a real stick, the
+  clock beside a Windows, the guide, and how long a picture of the desktop takes.
+* **Not one picture of a real camera has been seen.** Not run either: thirty pictures a
+  second, 1280x720, USB 3, a camera behind a hub, and any of the hundreds that other
+  systems treat in a way of their own. H.264, the settings of a camera, its button and
+  its microphone are not built. One program at a time has a camera.
+* **Whether painting has to become faster still** (8.21, 8.22) hangs on times that
+  nobody has. A program still hands over its whole window for one letter, and the kernel
+  compares all of it; the Menu is painted whole for each row that the mark goes down.
+* **Each change of a file anywhere has the Desktop read its folder again and draw all of
+  the background.** During a backup of thousands of small files that is most of the time
+  it takes. Step 10.10 is about that.
+* **A first backup of many small files is slow**, on FAT32 above all, where each piece is
+  a file. The time of a file does not come back, older states of one file are found by
+  opening one backup after the other, and a backup that has begun by itself is cut off by
+  a shutdown and gone on with the next time.
+* **A folder on a damaged DuffFS volume is listed without what is in its damaged part**,
+  and no program is told that this is not all. Backup asks whether the volume is damaged;
+  the File Explorer and `ls` do not.
+* **A virtual machine that takes the time of the computer around it at every start** is an
+  hour off after a change of summer time, if a place is chosen and there is no network.
+  *Automatic*, which the images have, is right for it.
+* **A program cannot tell a key that is held from one that is pressed again.** Camera
+  takes what comes within a second for one press; every other program has the same with
+  keys that do something once.
+* **The room on a live system is short again soon.** 5.5 MiB are free, and below a
+  twentieth, which is 2.2, the system says that the disk is nearly full: some 3.3 MiB
+  more of programs. Its disk cannot simply grow, for all of it is in memory.
+* **The Menu does not scroll.** At 640x480 there is room for 25 rows, over the taskbar
+  too; 15 are taken, 17 with users. With more than ten installed programs, or eight, the
+  last rows cannot be seen there, *Shut down* first of all. (By the heights in the kernel;
+  the scenario has three programs more.)
+* **The jobs on Windows, which a push to `main` starts, have 133 to 138 scenarios each**
+  and are stopped after an hour. By the times of 0.6.0 that is too short now; it was not
+  tried. And Clippy in the CI does not know `check-painting` yet. The user decides about
+  those files.
+* **What was open after the sixth wave and is not named above is open still**: the keys
+  and the catalogue of DuffOS, a list of users that nobody can read, random numbers on a
+  fast computer without a generator, and the rest of that list.

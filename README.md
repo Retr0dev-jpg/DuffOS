@@ -8853,9 +8853,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   inside the window they belong to, and while one waits for its answer the
   other windows of that program wait too. With a button for each window, those
   there is no room for have none, and Alt+Tab leads to them. A menu does not
-  scroll. At 640x480 there is room for 22 rows of the Menu, closer together than
-  elsewhere, and 15 of them are taken, 17 with users: whoever installs more than seven
-  programs, or five, does not see the last rows, *Shut down* first of all. There is
+  scroll. At 640x480 there is room for 25 rows of the Menu, over the taskbar too,
+  and 15 of them are taken, 17 with users: whoever installs more than ten
+  programs, or eight, does not see the last ones, *Shut down* first of all. There is
   one font, and one size of it is used on the screen. Of the look, the theme (light
   or dark), the accent and the colour of the desktop can be changed; there is no
   wallpaper. The icons on the desktop stand in the cells of a grid, and nowhere
