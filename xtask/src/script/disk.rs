@@ -932,7 +932,7 @@ fn host_cuts(runner: &mut Runner, words: &Words) -> Result<()> {
 
 /// Whether what a machine leaves is in order, however it ended: the volume of the system
 /// on the disk it has started from, after a repair as well, and those with DuffFS on the
-/// disks with files. A scenario that damages a disk so that it can start from the second
+/// further disks. A scenario that damages a disk so that it can start from the second
 /// copy of something, or whose disk does, says itself what is left; so does one with a
 /// volume that this version does not write to.
 pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> Result<()> {
@@ -962,9 +962,14 @@ pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> 
     }
     for (target, further) in options.config.disks.targets.iter().zip(&options.disk.targets) {
         let file = runner.disks.disks.iter().find(|(name, _)| *name == target.name);
-        if let (Some((name, file)), Contents::Volumes(volumes), true) =
-            (file, &further.contents, further.zero_sectors.is_empty())
-        {
+        let Some((name, file)) = file.filter(|_| further.zero_sectors.is_empty()) else {
+            continue;
+        };
+        // On a disk that was divided meanwhile, those that somebody has made are to be in
+        // order as well, and one that was there can be gone.
+        if let Some(new) = Original::of(file).new_duff(file)? {
+            new.iter().try_for_each(|partition| look(name, file, partition, VolumeKind::Duff))?;
+        } else if let Contents::Volumes(volumes) = &further.contents {
             volumes.with_duff().try_for_each(|partition| look(name, file, partition, VolumeKind::Duff))?;
         }
     }

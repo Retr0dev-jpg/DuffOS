@@ -8,7 +8,9 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use duffos_fs::block::SECTOR_SIZE;
-use duffos_fs::gpt::{self, Gpt};
+use duffos_fs::gpt::{self, Gpt, GptPartition};
+use duffos_fs::parts;
+use duffos_fs::probe::Content;
 
 use crate::Result;
 
@@ -92,6 +94,26 @@ impl Original {
         };
         let what = partition.map_or("the disk".into(), |name| format!("partition {name:?}"));
         self.compare_bytes(disk, &what, &[bytes])
+    }
+
+    /// The names of the partitions with DuffFS on `disk`, if somebody has divided it anew since
+    /// it was made; `None` if it has the partitions that it had, or no copy to be compared
+    /// with.
+    pub fn new_duff(&self, disk: &Path) -> Result<Option<Vec<String>>> {
+        if !self.file.is_file() {
+            return Ok(None);
+        }
+        // A disk without a table has none that is another one, and none that names anything.
+        let table = |image: &Path| -> Result<Vec<GptPartition>> {
+            Ok(gpt::read(&mut ImageFile::open(image)?).map(|table| table.partitions).unwrap_or_default())
+        };
+        let (now, then) = (table(disk)?, table(&self.file)?);
+        if now == then {
+            return Ok(None);
+        }
+        let found = parts::find(&mut ImageFile::open(disk)?).map_err(|e| format!("{}: {e}", disk.display()))?;
+        let is_duff = |number| found.iter().any(|part| part.partition == number && part.content == Content::Duff);
+        Ok(Some(now.into_iter().filter(|part| is_duff(part.number)).map(|part| part.name).collect()))
     }
 
     /// Fails unless everything on `disk` but the partitions named in `others` is what
@@ -216,7 +238,7 @@ fn read_at(file: &mut File, bytes: &Range<u64>) -> Result<Vec<u8>> {
 mod tests {
     use super::super::tests::{NothingBuilt, Small, Temporary};
     use super::super::windows;
-    use super::super::{Contents, change_efi_partition, files, grow, make, setup, zero_sector};
+    use super::super::{Contents, Volumes, change_efi_partition, files, grow, make, setup, zero_sector};
     use crate::image::MadeFor;
     use super::*;
 
@@ -317,6 +339,27 @@ mod tests {
         // A disk that was divided anew is another one.
         setup::make(disk, 0, 700, MadeFor::USUAL, false, &Small).unwrap();
         assert!(original.compare_outside(disk, &both).unwrap_err().to_string().starts_with("the disk was 57494E00-"));
+    }
+
+    #[test]
+    fn a_disk_that_was_divided_anew_is_looked_at_as_it_is_now() {
+        let disk = Temporary::new("original-divided");
+        let (disk, original) = (&disk.0, Original::of(&disk.0));
+        let volumes = |what| Contents::Volumes(Volumes::parse(what).unwrap());
+        let make = |mib, what| make(disk, 0, mib, &volumes(what), MadeFor::USUAL, &NothingBuilt).unwrap();
+        make(80, "fat32:STICK+duff:Data");
+        assert_eq!(original.new_duff(disk).unwrap(), None);
+        original.take(disk).unwrap();
+        // Files that come and go divide nothing.
+        write_at(disk, 100_000, b"DuffOS was here");
+        assert_eq!(original.new_duff(disk).unwrap(), None);
+        make(80, "duff:Trips+duff:Data");
+        assert_eq!(original.new_duff(disk).unwrap().unwrap(), ["Trips", "Data"]);
+        make(80, "fat32:STICK");
+        assert_eq!(original.new_duff(disk).unwrap().unwrap(), [""; 0]);
+        // Nor has a disk with one volume and no table any that is another one.
+        make(80, "whole/duff:STICK");
+        assert_eq!(original.new_duff(disk).unwrap().unwrap(), [""; 0]);
     }
 
     #[test]

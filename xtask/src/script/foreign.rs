@@ -58,8 +58,9 @@ fn look(runner: &Runner, program: &str, told: &str, file: &Path, what: &str, is_
     if !is_content(&said) {
         return Err(format!("{program} finds something wrong with {what}:\n{said}").into());
     }
-    let last = said.lines().rfind(|line| !line.trim().is_empty()).unwrap_or("nothing");
-    runner.say(&format!("  {program} of {what}: {}", last.trim()));
+    let line = said.lines().find(|line| line.contains(NO_PROBLEMS));
+    let line = line.or_else(|| said.lines().rfind(|line| !line.trim().is_empty())).unwrap_or("nothing");
+    runner.say(&format!("  {program} of {what}: {}", line.trim()));
     Ok(())
 }
 
