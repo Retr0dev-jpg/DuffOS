@@ -296,6 +296,9 @@ struct Pipes {
     all: Vec<Pipe>,
     /// Set while it goes into another one.
     is_changing: bool,
+    /// Whether the device may be in another one than the first. A device that has not answered, or was
+    /// not waited for any longer, may have done what it was told nevertheless.
+    may_be_elsewhere: bool,
 }
 
 /// An interface that a program has.
@@ -349,7 +352,7 @@ pub fn take(device: u32, interface: u8, program: u32, name: &str, stop: &dyn Fn(
         number: device,
         interface,
         code,
-        pipes: Mutex::new("usb-pipes", Pipes { all: Vec::new(), is_changing: false }),
+        pipes: Mutex::new("usb-pipes", Pipes { all: Vec::new(), is_changing: false, may_be_elsewhere: false }),
         is_closing: AtomicBool::new(false),
         sent: AtomicU64::new(0),
         received: AtomicU64::new(0),
@@ -459,10 +462,13 @@ impl Taken {
         let mut pipes = self.pipes.lock();
         pipes.is_changing = false;
         match changed {
-            Ok(()) => pipes.all = pipes_of(&specs),
+            Ok(()) => (pipes.all, pipes.may_be_elsewhere) = (pipes_of(&specs), setting != 0),
             // Everything is as it was.
             Err(UsbError::Bandwidth) => {}
-            Err(_) => pipes.all.clear(),
+            Err(_) => {
+                pipes.all.clear();
+                pipes.may_be_elsewhere = true;
+            }
         }
         drop(pipes);
         changed.map_err(|error| self.judged(error).into())
@@ -584,33 +590,33 @@ impl Taken {
         result.map_err(|error| self.judged(error).into())
     }
 
-    /// Has the device stop sending, for a program that may not listen to it any more.
+    /// Has the device stop sending, for a program that may not listen to it any more. If another thread
+    /// is in the middle of something with it, that one is told the same the next time and comes here.
     pub fn silence(&self) {
-        // In its first setting such a device has no endpoints, and sends nothing.
-        let sends = !self.pipes.lock().all.is_empty();
-        if sends && self.settings().nth(1).is_some() {
-            // If it does not work, nobody reads what the device sends.
-            let _ = self.set_setting(0, &Limit::of_ms(GIVE_BACK_MS));
+        // If it does not work, nobody reads what the device sends.
+        let _ = self.settle_down();
+    }
+
+    /// Puts the interface into its first setting. There a device with a steady pace has no endpoints, and
+    /// sends nothing.
+    fn settle_down(&self) -> Result<(), Failure> {
+        if self.settings().nth(1).is_none() {
+            return if self.code.class == class::VIDEO { self.end_bulk_pictures() } else { Ok(()) };
         }
+        let is_there = {
+            let pipes = self.pipes.lock();
+            pipes.all.is_empty() && !pipes.may_be_elsewhere
+        };
+        if is_there { Ok(()) } else { self.set_setting(0, &Limit::of_ms(GIVE_BACK_MS)) }
     }
 
     /// Makes the interface free for others.
     fn make_free(self) {
-        let id = self.device.info.id;
         self.end_flows();
         // If the device is gone, there is nothing to put in order.
         if !self.device.is_gone.load(Ordering::Acquire) {
-            let has_endpoints = !self.pipes.lock().all.is_empty();
-            let settled = if self.settings().nth(1).is_some() && has_endpoints {
-                self.set_setting(0, &Limit::of_ms(GIVE_BACK_MS))
-            } else {
-                if self.code.class == class::VIDEO {
-                    self.end_bulk_pictures();
-                }
-                Ok(())
-            };
             // The next one finds out if the device or the controller did not do it.
-            let _ = settled.and_then(|()| Ok(xhci::change_endpoints(id, self.interface, &[])?));
+            let _ = self.settle_down().and_then(|()| Ok(xhci::change_endpoints(self.device.info.id, self.interface, &[])?));
         }
         let mut devices = DEVICES.lock();
         let interfaces = devices.iter_mut().find(|device| device.number == self.number).map(|device| &mut device.interfaces);
@@ -625,14 +631,30 @@ impl Taken {
 
     /// Tells a camera with only one setting that nobody looks any more. The class has no request for
     /// that; what most cameras go by is that their endpoint is set back to its beginning, because that is
-    /// what Windows does.
-    fn end_bulk_pictures(&self) {
-        let addresses: Vec<u8> = self.pipes.lock().all.iter().map(|pipe| pipe.spec.address()).collect();
+    /// what Windows does. After that the interface has no endpoints until it is put into a setting.
+    fn end_bulk_pictures(&self) -> Result<(), Failure> {
+        let addresses: Vec<u8> = {
+            let mut pipes = self.pipes.lock();
+            if pipes.is_changing || pipes.all.iter().any(|pipe| pipe.is_busy) {
+                return Err(Failure::InUse);
+            }
+            if pipes.all.is_empty() {
+                return Ok(());
+            }
+            pipes.is_changing = true;
+            pipes.all.iter().map(|pipe| pipe.spec.address()).collect()
+        };
+        self.end_flows();
+        // The controller begins anew as well, and has to be told first.
+        let changed = xhci::change_endpoints(self.device.info.id, self.interface, &[]);
         for address in addresses {
             let limit = Limit::of_ms(GIVE_BACK_MS);
             // One that does not take it has stopped anyway: nobody reads.
             let _ = xhci::control_within(self.device.info.id, Setup::clear_endpoint_halt(address), &[], &mut [], &limit);
         }
+        let mut pipes = self.pipes.lock();
+        (pipes.all, pipes.is_changing) = (Vec::new(), false);
+        Ok(changed?)
     }
 
     /// Gives the interface back, when nobody is in the middle of something with it any more. That
