@@ -383,6 +383,10 @@ Settings
                           The list has what this computer can do; the
                           command "reboot" does the same (see shell.txt
                           and install.txt)
+  Mouse and touchpad      how far the pointer goes for the hand, for each
+                          of the two; the two buttons swapped, for a
+                          mouse in the left hand; what a touchpad does,
+                          see "The touchpad" below
   Permissions             what each program may do, and for each
                           permission who has it, with a switch for
                           every one: see "What a program may do" in
@@ -393,15 +397,33 @@ Settings
 
   What is set here is kept in the registry, under "system/"; the command
   "reg" of the Command Prompt shows and changes the same values (see
-  shell.txt). The mouse has no page yet and is set that way only:
+  shell.txt).
 
-  reg set system/mouse/speed = 7
-                          how far the pointer goes when the mouse is
-                          moved, from 1, slow, to 9, fast; 5 is how the
-                          system comes
-  reg set system/mouse/left-handed = yes
-                          the two buttons change places, for a mouse in
-                          the left hand
+The touchpad
+
+  move one finger         move the pointer; the faster the finger is,
+                          the further it goes for the same way
+  tap                     a click, wherever on the pad
+  tap with two fingers    the right mouse button
+  tap with three          the middle one
+  tap, and put the        drag: a window, an icon, or across a text.
+  finger down again at    It ends when the finger is lifted
+  once
+  move two fingers        scroll, as the wheel of a mouse does; the
+                          contents go the way the fingers go
+  press the pad           the left button, for as long as it is pressed;
+                          with two fingers side by side, or in the lower
+                          right corner, it is the right one
+
+  The ball of the hand and a thumb that rests on the pad do nothing, and
+  while you type a touch is none. On the page "Mouse and touchpad" of
+  Settings tapping can be switched off, the contents can be made to go
+  the other way, and the pad can be made to listen while you type.
+
+  This is for touchpads that say where the fingers are, as laptops have
+  them since about 2015 ("precision touchpads"), as far as they are
+  connected over USB. Any other works as a mouse, and does what it does
+  by itself.
 
 Users
 
