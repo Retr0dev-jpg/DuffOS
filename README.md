@@ -8190,7 +8190,7 @@ How far each part could be run:
 | The guide of the first start | run in QEMU after an installation in QEMU: by the keyboard alone and by the mouse alone, put off, gone on with after the power was cut in the middle, with and without an account, with a full disk, for somebody who is no administrator, after signing out, in Italian on the smallest screen, and on systems of before, which it leaves alone. **Nobody has met it on a computer of his own** |
 | Summer time, and the clock of a computer that another system uses too | the changes of 54 lines of places until 2040 compared on the build machine with the time zone database, second by second around each of the 616 changes; in QEMU both changes in Rome, a restart in the hour that comes twice, and by a time server in Sydney. That Windows on the same computer changes the clock is played by a test, from what the registry says. **Never run**: beside a Windows that runs, or on a computer that was off in such a night |
 | Backup | run in QEMU: onto FAT32 and DuffFS, onto a stick and a second disk, with 4,000 files, over days, onto a disk that is full, closed, pulled out, away, or damaged; the power cut in the middle; a system whose own disk is damaged; two computers with one name; two users, and all of them by an administrator. What comes out was put together and compared by `gzip` and `sha256sum` of Linux. **No file of anybody's was ever saved with it**, on no real stick; how long it takes for a home folder of many gigabytes nobody knows |
-| Painting only what has changed | run in QEMU with every picture painted a second time in the other way and compared, in some 30 scenarios, and on the build machine with 960,000 pictures of desks put together by chance: no pixel different. What was saved is counted in pixels. **How long a picture takes on a real screen was never measured**, and neither was how fast the way to a real graphics card is; the screen of the emulator is ordinary memory. How to measure both is in [TESTING.md](TESTING.md#6-a-first-try-on-a-pc) |
+| Painting only what has changed | run in QEMU with every picture painted a second time in the other way and compared, in more than twenty scenarios, and on the build machine with 960,000 pictures of desks put together by chance: no pixel different. What was saved is counted in pixels. **How long a picture takes on a real screen was never measured**, and neither was how fast the way to a real graphics card is; the screen of the emulator is ordinary memory. How to measure both is in [TESTING.md](TESTING.md#6-a-first-try-on-a-pc) |
 | Bluetooth, an encrypted disk | the crate `bluetooth`, and what `crypt` and `secrets` have for a whole disk: tested on the build machine, and **nothing in the running system calls them yet**. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
 | The network: a DHCP server that refuses a renewal, two name servers of which the first is silent, a time server whose answer is wrong (a "kiss of death", a clock that is not set), more than sixteen machines on the cable | the lines and the paths exist; the SNTP answers are tested on the build machine; on a machine **never run** |
 
@@ -8773,7 +8773,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   never more than 4 GiB. But for the one that encrypts there are no shared
   libraries: every program carries its own copy of the SDK, the font and the
   controls, which is why the smallest one of the system with a window is a file of
-  314 KiB, the File Explorer one of 974 KiB and Disks one of two megabytes;
+  321 KiB, the File Explorer one of 982 KiB and Disks one of two megabytes;
   `curl`, which has none, has 230 KiB. That copy is in memory once if the same
   program runs twice, and twice if two different ones do. A package cannot bring a
   library along. The PDF Viewer is the largest, with 5.5 MB, two thirds of which
@@ -8783,8 +8783,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   functions of the SDK, which may change for whoever builds one again.
 * **Permissions**: they hold programs that did not come with the system; those in
   `/System/Apps` may what the user may. The unit is the program, not the thing it
-  wants: `network` is every address and `files` every file of the user, and nothing
-  shows afterwards what a program has done with a yes. Who a program is, is known
+  wants: `network` is every address, `files` every file of the user and `camera` every
+  camera, and nothing shows afterwards what a program has done with a yes. That a
+  camera is in use shows as long as it is. Who a program is, is known
   by the key that signed it, or by the sum of its file where nobody has; the id it
   names is its own word, so two programs without a signature that name the same
   one share a folder in `AppData`. A permission counts for whoever may make a
@@ -8832,8 +8833,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   as the program runs, also when he has left the computer meanwhile; and what
   somebody deletes with it goes to his own Recycle Bin. The desktop, Notepad,
   Archive and Pictures do not ask for an administrator, they only say that one
-  is missing. There are eight pictures, and none of one's own. A new system
-  does not ask who somebody is.
+  is missing. There are eight pictures, and none of one's own. An image, a stick
+  and a live system do not ask who somebody is; the [guide](#the-first-start) does
+  that where DuffOS was installed.
 * **Registry**: text, numbers, yes or no, and lists; no other kinds of
   values. The file of a branch is at most 256 KiB.
 * **Two repositories, held together by a name and a number.** The system
@@ -8851,9 +8853,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   inside the window they belong to, and while one waits for its answer the
   other windows of that program wait too. With a button for each window, those
   there is no room for have none, and Alt+Tab leads to them. A menu does not
-  scroll. At 640x480 there is room for 25 rows of the Menu, over the taskbar too,
-  and 13 of them are taken, 15 with users: whoever installs more than twelve
-  programs, or ten, does not see the last ones, *Shut down* first of all. There is
+  scroll. At 640x480 there is room for 22 rows of the Menu, closer together than
+  elsewhere, and 15 of them are taken, 17 with users: whoever installs more than seven
+  programs, or five, does not see the last rows, *Shut down* first of all. There is
   one font, and one size of it is used on the screen. Of the look, the theme (light
   or dark), the accent and the colour of the desktop can be changed; there is no
   wallpaper. The icons on the desktop stand in the cells of a grid, and nowhere
@@ -8976,7 +8978,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **USB**: xHCI controllers only (not UHCI, OHCI or EHCI), at most eight of
   them. Hubs, five in a row at most; keyboards, mice, tablets, touch screens,
   disks, headsets and loudspeakers; every other device is named in the log and
-  left to programs of the system, of which Print uses printers. Of a disk, the
+  left to programs, of which Print uses printers and Camera cameras. Of a disk, the
   first logical unit only, by the bulk-only transport (not UAS). Nothing is
   ever put to sleep to save power.
 * **Interrupts**: a device on the PCI bus interrupts by message, or by a line
@@ -9013,8 +9015,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   its cache.
 * **Live system (ISO image)**: the files are in memory, and what is written
   is lost at a restart or a power-off; there is no way to save it to the
-  medium. The disk in memory has a fixed size of 40 MiB. The machine needs
-  128 MiB of RAM or more; where the image does not fit, DuffOS starts
+  medium. The disk in memory has a fixed size of 44 MiB, of which some 5 MiB are
+  free. The machine needs 112 MiB of RAM, and 128 MiB leave room to work; where
+  the image does not fit, DuffOS starts
   without a file system and the log says how much memory is missing. A
   read error of the medium during the boot has the same result. Only the
   firmware reads the medium, so it must be one the firmware can start from.
@@ -9034,8 +9037,13 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   the sizes the firmware offers. No mode switch after boot (another size
   needs a restart), no acceleration, no scaling: text and icons have the
   same number of pixels on every screen, so they are small on a very fine
-  one. (The key `system/display/scale` is there, and nothing follows it
-  yet.) The desktop is meant for screens from 640x480 up. One screen.
+  one. (The key `system/display/scale` is there, and nothing follows it.)
+  The desktop is meant for screens from 640x480 up. One screen. The desktop
+  does not wait for the screen when it paints: of something that moves, the
+  upper part can be a picture older or newer than the lower one for a moment. A
+  program hands over the whole picture of its window for one letter that is
+  new, and the system compares all of it to find that letter; how long this and
+  the way to a real screen take was never measured.
 * **Log**: the file on the disk ends when the volume is unmounted and begins
   only once it is mounted. There is none on a live system. The report of an
   error that stops the kernel is kept on a SATA or an NVMe disk and nowhere
@@ -9069,11 +9077,12 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   and has to build it for that. Checked are the kernel and the boot manager,
   and nothing that is read after them: not the programs, not the registry, not
   the options of the start. There is no shim, so a key that a Linux has put
-  into its own list does not help.
+  into its own list does not help. DuffOS does not read which keys the firmware
+  knows: of a new version that is signed with another key than the present one it
+  can only say, before it takes it, that the computer may refuse it.
 * **Settings**: a live system from the ISO image keeps its settings only until
   it is turned off, and always starts with the automatic size of the screen. On
-  a screen of 640x480 the last row of the page *Network*, the time from the
-  network, lies below the edge of the window; *Date and time* has it, too.
+  a screen of 640x480 the page *Network* is higher than the window, and scrolls.
 * **Task Manager**: the memory of a program is the page frames of its address
   space; what the kernel keeps for it, the pixels of its window above all, is
   not counted. Of a program that runs twice the first one has the code in its
@@ -9149,13 +9158,20 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   over its cable or to a digital output. There is no volume for each program in
   the taskbar; Player has one of its own. The alarm of Clock and the
   notifications make no sound yet (see [Sound](#sound)).
-* **Time**: one zone for the whole system and no rules for summer time.
-  Without a network, files get the date and time the machine's real-time clock
-  shows, which can be set in Settings. With one, the zone is what lies between
+* **Time**: one place for the whole computer, out of 54 lines with one or several
+  towns; whoever lives elsewhere takes one with the same time, and there is no
+  search in the list. The rules for summer time are part of the system: when a
+  country changes its own, only a new version of DuffOS knows. A distance from
+  universal time that was typed (`+01:00`), and *Automatic*, know no summer time.
+  *Automatic* is what an image has: without a network, files get the date and time
+  that the clock of the computer shows, and with one the zone is what lies between
   that clock and the time of the server, to the quarter of an hour, at the
   moment the server answers; a clock of the computer that is wrong by more
-  than seven minutes therefore shifts the zone instead of being corrected,
-  unless the zone is set in Settings.
+  than seven minutes therefore shifts the zone instead of being corrected. With a
+  place, a virtual machine that takes the time of the computer around it at every
+  start, and has no network, is an hour off after a change of summer time; for such
+  a machine *Automatic* is right. A file on FAT32 has its time as the clock showed
+  it, so in the hour that comes twice in autumn a later file can seem older.
 * **Network**: Ethernet over one adapter, of Intel's or of Realtek's; no
   Wi-Fi, no adapter of another maker, none on the USB. Most of the adapters
   there is a driver for were never run (see [Real
@@ -9181,7 +9197,21 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   firmware has them only once enough was collected, which on a quiet machine
   can take a moment after the first start, and one on which time runs
   perfectly evenly (which only an emulator does) has none for programs.
-* **Backup**: there is none. What is worth keeping is copied to a stick by hand
-  (`cp -r /Home /Volumes/STICK`); the crate for more than that is written, and no
-  program uses it.
+* **Backup**: what it writes is not encrypted. What comes back has the time of now
+  as that of its last change. The older states of one file are not listed together:
+  the backups are opened one after the other, and the File Explorer has no way
+  there. Nothing goes to another computer on the network. The first backup of
+  thousands of small files is slow, on FAT32 above all, where each piece is a file.
+  The backups of all users are made only when an administrator starts one. One that
+  has begun by itself is cut off when the computer is shut down, and the next one
+  goes on from there. The disk with the backups has to be there: none is kept for
+  later on the computer.
+* **Camera**: cameras on the USB that follow the rules for video there (UVC) and
+  send YUY2, NV12 or MJPEG; none that sends H.264 alone, and none on another bus, as
+  a few notebooks have. One program at a time has a camera. It takes pictures and
+  no films, records nothing that is said, and does not change what the camera does
+  with light and colours. Colours are read by the older one of the two rules there
+  are for them, so with a camera that uses the newer one they are slightly off. A
+  computer that is too slow for the pictures loses some of them. What a program does
+  with a picture that it was allowed to have nobody can see.
 * **Never run on physical hardware.**
