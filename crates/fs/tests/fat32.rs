@@ -1293,6 +1293,43 @@ fn the_dirty_flag_follows_the_session() {
     assert!(!mount(image).was_dirty());
 }
 
+/// The specification has another place for it, which Windows uses: one of two bits is taken
+/// out of the second entry of every FAT.
+#[test]
+fn the_note_of_another_system_counts_as_the_dirty_flag() {
+    for bit in [0x0800_0000u32, 0x0400_0000] {
+        let mut volume = mount(format_small(4096));
+        volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
+        let mut image = unmount(volume);
+        let number = |at: usize| u16::from_le_bytes([image[at], image[at + 1]]) as usize;
+        let fat_bytes = u32::from_le_bytes(image[36..40].try_into().unwrap()) as usize * 512;
+        let entries = [0, 1].map(|copy| number(14) * 512 + copy * fat_bytes + 4);
+        let entry = |image: &[u8], at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap());
+        for at in entries {
+            let open = entry(&image, at) & !bit;
+            image[at..at + 4].copy_from_slice(&open.to_le_bytes());
+        }
+
+        // It is noticed, and stays with what was changed, until somebody has looked.
+        let mut volume = mount(image);
+        assert!(volume.was_dirty() && volume.health().marked);
+        volume.write("/b.txt", b"b", WriteMode::Replace).unwrap();
+        volume.unmount().unwrap();
+        let image = volume.into_device().into_vec();
+        assert_eq!(image[0x41] & 1, 1);
+        assert!(entries.iter().all(|&at| entry(&image, at) & bit == 0));
+
+        let mut volume = mount(image);
+        assert_eq!(volume.check().unwrap().damage, None);
+        assert!(volume.health().marked);
+        let image = unmount(volume);
+        assert_eq!(image[0x41] & 1, 0);
+        assert!(entries.iter().all(|&at| entry(&image, at) == 0x0FFF_FFFF), "both FATs say so again");
+        check(&image, Strictness::Clean);
+        assert!(!mount(image).was_dirty());
+    }
+}
+
 #[test]
 fn a_check_says_how_far_it_is() {
     let mut volume = mount(format_small(4096));
