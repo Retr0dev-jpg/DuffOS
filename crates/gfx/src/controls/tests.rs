@@ -405,7 +405,8 @@ fn the_keys_of_a_slider_go_in_steps() {
     slider.set(Rect::new(0, 0, 100, Slider::HEIGHT), 63, 100);
     let keys = [Key::Right, Key::Up, Key::Left, Key::Down, Key::PageUp, Key::PageDown, Key::Home, Key::End, Key::Enter];
     let values = keys.map(|pressed| slider.key(&key(pressed, PLAIN), 5));
-    assert_eq!(values, [Some(65), Some(65), Some(60), Some(60), Some(80), Some(45), Some(0), Some(100), None]);
+    assert_eq!(values, [Some(65), Some(70), Some(65), Some(60), Some(80), Some(60), Some(0), Some(100), None]);
+    assert_eq!(slider.value(), 100, "it stands where the last key has brought it");
 }
 
 #[test]
