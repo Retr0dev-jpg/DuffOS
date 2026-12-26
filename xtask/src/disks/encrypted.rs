@@ -142,6 +142,11 @@ fn keep(number: Number, key: [u8; 64]) {
     KEYS.lock().unwrap_or_else(PoisonError::into_inner).insert(number, key);
 }
 
+/// The keys of all volumes that were encrypted or opened here.
+pub fn known_keys() -> Vec<[u8; 64]> {
+    KEYS.lock().unwrap_or_else(PoisonError::into_inner).values().copied().collect()
+}
+
 /// Reads the key area of a partition. `None` if what is in it is not encrypted.
 fn area_of(partition: &mut dyn BlockDevice) -> Result<Option<KeyArea>> {
     let mut partition = partition;

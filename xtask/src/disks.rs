@@ -553,7 +553,9 @@ pub fn unlock(image: &Path, name: &str, typed: &str) -> Result<bool> {
     encrypted::unlock(place.as_mut().map_err(|e| e.to_string())?, typed)
 }
 
-/// Where a text is on a disk, on any of its sectors: the first byte of it.
+/// Where a text is on a disk, on any of its sectors: the first byte of it. The name of a file is
+/// there as it is written on a DuffFS volume; FAT32 has it in the form of old, in eleven large
+/// letters with blanks between the name and what is behind the dot.
 pub fn find_on_disk(image: &Path, text: &str) -> Result<Option<u64>> {
     const PIECE: usize = 16 * MIB as usize;
     let mut disk = File::open(image)?;
@@ -968,6 +970,33 @@ pub(crate) mod tests {
             assert!(device(Newer::OnlyToRead).is_ok_and(|volume| volume.is_newer()));
             let error = device(Newer::Unreadable).err().unwrap().to_string();
             assert_eq!(error, "unsupported volume (made by a newer version of DuffOS)");
+        }
+    }
+
+    #[test]
+    fn a_text_is_found_on_any_sector_of_a_disk() {
+        let disk = Temporary::new("found");
+        let image = &disk.0;
+        // It is cut in two where one piece ends and the next one begins.
+        let mut bytes = vec![0; 33 * MIB as usize];
+        for at in [16 * MIB as usize - 5, 33 * MIB as usize - 11] {
+            bytes[at..at + 11].copy_from_slice(b"Dear Bruno,");
+            fs::write(image, &bytes).unwrap();
+            assert_eq!(find_on_disk(image, "Dear Bruno,").unwrap(), Some(at as u64));
+            bytes[at] = 0;
+        }
+        fs::write(image, &bytes).unwrap();
+        assert_eq!(find_on_disk(image, "Dear Bruno,").unwrap(), None);
+
+        // What a volume that is not encrypted tells about its files, by the kind of the volume.
+        for (kind, name) in [(VolumeKind::Duff, "Welcome.txt"), (VolumeKind::Fat32, "WELCOME TXT")] {
+            make(image, 0, 160, &Contents::Installed, MadeFor { file_system: kind, ..USUAL }, None, &Small).unwrap();
+            assert!(find_on_disk(image, name).unwrap().is_some(), "{name}");
+            let made_for = MadeFor { file_system: kind, is_encrypted: true, ..USUAL };
+            make(image, 0, 160, &Contents::Installed, made_for, None, &Small).unwrap();
+            let secrets = Secrets { password: "seven crows".into(), recovery_key: None };
+            encrypt(image, SYSTEM_PARTITION, &secrets, None).unwrap();
+            assert_eq!(find_on_disk(image, name).unwrap(), None);
         }
     }
 
