@@ -9,7 +9,8 @@
 //!                               fingers and 105 by 65 mm large; echo, which no driver
 //!                               of the system wants, and which gives a program back what
 //!                               it gets; printer, one of several printers; headset,
-//!                               which plays by a clock of its own; or liar, which is not
+//!                               which plays by a clock of its own; card-reader, whose
+//!                               cards can be changed; or liar, which is not
 //!                               as it should be. It is plugged in when the machine
 //!                               starts, and gets the port behind the devices of
 //!                               `option usb` and counts as one of them. The liar is
@@ -45,6 +46,16 @@
 //! usb-pages <number> ["<text>" ...]  read the document that came as the so-manyth to the
 //!                               printer, as `lab-pages` does, and fail unless each text
 //!                               is in what there is to say about it
+//! usb-lab plug [<card> | empty] ... [locked | locked-silently]
+//!                               the same for the card reader (`usblab/reader.rs`): what is
+//!                               in its slots, one after the other, and whether it writes.
+//!                               A card is a disk of `option target-disk ... card`. The
+//!                               words can also stand behind its name in `option usb-lab`
+//! usb-lab card <card> [in <slot>] [after <n> writes]
+//!                               put a card in, for the one that is there, now or when so
+//!                               many further writes to that slot were done
+//! usb-lab card out [of <slot>]  take the card out
+//! usb-lab lock | unlock         move the switch of the cards against writing
 //! usb-lab ring                  ring the bell of the echo: its interrupt endpoint says
 //!                               how often that was done
 //! usb-lab key <name>            press a key of the keyboard, by the names of the step
@@ -85,20 +96,23 @@
 //! know; `called off: ...` for one that the machine does not wait for any more; `lights: ...`
 //! for those of the keyboard; what the touchpad is told to be; and what the printer has got
 //! (`got <n> KiB: PCL, 3 pages`) and is told to forget (`forgets <n> KiB of a document`). The
+//! card reader says which card is in which slot (`slot 1: target2 instead of target`), and when a
+//! card is written to for the first time (`slot 1: the first write to target2`). The
 //! headset says how loud and how fast it is to play, and how that went: `played for <n> ms with
 //! <n> frames a second; it ran dry: never; it had too much: never`.
 
+use std::path::Path;
 use std::time::Duration;
 
 use duffos_kcore::keyboard::layout::Layout;
 
 use crate::sound::Recording;
-use crate::usblab::{Lab, Wanted};
+use crate::usblab::{CARD_READER, Lab, Wanted};
 use crate::{Output, Result, lab_printer};
 
 use super::disk::says_all;
 use super::expect::Expected;
-use super::{Area, Runner, ScriptOptions, Words, input, sound};
+use super::{Area, Runner, ScriptOptions, Words, disk, input, sound};
 
 pub(super) const AREA: Area = Area {
     options: &[("usb-lab", usb_lab)],
@@ -110,7 +124,7 @@ pub(super) const AREA: Area = Area {
         ("expect-usb", expect_usb),
         ("reject-usb", reject_usb),
     ],
-    check_options: |_| Ok(()),
+    check_options,
     check_step,
 };
 
@@ -127,9 +141,26 @@ fn usb_lab(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn check_options(options: &ScriptOptions) -> Result<()> {
+    let reader = options.usb_lab.as_ref().filter(|wanted| wanted.name() == CARD_READER);
+    let cards = disk::cards(options, Path::new(""));
+    if !cards.is_empty() && reader.is_none() {
+        return Err(format!("a disk that is a card needs option usb-lab {CARD_READER}").into());
+    }
+    reader.map_or(Ok(()), |reader| check_cards(options, reader.words()))
+}
+
+/// Fails if the words name a further disk that is no card.
+fn check_cards(options: &ScriptOptions, words: &[String]) -> Result<()> {
+    let cards = disk::cards(options, Path::new(""));
+    let is_none = |word: &&String| word.starts_with("target") && !cards.iter().any(|card| card.name == **word);
+    words.iter().find(is_none).map_or(Ok(()), |word| Err(format!("the machine has no card {word:?}").into()))
+}
+
 fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     let wanted = options.usb_lab.as_ref().ok_or_else(|| format!("{} needs option usb-lab", words.name))?;
     match words.name.as_str() {
+        "usb-lab" if wanted.name() == CARD_READER => check_cards(options, &words.words)?,
         "usb-lab" => {}
         "usb-sound" => return sound::wanted(words, 1).map(drop),
         _ => return Ok(()),
@@ -142,11 +173,13 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     }
 }
 
-/// Starts the lab if the script asks for one.
-pub(super) fn prepare(options: &mut ScriptOptions, output: &Output) -> Result<Option<Lab>> {
-    let Some(wanted) = &options.usb_lab else {
+/// Starts the lab if the script asks for one. The disks of the machine are in `folder`.
+pub(super) fn prepare(options: &mut ScriptOptions, folder: &Path, output: &Output) -> Result<Option<Lab>> {
+    let cards = disk::cards(options, folder);
+    let Some(wanted) = &mut options.usb_lab else {
         return Ok(None);
     };
+    wanted.cards = cards;
     let lab = Lab::start(wanted, output.clone())?;
     options.config.usb.lab = Some(lab.port());
     Ok(Some(lab))
@@ -263,6 +296,8 @@ mod tests {
             "option usb-lab echo with-keyboard\nusb-lab type \"a\"\nusb-lab plug\n",
             "option usb-lab printer\nusb-lab paper out\nusb-lab say \"a word\"\nusb-lab plug ipp slow\nusb-pages 1 \"PCL\"\n",
             "option usb-lab liar\noption usb keyboard mouse\n",
+            "option usb-lab card-reader target empty locked\noption target-disk 48 card\noption target-disk 48 fat32:A card\n\
+             usb-lab card target2 in 2\nusb-lab card target2 after 3 writes\nusb-lab card out of 1\nusb-lab unlock\n",
         ] {
             assert!(parse(right).is_ok(), "{right:?}");
         }
@@ -306,6 +341,16 @@ mod tests {
             "option usb-lab nkro-keyboard\nusb-lab unplug now\n",
             "option usb-lab liar\nusb-lab plug\n",
             "option usb-lab liar\nusb-lab key a\n",
+            // Cards that the machine does not have, or no reader for, and slots that are not there.
+            "option usb-lab card-reader target\n",
+            "option usb-lab card-reader target\noption target-disk 48 usb\n",
+            "option target-disk 48 card\n",
+            "option usb-lab echo\noption target-disk 48 card\n",
+            "option usb-lab card-reader\noption target-disk 48 card\nusb-lab card target2\n",
+            "option usb-lab card-reader\noption target-disk 48 card\nusb-lab card target in 2\n",
+            "option usb-lab card-reader\noption target-disk 48 card\nusb-lab card target after 0 writes\n",
+            "option usb-lab card-reader\noption target-disk 48 card later\n",
+            "option usb-lab card-reader\noption target-disk 48 card\noption disk-fault read 5 target\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
         }

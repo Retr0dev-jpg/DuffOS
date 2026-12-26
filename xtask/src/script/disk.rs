@@ -153,7 +153,9 @@
 //!                               connector, and 4096-on-512 the other way round. (The
 //!                               one with windows is made for 512.) With later the disk,
 //!                               which is on USB then, is not there when the machine
-//!                               starts: `usb-plug target` plugs it in. The first
+//!                               starts: `usb-plug target` plugs it in. A card (card, in
+//!                               the place of a bus) is only for the reader of `option
+//!                               usb-lab card-reader`, which has to be there. The first
 //!                               is called target, the others target2, target3 ..., and
 //!                               the firmware tries them in this order after the disk
 //!                               and the CD drive, unless it has an order of its own
@@ -258,6 +260,7 @@ use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
 use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Special, Target};
 use crate::scenarios::{Built, Wanted};
+use crate::usblab::Card;
 use crate::{Output, Paths, Result, accounts, lab_printer};
 
 use super::expect::{Expected, with_numbers};
@@ -543,12 +546,17 @@ fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
             (further.sector_bytes, sector_bytes) = (made_for, disk);
         } else if word == "later" {
             comes_late = true;
+        } else if word == "card" {
+            bus = Bus::Card;
         } else {
             return Err(format!("{word:?} is neither what a disk holds nor how it is attached nor its sectors").into());
         }
     }
     let targets = &mut options.config.disks.targets;
     let target = Target { name: Target::name_of(targets.len()), bus, sector_bytes, comes_late };
+    if bus == Bus::Card && sector_bytes != USUAL_SECTOR_BYTES {
+        return Err("a card has sectors of 512 bytes".into());
+    }
     if comes_late {
         if !target.is_on_usb() {
             return Err("only a disk on USB can be plugged in later".into());
@@ -641,6 +649,10 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
             return Err(format!("disk-fault with {option} needs option {option}").into());
         }
     }
+    let special = config.disks.special.as_ref().and_then(|special| config.disks.targets.get(special.index));
+    if special.is_some_and(|target| target.bus == Bus::Card) && (config.disks.fault.is_some() || config.disks.is_recorded) {
+        return Err("disk-fault and record-writes are about a disk that QEMU has, not about a card".into());
+    }
     if media == Media::Target && config.disks.targets.first().is_none_or(|target| target.comes_late) {
         return Err("option media target needs option target-disk, with a disk that is there at the start".into());
     }
@@ -682,6 +694,12 @@ fn main_partitions(options: &ScriptOptions) -> Vec<String> {
     let image = options.config.disks.media.has_disk_image().then_some(SYSTEM_PARTITION);
     let further = options.disk.targets.iter().map(|further| further.contents.main_partition());
     image.into_iter().chain(further).map(String::from).collect()
+}
+
+/// The cards among the further disks, with their files in the folder of the machine.
+pub(super) fn cards(options: &ScriptOptions, folder: &Path) -> Vec<Card> {
+    let cards = options.config.disks.targets.iter().filter(|target| target.bus == Bus::Card);
+    cards.map(|target| Card { name: target.name.clone(), file: folder.join(target.file()) }).collect()
 }
 
 /// Makes the disks and the ISO image of a machine in its folder, or keeps

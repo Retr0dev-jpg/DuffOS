@@ -444,7 +444,7 @@ pub fn run_in(
     options.network.serve(packages::make_for_the_lab(&options.packages, paths, built, options.wanted())?);
     // The lab listens before QEMU is there to connect to it.
     let lab = network::prepare(&mut options, output)?;
-    let usb_lab = usb_lab::prepare(&mut options, output)?;
+    let usb_lab = usb_lab::prepare(&mut options, folder, output)?;
     // So does the runner, on a port the system chooses: QEMU connects to
     // it as it starts.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
