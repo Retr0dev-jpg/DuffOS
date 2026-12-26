@@ -214,6 +214,7 @@ pub fn run(folder: &Path, key: Option<PathBuf>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use duffos_pack::versions::{FOLDERS, KERNEL_FILE, MANAGER_FILE, VERSION_FILE, version_text};
     use duffos_pack::{Description, build};
 
     use super::*;
@@ -237,9 +238,11 @@ mod tests {
             date: "2027-01-15".into(),
             about: String::new(),
         };
-        let kernel = format!("MZ plays the kernel of {version}");
-        system::build(&description, &[("kernel.efi", kernel.as_bytes()), ("bootmgr.efi", b"MZ"), ("Apps/version.txt", b"1")])
-            .unwrap_or_else(|why| panic!("{why}"))
+        let own = version_text(version);
+        let notes = FOLDERS.map(|folder| format!("{folder}/{VERSION_FILE}"));
+        let mut files: Vec<(&str, &[u8])> = vec![(KERNEL_FILE, b"MZ plays the kernel"), (MANAGER_FILE, b"MZ")];
+        files.extend(notes.iter().map(|name| (name.as_str(), own.as_bytes())));
+        system::build(&description, &files).unwrap_or_else(|why| panic!("{why}"))
     }
 
     fn day(text: &str) -> Date {
