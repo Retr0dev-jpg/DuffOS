@@ -376,8 +376,18 @@ impl Panel {
                     Whose::User(user) => tf!("New password for {user}", user = tidy(user, MAX_NAME)),
                     Whose::Disk => String::from(tr("Password for the disk")),
                 };
-                rows.heading(Icon::Key, &heading, &[]);
-                let labels = [tr("Present password"), tr("New password"), tr("The new password once more")];
+                let present = match whose {
+                    Whose::User(_) => tr("Present password"),
+                    Whose::Disk => tr("Present password, or the recovery key"),
+                };
+                match whose {
+                    Whose::User(_) => rows.heading(Icon::Key, &heading, &[]),
+                    Whose::Disk => {
+                        let text = tr("The disk asks for it whenever the computer is switched on.");
+                        rows.heading(Icon::Key, &heading, &[(text, Tone::Muted)]);
+                    }
+                }
+                let labels = [present, tr("New password"), tr("The new password once more")];
                 for (index, label) in labels.into_iter().skip(usize::from(!old)).enumerate() {
                     rows.gap();
                     rows.text(label, Tone::Plain, 0);
@@ -411,6 +421,16 @@ impl Panel {
                     rows.gap();
                     rows.buttons(&[Button::Unlock, Button::RecoveryKey, Button::Cancel]);
                 }
+            }
+            Question::NewRecoveryKey => {
+                let text = tr("From then on the recovery key there was opens the disk no more.");
+                rows.heading(Icon::Key, tr("New recovery key"), &[(text, Tone::Muted)]);
+                rows.gap();
+                rows.text(tr("Password of the disk, or the present recovery key"), Tone::Plain, 0);
+                rows.field(0);
+                self.said(&mut rows);
+                rows.gap();
+                rows.buttons(&[Button::Ok, Button::Cancel]);
             }
             Question::Notice { heading, text } => {
                 rows.heading(Icon::Warning, heading, &[(text, Tone::Plain)]);

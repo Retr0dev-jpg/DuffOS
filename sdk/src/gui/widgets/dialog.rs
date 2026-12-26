@@ -174,6 +174,13 @@ impl Dialog {
         self
     }
 
+    /// In a prompt that is [masked](Self::masked): what is typed shows, for a secret that
+    /// somebody reads off a piece of paper.
+    pub fn readable(mut self) -> Self {
+        self.field = self.field.map(TextField::readable);
+        self
+    }
+
     /// Adds another button, which goes on from here: it is the first one, and what was
     /// the only one before stays what Enter and Escape choose.
     pub fn leading_to(mut self, button: &'static str) -> Self {

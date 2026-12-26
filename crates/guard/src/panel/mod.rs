@@ -97,6 +97,9 @@ pub enum Question {
     /// What opens an encrypted volume beside that of the system, a stick for
     /// example: its password, or its recovery key.
     Volume { name: String, by_key: bool },
+    /// What opens the disk of the system today, before another recovery key takes the place of
+    /// the one there is.
+    NewRecoveryKey,
     /// Something that cannot be gone on from: the computer can be restarted or
     /// shut down. Full.
     Notice { heading: String, text: String },
@@ -134,6 +137,15 @@ impl Question {
                 | Question::Permission { .. }
                 | Question::NewPassword { .. }
                 | Question::Volume { .. }
+                | Question::NewRecoveryKey
+        )
+    }
+
+    /// Whether what is asked for opens a disk, and is nobody's password.
+    fn is_about_a_disk(&self) -> bool {
+        matches!(
+            self,
+            Question::Disk { .. } | Question::RecoveryKey | Question::Volume { .. } | Question::NewRecoveryKey
         )
     }
 
@@ -371,12 +383,17 @@ impl Panel {
     fn begin(&mut self) {
         let fields = match &self.question {
             Question::NewPassword { old, .. } => 2 + usize::from(*old),
-            Question::Disk { .. } | Question::RecoveryKey | Question::Volume { .. } => 1,
+            question if question.is_about_a_disk() => 1,
             Question::Permission { .. } | Question::Notice { .. } => 0,
             _ => usize::from(self.person().is_some_and(|user| user.has_password)),
         };
         let hint = self.hint();
-        self.fields = (0..fields).map(|_| TextField::new(hint).masked(true)).collect();
+        let field = || {
+            let field = TextField::new(hint).masked(true);
+            // Nobody types forty letters and digits off a piece of paper without seeing them.
+            if self.question == Question::RecoveryKey { field.readable() } else { field }
+        };
+        self.fields = (0..fields).map(|_| field()).collect();
         self.pressed = None;
         let first = if fields > 0 {
             Part::Field(0)
@@ -705,6 +722,7 @@ impl Panel {
                 return Step::Redraw;
             }
             Part::Button(button) => match button {
+                Button::Ok if self.question == Question::NewRecoveryKey => return self.answer_password(),
                 Button::Ok => return self.answer_new(),
                 Button::Allow if matches!(self.question, Question::Permission { .. }) => Answer::Yes,
                 Button::SignIn | Button::Unlock | Button::Allow => return self.answer_password(),
@@ -722,9 +740,7 @@ impl Panel {
     fn answer_password(&mut self) -> Step {
         // Without anybody whose password it could be there is no answer. No list
         // of users is like that.
-        let asks_a_user =
-            !matches!(self.question, Question::Disk { .. } | Question::RecoveryKey | Question::Volume { .. });
-        if asks_a_user && self.person().is_none() {
+        if !self.question.is_about_a_disk() && self.person().is_none() {
             return Step::Nothing;
         }
         let text = match self.fields.first() {
@@ -830,6 +846,7 @@ impl Panel {
             Question::RecoveryKey => String::from("recovery key"),
             Question::Volume { name, by_key: false } => format!("volume: {name}"),
             Question::Volume { name, by_key: true } => format!("volume: {name}, recovery key"),
+            Question::NewRecoveryKey => String::from("new recovery key"),
             Question::Notice { heading, .. } => format!("notice: {heading}"),
         };
         for field in &self.fields {

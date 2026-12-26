@@ -45,6 +45,8 @@ fn column_of(line: &[char], bytes: usize) -> usize {
 /// A box to type one line of text into.
 pub struct TextField {
     content: Content,
+    /// What a masked field holds shows as it is.
+    is_readable: bool,
     rect: Rect,
     /// The first character cell that is shown.
     first: usize,
@@ -60,6 +62,7 @@ impl TextField {
     pub fn new(hint: &'static str) -> Self {
         Self {
             content: Content::Open(Document::single_line()),
+            is_readable: false,
             rect: Rect::new(0, 0, 0, 0),
             first: 0,
             focused: false,
@@ -93,6 +96,14 @@ impl TextField {
             Content::Open(Document::single_line())
         };
         self.first = 0;
+        self
+    }
+
+    /// For a masked field whose secret is typed off a piece of paper, forty letters and digits
+    /// for instance: it shows what it holds, so that one can compare. All else stays: nothing
+    /// can be copied out of it, and what it holds is wiped.
+    pub fn readable(mut self) -> Self {
+        self.is_readable = true;
         self
     }
 
@@ -361,6 +372,12 @@ impl TextField {
         match &self.content {
             Content::Open(document) => {
                 painter.text(x, y, &cells_of(document.line(0), self.first, columns), theme::TEXT);
+            }
+            Content::Masked(secret) if self.is_readable => {
+                let mut bytes = [0; 4];
+                for (cell, sign) in secret.text().chars().enumerate().skip(self.first).take(columns) {
+                    painter.text(cell_x(cell), y, sign.encode_utf8(&mut bytes), theme::TEXT);
+                }
             }
             Content::Masked(secret) => {
                 for cell in self.first..secret.len().min(self.first + columns) {

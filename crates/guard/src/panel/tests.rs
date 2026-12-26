@@ -494,6 +494,34 @@ fn a_volume_is_opened_or_left_alone() {
     assert_eq!(click(&mut panel, Part::Button(Button::Password)), Step::Answered(Answer::UsePassword));
 }
 
+/// What opens the disk is changed over the desktop, by somebody who knows what opens it now.
+#[test]
+fn what_opens_a_disk_is_changed_with_what_opens_it_now() {
+    let mut panel = new_password(Whose::Disk, true);
+    assert_eq!(panel.state(), "new password: the disk, field empty, field empty, field empty");
+    assert!(texts(&panel).contains(&"The disk asks for it whenever the computer is switched on."));
+    assert!(texts(&panel).contains(&"Present password, or the recovery key"));
+    // Of a user the same field is only about his password.
+    let of_anna = new_password(Whose::User("Anna".into()), true);
+    assert!(texts(&of_anna).contains(&"Present password"));
+    type_in(&mut panel, "7h2kq m4x9t");
+    press(&mut panel, Key::Tab);
+    type_in(&mut panel, "secret x");
+    press(&mut panel, Key::Tab);
+    assert_eq!(enter(&mut panel, "secret x"), answer(Some("7h2kq m4x9t"), "secret x"));
+
+    let mut panel = asked(Question::NewRecoveryKey);
+    assert_eq!(panel.state(), "new recovery key, field empty");
+    assert!(!panel.question().is_full());
+    assert!(texts(&panel).contains(&"From then on the recovery key there was opens the disk no more."));
+    assert_eq!(enter(&mut panel, "secret"), password(0, "secret"));
+    panel.wrong(LATER + 2000);
+    assert_eq!(panel.state(), "new recovery key, field empty, 2 s to wait; \"That is not the password.\"");
+    // Whoever has to wait can leave it, and then nothing is changed.
+    assert_eq!(press(&mut panel, Key::Escape), Step::Answered(Answer::No));
+    assert_eq!(click(&mut panel, Part::Button(Button::Cancel)), Step::Answered(Answer::No));
+}
+
 /// The names of the buttons are longest in Italian. All of them are inside the panel, and none
 /// is over another one.
 #[test]
@@ -639,7 +667,7 @@ fn a_key_that_is_held_answers_nothing() {
 #[test]
 fn whatever_happens_there_is_an_order_in_it() {
     let users = |count: usize| (0..count).map(|index| person(index as u16 + 1, "Anna", index % 3 != 1)).collect::<Vec<_>>();
-    let questions = |chance: &mut Chance| match chance.below(10) {
+    let questions = |chance: &mut Chance| match chance.below(12) {
         0 => Question::SignIn { users: users(1 + chance.below(16)), chosen: chance.below(20) },
         1 => Question::Unlock { user: users(2).remove(chance.below(2)) },
         2 => Question::Elevate {
@@ -655,6 +683,8 @@ fn whatever_happens_there_is_an_order_in_it() {
         6 => Question::Disk { label: "DuffOS".into() },
         7 => Question::RecoveryKey,
         8 => volume(chance.below(2) == 0),
+        9 => Question::NewRecoveryKey,
+        10 => Question::NewPassword { whose: Whose::Disk, old: chance.below(2) == 0 },
         _ => Question::users_damaged(),
     };
     const KEYS: [Key; 14] = [
