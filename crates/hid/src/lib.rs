@@ -39,8 +39,8 @@ mod keys;
 mod place;
 mod pointer;
 mod roles;
-#[cfg(test)]
-mod samples;
+#[cfg(any(test, feature = "samples"))]
+pub mod samples;
 mod setup;
 #[cfg(test)]
 mod tests;

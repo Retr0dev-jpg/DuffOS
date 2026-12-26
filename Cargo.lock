@@ -580,6 +580,9 @@ version = "0.6.0"
 [[package]]
 name = "duffos-kcore"
 version = "0.6.0"
+dependencies = [
+ "duffos-hid",
+]
 
 [[package]]
 name = "duffos-kernel"
