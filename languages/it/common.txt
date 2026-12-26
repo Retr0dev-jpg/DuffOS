@@ -89,6 +89,9 @@
 # Why a part of a disk cannot be written to: behind "Il disco: ".
 "{program} is using it" = "lo sta usando {program}"
 
+# Why there is no first user, or the last one stays: behind "Non è cambiato nulla: ".
+"{program} has a file in the home folder open" = "{program} ha aperto un file della cartella Home"
+
 # What the format of a volume is called where it is no other name.
 "{format}, with a password" = "{format}, con password"
 "Unknown" = "Sconosciuto"

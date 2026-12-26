@@ -1,0 +1,124 @@
+# Step 9.24: who is told of a program that has a file open, and who is not. As long as a volume is
+# checked it is the check that everybody waits for, and no program is named, although one has a
+# file open there. And the files of the computer do not become those of its first user, nor the
+# other way round, while somebody has one of them open: that is said before anything is changed,
+# with the name of the program, and also if the file was opened while the password was typed.
+option features test-mirror,crash-test,start-windows
+option disk-bus sata
+option target-disk 96 fat32:STICK+duff:Data usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "desktop| notice: Data was opened. " 30
+line "echo a letter of Anna > /Home/Documents/letter.txt"
+wait-serial "shell? /> " 20
+line "crash files hold /Volumes/STICK/hello.txt"
+wait-serial "shell| /Volumes/STICK/hello.txt is open." 20
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+wait-idle
+
+# The second prompt looks at the slow stick, and the first one wants something there meanwhile.
+monitor "block_set_io_throttle target 0 32768 0 0 0 0"
+line "check STICK"
+wait-serial "[ INFO ] Checking /Volumes/STICK" 20
+key alt-tab
+line "crash files read"
+wait-serial "shell| crash files: it is in use" 20
+wait-serial "shell? /> " 20
+line "crash files hold /Volumes/Data/hello.txt"
+wait-serial "shell| /Volumes/Data/hello.txt is open." 60
+wait-serial "shell? /> " 20
+line "check Data; eject Data"
+wait-serial "shell| check: Data: it is in use" 20
+wait-serial "shell| eject: Data: Command Prompt is using it" 20
+wait-serial "shell? /> " 20
+reject-serial "No errors were found"
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+wait-serial "shell| No errors were found" 90
+wait-serial "shell? /> " 20
+line "check Data"
+wait-serial "shell| No errors were found" 60
+wait-serial "shell? /> " 20
+
+# The first user. Nobody is asked for a password that would be of no use.
+line "crash files hold /Home/Documents/letter.txt"
+wait-serial "shell| /Home/Documents/letter.txt is open." 20
+wait-serial "shell? /> " 20
+line "crash users create administrator Anna"
+wait-serial "shell| crash users: Command Prompt has a file in the home folder open" 20
+wait-serial "shell? /> " 20
+reject-serial "guard| new password"
+line "crash files free"
+wait-serial "shell| It is closed." 20
+wait-serial "shell? /> " 20
+line "sleep 15; echo it is opened now"
+line "crash files hold /Home/Documents/letter.txt"
+key alt-tab
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+wait-serial "shell| /Home/Documents/letter.txt is open." 60
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-aside "guard| closed" 60
+wait-serial "shell| crash users: Command Prompt has a file in the home folder open" 60
+wait-serial "shell? /> " 20
+line "crash users"
+wait-serial "shell| There are no accounts." 20
+wait-serial "shell? /> " 20
+key alt-tab
+line "crash files free"
+wait-serial "shell| It is closed." 20
+wait-serial "shell? /> " 20
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-aside "guard| closed" 60
+wait-aside "[  OK  ] Created the user Anna (administrator, the first one, signed in)" 60
+wait-serial "shell| Anna is user 1." 60
+wait-serial "shell? /> " 20
+
+# The way back.
+line "crash files hold /Home/Documents/letter.txt"
+wait-serial "shell| /Home/Documents/letter.txt is open." 20
+wait-serial "shell? /> " 20
+line "crash users remove 1 delete"
+wait-serial "shell| crash users: Command Prompt has a file in the home folder open" 20
+wait-serial "shell? /> " 20
+reject-serial "guard| administrator"
+line "crash files free"
+wait-serial "shell| It is closed." 20
+wait-serial "shell? /> " 20
+line "crash users remove 1 delete"
+wait-serial "guard| administrator: Command Prompt (Remove the user Anna), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 60
+wait-serial "[  OK  ] Removed the user Anna, the last one: this computer has no accounts from now on" 60
+wait-serial "shell? /> " 20
+line "cat /Home/Documents/letter.txt"
+wait-serial "shell| a letter of Anna" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "before the next start"
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Home/Documents/letter.txt" "a letter of Anna"
+host-missing "/Users"
+host-missing "/System/Users"
