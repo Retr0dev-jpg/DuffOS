@@ -137,7 +137,7 @@ wait-serial "nothing is stored at or below this key" 20
 wait-serial "shell? /> " 20
 
 # Nobody has signed these: the program is known by its file. The next version is another one, and has what was agreed
-# to for the one before all the same. Of that one nothing is left.
+# to for the one before all the same, and what the user has refused to that one since. Of that one nothing is left.
 line "/System/Apps/installer.app /Home/loose-1.duff"
 wait-serial "installer| the program asks for: files-read; new are: files-read" 60
 wait-serial "installer| asks: Install Peek 0.0.0? It is not signed: nothing says who made it." 10
@@ -146,6 +146,17 @@ key ret
 wait-serial "is installed." 60
 wait-idle
 key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app permissions"
+wait-serial "settings| Permissions: programs: Peek (files-read); marked Peek, keyboard on Pages" 30
+key tab
+key ret
+wait-serial "settings| Permissions: Peek: files-read yes; marked files-read, keyboard on List" 10
+key spc
+wait-serial "[ INFO ] Refused Peek: read all your files (in Settings)" 10
+wait-serial "settings| Permissions: Peek: files-read no; marked files-read, keyboard on List" 10
+key alt-f4
 wait-aside "desktop| focus 2" 10
 wait-serial "shell? /> " 20
 line "/System/Apps/installer.app /Home/loose-2.duff"
@@ -166,6 +177,32 @@ wait-serial "/name = Peek" 10
 wait-serial "shell? /> " 20
 line "reg system/permissions | wc -l"
 wait-serial "shell| 4" 20
+wait-serial "shell? /> " 20
+line "reg user/permissions"
+wait-serial "/asks = files-read" 20
+wait-serial "/from = /Apps/Peek/peek.app" 10
+wait-serial "/may = none" 10
+wait-serial "/name = Peek" 10
+wait-serial "shell? /> " 20
+line "reg user/permissions | wc -l"
+wait-serial "shell| 4" 20
+wait-serial "shell? /> " 20
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60
+wait-idle
+key right
+wait-serial "[ INFO ] Refused Peek (program {n}): read all your files" 30
+key alt-f4
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app permissions"
+wait-serial "settings| Permissions: programs: Peek (files-read, camera); marked Peek, keyboard on Pages" 30
+key tab
+key ret
+wait-serial "settings| Permissions: Peek: files-read no, camera yes; marked files-read, keyboard on List" 10
+key spc
+wait-serial "[ INFO ] Allowed Peek: read all your files (in Settings)" 10
+key alt-f4
+wait-aside "desktop| focus 2" 10
 wait-serial "shell? /> " 20
 line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
 wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60

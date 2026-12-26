@@ -15,7 +15,7 @@ use duffos_abi::{DateTime, Error};
 pub use duffos_permits::asks::{Answered, Asks, WORDS, Word};
 use duffos_permits::identity::Identity;
 pub use duffos_permits::identity::Whose;
-use duffos_permits::records;
+use duffos_permits::records::{self, TakenOver};
 pub use duffos_permits::records::{Agreed, Record, Stand, stand};
 use duffos_lang::tr;
 use duffos_pack::Sha256;
@@ -168,8 +168,15 @@ impl Programs {
 
 /// Says whether a program may do something from now on: the user for himself, or an administrator for everybody.
 pub fn say(whose: Whose, program: &Program, word: Word, on: bool) -> Result<(), Error> {
-    let written = write(&records::change(whose, &program.record, word, on));
-    if written.is_err() && program.record.said_by(whose).is_none() {
+    // The user can have answered the system since the programs were read.
+    let now = records::records(&held()).into_iter().find(|record| record.place.eq_ignore_ascii_case(&program.record.place));
+    let record = Record {
+        own: now.as_ref().and_then(|record| record.own),
+        common: now.as_ref().and_then(|record| record.common),
+        ..program.record.clone()
+    };
+    let written = write(&records::change(whose, &record, word, on));
+    if written.is_err() && record.said_by(whose).is_none() {
         // There was no room for the last value of it, and the others say nothing by themselves.
         let _ = forget(whose, program);
     }
@@ -194,6 +201,8 @@ pub struct Agreement {
     /// Where the program will be, and whether that is what it is known by.
     file: String,
     is_a_file: bool,
+    /// Where the version is that it replaces. Under another name of the program that is another place.
+    file_before: Option<String>,
 }
 
 impl Agreement {
@@ -203,7 +212,7 @@ impl Agreement {
         let about = packages::program_in(path, head).ok()?;
         let description = &head.description;
         let identity = match plan.maker.key() {
-            Some(key) if about.id == description.id => Identity::Signed { id: about.id, key: *key },
+            Some(key) if about.id.eq_ignore_ascii_case(&description.id) => Identity::Signed { id: description.id.clone(), key: *key },
             _ => Identity::File(head.program().sum),
         };
         let asks = Asks::of_note(about.asks.as_deref());
@@ -220,17 +229,25 @@ impl Agreement {
             name: description.name.clone(),
             file: plan.program.clone(),
             is_a_file: matches!(identity, Identity::File(_)),
+            file_before: plan.replaces.as_ref().map(|old| old.program.clone()),
         })
     }
 
     /// Writes it down, once the program is there. If that cannot be done the user is asked when the program
     /// needs something.
     pub fn keep(&self) -> Result<(), Error> {
+        let file = self.is_a_file.then_some(self.file.as_str());
+        let files: Vec<&str> = [Some(self.file.as_str()), self.file_before.as_deref()].into_iter().flatten().collect();
+        // The version before was another program if nobody has signed it. What this user has refused to it comes
+        // first, so that nothing of that is ever allowed; the system does the same for everybody else.
+        let TakenOver { values, gone } = records::taken_over(&files, &self.place, file, &held()).unwrap_or_default();
+        write(&values)?;
         if self.agreed.is_something() {
-            write(&self.agreed.values(&self.place, &self.name, self.is_a_file.then_some(self.file.as_str())))?;
+            write(&self.agreed.values(&self.place, &self.name, file))?;
         }
-        // The version before was another program if nobody has signed it.
-        records::gone_with(&self.file, &self.place, &held()).iter().try_for_each(|key| registry::remove(key).map(drop))
+        // The version before can be running: with his no gone first it would have all that was said for everybody.
+        let gone_for_everybody = records::gone_with(&files, &self.place, &held());
+        gone_for_everybody.iter().chain(&gone).try_for_each(|key| registry::remove(key).map(drop))
     }
 }
 

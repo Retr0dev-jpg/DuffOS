@@ -144,10 +144,10 @@ What a program may do
   You are asked once for each program. The answer is remembered, a no as
   well as a yes: no program can ask until you give in. It holds for that
   very program. If its file changes it is another one, and you are asked
-  again; only the next version of a signed program keeps what you have
-  allowed, as long as it comes from the same maker, and so does a version
-  that you install over an older one. The samples come with the system and
-  are not asked about.
+  again. Only the next version of a signed program keeps what you have
+  allowed or refused, as long as it comes from the same maker, and so does
+  a version that is installed over an older one. The samples come with the
+  system and are not asked about.
 
   No permission leads to the folders of the system, to the home folder of
   somebody else, or to the settings of other programs. A program that is

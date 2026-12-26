@@ -46,13 +46,14 @@ use duffos_fs::FsError;
 use duffos_guard::asks::{Answered, Asks, Rights, WORDS, Word};
 use duffos_guard::identity::{self, Identity, Installed, Whose};
 use duffos_guard::panel::{Answer, Question, Verdict as Judged};
+use duffos_guard::records::{self, TakenOver};
 use duffos_guard::rules;
 use duffos_guard::view::View;
 use duffos_guard::grants;
 use duffos_lang::{shown, t, tr_name};
 use duffos_pack::sign::read_key;
 use duffos_pack::{Sha256, install, is_id, keys};
-use duffos_registry::{Value, programs};
+use duffos_registry::{Entry, Value, programs};
 
 use super::files::FileGiven;
 use crate::gui::desktop::guard;
@@ -121,6 +122,25 @@ fn text_at(key: &str) -> Option<String> {
     }
 }
 
+/// The keys and texts that the registry has at and below a key.
+fn texts_below(key: &str) -> Vec<(String, String)> {
+    let texts = |entry: Entry| if let Value::Text(text) = entry.value { Some((entry.key, text)) } else { None };
+    registry::list(key).unwrap_or_default().into_iter().filter_map(texts).collect()
+}
+
+/// Has the program that was installed as `file` go on with what the user has said for himself about the version
+/// before it there, if that was known by its file: what he has refused to it stays refused. The Installer
+/// does so for whoever has installed it. This is for everybody else, who comes to it later.
+fn take_over(identity: &Identity, file: &str) {
+    let from = matches!(identity, Identity::File(_)).then_some(file);
+    let held = texts_below(&records::all_of(Whose::User));
+    if let Some(TakenOver { values, gone }) = records::taken_over(&[file], &identity.place(), from, &held) {
+        // Without room for it the user has said nothing about this version, and what holds is what was said when it
+        // was installed.
+        let _ = registry::write_texts(values, &gone, "what the version before may do");
+    }
+}
+
 impl Given {
     /// The one for this program. If it runs already, that is the one it has.
     fn to(who: Who, asks: Asks) -> Arc<Self> {
@@ -175,12 +195,7 @@ impl Given {
         let before = identity.said_by(Whose::User, text_at);
         let all = before.map_or(answer, |before| before.then(answer));
         let values = identity.values(all, process.name(), process.file());
-        let held = registry::list(&identity::files_of_user()).unwrap_or_default();
-        let held: Vec<(String, String)> = held
-            .into_iter()
-            .filter_map(|entry| if let Value::Text(text) = entry.value { Some((entry.key, text)) } else { None })
-            .collect();
-        let gone = identity.to_forget(process.file(), &held);
+        let gone = identity.to_forget(process.file(), &texts_below(&identity::files_of_user()));
         let kept = registry::write_texts(values, &gone, &format!("what {} may do", process.name()));
         let mut now = self.now.lock();
         if kept.is_err() {
@@ -267,6 +282,9 @@ impl Standing {
             ((!rights.system).then(limit), None)
         } else {
             let (identity, is_vouched, installed) = who_is(program);
+            if identity::installed_as(&installed, program.path, program.id).is_some() {
+                take_over(&identity, program.path);
+            }
             let own = Given::to(Who::Other { identity, is_vouched }, Asks::of_note(program.asks));
             (Some(own), Some(installed))
         };

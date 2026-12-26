@@ -61,7 +61,7 @@ pub const MOST_FILES: usize = 64;
 /// its name itself: one that is too long for the registry would keep the answer out of it, and
 /// the user would be asked at every start.
 const MOST_NAME_BYTES: usize = 128;
-const MOST_PATH_BYTES: usize = 512;
+pub(crate) const MOST_PATH_BYTES: usize = 512;
 
 /// Whose answer a record holds: the first name of its key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,7 +96,7 @@ fn digits(bytes: &[u8; 32]) -> String {
 }
 
 /// The beginning of a text from elsewhere, `most` bytes of it at the most, as the registry takes it.
-fn kept(text: &str, most: usize) -> String {
+pub(crate) fn kept(text: &str, most: usize) -> String {
     let mut kept = String::new();
     for ch in text.chars().filter(|ch| !ch.is_control()) {
         if kept.len() + ch.len_utf8() > most {

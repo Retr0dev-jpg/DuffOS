@@ -9,7 +9,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::asks::{Answered, Asks, Word};
-use crate::identity::{ASKS, FILES, FROM, MAKERS, MAY, NAME, PERMISSIONS, Whose, values_at};
+use crate::identity::{ASKS, FILES, FROM, MAKERS, MAY, MOST_PATH_BYTES, NAME, PERMISSIONS, Whose, kept, values_at};
 
 /// A program about which something was said.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,13 +188,48 @@ impl Agreed {
     }
 }
 
-/// The keys of what was said for everybody about the program that was in `file` until now, unless that is
-/// the one at `place`: another one is there now, and the one before is gone.
-pub fn gone_with(file: &str, place: &str, held: &[(String, String)]) -> Vec<String> {
-    let was_there = |record: &Record| record.from.as_deref().is_some_and(|from| from.eq_ignore_ascii_case(file));
-    let is_gone = |record: &Record| record.common.is_some() && !record.place.eq_ignore_ascii_case(place) && was_there(record);
-    let gone = records(held).into_iter().filter(is_gone);
+/// The records about what was in one of these `files` until now, unless that is the program at `place`: another one
+/// has been installed over it, and the one before is gone.
+fn before<'a>(files: &[&str], place: &str, held: &'a [(String, String)]) -> impl Iterator<Item = Record> + use<'a> {
+    let files: Vec<String> = files.iter().map(|file| kept(file, MOST_PATH_BYTES)).collect();
+    let place = String::from(place);
+    let was_there = move |record: &Record| {
+        let is_it = |from: &str| files.iter().any(|file| file.eq_ignore_ascii_case(from));
+        !record.place.eq_ignore_ascii_case(&place) && record.from.as_deref().is_some_and(is_it)
+    };
+    records(held).into_iter().filter(was_there)
+}
+
+/// The keys of what was said for everybody about the program that was in one of these `files` until now, unless
+/// that is the one at `place`.
+pub fn gone_with(files: &[&str], place: &str, held: &[(String, String)]) -> Vec<String> {
+    let gone = before(files, place, held).filter(|record| record.common.is_some());
     gone.flat_map(|record| keys_of(Whose::Computer, &record.place)).collect()
+}
+
+/// What is to be done so that a program goes on with what was said about the one before it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TakenOver {
+    /// The keys and the texts to be written, in this order.
+    pub values: Vec<(String, String)>,
+    /// The keys that go then.
+    pub gone: Vec<String>,
+}
+
+/// What the user has said for himself about the program that was in one of these `files` until now, for the one
+/// at `place` that was installed over it. So what he has refused stays refused, as it does with a program that
+/// is known by who has signed it. `file` is where the new one is, if that is what it is known by.
+///
+/// `None` if he has said nothing, or has said something about the new one already.
+pub fn taken_over(files: &[&str], place: &str, file: Option<&str>, held: &[(String, String)]) -> Option<TakenOver> {
+    let is_new = |record: &Record| record.own.is_some() && record.place.eq_ignore_ascii_case(place);
+    if records(held).iter().any(is_new) {
+        return None;
+    }
+    let before: Vec<Record> = before(files, place, held).filter(|record| record.own.is_some()).collect();
+    let said = before.iter().filter_map(|record| record.own).reduce(Answered::and)?;
+    let values = values_at(Whose::User, place, said, &before.first()?.name, file);
+    Some(TakenOver { values, gone: before.iter().flat_map(|record| keys_of(Whose::User, &record.place)).collect() })
 }
 
 #[cfg(test)]
