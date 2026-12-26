@@ -196,9 +196,10 @@ impl Adapter {
         self.due.push((self.now + ms, what));
     }
 
-    /// Says an event, unless it was told not to.
+    /// Says an event, unless it was told not to. What becomes of a command, and that packets
+    /// have left, it says in any case.
     pub fn event_in(&mut self, ms: u64, code: u8, parameters: &[u8]) {
-        if self.event_mask >> (code - 1) & 1 != 0 {
+        if matches!(code, 0x0E | 0x0F | 0x13) || self.event_mask >> (code - 1) & 1 != 0 {
             let mut bytes = vec![code, parameters.len() as u8];
             bytes.extend(parameters);
             self.say_in(ms, Said::Event(bytes));
@@ -275,7 +276,10 @@ impl Adapter {
                 // signal, with what a device says of itself, for simple pairing, with
                 // Low Energy.
                 let later = [(30, 1 << 33), (48, 1 << 46), (51, 0x041F << 48), (38, 1 << 61)];
-                let is_known = later.iter().all(|&(ability, events)| self.make.features >> ability & 1 != 0 || mask & events == 0);
+                // Those that come in any case have no bit.
+                let has_no_bit = 1 << 13 | 1 << 14 | 1 << 18;
+                let is_known = mask & has_no_bit == 0
+                    && later.iter().all(|&(ability, events)| self.make.features >> ability & 1 != 0 || mask & events == 0);
                 if is_known {
                     self.event_mask = mask;
                 }

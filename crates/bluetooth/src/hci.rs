@@ -101,8 +101,9 @@ pub struct Version(pub u8);
 /// Written as `4.0`.
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const NAMES: [&str; 15] = [
-            "1.0b", "1.1", "1.2", "2.0", "2.1", "3.0", "4.0", "4.1", "4.2", "5.0", "5.1", "5.2", "5.3", "5.4", "6.0",
+        const NAMES: [&str; 18] = [
+            "1.0b", "1.1", "1.2", "2.0", "2.1", "3.0", "4.0", "4.1", "4.2", "5.0", "5.1", "5.2", "5.3", "5.4", "6.0", "6.1", "6.2",
+            "6.3",
         ];
         match NAMES.get(usize::from(self.0)) {
             Some(name) => f.write_str(name),
@@ -466,7 +467,9 @@ mod event {
     pub const NUMBER_TO_TYPE: u8 = 0x3B;
     pub const LOW_ENERGY: u8 = 0x3E;
 
-    const ALL: [u8; 24] = [
+    /// Those that an adapter has to be asked for. What becomes of a command, and that packets
+    /// have left, it says in any case: their bits have to stay zero.
+    const ON_REQUEST: [u8; 21] = [
         INQUIRY_COMPLETE,
         INQUIRY_RESULT,
         CONNECTED,
@@ -475,10 +478,7 @@ mod event {
         PROVEN,
         REMOTE_NAME,
         ENCRYPTED,
-        COMMAND_COMPLETE,
-        COMMAND_STATUS,
         HARDWARE_ERROR,
-        PACKETS_SENT,
         CODE_WANTED,
         KEY_WANTED,
         NEW_KEY,
@@ -509,7 +509,7 @@ mod event {
     /// A bit for each of them that the adapter knows: the event with the number one
     /// is bit zero.
     pub fn mask(features: Features) -> u64 {
-        let known = ALL.iter().filter(|&&code| needs(code).is_none_or(|bit| features.has(bit)));
+        let known = ON_REQUEST.iter().filter(|&&code| needs(code).is_none_or(|bit| features.has(bit)));
         known.fold(0, |mask, code| mask | 1 << (code - 1))
     }
 }
@@ -714,11 +714,8 @@ impl<'a> Event<'a> {
     }
 }
 
-/// Reads the devices of an inquiry, as many as are there whole.
-///
-/// If there are several, the specification can be read as if all addresses came
-/// first, then all classes and so on. Adapters send one device after the other,
-/// and nearly always a single one.
+/// Reads the devices of an inquiry, as many as are there whole. If there are several,
+/// one comes after the other, with everything that belongs to it.
 fn read_all_found(mut reader: Reader, has_strength: bool) -> Option<Vec<Found>> {
     let count = reader.byte()?;
     Some((0..count).map_while(|_| read_found(&mut reader, has_strength)).collect())
