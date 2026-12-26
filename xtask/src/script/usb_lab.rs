@@ -49,6 +49,12 @@
 //!                               played for the so-manyth time, as `host-sound` does it.
 //!                               What it plays is over when the machine ends the stream, or
 //!                               the headset is pulled out; it says so (`played for ...`)
+//! usb-lab plug [hybrid] [stubborn] [without-mouse] [rubbish]
+//!                               the same for the touchpad (`usblab/touchpad.rs`): one that
+//!                               needs several reports for more than two fingers, one that
+//!                               stays a mouse whatever it is told, one that is none, and one
+//!                               that also sends what makes no sense. The words can also
+//!                               stand behind its name in `option usb-lab`
 //! usb-lab paper out | in        take the paper out of the printer, or put it in again
 //! usb-lab say "<text>"          the printer says a line to whoever listens
 //! usb-pages <number> ["<text>" ...]  read the document that came as the so-manyth to the
@@ -64,7 +70,7 @@
 //! usb-lab key <name> down | up  press them and leave them down, or let them go
 //! usb-lab type "<text>"         type text on it, on a keyboard with the layout of the
 //!                               step `keyboard`
-//! usb-lab touch <x>,<y> [to <x>,<y>] in <ms> [pressed]
+//! usb-lab touch <x>,<y> [to <x>,<y>] in <ms> [pressed] [stays]
 //!                               put a finger on the touchpad at this point, in
 //!                               millimetres from its upper left corner (40.5,30), and
 //!                               lift it after that time, five seconds at most; with
@@ -73,8 +79,14 @@
 //!                               it at the end, which is a click or a drag. Further
 //!                               fingers stand behind `and`:
 //!                               touch 40,20 to 40,40 and 60,20 to 60,40 in 300
+//!                               With `stays` nobody lifts them at the end, nor lets go
+//!                               of the pad: that comes with the next step, or with
+//!                               `usb-lab lift` alone
 //! usb-lab tap [<fingers>]       touch the pad for a moment, with one finger or several
-//!                               beside each other in the middle of it
+//!                               beside each other in the middle of it. What stands
+//!                               behind `then` follows at once, as a hand does it that
+//!                               clicks twice or drags: tap then touch 40,30 to 60,30 in
+//!                               400
 //! usb-lab near | away | sleep | wake <device>
 //!                               switch a Bluetooth device on, take it out of reach, have it
 //!                               end its connection by itself, or have it call the computer.
@@ -294,6 +306,7 @@ mod tests {
         for right in [
             "option usb-lab touchpad\nusb-lab tap\nusb-lab tap 2\nusb-lab touch 40.0,30.0 to 60.0,30.0 in 200\n",
             "option usb-lab touchpad\nusb-lab touch 40,20 to 40,40 and 60,20 to 60,40 in 300 pressed\n",
+            "option usb-lab touchpad hybrid\nusb-lab tap then touch 40,20 in 300 pressed stays\nusb-lab lift\nusb-lab plug stubborn without-mouse\n",
             "option usb-lab liar\nusb-lab plug length-zero\nusb-lab unplug\n",
             "option usb-lab liar length-zero\n",
             "option usb-lab echo\nusb-lab ring\nusb-lab plug full\n",

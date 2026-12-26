@@ -13,8 +13,21 @@
 //! be a touchpad before its certificate was read, and it reports neither
 //! fingers nor the button before each of the two was switched on. A driver that
 //! leaves something out does not get away with it here.
+//!
+//! The words behind `plug` make another one of it; several can be given:
+//!
+//! * `hybrid`: only two fingers fit in one of its reports. What it sees of more comes in
+//!   several, of which the first says how many fingers there are in all;
+//! * `stubborn`: it refuses to be told anything, and stays a mouse;
+//! * `without-mouse`: it has no mouse in it, so until it is a touchpad it says nothing;
+//! * `rubbish`: between its reports it sends others that make no sense ([`Touchpad::rubbish`]).
+//!
+//! **Its clock is its own**, as that of a real pad: a report says when the pad has looked, and that is
+//! every eight milliseconds while a hand is on it. If the machine is slow to fetch the reports,
+//! they come later, and what they say is the same.
 
-use std::time::Instant;
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use crate::Result;
 
@@ -51,6 +64,8 @@ const CERTIFICATE_BYTES: usize = 256;
 
 /// So often the pad looks where the fingers are, in milliseconds.
 const FRAME_MS: u64 = 8;
+/// So long nobody touches it between two gestures that belong together.
+const BETWEEN_MS: u64 = 96;
 /// How long a finger touches that taps, and how far the fingers of a hand are
 /// apart, in millimetres.
 const TAP_MS: u64 = 64;
@@ -98,7 +113,7 @@ const FINGER: &[u8] = &[
     0xC0,             //   End Collection
 ];
 
-/// What stands before the fingers and behind them.
+/// What stands before the fingers and behind them, and the mouse.
 #[rustfmt::skip]
 const BEFORE_THE_FINGERS: &[u8] = &[
     0x05, 0x0D,       // Usage Page (Digitizer)
@@ -172,6 +187,9 @@ const BEHIND_THE_FINGERS: &[u8] = &[
     0xB1, 0x03,       //     Feature (Constant, Variable, Absolute)
     0xC0,             //   End Collection
     0xC0,             // End Collection
+];
+#[rustfmt::skip]
+const THE_MOUSE: &[u8] = &[
     0x05, 0x01,       // Usage Page (Generic Desktop)
     0x09, 0x02,       // Usage (Mouse)
     0xA1, 0x01,       // Collection (Application)
@@ -214,6 +232,9 @@ struct Frame {
     fingers: Vec<Finger>,
     /// Whether the pad is pressed.
     pressed: bool,
+    /// How long after the one before it the pad looks. `None` if the hand comes anew: then as much
+    /// time has passed as has.
+    after_ms: Option<u64>,
 }
 
 /// The way of a finger, in millimetres.
@@ -229,13 +250,19 @@ struct Gesture {
     ways: Vec<Way>,
     ms: u64,
     pressed: bool,
+    /// Whether the fingers are still there at the end, and press if they did.
+    stays: bool,
 }
 
 impl Gesture {
-    /// Reads `touch <x>,<y> [to <x>,<y>] [and ...] in <ms> [pressed]` and
+    /// Reads `touch <x>,<y> [to <x>,<y>] [and ...] in <ms> [pressed] [stays]` and
     /// `tap [<fingers>]`.
     fn parse(words: &[String]) -> Result<Self> {
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        if let ["touch", rest @ .., "stays"] = &words[..] {
+            let words: Vec<String> = ["touch"].iter().chain(rest).map(|word| word.to_string()).collect();
+            return Ok(Self { stays: true, ..Self::parse(&words)? });
+        }
         match words[..] {
             ["tap"] => Self::tap(1),
             ["tap", fingers] => Self::tap(fingers.parse().map_err(|_| format!("tap: {fingers:?} is no number of fingers"))?),
@@ -251,7 +278,7 @@ impl Gesture {
         let left = (SIZE.0 - APART * (fingers - 1) as f64) / 2.0;
         let place = |finger| (left + APART * finger as f64, SIZE.1 / 2.0);
         let ways = (0..fingers).map(|finger| Way { from: place(finger), to: place(finger) }).collect();
-        Ok(Self { ways, ms: TAP_MS, pressed: false })
+        Ok(Self { ways, ms: TAP_MS, pressed: false, stays: false })
     }
 
     fn touch(ways: &[&str], ms: &str, pressed: bool) -> Result<Self> {
@@ -266,25 +293,28 @@ impl Gesture {
         check_number(ways.len())?;
         let ms = ms.parse().ok().filter(|ms| *ms <= LONGEST_MS);
         let ms = ms.ok_or_else(|| format!("touch: a finger stays for 0 to {LONGEST_MS} milliseconds"))?;
-        Ok(Self { ways, ms, pressed })
+        Ok(Self { ways, ms, pressed, stays: false })
     }
 
     /// What the pad sees of it, one look after the other. A finger is there
     /// before it presses, and presses before it moves; and the last look has the
-    /// fingers lifted.
-    fn frames(&self) -> Vec<Frame> {
+    /// fingers lifted, unless they stay. `after_ms` is how long nobody touched the pad, if that is known.
+    fn frames(&self, after_ms: Option<u64>) -> Vec<Frame> {
         let steps = (self.ms / FRAME_MS).max(1);
         let look = |step: u64, touches: bool, pressed: bool| {
             let share = step as f64 / steps as f64;
             let at = |from: f64, to: f64| ((from + (to - from) * share) * STEPS).round() as u16;
             let finger = |way: &Way| Finger { at: (at(way.from.0, way.to.0), at(way.from.1, way.to.1)), touches };
-            Frame { fingers: self.ways.iter().map(finger).collect(), pressed }
+            Frame { fingers: self.ways.iter().map(finger).collect(), pressed, after_ms: Some(FRAME_MS) }
         };
-        let mut frames = vec![look(0, true, false)];
+        let mut frames = vec![Frame { after_ms, ..look(0, true, false) }];
         if self.pressed {
             frames.push(look(0, true, true));
         }
         frames.extend((1..=steps).map(|step| look(step, true, self.pressed)));
+        if self.stays {
+            return frames;
+        }
         if self.pressed {
             frames.push(look(steps, true, false));
         }
@@ -310,7 +340,44 @@ fn place(text: &str) -> Result<(f64, f64)> {
         .ok_or_else(|| format!("{text:?} is no place on a {NAME} of {} by {} mm (40.5,30)", SIZE.0, SIZE.1).into())
 }
 
+/// What is different about a pad that is not as the usual one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Kind {
+    is_hybrid: bool,
+    is_stubborn: bool,
+    has_no_mouse: bool,
+    sends_rubbish: bool,
+}
+
+impl Kind {
+    fn parse(words: &[String]) -> Result<Self> {
+        let mut kind = Self::default();
+        for word in words {
+            *match word.as_str() {
+                "hybrid" => &mut kind.is_hybrid,
+                "stubborn" => &mut kind.is_stubborn,
+                "without-mouse" => &mut kind.has_no_mouse,
+                "rubbish" => &mut kind.sends_rubbish,
+                _ => return Err(format!("a {NAME} is hybrid, stubborn, without-mouse or rubbish, not {word:?}").into()),
+            } = true;
+        }
+        Ok(kind)
+    }
+
+    /// How many fingers fit in a report.
+    fn fingers_in_a_report(self) -> usize {
+        if self.is_hybrid { 2 } else { MOST_FINGERS }
+    }
+
+    fn descriptors(self) -> Descriptors {
+        let mouse = if self.has_no_mouse { &[] } else { THE_MOUSE };
+        let report = [BEFORE_THE_FINGERS, &FINGER.repeat(self.fingers_in_a_report()), BEHIND_THE_FINGERS, mouse].concat();
+        Descriptors::of_input_device(PRODUCT, "Lab Touchpad", report)
+    }
+}
+
 pub struct Touchpad {
+    kind: Kind,
     descriptors: Descriptors,
     mode: u8,
     switches: u8,
@@ -318,8 +385,15 @@ pub struct Touchpad {
     certified: bool,
     /// What the pad is going to see.
     frames: Timetable<Frame>,
-    /// Since when it counts the time.
+    /// The reports of the last look that were not fetched yet.
+    reports: VecDeque<Vec<u8>>,
+    /// The fingers that have stayed, and whether they press.
+    staying: Option<Frame>,
+    /// Since when it counts the time, and when it has looked last.
     started: Instant,
+    clock: Duration,
+    /// How often it has sent rubbish.
+    rubbish: usize,
     /// For the mouse: where the first finger was, and whether the button was
     /// down.
     before: (Option<(u16, u16)>, bool),
@@ -327,45 +401,87 @@ pub struct Touchpad {
 
 impl Touchpad {
     pub fn new() -> Self {
-        let report = [BEFORE_THE_FINGERS, &FINGER.repeat(MOST_FINGERS), BEHIND_THE_FINGERS].concat();
         Self {
-            descriptors: Descriptors::of_input_device(PRODUCT, "Lab Touchpad", report),
+            kind: Kind::default(),
+            descriptors: Kind::default().descriptors(),
             mode: 0,
             switches: 0,
             certified: false,
             frames: Timetable::new(),
+            reports: VecDeque::new(),
+            staying: None,
             started: Instant::now(),
+            clock: Duration::ZERO,
+            rubbish: 0,
             before: (None, false),
         }
     }
 
-    /// The report with the fingers, as far as it is switched on.
-    fn as_touchpad(&self, frame: &Frame, now: Instant) -> Option<Vec<u8>> {
+    /// The reports with the fingers, as far as it is switched on: one, or several if not all of
+    /// them fit in it.
+    fn as_touchpad(&mut self, frame: &Frame) -> Vec<Vec<u8>> {
         if self.switches & (REPORTS_FINGERS | REPORTS_BUTTON) == 0 {
-            return None;
+            return Vec::new();
         }
         let fingers = if self.switches & REPORTS_FINGERS != 0 { frame.fingers.as_slice() } else { &[] };
-        let mut report = vec![FINGERS];
-        for index in 0..MOST_FINGERS {
-            let Some(finger) = fingers.get(index) else {
-                report.extend([0; 5]);
-                continue;
-            };
-            // The pad is sure that it is a finger and no palm.
-            report.push(1 | u8::from(finger.touches) << 1 | (index as u8) << 2);
-            report.extend(finger.at.0.to_le_bytes());
-            report.extend(finger.at.1.to_le_bytes());
+        // The time in tenths of a millisecond, which begins again every 6.5 s. It is the same in
+        // all of them.
+        let time = (self.clock.as_micros() / 100) as u16;
+        let places = self.kind.fingers_in_a_report();
+        let mut reports = Vec::new();
+        for first in (0..fingers.len().max(1)).step_by(places) {
+            let mut report = vec![FINGERS];
+            for index in first..first + places {
+                let Some(finger) = fingers.get(index) else {
+                    report.extend([0; 5]);
+                    continue;
+                };
+                // The pad is sure that it is a finger and no palm.
+                report.push(1 | u8::from(finger.touches) << 1 | (index as u8) << 2);
+                report.extend(finger.at.0.to_le_bytes());
+                report.extend(finger.at.1.to_le_bytes());
+            }
+            report.extend(time.to_le_bytes());
+            // How many there are says the first one alone.
+            report.push(if first == 0 { fingers.len() as u8 } else { 0 });
+            report.push(u8::from(frame.pressed && self.switches & REPORTS_BUTTON != 0));
+            reports.push(report);
         }
-        // The time in tenths of a millisecond, which begins again every 6.5 s.
-        let time = (now.saturating_duration_since(self.started).as_micros() / 100) as u16;
-        report.extend(time.to_le_bytes());
-        report.push(fingers.len() as u8);
-        report.push(u8::from(frame.pressed && self.switches & REPORTS_BUTTON != 0));
-        Some(report)
+        if self.kind.sends_rubbish {
+            reports.insert(0, self.rubbish(reports[0].len()));
+        }
+        reports
     }
 
-    /// The report of the mouse, if there is something to say.
+    /// Something that makes no sense: a report that is cut off, one that nobody has heard of, one in
+    /// which every bit is set (more fingers than there can be, far beside the pad, all with the same
+    /// number, and buttons that it does not have), five fingers that do not touch, and one that does
+    /// though nobody is there.
+    fn rubbish(&mut self, bytes: usize) -> Vec<u8> {
+        self.rubbish += 1;
+        let with = |number: u8, fill: u8| [vec![number], vec![fill; bytes - 1]].concat();
+        match self.rubbish % 5 {
+            1 => vec![FINGERS, 0x07, 0xFF],
+            2 => with(99, 0xFF),
+            3 => with(FINGERS, 0xFF),
+            4 => {
+                let mut report = with(FINGERS, 0);
+                report[bytes - 2] = MOST_FINGERS as u8;
+                report
+            }
+            _ => {
+                let mut report = with(FINGERS, 0);
+                report[1] = 0b11;
+                report
+            }
+        }
+    }
+
+    /// The report of the mouse, if there is one and something to say.
     fn as_mouse(&mut self, frame: &Frame) -> Option<Vec<u8>> {
+        if self.kind.has_no_mouse {
+            return None;
+        }
         let at = frame.fingers.first().filter(|finger| finger.touches).map(|finger| finger.at);
         let (before, was_pressed) = std::mem::replace(&mut self.before, (at, frame.pressed));
         let step = |at: u16| i32::from(at) / STEPS_OF_MOUSE;
@@ -395,10 +511,11 @@ impl Device for Touchpad {
     }
 
     fn plug(&mut self, words: &[String]) -> Result<()> {
-        if let Some(word) = words.first() {
-            return Err(format!("{NAME} is plugged in as it is, not {word:?}").into());
-        }
+        self.kind = Kind::parse(words)?;
+        self.descriptors = self.kind.descriptors();
         self.frames.clear();
+        self.reports.clear();
+        (self.staying, self.rubbish) = (None, 0);
         self.before = (None, false);
         self.reset();
         Ok(())
@@ -415,6 +532,10 @@ impl Device for Touchpad {
             return Answer::Stall;
         }
         match (setup.what(), report, data) {
+            ((0x21, 0x09), _, _) if self.kind.is_stubborn => {
+                said.push("does not want to be told anything".into());
+                Answer::Stall
+            }
             // GET_REPORT.
             ((0xA1, 0x01), _, _) => {
                 let mut bytes = vec![report];
@@ -454,24 +575,46 @@ impl Device for Touchpad {
     }
 
     fn order(&mut self, words: &[String]) -> Result<()> {
-        for frame in Gesture::parse(words)?.frames() {
-            self.frames.push(FRAME_MS, frame);
+        let is_to_lift = words.len() == 1 && words[0] == "lift";
+        // Read in full first: an order that is wrong does nothing.
+        let gestures = if is_to_lift { Ok(Vec::new()) } else { words.split(|word| word == "then").map(Gesture::parse).collect::<Result<Vec<_>>>() }?;
+        let mut frames = Vec::new();
+        match self.staying.take() {
+            // Pressed or not, they go at once.
+            Some(frame) => {
+                let fingers = frame.fingers.iter().map(|finger| Finger { touches: false, ..*finger }).collect();
+                frames.push(Frame { fingers, pressed: false, after_ms: None });
+            }
+            None => {}
+        }
+        for gesture in gestures {
+            if self.staying.is_some() {
+                return Err("only the last fingers can stay".into());
+            }
+            frames.extend(gesture.frames((!frames.is_empty()).then_some(BETWEEN_MS)));
+            self.staying = frames.last().filter(|_| gesture.stays).cloned();
+        }
+        for frame in frames {
+            self.frames.push(frame.after_ms.unwrap_or(FRAME_MS), frame);
         }
         Ok(())
     }
 
     fn report(&mut self, now: Instant) -> Option<Vec<u8>> {
-        while let Some(frame) = self.frames.next(now) {
-            let report = if self.mode == MODE_TOUCHPAD { self.as_touchpad(&frame, now) } else { self.as_mouse(&frame) };
-            if report.is_some() {
-                return report;
-            }
+        while self.reports.is_empty() {
+            let frame = self.frames.next(now)?;
+            self.clock = match frame.after_ms {
+                Some(ms) => self.clock + Duration::from_millis(ms),
+                None => now.saturating_duration_since(self.started).max(self.clock + Duration::from_millis(FRAME_MS)),
+            };
+            let reports = if self.mode == MODE_TOUCHPAD { self.as_touchpad(&frame) } else { Vec::from_iter(self.as_mouse(&frame)) };
+            self.reports.extend(reports);
         }
-        None
+        self.reports.pop_front()
     }
 
     fn is_at_rest(&self) -> bool {
-        self.frames.is_empty()
+        self.frames.is_empty() && self.reports.is_empty()
     }
 }
 
@@ -479,7 +622,9 @@ impl Device for Touchpad {
 mod tests {
     use std::time::Duration;
 
-    use duffos_hid::{ContactMap, FieldKind, Motion, Place, PointerReader, Role, parse, roles};
+    use duffos_hid::{
+        Action, ContactMap, Features, FieldKind, FrameReader, Motion, PadKind, Place, PointerReader, Preferences, Role, button, parse, roles,
+    };
 
     use super::*;
 
@@ -516,6 +661,62 @@ mod tests {
         control(pad, (0x21, 9), MODE, &[MODE, MODE_TOUCHPAD]);
         control(pad, (0x21, 9), SWITCHES, &[SWITCHES, 0b11]);
     }
+
+    /// A pad with words behind `plug`.
+    fn plugged(words: &str) -> Touchpad {
+        let mut pad = Touchpad::new();
+        pad.plug(&words.split_whitespace().map(String::from).collect::<Vec<_>>()).unwrap();
+        pad
+    }
+
+    impl Features for Touchpad {
+        type Error = Answer;
+
+        fn get(&mut self, number: u8, report: &mut [u8]) -> std::result::Result<usize, Answer> {
+            match control(self, (0xA1, 1), number, &[]).0 {
+                Answer::Data(bytes) => {
+                    report[..bytes.len()].copy_from_slice(&bytes);
+                    Ok(bytes.len())
+                }
+                refused => Err(refused),
+            }
+        }
+
+        fn set(&mut self, number: u8, report: &[u8]) -> std::result::Result<(), Answer> {
+            let answer = control(self, (0x21, 9), number, report).0;
+            if answer == Answer::DONE { Ok(()) } else { Err(answer) }
+        }
+    }
+
+    /// Everything DuffOS does with a pad, from the descriptor to what the fingers mean: how far the
+    /// pointer went, and what else happened.
+    fn done(pad: &mut Touchpad, steps: &[&str]) -> ((i32, i32), Vec<Action>) {
+        let descriptor = parse(pad.descriptors.report.as_ref().unwrap()).unwrap();
+        let find = |role| if let Role::Touchpad(map) = role { Some(map) } else { None };
+        let map = roles(&descriptor).into_iter().find_map(find).unwrap();
+        let facts = duffos_hid::set_up(&descriptor, &map, pad).unwrap();
+        assert_eq!((facts.most_fingers, facts.kind), (Some(5), PadKind::Whole));
+        let mut reader = FrameReader::new(map, facts.most_fingers);
+        let preferences = Preferences { speed: 5, tap: true, natural: true, ignore_while_typing: true };
+        let mut fingers = duffos_hid::Touchpad::new(reader.size(), facts.kind, preferences);
+        let (mut way, mut others) = ((0, 0), Vec::new());
+        let mut hear = |action| match action {
+            Action::Move { dx, dy } => way = (way.0 + i32::from(dx), way.1 + i32::from(dy)),
+            other => others.push(other),
+        };
+        let mut now = 1_000;
+        for step in steps {
+            for (ms, report) in reports(pad, step) {
+                // The machine is slow: a report comes three times as late as it should.
+                reader.report(&report, &mut |frame| fingers.frame(frame, now + ms * 3, None, &mut hear));
+            }
+            now += 10_000;
+            fingers.tick(now, &mut hear);
+        }
+        (way, others)
+    }
+
+    const CLICK: [Action; 2] = [Action::Press(button::LEFT), Action::Release(button::LEFT)];
 
     /// What DuffOS makes of its descriptor: the mouse, and the pad.
     fn readers(pad: &Touchpad) -> (PointerReader, ContactMap) {
@@ -644,6 +845,79 @@ mod tests {
     }
 
     #[test]
+    fn what_duffos_makes_of_the_fingers() {
+        let steps = |steps: &[&str]| done(&mut Touchpad::new(), steps);
+        // 80 steps at a time, 25 mm a second: 20 of 256 pixels for each hundredth of a millimetre.
+        assert_eq!(steps(&["touch 20,30 to 60,20 in 2000"]), ((4_000 * 20 / 256, (-1_000 * 20i32).div_euclid(256)), vec![]));
+        assert_eq!(steps(&["tap"]).1, CLICK);
+        assert_eq!(steps(&["tap 2"]).1, [Action::Press(button::RIGHT), Action::Release(button::RIGHT)]);
+        assert_eq!(steps(&["touch 90,60 in 100 pressed"]).1, [Action::Press(button::RIGHT), Action::Release(button::RIGHT)]);
+        assert_eq!(steps(&["touch 40,60 to 40,30 and 60,60 to 60,30 in 500"]).1, [Action::Wheel(1); 10]);
+        // One that belongs to the tap before it drags, and another tap is a double click.
+        assert_eq!(steps(&["tap then touch 20,30 to 60,30 in 2000"]), ((4_000 * 20 / 256, 0), CLICK.to_vec()));
+        assert_eq!(steps(&["tap then tap"]).1, [CLICK, CLICK].concat());
+        // Fingers that stay hold the button until they are lifted, by themselves or for the next step.
+        assert_eq!(steps(&["touch 40,30 in 100 pressed stays"]).1, CLICK[..1]);
+        assert_eq!(steps(&["touch 40,30 in 100 pressed stays", "lift"]).1, CLICK);
+        assert_eq!(steps(&["touch 40,30 in 100 pressed stays", "touch 20,30 to 60,30 in 2000"]), ((4_000 * 20 / 256, 0), CLICK.to_vec()));
+    }
+
+    #[test]
+    fn a_hybrid_one_says_it_in_several_reports() {
+        let mut pad = plugged("hybrid");
+        set_up(&mut pad);
+        let sent = reports(&mut pad, "tap 5");
+        // Three for each look, with the same time, and how many fingers there are in the first.
+        let counts: Vec<u8> = sent.iter().map(|(_, report)| report[13]).collect();
+        assert_eq!(counts, [5, 0, 0].repeat(sent.len() / 3));
+        let times: Vec<&[u8]> = sent.iter().map(|(_, report)| &report[11..13]).collect();
+        assert!(times.chunks(3).all(|times| times[0] == times[1] && times[1] == times[2]) && times[2] != times[3]);
+        for step in ["tap", "tap 3", "touch 40,60 to 40,30 and 60,60 to 60,30 in 500", "touch 20,30 to 60,20 and 100,60 in 2000"] {
+            assert_eq!(done(&mut plugged("hybrid"), &[step]), done(&mut Touchpad::new(), &[step]), "{step}");
+        }
+        assert_eq!(done(&mut plugged("hybrid"), &["tap 3"]).1, [Action::Press(button::MIDDLE), Action::Release(button::MIDDLE)]);
+    }
+
+    #[test]
+    fn a_stubborn_one_stays_a_mouse() {
+        for (words, roles_there) in [("stubborn", 2), ("stubborn without-mouse", 1)] {
+            let mut pad = plugged(words);
+            let descriptor = parse(pad.descriptors.report.as_ref().unwrap()).unwrap();
+            let roles = roles(&descriptor);
+            assert_eq!(roles.len(), roles_there);
+            let Some(Role::Touchpad(map)) = roles.last() else { panic!() };
+            assert_eq!(duffos_hid::set_up(&descriptor, map, &mut pad), Err(Answer::Stall));
+            assert_eq!(control(&mut pad, (0x21, 9), MODE, &[MODE, MODE_TOUCHPAD]).1, ["does not want to be told anything"]);
+            let sent = reports(&mut pad, "touch 40.0,30.0 to 60.0,25.0 in 200");
+            assert!(sent.is_empty() == (roles_there == 1) && sent.iter().all(|(_, report)| report[0] == MOUSE));
+        }
+    }
+
+    #[test]
+    fn rubbish_does_not_hide_what_makes_sense() {
+        let mut pad = plugged("rubbish");
+        set_up(&mut pad);
+        let sent = reports(&mut pad, "tap");
+        // Every second report is the one that a right pad sends.
+        let rubbish: Vec<&[u8]> = sent.iter().step_by(2).map(|(_, report)| &report[..]).collect();
+        assert_eq!((rubbish[0].len(), rubbish[1][0], rubbish[2][28], rubbish[3][28], rubbish[4][1]), (3, 99, 0xFF, 5, 0b11));
+        // Whatever comes of it, what went down is let go of.
+        let (_, others) = done(&mut plugged("rubbish"), &["touch 20,30 to 60,20 in 2000", "touch 40,30 in 100 pressed", "tap 3"]);
+        let mut held = 0;
+        for action in others {
+            match action {
+                Action::Press(button) => held |= button,
+                Action::Release(button) => held &= !button,
+                _ => {}
+            }
+        }
+        assert_eq!(held, 0);
+        for wrong in ["large", "hybrid fast"] {
+            assert!(Touchpad::new().plug(&words(wrong)).is_err());
+        }
+    }
+
+    #[test]
     fn what_a_hand_cannot_do_is_said() {
         for wrong in [
             "touch",
@@ -662,9 +936,15 @@ mod tests {
             "tap 0",
             "tap 6",
             "tap two",
+            "tap then",
+            "then tap",
+            "tap stays",
+            "lift then tap",
+            "touch 10,10 in 100 stays pressed",
+            "touch 10,10 in 100 stays then tap",
             "key a",
         ] {
-            assert!(Gesture::parse(&words(wrong)).is_err(), "{wrong:?}");
+            assert!(Touchpad::new().order(&words(wrong)).is_err(), "{wrong:?}");
         }
     }
 }
