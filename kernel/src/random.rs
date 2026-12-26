@@ -68,13 +68,13 @@ const KEPT: usize = 64;
 /// computer.
 const ROW: usize = 256;
 /// How many rows are taken at the start in any case.
-const ROWS_AT_START: usize = if cfg!(feature = "brief-look") { 0 } else { 4 };
+const ROWS_AT_START: usize = 4;
 /// For how long the board is looked at when the system starts, and once more when it
 /// stops, if there is not enough before. Most boards need 5 ms. It is a time and not a
 /// number of rows: a board that answers fast and nearly evenly is worth a bit in a
 /// hundred stamps, not in four, and gives a hundred of them in the time that a slow one
 /// takes for a few. A longer look makes nothing of a machine that repeats itself.
-const START_MS: u64 = if cfg!(feature = "brief-look") { 0 } else { 50 };
+const START_MS: u64 = 50;
 /// For how long it is looked at again, in every [`AGAIN_MS`], until there is enough: half
 /// a hundredth of the time of one processor, and nothing any more from then on.
 const LATER_MS: u64 = 5;
@@ -299,10 +299,13 @@ pub fn start() {
         let [year_low, year_high] = now.year.to_le_bytes();
         add_from_machine(&[year_low, year_high, now.month, now.day, now.hour, now.minute, now.second]);
     }
-    for _ in 0..ROWS_AT_START {
-        time_a_row();
+    // Tests have a kernel on which that is not enough, as it can be on a fast computer.
+    if !cfg!(feature = "brief-look") {
+        for _ in 0..ROWS_AT_START {
+            time_a_row();
+        }
+        time_the_board(START_MS);
     }
-    time_the_board(START_MS);
 
     let (processor, firmware) = {
         let collected = COLLECTED.lock();
