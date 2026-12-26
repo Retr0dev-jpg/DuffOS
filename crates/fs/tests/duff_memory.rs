@@ -45,6 +45,18 @@ fn memory_stays_within_its_limits() {
     let (most, _) = measure("change 30 MiB in place", || volume.overwrite("/large", 1001, &data[..30 * MIB]).unwrap());
     assert!(most < 300, "{most} KiB for changing");
 
+    // Nor is there anything as large as a gap is.
+    volume.write("/gap", b"", WriteMode::Replace).unwrap();
+    let (most, _) = measure("write behind a gap of 2 GiB", || volume.write_at("/gap", 2 << 30, b"end").unwrap());
+    assert!(most < 300, "{most} KiB for a gap");
+    let (most, _) = measure("make it longer and shorter", || {
+        volume.set_len("/gap", 3 << 30).unwrap();
+        volume.set_len("/gap", 1).unwrap();
+        volume.write_at("/large", 1001, &data[..30 * MIB]).unwrap();
+    });
+    assert!(most < 600, "{most} KiB for a length");
+    volume.remove("/gap").unwrap();
+
     // Blocks that were read are kept up to a limit: 4 MiB, and what it takes
     // to keep account of them.
     measure("make 40,000 files", || {

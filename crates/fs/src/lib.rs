@@ -456,21 +456,28 @@ pub trait FileSystem {
 
     /// Writes over what is in a file at `offset`, and behind its end where
     /// `data` goes further than that; what lies between the old end and
-    /// `offset` is filled with zeros. Step 9.24, for both file systems.
+    /// `offset` is filled with zeros. The file has to be there. No data is no
+    /// change, wherever it was to go. If there is no room for all of it, all is
+    /// as it was.
+    ///
+    /// It is one change however much it is, so whoever leaves a large gap keeps
+    /// everybody else from the volume until that is filled.
     fn write_at(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
         let _ = (path, offset, data);
         Err(NOT_OFFERED)
     }
 
     /// Gives a file another length: what is behind it goes, what is missing
-    /// is filled with zeros. Step 9.24, for both file systems.
+    /// is filled with zeros. A file that has this length already is not
+    /// changed at all.
     fn set_len(&mut self, path: &str, size: u64) -> Result<(), FsError> {
         let _ = (path, size);
         Err(NOT_OFFERED)
     }
 
-    /// Sets the time of the last change of a file or a folder. Step 9.24, for
-    /// both file systems.
+    /// Sets the time of the last change of a file or a folder. The root folder
+    /// has none. FAT32 knows the years from 1980 to 2107 and every second one of
+    /// the seconds, and takes the time that is next to this one.
     fn set_modified(&mut self, path: &str, time: Timestamp) -> Result<(), FsError> {
         let _ = (path, time);
         Err(NOT_OFFERED)

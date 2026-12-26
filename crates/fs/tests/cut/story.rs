@@ -6,6 +6,7 @@ use duffos_fs::{FileSystem, FsError, WriteMode, path};
 
 use super::Rng;
 use super::model::{Node, Tree};
+use super::place::put_at;
 
 /// A step. Each of them has to succeed.
 #[derive(Clone)]
@@ -15,6 +16,10 @@ pub enum Step {
     Append(String, Vec<u8>),
     /// Changes bytes of a file where they are, from this place on.
     Overwrite(String, usize, Vec<u8>),
+    /// Writes to a file from this place on, over what is there and behind it.
+    WriteAt(String, usize, Vec<u8>),
+    /// Gives a file another length.
+    SetLen(String, usize),
     CreateDir(String),
     Remove(String),
     Rename(String, String),
@@ -29,6 +34,8 @@ impl fmt::Display for Step {
             Step::Write(path, data) => write!(f, "write {path} ({} bytes)", data.len()),
             Step::Append(path, data) => write!(f, "append to {path} ({} bytes)", data.len()),
             Step::Overwrite(path, at, data) => write!(f, "overwrite {path} ({} bytes at {at})", data.len()),
+            Step::WriteAt(path, at, data) => write!(f, "change {path} ({} bytes at {at})", data.len()),
+            Step::SetLen(path, size) => write!(f, "cut {path} to {size} bytes"),
             Step::CreateDir(path) => write!(f, "make {path}"),
             Step::Remove(path) => write!(f, "remove {path}"),
             Step::Rename(from, to) => write!(f, "rename {from} to {to}"),
@@ -57,6 +64,8 @@ impl Step {
             Step::Write(path, data) => volume.write(path, data, WriteMode::Replace),
             Step::Append(path, data) => volume.write(path, data, WriteMode::Append),
             Step::Overwrite(path, at, data) => volume.overwrite(path, *at as u64, data),
+            Step::WriteAt(path, at, data) => volume.write_at(path, *at as u64, data),
+            Step::SetLen(path, size) => volume.set_len(path, *size as u64),
             Step::CreateDir(path) => volume.create_dir(path),
             Step::Remove(path) => volume.remove(path),
             Step::Rename(from, to) => volume.rename(from, to),
@@ -81,6 +90,16 @@ impl Step {
             Step::Overwrite(path, at, data) => {
                 let mut contents = contents(tree, path);
                 contents[*at..*at + data.len()].copy_from_slice(data);
+                enter(tree, path, Node::File(contents));
+            }
+            Step::WriteAt(path, at, data) => {
+                let mut contents = contents(tree, path);
+                put_at(&mut contents, *at, data);
+                enter(tree, path, Node::File(contents));
+            }
+            Step::SetLen(path, size) => {
+                let mut contents = contents(tree, path);
+                contents.resize(*size, 0);
                 enter(tree, path, Node::File(contents));
             }
             Step::CreateDir(path) => enter(tree, path, Node::Folder),
@@ -142,7 +161,11 @@ pub fn random_story(dice: &mut Rng, tree: &Tree, length: usize) -> Vec<Step> {
         let (inside_itself, holds_something) =
             (to.to_lowercase().starts_with(&inside), tree.keys().any(|key| key.starts_with(&inside)));
         let size = [0, dice.below(600), dice.below(600), dice.below(5000), dice.below(12_000)][dice.below(5)];
-        let step = match dice.below(100) {
+        let length = match &there {
+            Some(Node::File(contents)) => contents.len(),
+            _ => 0,
+        };
+        let step = match dice.below(125) {
             0..25 if there != Some(Node::Folder) => Step::Write(path, dice.bytes(size)),
             25..38 if there != Some(Node::Folder) => Step::Append(path, dice.bytes(size)),
             38..48 if there.is_none() && path.matches('/').count() < 4 => Step::CreateDir(path),
@@ -152,7 +175,15 @@ pub fn random_story(dice: &mut Rng, tree: &Tree, length: usize) -> Vec<Step> {
                 Step::Replace(path, to)
             }
             84..95 if !matches!(steps.last(), None | Some(Step::Sync | Step::Settle)) => Step::Sync,
-            95.. if !matches!(steps.last(), None | Some(Step::Sync | Step::Settle)) => Step::Settle,
+            95..100 if !matches!(steps.last(), None | Some(Step::Sync | Step::Settle)) => Step::Settle,
+            100..115 if is_file(&there) && size > 0 => {
+                Step::WriteAt(path, dice.below(length + 1 + length / 4), dice.bytes(size))
+            }
+            // Less, more than there was, or a little of either.
+            115.. if is_file(&there) => {
+                let most = *dice.pick(&[length + 1, 9000, length + 700]);
+                Step::SetLen(path, dice.below(most))
+            }
             _ => continue,
         };
         step.imagine(&mut tree);
