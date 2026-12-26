@@ -486,7 +486,9 @@ An encrypted disk
   anything of the system or of your files, in your language and with your
   keyboard layout. A button in that panel shows the layout and changes it.
   After three wrong passwords it takes longer and longer until the next can
-  be tried.
+  be tried (until the computer is started anew). That is for somebody who
+  only sits before it: whoever has the disk in his hands guesses on a
+  computer of his own, and nothing makes him wait there.
 
   The recovery key        40 letters and digits that open the disk, too.
                           They are shown once, and asked back, so that
@@ -507,7 +509,15 @@ An encrypted disk
                           the disk or the recovery key
 
   A stick or another disk with an encrypted volume of DuffOS asks for its
-  password when it is opened.
+  password when it is opened. It is open until you eject it, or sign out:
+  the next user has to know the password himself. Locking the screen closes
+  nothing.
+
+  To try a password takes the more memory the more the computer has where
+  the password was made: 64 MiB if it has 2 GiB or more, 32 MiB from 1 GiB
+  on, less than 20 MiB below that. A computer that opens the disk needs as
+  much of it free. If it has not, it says so, and the recovery key opens the
+  disk there: that never takes more than 7 MiB.
 
   What somebody finds out who has the computer or its disk in his hands
   while it is switched off: that there is an encrypted DuffOS on it, how
@@ -524,8 +534,11 @@ An encrypted disk
      computer down if it could be stolen.
   -  Whoever has had the computer in his hands without you knowing can
      have put another kernel on the EFI partition, one that writes down
-     the password. Secure Boot, with a key of your own, is against that.
-     Without it, type the password only if nobody was at the computer.
+     the password. Secure Boot, with a key of your own, is against another
+     kernel. It does not notice another system on the disk: if the
+     computer asks in another way than ever, or your files are not there,
+     somebody was at it. Without Secure Boot, type the password only if
+     nobody was at the computer.
   -  It hides what is written, it does not prove that nobody has changed
      it. Somebody can destroy files, or put back what was at the same
      place of the disk before, but not choose what they say then.
@@ -537,6 +550,9 @@ An encrypted disk
      in it a later one as well. If the password has become known, install
      DuffOS once more and copy your files back.
   -  A copy you make of your files on a stick is as readable as the stick.
+     And what a program copies from an encrypted stick to the disk of the
+     computer is as readable as that disk. Archive copies there what you
+     open in an archive, and deletes the copy when you close its window.
   -  A short password can be guessed. Every guess costs a computer as much
      time and memory as a start costs yours, but there are fast ones: four
      words that have nothing to do with each other are good, a name with
