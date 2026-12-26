@@ -557,11 +557,11 @@ pub fn encrypted_pages(image: &Path) -> Result<usize> {
     const BLOCK: usize = 16;
     let pages = load_partition(image, swap::PARTITION_NAME)?;
     let mut count = 0;
-    for (index, page) in pages.chunks_exact(swap::PAGE_BYTES).enumerate().skip(1) {
+    for (index, page) in pages.as_chunks::<{ swap::PAGE_BYTES }>().0.iter().enumerate().skip(1) {
         if page.iter().all(|&byte| byte == 0) {
             continue;
         }
-        let mut blocks: Vec<&[u8]> = page.chunks_exact(BLOCK).collect();
+        let mut blocks = page.as_chunks::<BLOCK>().0.to_vec();
         blocks.sort_unstable();
         if blocks.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(format!("page {index} of the partition {:?} is not encrypted", swap::PARTITION_NAME).into());

@@ -67,7 +67,7 @@ pub fn encode(slot: u64, is_empty: bool, entry: u64) -> u64 {
 
 /// What an entry says about a page that is on the disk. `None` if it is there, or if there is none.
 pub fn decode(entry: u64) -> Option<Away> {
-    (entry & PRESENT == 0 && entry & AWAY != 0).then(|| Away {
+    (entry & PRESENT == 0 && entry & AWAY != 0).then_some(Away {
         slot: !(entry >> NUMBER_SHIFT) & NUMBERS,
         is_empty: entry & EMPTY != 0,
         rights: entry & RIGHTS,
