@@ -94,6 +94,9 @@ pub fn start_input(on_i2c: Vec<DeviceRef>) {
         Err(Ps2Error::NotPresent) if usb_keyboards > 0 => {
             log_info!("No PS/2 controller found; keyboard and mouse have to be USB devices");
         }
+        Err(Ps2Error::NotPresent) if is_more_to_come => {
+            log_info!("No PS/2 controller found; keyboard and touchpad may be on an I2C bus");
+        }
         Err(error) => log_fail!("PS/2 controller — {error}"),
     }
 
