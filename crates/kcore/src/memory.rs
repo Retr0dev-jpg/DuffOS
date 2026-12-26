@@ -8,7 +8,12 @@
 /// Whether so little is left of what is kept back for the kernel that a program has to
 /// give its memory. Both are counted alike.
 pub fn is_short(free: u64, kept_back: u64) -> bool {
-    free < kept_back / 2
+    free < least(kept_back)
+}
+
+/// How much has to be left so that no program has to go.
+pub fn least(kept_back: u64) -> u64 {
+    kept_back / 2
 }
 
 /// A program that has memory.

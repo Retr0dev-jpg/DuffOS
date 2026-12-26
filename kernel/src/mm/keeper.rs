@@ -29,6 +29,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering
 
 use duffos_kcore::memory;
 
+use super::aside::SetAside;
 use super::memmap::PAGE_SIZE;
 use super::{cushion, large, phys, user as programs};
 use crate::arch::cpu::{self, IrqGuard};
@@ -126,6 +127,17 @@ fn pages_left() -> usize {
 /// or would have with `pages` more.
 pub fn is_short_after(pages: usize) -> bool {
     memory::is_short(pages_left().saturating_sub(pages) as u64, programs::kept_back() as u64)
+}
+
+/// Sets `pages` pages aside for the calling task, which is about to take them. `None` if a program would have to
+/// go for it.
+pub fn set_aside(pages: usize) -> Option<SetAside> {
+    // However much somebody wants: what there will not be nobody else has to leave free, not even for a moment.
+    if is_short_after(pages) {
+        return None;
+    }
+    let aside = SetAside::new(pages);
+    aside.promise(memory::least(programs::kept_back() as u64) as usize, pages_left).then_some(aside)
 }
 
 /// Called by the timer of the first processor, with the number of ticks since the start.

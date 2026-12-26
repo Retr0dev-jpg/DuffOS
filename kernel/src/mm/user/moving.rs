@@ -23,6 +23,7 @@ use core::ops::Range;
 
 use duffos_kcore::swap::{self as rules, ACCESSED, Away, LOST, Verdict, decode, encode, goes_along, judge};
 
+use super::super::aside;
 use super::super::keeper::{self, Request};
 use super::super::memmap::PAGE_SIZE;
 use super::super::paging::{ENTRY_ADDRESS, ENTRY_PRESENT, ENTRY_SHARED, clear_in_entry, exchange_entry, read_entry, table_index, write_entry};
@@ -246,15 +247,16 @@ impl AddressSpace {
         let take = |more: usize| if keeper::is_short_after(more) { None } else { phys::alloc_zeroed_frame() };
         let (mut waiting, mut request) = (Waiting::new(), Request::for_a_program());
         loop {
-            if let Some(frame) = take(kept_back() / 8 + swap::booked()) {
+            if let Some(frame) = take(kept_back() / 8 + aside::left_by_programs()) {
                 return Some(frame);
             }
             if !swap::is_resting() && waiting.wait_for_room() {
                 continue;
             }
-            // Somebody may have set more aside than there will ever be. He is refused in the end, and that is no
-            // reason to end a program for want of a page that it had already.
-            if let Some(frame) = take(0) {
+            // Somebody may have asked for more than there will ever be. He is refused in the end, and that is no
+            // reason to end a program for want of a page that it had already. What was promised to somebody he
+            // takes, though, and that does not last.
+            if let Some(frame) = take(aside::promised()) {
                 return Some(frame);
             }
             if !request.wait_for_room() {

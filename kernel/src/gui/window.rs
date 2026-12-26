@@ -30,6 +30,7 @@ use crate::arch::cpu;
 use crate::clipboard;
 use crate::drivers::framebuffer::Color;
 use crate::klog::test_line;
+use crate::room;
 use crate::settings;
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{self, TaskId};
@@ -657,10 +658,9 @@ impl Window {
             let Some(count) = width.checked_mul(height) else {
                 return false;
             };
-            let mut pixels = Vec::new();
-            if pixels.try_reserve_exact(count).is_err() {
+            let Ok(mut pixels) = room::list(count) else {
                 return false;
-            }
+            };
             pixels.resize(count, self.background());
             let kept_width = surface.width.min(width);
             for row in 0..surface.height.min(height) {

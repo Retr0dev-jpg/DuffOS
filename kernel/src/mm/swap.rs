@@ -23,7 +23,7 @@
 //!   it has. If there are none that could go, it waits for the task, as long as that gets anywhere
 //!   ([`Waiting`]).
 //! * Whoever wants many frames at once, for a window or for the file of a program, waits for the task
-//!   as well. The others leave them free until he has them ([`Booked`]), and make do with exchanging
+//!   as well. The others leave them free until he has them ([`super::aside`]), and make do with exchanging
 //!   pages of their own.
 //! * Whoever wants a page that is on the disk brings it back, with those that were moved together with
 //!   it. It needs a frame for that. If there is no free place on the disk to exchange it for one of the
@@ -58,7 +58,7 @@ use duffos_fs::block::{BlockError, Partition};
 use duffos_kcore::swap::{LOST, Marks, Patience, SlotMap};
 
 use super::memmap::PAGE_SIZE;
-use super::{keeper, phys, user as programs};
+use super::{aside, keeper, phys, user as programs};
 use crate::drivers::disk::{DiskRef, InUse};
 use crate::klog::log_warn;
 use crate::random;
@@ -108,8 +108,6 @@ static MOVED_IN: AtomicU64 = AtomicU64::new(0);
 static MOVED_FOR_OTHERS: AtomicU64 = AtomicU64::new(0);
 /// How many places the disk does not give back what was there from. Nobody gets them any more.
 static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
-/// How many frames are set aside ([`Booked`]).
-static BOOKED: AtomicUsize = AtomicUsize::new(0);
 /// How often the task has found no page that could go.
 static FRUITLESS: AtomicU64 = AtomicU64::new(0);
 
@@ -259,7 +257,7 @@ pub(super) enum Wish {
 }
 
 /// Whether pages can be moved out at all.
-fn is_on() -> bool {
+pub(super) fn is_on() -> bool {
     IS_ON.load(Ordering::Acquire)
 }
 
@@ -372,39 +370,13 @@ pub fn is_tight() -> bool {
 
 /// Until how many frames are free the task goes on.
 fn enough() -> usize {
-    marks().high.saturating_add(booked())
+    marks().high.saturating_add(aside::asked())
 }
 
 /// How many frames programs leave free as long as other pages can go for the ones they want, those that are
 /// set aside not counted. `None` without swap.
 pub(super) fn spare() -> Option<usize> {
     is_on().then(|| marks().spare)
-}
-
-/// How many frames are set aside: programs leave so many more free.
-pub(super) fn booked() -> usize {
-    BOOKED.load(Ordering::Acquire)
-}
-
-/// Frames that programs leave free as long as this is there, for somebody who takes many at once.
-/// Without that he would wait for them in vain, since whoever wants one is always faster. And if he had
-/// found them, they would be gone before he takes them, and he would take what is kept back for the kernel.
-///
-/// Without swap there is nobody to wait for, and none are set aside.
-pub struct Booked(usize);
-
-impl Booked {
-    pub(super) fn new(frames: usize) -> Self {
-        let frames = if is_on() { frames } else { 0 };
-        BOOKED.fetch_add(frames, Ordering::AcqRel);
-        Self(frames)
-    }
-}
-
-impl Drop for Booked {
-    fn drop(&mut self) {
-        BOOKED.fetch_sub(self.0, Ordering::AcqRel);
-    }
 }
 
 /// Called by the timer of the first processor, with the number of ticks since the start.
