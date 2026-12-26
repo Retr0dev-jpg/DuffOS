@@ -39,6 +39,9 @@ pub struct About {
     pub opens: String,
     /// The program shows itself in a window.
     pub window: bool,
+    /// What it asks for: the words of `asks` in its note. Nothing if the note has no such line, which means that
+    /// the program was made before there were permissions.
+    pub asks: Option<String>,
 }
 
 /// Why a file told nothing about a program.
@@ -87,12 +90,17 @@ pub fn about(path: &str) -> Result<About, AboutError> {
     if found.is_folder {
         return Err(AboutError::Folder);
     }
+    about_within(path, 0, found.size)
+}
+
+/// The same for a program that lies in another file, as in a package: from the byte at `begin` on, `size` of them.
+pub(crate) fn about_within(path: &str, begin: u64, size: u64) -> Result<About, AboutError> {
     let mut room = alloc::vec![0u8; duffos_exe::MAX_NOTE_BYTES];
     let mut failed = None;
     let read = |offset: u64, into: &mut [u8]| {
         let mut done = 0;
         while done < into.len() {
-            match fs::read_at(path, offset + done as u64, &mut into[done..]) {
+            match fs::read_at(path, begin + offset + done as u64, &mut into[done..]) {
                 // The file became shorter while it was read.
                 Ok(0) => return false,
                 Ok(count) => done += count,
@@ -104,7 +112,7 @@ pub fn about(path: &str) -> Result<About, AboutError> {
         }
         true
     };
-    match duffos_exe::read_note(found.size, read, &mut room) {
+    match duffos_exe::read_note(size, read, &mut room) {
         Ok(manifest) => {
             let said = |key: &str| String::from(manifest.get(key).unwrap_or("").trim());
             let name = manifest.name().filter(|name| !name.chars().any(char::is_control));
@@ -115,6 +123,7 @@ pub fn about(path: &str) -> Result<About, AboutError> {
                 icon: said("icon"),
                 opens: said("opens"),
                 window: manifest.get("window").is_some(),
+                asks: manifest.get("asks").map(|asks| String::from(asks.trim())),
             })
         }
         Err(NoteError::NotAProgram(error)) => Err(AboutError::NotAProgram(error)),

@@ -216,6 +216,15 @@ pub enum Icon {
     InstallDisk,
     /// Close what is on a disk, so that it can be taken out.
     Eject,
+    /// What a program may do, in lines of the colour of the text like the folder, the document, the
+    /// picture, the network and the printer: an eye, for reading; an arrow into a machine; a window that is started;
+    /// a camera; the sign of the USB; a microphone.
+    Eye,
+    Incoming,
+    Launch,
+    Camera,
+    Usb,
+    Microphone,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -286,7 +295,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 95] = [
+const ALL: [Icon; 101] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -382,6 +391,12 @@ const ALL: [Icon; 95] = [
     Icon::Stick,
     Icon::InstallDisk,
     Icon::Eject,
+    Icon::Eye,
+    Icon::Incoming,
+    Icon::Launch,
+    Icon::Camera,
+    Icon::Usb,
+    Icon::Microphone,
 ];
 
 /// The names of the icons, in the same order.
@@ -481,6 +496,12 @@ const NAMES: [&str; ALL.len()] = [
     "stick",
     "install-disk",
     "eject",
+    "eye",
+    "incoming",
+    "launch",
+    "camera",
+    "usb",
+    "microphone",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -1080,6 +1101,53 @@ impl Icon {
                     || (at.outline(5, 21, 54, 27, 5, 5) && !at.block(17, 39, 30, 12, 0))
                     || at.outline(16, 36, 32, 23, 3, 5)
                     || at.disc(49, 30, 3)
+            }
+
+            // Two arcs that meet at the sides, and the pupil between them.
+            (Icon::Eye, _) => {
+                let lids = |inset: i64| at.disc(32, 50, 34 - inset) && at.disc(32, 14, 34 - inset);
+                (lids(0) && !lids(5)) || at.disc(32, 32, 8)
+            }
+            // An arrow that comes down into a machine, which is open above.
+            (Icon::Incoming, _) => {
+                at.line(32, 6, 32, 37, 5)
+                    || at.line(32, 38, 21, 27, 5)
+                    || at.line(32, 38, 43, 27, 5)
+                    || at.line(7, 34, 7, 56, 5)
+                    || at.line(7, 56, 57, 56, 5)
+                    || at.line(57, 56, 57, 34, 5)
+            }
+            // A window, and in it the sign for going.
+            (Icon::Launch, _) => {
+                at.outline(5, 8, 54, 48, 6, 5)
+                    || at.line(7, 20, 57, 20, 4)
+                    || at.line(27, 30, 27, 46, 5)
+                    || at.line(27, 30, 40, 38, 5)
+                    || at.line(27, 46, 40, 38, 5)
+            }
+            // Its body with the finder on top, and the lens.
+            (Icon::Camera, _) => {
+                at.outline(4, 17, 56, 39, 7, 5) || at.block(22, 9, 20, 10, 3) || at.ring(32, 36, 11, 5)
+            }
+            // A stem with a point, and two branches: one ends in a disc, one in a square.
+            (Icon::Usb, _) => {
+                at.line(32, 11, 32, 52, 5)
+                    || at.disc(32, 55, 6)
+                    || at.line(32, 5, 26, 14, 5)
+                    || at.line(32, 5, 38, 14, 5)
+                    || at.line(32, 46, 16, 35, 5)
+                    || at.line(16, 35, 16, 28, 5)
+                    || at.disc(16, 24, 6)
+                    || at.line(32, 38, 48, 28, 5)
+                    || at.line(48, 28, 48, 22, 5)
+                    || at.block(43, 13, 11, 11, 1)
+            }
+            // What one speaks into, held by an arc on a foot.
+            (Icon::Microphone, _) => {
+                at.outline(22, 4, 20, 34, 10, 5)
+                    || (at.ring(32, 29, 19, 5) && at.y >= 29 * FINE)
+                    || at.line(32, 48, 32, 58, 5)
+                    || at.line(21, 59, 43, 59, 5)
             }
 
             (Icon::Close, _) => at.line(17, 17, 47, 47, 5) || at.line(47, 17, 17, 47, 5),

@@ -30,28 +30,30 @@
 //! nobody has to think of removing it.
 //!
 //! Below `system/` in the place of `user/` a record holds for everybody who uses the
-//! computer. Then both count ([`Answered::and`]).
+//! computer. Then both count ([`Answered::and`]). The Installer writes one when the user agrees to what a new
+//! program asks for, and Settings changes both kinds ([`crate::records`]).
 
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use duffos_fs::path::{self, LeadsTo};
+
 use crate::asks::{Answered, Asks};
-use crate::view::below;
 
 /// What the records of all programs lie below, in the branch of the user and in that of the
 /// computer.
 pub const PERMISSIONS: &str = "permissions";
 /// The two kinds of them.
-const FILES: &str = "files";
-const MAKERS: &str = "makers";
+pub(crate) const FILES: &str = "files";
+pub(crate) const MAKERS: &str = "makers";
 /// The bytes of a sum or of a key that are written into the name of a record.
 const NAME_BYTES: usize = 24;
 /// The names of the values of a record.
-const MAY: &str = "may";
-const ASKS: &str = "asks";
-const NAME: &str = "name";
-const FROM: &str = "from";
+pub(crate) const MAY: &str = "may";
+pub(crate) const ASKS: &str = "asks";
+pub(crate) const NAME: &str = "name";
+pub(crate) const FROM: &str = "from";
 /// So many files the registry remembers an answer about. Whoever builds programs has a new
 /// one each time, and there is no end to them.
 pub const MOST_FILES: usize = 64;
@@ -71,7 +73,7 @@ pub enum Whose {
 }
 
 impl Whose {
-    fn branch(self) -> &'static str {
+    pub(crate) fn branch(self) -> &'static str {
         match self {
             Whose::User => "user",
             Whose::Computer => "system",
@@ -105,14 +107,33 @@ fn kept(text: &str, most: usize) -> String {
     kept
 }
 
+/// The values of the record at this place, each with its key, in the order in which they are written:
+/// without the last one nothing is said. `file` is where the program is, if that is what it is known by.
+pub(crate) fn values_at(whose: Whose, place: &str, answered: Answered, name: &str, file: Option<&str>) -> Vec<(String, String)> {
+    let record = format!("{}/{place}", whose.branch());
+    let mut values = Vec::from([
+        (format!("{record}/{ASKS}"), answered.about.to_string()),
+        (format!("{record}/{NAME}"), kept(name, MOST_NAME_BYTES)),
+    ]);
+    if let Some(file) = file {
+        values.push((format!("{record}/{FROM}"), kept(file, MOST_PATH_BYTES)));
+    }
+    values.push((format!("{record}/{MAY}"), answered.may.to_string()));
+    values
+}
+
 impl Identity {
+    /// Where its record lies in the branch of the user, as in that of the computer.
+    pub fn place(&self) -> String {
+        match self {
+            Identity::Signed { id, key } => format!("{PERMISSIONS}/{MAKERS}/{}/{id}", digits(key)),
+            Identity::File(sum) => format!("{PERMISSIONS}/{FILES}/{}", digits(sum)),
+        }
+    }
+
     /// The key of the registry that the record about it lies below.
     pub fn record(&self, whose: Whose) -> String {
-        let branch = whose.branch();
-        match self {
-            Identity::Signed { id, key } => format!("{branch}/{PERMISSIONS}/{MAKERS}/{}/{id}", digits(key)),
-            Identity::File(sum) => format!("{branch}/{PERMISSIONS}/{FILES}/{}", digits(sum)),
-        }
+        format!("{}/{}", whose.branch(), self.place())
     }
 
     /// What one of the two has said about it, if he has. `text` answers the text that the
@@ -136,16 +157,7 @@ impl Identity {
     /// The values of the record with an answer of the user, each with its key. `name` is what the
     /// program calls itself, `file` where it was when he was asked.
     pub fn values(&self, answered: Answered, name: &str, file: &str) -> Vec<(String, String)> {
-        let record = self.record(Whose::User);
-        let mut values = Vec::from([
-            (format!("{record}/{ASKS}"), answered.about.to_string()),
-            (format!("{record}/{NAME}"), kept(name, MOST_NAME_BYTES)),
-        ]);
-        if let Identity::File(_) = self {
-            values.push((format!("{record}/{FROM}"), kept(file, MOST_PATH_BYTES)));
-        }
-        values.push((format!("{record}/{MAY}"), answered.may.to_string()));
-        values
+        values_at(Whose::User, &self.place(), answered, name, matches!(self, Identity::File(_)).then_some(file))
     }
 
     /// The keys that go when the user has answered about the program in this `file`, so that the
@@ -200,8 +212,10 @@ pub struct Installed {
 /// is `id`. It has to be both: in the folder of that one, and called like it.
 pub fn installed_as<'a>(installed: &'a [Installed], file: &str, id: &str) -> Option<&'a Installed> {
     installed.iter().find(|program| {
-        let is_inside = below(file, &program.folder).is_some_and(|rest| !rest.is_empty());
-        is_inside && program.id.eq_ignore_ascii_case(id)
+        let mut names = path::components(file);
+        let is_below =
+            path::components(&program.folder).all(|name| names.next().is_some_and(|there| path::leads_to(there, name) == LeadsTo::Yes));
+        is_below && names.next().is_some() && program.id.eq_ignore_ascii_case(id)
     })
 }
 

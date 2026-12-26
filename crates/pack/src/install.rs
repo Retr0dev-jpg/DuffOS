@@ -108,7 +108,7 @@ const TYPES: &str = "types";
 /// The first name of the keys of the programs' own settings.
 const SETTINGS: &str = "apps";
 /// What a user has said a program may do, and what an administrator has said for everybody. The kernel
-/// writes it (`duffos_guard::identity`): of a signed program below the first key, the digits of the key
+/// writes it (`duffos_permits::identity`): of a signed program below the first key, the digits of the key
 /// of its maker and its id; of any other one below the second and the digits of the sum of its file,
 /// where [`FROM`] says where that was.
 pub const PERMISSIONS: [(&str, &str); 2] =

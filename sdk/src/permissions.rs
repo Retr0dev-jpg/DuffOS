@@ -1,0 +1,246 @@
+//! What the programs may do that are not of the system, for the two programs that deal with it: the Installer,
+//! where the user agrees to what a new program asks for, and Settings, where he looks through all of it
+//! and changes his mind.
+//!
+//! What was said lies in the registry, and the kernel reads it there whenever a program wants something: a change
+//! holds at once, for programs that are running as well. What the records are is in `duffos_permits::identity`
+//! and `duffos_permits::records`. What the user says for himself lies in his branch. What is said for everybody
+//! lies in that of the system and needs an administrator ([`crate::rights`]).
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_abi::{DateTime, Error};
+pub use duffos_permits::asks::{Answered, Asks, WORDS, Word};
+use duffos_permits::identity::Identity;
+pub use duffos_permits::identity::Whose;
+use duffos_permits::records;
+pub use duffos_permits::records::{Agreed, Record, Stand, stand};
+use duffos_lang::tr;
+use duffos_pack::Sha256;
+use duffos_pack::sign::read_key;
+
+use crate::packages::{self, Head, Installed, Plan};
+use crate::programs::{self, About};
+use crate::registry::{self, Value};
+use crate::fs;
+
+/// Bytes that are read of a file at a time, for its sum.
+const PIECE: usize = 64 * 1024;
+
+/// What a permission allows, as a sentence without its full stop: "Use the network".
+pub fn sentence(word: Word) -> String {
+    let words = tr(word.shown());
+    let mut letters = words.chars();
+    let first = letters.next().map(|first| first.to_uppercase().collect::<String>()).unwrap_or_default();
+    format!("{first}{}", letters.as_str())
+}
+
+/// Everything that is written down about programs, by the user and for everybody.
+fn held() -> Vec<(String, String)> {
+    let below = |whose: Whose| registry::list(&records::all_of(whose)).unwrap_or_default();
+    let texts = |(key, value)| if let Value::Text(text) = value { Some((key, text)) } else { None };
+    [Whose::User, Whose::Computer].into_iter().flat_map(below).filter_map(texts).collect()
+}
+
+fn write(values: &[(String, String)]) -> Result<(), Error> {
+    values.iter().try_for_each(|(key, text)| registry::write(key, &Value::from(text.as_str())).map(drop))
+}
+
+/// A program that the user, or an administrator, can say something about.
+#[derive(Clone, Debug)]
+pub struct Program {
+    /// Who it is, and what was said about it. For one that nobody has said anything about yet there is none
+    /// in the registry.
+    pub record: Record,
+    /// What it asks for. Of a program that was not installed only what it has asked for already is known.
+    pub asks: Asks,
+    /// The version, of one that was installed.
+    pub version: Option<String>,
+}
+
+impl Program {
+    /// The permissions that something can be said about: those it asks for, and what it has of one that it does not
+    /// have as a whole. (It asks for all files, and may read them.)
+    pub fn words(&self) -> Vec<Word> {
+        let has = |word: &Word| self.record.stand(*word) == Stand::Yes;
+        let asked: Vec<Word> = self.asks.words().collect();
+        let has_all_of = |word: Word| asked.iter().any(|asked| has(asked) && Asks::of(&[*asked]).has(word));
+        let is_left = |word: Word| has(&word) && self.asks.has(word) && !has_all_of(word);
+        WORDS.into_iter().filter(|word| asked.contains(word) || is_left(*word)).collect()
+    }
+}
+
+/// The sum of a file that was looked at, and what the file was like then.
+struct Sum {
+    file: String,
+    size: u64,
+    modified: Option<DateTime>,
+    sum: [u8; 32],
+}
+
+/// The programs that are not of the system, as far as anything is known of them: those that were installed, and
+/// behind them the others that something was said about.
+#[derive(Default)]
+pub struct Programs {
+    all: Vec<Program>,
+    /// What was written down when they were read.
+    held: Vec<(String, String)>,
+    /// It takes a while to make them.
+    sums: Vec<Sum>,
+}
+
+impl Programs {
+    pub fn all(&self) -> &[Program] {
+        &self.all
+    }
+
+    /// Whether something was said about a program since: the user can have answered the system.
+    pub fn is_out_of_date(&self) -> bool {
+        held() != self.held
+    }
+
+    /// Reads again which there are, and what holds for them.
+    pub fn read(&mut self) {
+        self.held = held();
+        let mut others = records::records(&self.held);
+        let mut all = Vec::new();
+        for program in packages::installed() {
+            let about = programs::about(&program.program).ok();
+            let Some(identity) = self.identity(&program, about.as_ref()) else {
+                continue;
+            };
+            let place = identity.place();
+            let at = others.iter().position(|record| record.place.eq_ignore_ascii_case(&place));
+            let mut record = at.map(|at| others.remove(at)).unwrap_or_else(|| Record {
+                place,
+                name: String::new(),
+                from: matches!(identity, Identity::File(_)).then(|| program.program.clone()),
+                own: None,
+                common: None,
+            });
+            record.name = program.name;
+            all.push(Program {
+                record,
+                asks: Asks::of_note(about.as_ref().and_then(|about| about.asks.as_deref())),
+                version: Some(program.version),
+            });
+        }
+        all.extend(others.into_iter().map(|record| {
+            let about = |said: Option<Answered>| said.map_or(Asks::NONE, |said| said.about);
+            Program { asks: about(record.own).with(about(record.common)), record, version: None }
+        }));
+        self.all = all;
+    }
+
+    /// Who an installed program is, as the kernel finds it out when it starts. `about` is what its file says.
+    fn identity(&mut self, program: &Installed, about: Option<&About>) -> Option<Identity> {
+        let key = program.key.as_deref().and_then(read_key);
+        match key.filter(|_| about.is_some_and(|about| about.id.eq_ignore_ascii_case(&program.id))) {
+            Some(key) => Some(Identity::Signed { id: program.id.clone(), key }),
+            None => self.sum_of(&program.program).map(Identity::File),
+        }
+    }
+
+    /// The sum of a file. It is made again when the file has changed.
+    fn sum_of(&mut self, file: &str) -> Option<[u8; 32]> {
+        let found = fs::metadata(file).ok()?;
+        self.sums.retain(|known| known.file != file || (known.size, known.modified) == (found.size, found.modified));
+        if let Some(known) = self.sums.iter().find(|known| known.file == file) {
+            return Some(known.sum);
+        }
+        let (mut sum, mut at, mut piece) = (Sha256::new(), 0, alloc::vec![0; PIECE]);
+        loop {
+            match fs::read_at(file, at, &mut piece).ok()? {
+                0 => break,
+                count => {
+                    sum.update(&piece[..count]);
+                    at += count as u64;
+                }
+            }
+        }
+        let sum = sum.finish();
+        self.sums.push(Sum { file: String::from(file), size: found.size, modified: found.modified, sum });
+        Some(sum)
+    }
+}
+
+/// Says whether a program may do something from now on: the user for himself, or an administrator for everybody.
+pub fn say(whose: Whose, program: &Program, word: Word, on: bool) -> Result<(), Error> {
+    let written = write(&records::change(whose, &program.record, word, on));
+    if written.is_err() && program.record.said_by(whose).is_none() {
+        // There was no room for the last value of it, and the others say nothing by themselves.
+        let _ = forget(whose, program);
+    }
+    written
+}
+
+/// Takes back all that was said about a program. The system asks the user when the program needs something.
+pub fn forget(whose: Whose, program: &Program) -> Result<(), Error> {
+    records::keys_of(whose, &program.record.place).iter().try_for_each(|key| registry::remove(key).map(drop))
+}
+
+/// What the user agrees to when he installs the program of a package.
+#[derive(Clone, Debug)]
+pub struct Agreement {
+    /// All that the program asks for.
+    pub asks: Asks,
+    /// Its file does not say what it asks for, because it was made before there were permissions.
+    pub is_old: bool,
+    pub agreed: Agreed,
+    place: String,
+    name: String,
+    /// Where the program will be, and whether that is what it is known by.
+    file: String,
+    is_a_file: bool,
+}
+
+impl Agreement {
+    /// The one about the package at `path`: `head` and `plan` are what [`packages::check_file`] has returned for it.
+    /// `None` if the file of its program cannot be read.
+    pub fn to(path: &str, head: &Head, plan: &Plan) -> Option<Self> {
+        let about = packages::program_in(path, head).ok()?;
+        let description = &head.description;
+        let identity = match plan.maker.key() {
+            Some(key) if about.id == description.id => Identity::Signed { id: about.id, key: *key },
+            _ => Identity::File(head.program().sum),
+        };
+        let asks = Asks::of_note(about.asks.as_deref());
+        // What cannot be read any more has asked for nothing that anybody knows of.
+        let before = plan.replaces.as_ref().map(|old| {
+            let asks = programs::about(&old.program).map_or(Asks::NONE, |about| Asks::of_note(about.asks.as_deref()));
+            (asks, said_for_everybody(old))
+        });
+        Some(Self {
+            asks,
+            is_old: about.asks.is_none(),
+            agreed: Agreed::to(asks, before),
+            place: identity.place(),
+            name: description.name.clone(),
+            file: plan.program.clone(),
+            is_a_file: matches!(identity, Identity::File(_)),
+        })
+    }
+
+    /// Writes it down, once the program is there. If that cannot be done the user is asked when the program
+    /// needs something.
+    pub fn keep(&self) -> Result<(), Error> {
+        if self.agreed.is_something() {
+            write(&self.agreed.values(&self.place, &self.name, self.is_a_file.then_some(self.file.as_str())))?;
+        }
+        // The version before was another program if nobody has signed it.
+        records::gone_with(&self.file, &self.place, &held()).iter().try_for_each(|key| registry::remove(key).map(drop))
+    }
+}
+
+/// What was said for everybody about a program that is installed.
+fn said_for_everybody(program: &Installed) -> Option<Answered> {
+    let records = records::records(&held());
+    let is_signed_so = |record: &Record| {
+        let identity = program.key.as_deref().and_then(read_key).map(|key| Identity::Signed { id: program.id.clone(), key });
+        identity.is_some_and(|identity| record.place.eq_ignore_ascii_case(&identity.place()))
+    };
+    let was_there = |record: &Record| record.from.as_deref().is_some_and(|from| from.eq_ignore_ascii_case(&program.program));
+    records.iter().filter(|record| is_signed_so(record) || was_there(record)).find_map(|record| record.common)
+}
