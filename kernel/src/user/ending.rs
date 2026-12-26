@@ -163,13 +163,15 @@ pub(super) fn lose(process: &Process, lost: Lost) {
             }
         }
         Lost::NoRoom => {
-            process.for_memory.store(true, Ordering::Release);
-            keeper::note_ended();
-            log_warn!(
-                "Memory — there is none left to bring a page of {} (program {}) back from the disk; ending it",
-                process.name,
-                process.id
-            );
+            // Two of its threads can come here at the same time.
+            if !process.for_memory.swap(true, Ordering::AcqRel) {
+                keeper::note_ended();
+                log_warn!(
+                    "Memory — there is none left to bring a page of {} (program {}) back from the disk; ending it",
+                    process.name,
+                    process.id
+                );
+            }
         }
     }
     process.kill();

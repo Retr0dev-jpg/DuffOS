@@ -284,10 +284,16 @@ pub(super) fn map_parts(
         // `duffos-exe` has made sure that these bytes are inside the file. What
         // the file does not fill stays zero, as the pages came.
         if !space.fill(segment.address, &file[segment.file_range()]) {
-            return Err(UserMapError::BadAddress);
+            return Err(not_filled(space));
         }
     }
     Ok(())
+}
+
+/// Why something could not be put into pages that have just been mapped: some of them may be on the disk by
+/// now, and do not come back.
+fn not_filled(space: &mut AddressSpace) -> UserMapError {
+    if space.take_lost().is_some() { UserMapError::OutOfMemory } else { UserMapError::BadAddress }
 }
 
 /// Builds the address space of the program whose executable is in `file`, for whoever calls:
@@ -352,7 +358,7 @@ pub fn load(
         && space.fill(arguments_at, arguments)
         && space.fill(info_at, duffos_abi::bytes_of(&info));
     if !written {
-        return Err(StartError::Memory(UserMapError::BadAddress));
+        return Err(StartError::Memory(not_filled(&mut space)));
     }
 
     Ok(Loaded {

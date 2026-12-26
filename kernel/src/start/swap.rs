@@ -37,14 +37,19 @@ pub fn start_swap() {
     // The disk that the system is on first. If there are two systems, each has its own that way.
     let own = root.number();
     let others = (0..disk::count()).filter(|&number| number != own).filter_map(disk::open).filter(is_of_this_computer);
+    let mut is_any_there = false;
     for disk in [root].into_iter().chain(others) {
         for partition in partitions(&disk) {
+            is_any_there = true;
             if start_on(&disk, &partition) {
                 return;
             }
         }
     }
-    log_info!("No swap: no disk has a partition for it");
+    // Why one that is there is not used is in the log already.
+    if !is_any_there {
+        log_info!("No swap: no disk has a partition for it");
+    }
 }
 
 fn is_of_this_computer(disk: &DiskRef) -> bool {
