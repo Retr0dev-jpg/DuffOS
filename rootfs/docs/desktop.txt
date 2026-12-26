@@ -305,7 +305,10 @@ Dragging
                                archive.txt
   Command Prompt               the path is written at the prompt; see
                                shell.txt
-  the other programs           take nothing
+  the other programs of the    take nothing
+  system
+  a program of somebody else   gets the files if it takes any, and only
+                               when you let go; see programs.txt
 
   Nothing is taken where the thing already is, and a folder goes
   neither into itself nor into a folder inside it. What goes wrong is
