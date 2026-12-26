@@ -1,0 +1,141 @@
+# Phase 7, step 5.10: a file that the user points at he gives. Here he names it behind the name of a program that
+# nobody knows and that has no permission: it may use that file and nothing beside it, until it ends. The same
+# holds for a folder with all that is in it, and for a name that nothing has yet. What a program has by its own
+# permission it can hand on, and the other one has it as long as the permission lasts.
+option features test-mirror,start-windows
+option network lab
+option lab file /page.txt "A page from the lab.\n"
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "mkdir Home/Work"
+wait-serial "shell? /> " 20
+line "mkdir Home/Work/sub"
+wait-serial "shell? /> " 20
+line "echo one > Home/Work/a.txt"
+wait-serial "shell? /> " 20
+line "echo two > Home/Work/neighbour.txt"
+wait-serial "shell? /> " 20
+line "echo three > Home/Work/sub/neighbour.txt"
+wait-serial "shell? /> " 20
+line "cp samples/faults.app Home/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+
+# The file takes no question. The one beside it does, and the user says no.
+line "Home/mine.app given Home/Work/a.txt"
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Work/a.txt (it was named when the program was started)" 60
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+sleep 1500
+key ret
+wait-aside "guard| closed" 20
+wait-serial "faults: Home/Work/a.txt: a file: read yes, write yes; beside it: the part yes, the neighbour no" 20
+wait-serial "shell? /> " 20
+
+# It was given to that program while it ran, and not to the next one, even if that is the same file.
+line "Home/mine.app given =/Home/Work/a.txt"
+wait-serial "faults: /Home/Work/a.txt: see no, read no, write no; beside it: the part no, the neighbour no" 30
+wait-serial "shell? /> " 20
+
+# A folder, with what is in it and in the folders in it. What lies beside it stays closed, and so does what
+# only begins with the same letters.
+line "echo four > Home/neighbour.txt"
+wait-serial "shell? /> " 20
+line "mkdir Home/Works"
+wait-serial "shell? /> " 20
+line "Home/mine.app given Home/Work =/Home/Work/sub =/Home/Works"
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Work (it was named when the program was started, a folder with all that is in it)" 30
+wait-serial "faults: Home/Work: a folder: list yes, write yes, a file in it yes; beside it: the part no, the neighbour no" 20
+wait-serial "faults: /Home/Work/sub: a folder: list yes, write yes, a file in it yes; beside it: the part yes, the neighbour yes" 20
+wait-serial "faults: /Home/Works: see no, read no, write no; beside it: the part no, the neighbour no" 20
+wait-serial "shell? /> " 20
+
+# A name in a folder that is there: the program makes the file, and nothing beside it. In a folder that is not
+# there nobody can have pointed at anything.
+line "cd Home/Work"
+wait-serial "shell? /Home/Work> " 20
+line "../mine.app given new.txt Nowhere/new.txt"
+wait-serial "faults: new.txt: nothing yet: write yes, read yes; beside it: the part yes, the neighbour no" 30
+wait-serial "faults: Nowhere/new.txt: see no, read no, write no; beside it: the part no, the neighbour no" 20
+wait-serial "shell? /Home/Work> " 20
+line "cat new.txt"
+wait-serial "shell| faults" 20
+wait-serial "shell? /Home/Work> " 20
+line "cd /"
+wait-serial "shell? /> " 20
+
+# What belongs to the system the user cannot give: he may not change it himself. Everything at once he cannot
+# give either.
+line "Home/mine.app given /System/Apps/curl.app / /Home/Documents/Welcome.txt"
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Documents/Welcome.txt (it was named when the program was started)" 30
+wait-serial "faults: /System/Apps/curl.app: a file: read yes, write no; beside it: the part no, the neighbour no such file" 20
+wait-serial "faults: /: a folder: list yes, write no, a file in it no; beside it: the part no, the neighbour no" 20
+wait-serial "faults: /Home/Documents/Welcome.txt: a file: read yes, write yes; beside it: the part yes, the neighbour no" 20
+wait-serial "shell? /> " 20
+
+# A program of the system that is held to permissions: curl writes the file that is named behind it, and asks nobody.
+# The second time the file is there.
+line "curl -o Home/Work/page.txt http://files.lab/page.txt"
+wait-serial "shell? /> " 60
+line "curl -o Home/Work/page.txt http://files.lab/page.txt"
+wait-serial "[ INFO ] Given to curl (program {n}): /Home/Work/page.txt (it was named when the program was started)" 60
+wait-serial "shell? /> " 60
+line "ls Home/Work"
+wait-serial "page.txt" 20
+wait-serial "shell? /> " 20
+
+# Another program that nobody knows, and this one the user allows everything. It hands a file on by its own
+# permission. The other one has it, and has it no more when that permission is gone.
+line "cp Home/mine.app Home/other.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/other.app"
+wait-serial "shell? /> " 20
+line "Home/other.app with =/Home/mine.app given =/Home/Work/a.txt"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Faults (program {n}): " 20
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Work/a.txt (it was named when the program was started)" 20
+wait-serial "faults: the other one says: faults: /Home/Work/a.txt: a file: read yes, write yes; beside it: the part yes, the neighbour no" 30
+wait-serial "shell? /> " 20
+line "answer=$(reg user/permissions | grep 'may = files, ')"
+wait-serial "shell? /> " 20
+line "Home/other.app with =/Home/mine.app reads-again =/Home/Work/a.txt"
+wait-serial "faults: the other one says: faults: I may read /Home/Work/a.txt" 30
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-aside "desktop| focus {n:second} Command Prompt" 30
+wait-serial "shell? /> " 30
+line "answer=$(reg user/permissions | grep 'may = files, ')"
+wait-serial "shell? /> " 20
+line "reg set ${answer%% =*} = network"
+wait-serial "faults: the other one says: faults: /Home/Work/a.txt: not allowed (it has no permission to read this file)" 20
+line "reg set ${answer%% =*} = files-read, programs"
+wait-serial "faults: the other one says: faults: I may read /Home/Work/a.txt" 20
+wait-idle
+key alt-f4
+wait-serial "desktop| window {n:second} closed" 20
+wait-serial "desktop| focus 2" 20
+key ctrl-c
+wait-serial "shell? /> " 20
+# Now it may only read, and can hand on no more than that. What the user has pointed at for it, it hands on whole.
+line "Home/other.app with =/Home/mine.app given =/Home/Work/a.txt"
+wait-serial "faults: the other one says: faults: /Home/Work/a.txt: a file: read yes, write no; beside it: the part no, the neighbour no" 30
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (2 questions since boot)" 60
+wait-exit 60
+host-file "/Home/Work/a.txt" "one\n"
+host-file "/Home/Work/new.txt" "faults"
+host-missing "/Home/Work/a.txt.part"
+reject-serial "WENT WRONG"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
