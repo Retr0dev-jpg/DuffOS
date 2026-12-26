@@ -147,10 +147,9 @@ impl<'a> Files<'a> {
         let program = self.program.unwrap_or(Program { number: 0, name: "DuffOS" });
         let mut opened = None;
         let open = |volume: &mut AnyVolume, path: &str| {
-            let is_there = match volume.metadata(path) {
-                Ok(found) if found.is_dir => return Err(FsError::IsAFolder),
-                Ok(_) => true,
-                Err(FsError::NotFound) if how.makes.is_some() => false,
+            let (is_there, is_folder) = match volume.metadata(path) {
+                Ok(found) => (true, found.is_dir),
+                Err(FsError::NotFound) if how.makes.is_some() => (false, false),
                 Err(error) => {
                     // Whether something is there is not for everybody to know.
                     access::ask(volume, &who, path, Want::See)?;
@@ -160,6 +159,9 @@ impl<'a> Files<'a> {
             let wants = [(Want::Read, how.reads && is_there), (Want::Write, how.writes), (Want::Change, how.passes)];
             for (want, _) in wants.into_iter().filter(|(_, is_wanted)| *is_wanted) {
                 access::ask(volume, &who, path, want)?;
+            }
+            if is_folder {
+                return Err(FsError::IsAFolder);
             }
             if is_there && how.makes == Some(opened::Make::New) {
                 return Err(FsError::AlreadyExists);

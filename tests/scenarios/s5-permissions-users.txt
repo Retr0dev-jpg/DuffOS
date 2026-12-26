@@ -37,7 +37,7 @@ sleep 1500
 key esc
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Refused Faults (program {n}): " 20
-wait-serial "faults: /Home/Documents is closed to me in 17 ways" 30
+wait-serial "faults: /Home/Documents is closed to me in 22 ways" 30
 wait-serial "shell? /> " 20
 expect-serial "[ INFO ] Refused Faults (program {n}): read and change all your files, use the network, accept connections from the network, start other programs (the user has said no)"
 
@@ -59,10 +59,10 @@ wait-serial "faults: what takes no permission: 11 of 11 ways are open" 90
 wait-serial "faults: what no program is given: 0 of 7 ways are open" 20
 wait-serial "shell? /> " 20
 line "tmp/mine.app reach /Users/anna/Documents/Welcome.txt"
-wait-serial "faults: /Users/anna/Documents/Welcome.txt is closed to me in 17 ways" 30
+wait-serial "faults: /Users/anna/Documents/Welcome.txt is closed to me in 22 ways" 30
 wait-serial "shell? /> " 20
 line "tmp/mine.app reach /System/Users/2/Registry/user.txt"
-wait-serial "faults: /System/Users/2/Registry/user.txt is closed to me in 17 ways" 30
+wait-serial "faults: /System/Users/2/Registry/user.txt is closed to me in 22 ways" 30
 wait-serial "shell? /> " 20
 line "ls /Users/bruno/AppData"
 wait-serial "<DIR>  faults\n" 20
@@ -101,7 +101,7 @@ sleep 1500
 key esc
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Refused Faults (program {n}): " 20
-wait-serial "faults: /Home/Documents/Welcome.txt is closed to me in 17 ways" 30
+wait-serial "faults: /Home/Documents/Welcome.txt is closed to me in 22 ways" 30
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-serial "[  OK  ] Stopped guard (" 60
