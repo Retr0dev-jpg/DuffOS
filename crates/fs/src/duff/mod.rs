@@ -64,7 +64,7 @@ use crate::fat32::{Clock, WriteReport};
 use crate::findings::Findings;
 use crate::memory::{self, zeros};
 use crate::name::validate;
-use crate::{memory, path};
+use crate::path;
 use crate::probe::{self, Content};
 use crate::access::{GoingDown, Who};
 use crate::{Access, FileSystem, FsError, Health, Metadata, Reach, Rights, VolumeInfo, VolumeKind, WriteMode};
@@ -781,7 +781,7 @@ impl<D: BlockDevice> Duff<D> {
             return Ok(None);
         }
         let none = Change::default();
-        let mut pending = vec![(top.number, GoingDown::at(who, &normalized))];
+        let mut pending = memory::filled((top.number, GoingDown::at(who, &normalized)), 1)?;
         // This comes to an end on a damaged volume too: something is in the folder that its
         // node names, and in no other.
         while let Some((number, way)) = pending.pop() {
