@@ -14,12 +14,12 @@ option features test-mirror,crash-test,start-windows
 wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
-line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
-wait-serial "installer| asks: Install Clock 2.1.0?" 30
+line "/System/Apps/installer.app /samples/clock-2.3.0.duff"
+wait-serial "installer| asks: Install Clock 2.3.0?" 30
 wait-idle
 key ret
-wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 60
-wait-serial "installer| says: Clock 2.1.0 is installed. " 20
+wait-serial "installer| installed clock 2.3.0 in /Apps/Clock" 60
+wait-serial "installer| says: Clock 2.3.0 is installed. " 20
 key ret
 wait-serial "shell? /> " 20
 line "crash users create administrator Anna"
@@ -62,10 +62,10 @@ wait-serial "shell? /> " 120
 
 type "uninstall clock"
 key ret
-wait-serial "uninstall: take Clock 2.1.0 off the system, with all it has kept? (y/n)" 10
+wait-serial "uninstall: take Clock 2.3.0 off the system, with all it has kept? (y/n)" 10
 type "y"
 key ret
-wait-serial "guard| administrator: Command Prompt (Uninstall Clock 2.1.0), Anna, field empty" 20
+wait-serial "guard| administrator: Command Prompt (Uninstall Clock 2.3.0), Anna, field empty" 20
 wait-idle
 shot s5-admin-prompt-01-uninstall
 sleep 1500
@@ -74,11 +74,11 @@ wait-aside "guard| closed" 20
 wait-serial "shell| uninstall: clock: no administrator has allowed it" 20
 wait-serial "shell? /> " 20
 line "uninstall -f clock"
-wait-serial "guard| administrator: Command Prompt (Uninstall Clock 2.1.0), Anna, field empty" 20
+wait-serial "guard| administrator: Command Prompt (Uninstall Clock 2.3.0), Anna, field empty" 20
 sleep 1500
 line "Quark-7-Zebra"
-wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Anna: Uninstall Clock 2.1.0)" 30
-wait-log "[  OK  ] Uninstalled Clock 2.1.0 (/Apps/Clock)" 30
+wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Anna: Uninstall Clock 2.3.0)" 30
+wait-log "[  OK  ] Uninstalled Clock 2.3.0 (/Apps/Clock)" 30
 wait-serial "shell? /> " 20
 
 # Nobody has to be asked for what is not taken anyway.

@@ -176,12 +176,12 @@ key alt-f4
 wait-serial "desktop| window 6 closed" 10
 
 # The Installer asks and says what it did; then Clock, page by page.
-line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
-wait-serial "installer| asks: Install Clock 2.1.0?" 20
+line "/System/Apps/installer.app /samples/clock-2.3.0.duff"
+wait-serial "installer| asks: Install Clock 2.3.0?" 20
 wait-idle
 shot d8-dark-18-installer
 key ret
-wait-serial "installer| says: Clock 2.1.0 is installed." 120
+wait-serial "installer| says: Clock 2.3.0 is installed." 120
 key ret
 wait-serial "shell? /> " 10
 line "/Apps/Clock/clock.app"

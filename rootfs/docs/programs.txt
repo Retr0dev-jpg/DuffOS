@@ -72,8 +72,8 @@ Installing
   undoes what was begun when it starts again: the program is there
   whole, or nothing of it is.
 
-  Two packages to try are in /samples: clock-2.0.0.duff, a clock with
-  alarms, a timer and a stopwatch, and clock-2.1.0.duff, the same clock,
+  Two packages to try are in /samples: clock-2.2.0.duff, a clock with
+  alarms, a timer and a stopwatch, and clock-2.3.0.duff, the same clock,
   which can show the seconds too.
 
 Uninstalling

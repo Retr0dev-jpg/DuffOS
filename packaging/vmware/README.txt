@@ -33,8 +33,8 @@ say the rest. In the command prompt, "help" lists the commands. What is
 written to the disk is kept in DuffOS-flat.vmdk.
 
 To install a program, double-click its package in the file explorer. The
-folder "samples" on the disk holds one to try: clock-2.0.0.duff, a clock
-with alarms, a timer and a stopwatch, and clock-2.1.0.duff, a newer
+folder "samples" on the disk holds one to try: clock-2.2.0.duff, a clock
+with alarms, a timer and a stopwatch, and clock-2.3.0.duff, a newer
 version to install over it. The
 program is then in the Menu and has an icon on the desktop; the page
 "Apps" of Settings takes it off again.

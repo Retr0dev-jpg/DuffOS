@@ -25,6 +25,7 @@ use std::process::Command;
 use duffos_exe::{Image, LIBRARY_ENDING, LIBRARY_FOLDER, Manifest, Places, Program as Parts};
 use duffos_gfx::icons::{Drawing, Icon};
 use duffos_guard::asks::Asks;
+use duffos_pack::published;
 use duffos_registry::programs as known;
 
 use crate::{Paths, Result, languages};
@@ -412,6 +413,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
     if listed.is_empty() {
         return Ok(Vec::new());
     }
+    let numbers = published::List::read(&folder)?;
     let targets = targets(&listed);
     check_targets(&folder, &targets)?;
     for target in targets {
@@ -453,6 +455,10 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
                 made.files.len(),
                 if made.files.len() == 1 { "file" } else { "files" }
             );
+            // No fault of an image that is made to be tried; `check_numbers` holds a release to it.
+            if let Err(error) = numbers.check(&made.bytes) {
+                println!("Note: {error}");
+            }
             programs.push(Program {
                 package,
                 file: packed,
@@ -479,6 +485,16 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
         }
     }
     Ok(programs)
+}
+
+/// Holds the packages among the programs against the list of what was published: for what
+/// others will get. A number that was published once never comes again with something else in it.
+pub fn check_numbers(paths: &Paths, programs: &[Program]) -> Result<()> {
+    let numbers = published::List::read(&folder(paths)?)?;
+    for program in programs.iter().filter(|program| program.packed.is_some()) {
+        numbers.check(&fs::read(&program.file)?).map_err(|error| format!("{}: {error}", program.package))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

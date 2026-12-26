@@ -8,9 +8,9 @@ option features test-mirror,start-windows,small-screen
 option network lab
 option lab name updates.lab 10.77.0.1
 option lab time 2026-12-22 12:00:00
-option signed-package /samples/clock-2.0.0.duff test-maker /Home/old.duff
-option signed-package /samples/clock-2.1.0.duff test-maker lab:/duffos/clock.duff
-option package-that-needs /samples/curves.app lab:/duffos/curves.duff clock >= 2.1.0
+option signed-package /samples/clock-2.2.0.duff test-maker /Home/old.duff
+option signed-package /samples/clock-2.3.0.duff test-maker lab:/duffos/clock.duff
+option package-that-needs /samples/curves.app lab:/duffos/curves.duff clock >= 2.3.0
 option package-that-needs /samples/peek.app lab:/duffos/peek.duff system >= 0.6.0.1
 option update-file test-maker lab:/duffos/DuffOS-next.dsu test-mirror,start-windows
 option lab catalogue /duffos 2026-12-20
@@ -49,7 +49,7 @@ wait-serial "update| shows the versions [Update all | Look for new versions once
 wait-idle
 shot i5-catalogue-it-03-updates
 key ctrl-tab
-wait-serial "update| shows the programs: clock 2.0.0 (2.1.0 available), " 10
+wait-serial "update| shows the programs: clock 2.2.0 (2.3.0 available), " 10
 wait-idle
 shot i5-catalogue-it-04-programs
 type "pee"
@@ -131,7 +131,7 @@ wait-serial "update| shows the versions [Update all | Look for new versions once
 wait-idle
 shot i5-catalogue-it-12-dark-updates
 key ctrl-tab
-wait-serial "update| shows the programs: clock 2.0.0 (2.1.0 available), " 10
+wait-serial "update| shows the programs: clock 2.2.0 (2.3.0 available), " 10
 key tab
 key pgdn
 wait-serial "marked tool-3 " 10
@@ -157,11 +157,11 @@ key tab
 key left
 wait-serial "keyboard on Update all" 10
 key ret
-wait-serial "update| asks about clock 2.1.0" 10
+wait-serial "update| asks about clock 2.3.0" 10
 wait-idle
 shot i5-catalogue-it-15-dark-update-all
 key ret
-wait-serial "update| shows what came of it: installed (clock 2.1.0), not () [OK], keyboard on OK" 60
+wait-serial "update| shows what came of it: installed (clock 2.3.0), not () [OK], keyboard on OK" 60
 wait-idle
 shot i5-catalogue-it-16-dark-up-to-date
 key ret

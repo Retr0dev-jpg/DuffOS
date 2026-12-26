@@ -732,7 +732,7 @@ fn run() -> Result<()> {
             }
             let folder = PathBuf::from(args.remove(0));
             reject_leftovers(&args)?;
-            catalogue::run(&folder, key)?;
+            catalogue::run(&paths, &folder, key)?;
         }
         other => return Err(format!("unknown command {other:?} (see `cargo xtask help`)").into()),
     }

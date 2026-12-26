@@ -10,7 +10,10 @@
 //!
 //! Every computer refuses a catalogue with one mistake in it, whoever has signed it. So
 //! everything is looked at here that is looked at there, and besides whether every
-//! program can be installed on a computer with the newest system and nothing else.
+//! program can be installed on a computer with the newest system and nothing else. And
+//! none of the packages may have the number of one that was published with something else
+//! in it: a computer that has that one would never be told of a newer version
+//! (`duffos_pack::published`).
 //!
 //! The web server of the lab has a catalogue of the same make: `lab catalogue` in a
 //! scenario.
@@ -23,11 +26,11 @@ use std::{env, fs};
 use duffos_catalogue::{Catalogue, MAX_BYTES, Program, date_text, read_date, resolve};
 use duffos_net::time::Date;
 use duffos_pack::needs::Need;
-use duffos_pack::{ENDING, File, Sha256, check_sum, compare_versions, from_memory, read_head, system};
+use duffos_pack::{ENDING, File, Sha256, check_sum, compare_versions, from_memory, published, read_head, system};
 use duffos_registry::programs;
 use duffos_registry::updates::{CATALOGUE, SIGNATURES};
 
-use crate::{Result, dist, signing, volume};
+use crate::{Paths, Result, dist, programs as built, signing, volume};
 
 /// A file of the folder: where it is, seen from there, and what is in it.
 pub type Offered = (String, Vec<u8>);
@@ -162,9 +165,13 @@ fn offered(folder: &Path) -> Result<Vec<Offered>> {
 }
 
 /// Writes the catalogue of a folder into it, dated `now`, and signs it with the key in the file
-/// `key`, if there is one. Returns the catalogue as computers will read it.
-fn write(folder: &Path, now: &Date, key: Option<PathBuf>) -> Result<Catalogue> {
+/// `key`, if there is one. Returns the catalogue as computers will read it. `numbers` is what was
+/// published before.
+fn write(folder: &Path, now: &Date, key: Option<PathBuf>, numbers: &published::List) -> Result<Catalogue> {
     let files = offered(folder)?;
+    for (path, package) in files.iter().filter(|(path, _)| ends_with(path, ENDING)) {
+        numbers.check(package).map_err(|error| format!("{path}: {error}"))?;
+    }
     let text = text_of(&files, now)?;
     let catalogue = signing::read_unsigned(&text).map_err(|why| format!("no catalogue can be made of these files: {why}"))?;
     check(&catalogue)?;
@@ -197,10 +204,10 @@ fn write(folder: &Path, now: &Date, key: Option<PathBuf>) -> Result<Catalogue> {
 }
 
 /// `cargo xtask catalogue <folder> [--key <file>]`.
-pub fn run(folder: &Path, key: Option<PathBuf>) -> Result<()> {
+pub fn run(paths: &Paths, folder: &Path, key: Option<PathBuf>) -> Result<()> {
     let key = key.or_else(|| env::var_os(signing::KEY_VARIABLE).filter(|key| !key.is_empty()).map(PathBuf::from));
     let now = volume::today().ok_or("the clock of this computer says nothing that is a date")?;
-    let catalogue = write(folder, &now, key)?;
+    let catalogue = write(folder, &now, key, &published::List::read(&built::folder(paths)?)?)?;
     match &catalogue.system {
         Some(system) => println!("DuffOS {}: {}", system.version, system.file.path),
         None => println!("DuffOS: no update"),
@@ -307,16 +314,21 @@ mod tests {
         let key = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/keys/test-maker.key");
         let is_signed = || folder.join(SIGNATURES).exists();
 
-        write(&folder, &day("2027-01-15 14:30"), Some(key.clone())).unwrap();
+        let none = published::List::default();
+        write(&folder, &day("2027-01-15 14:30"), Some(key.clone()), &none).unwrap();
         assert!(is_signed());
         // The same again, and one that is later. Without a key the signature of the one before goes.
-        write(&folder, &day("2027-01-15 14:30"), None).unwrap();
+        write(&folder, &day("2027-01-15 14:30"), None, &none).unwrap();
         assert!(is_signed());
-        let catalogue = write(&folder, &day("2027-01-16"), None).unwrap();
+        let catalogue = write(&folder, &day("2027-01-16"), None, &none).unwrap();
         assert!(!is_signed());
         assert_eq!(catalogue.get("words").unwrap().file.path, "words-1.2.0/words-1.2.0.duff");
+        // One of the numbers was published with something else under it.
+        let numbers = published::List::parse(&format!("words 1.2.0 {}", "0".repeat(64))).unwrap();
+        let why = write(&folder, &day("2027-01-16"), None, &numbers).unwrap_err().to_string();
+        assert!(why.starts_with("words-1.2.0/words-1.2.0.duff: words 1.2.0 was published with something else in it"), "{why}");
         // An older one would be refused by whoever has seen this one.
-        let why = write(&folder, &day("2027-01-15"), Some(key)).unwrap_err().to_string();
+        let why = write(&folder, &day("2027-01-15"), Some(key), &none).unwrap_err().to_string();
         assert!(why.contains("2027-01-16"), "{why}");
         fs::remove_dir_all(&folder).unwrap();
     }

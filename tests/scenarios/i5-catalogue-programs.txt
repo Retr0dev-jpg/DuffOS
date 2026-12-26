@@ -8,12 +8,12 @@ option features test-mirror,start-windows
 option network lab
 option lab name updates.lab 10.77.0.1
 option lab time 2026-12-22 12:00:00
-option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/programs/clock-2.0.0.duff
-option signed-package /samples/clock-2.1.0.duff test-maker lab:/duffos/programs/clock-2.1.0.duff
-option signed-package /samples/clock-2.0.0.duff test-maker /Home/old.duff
-option package-that-needs /samples/curves.app lab:/duffos/programs/curves.duff clock >= 2.1.0
+option signed-package /samples/clock-2.2.0.duff test-maker lab:/duffos/programs/clock-2.2.0.duff
+option signed-package /samples/clock-2.3.0.duff test-maker lab:/duffos/programs/clock-2.3.0.duff
+option signed-package /samples/clock-2.2.0.duff test-maker /Home/old.duff
+option package-that-needs /samples/curves.app lab:/duffos/programs/curves.duff clock >= 2.3.0
 option package-that-needs /samples/peek.app lab:/duffos/programs/peek.duff system >= 0.6.0
-option lab catalogue /duffos 2026-12-20 without clock-2.1.0.duff without curves.duff
+option lab catalogue /duffos 2026-12-20 without clock-2.3.0.duff without curves.duff
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
@@ -39,41 +39,41 @@ line "/System/Apps/update.app --programs"
 wait-serial "update| shows that it looks which programs there are [], keyboard on nothing" 20
 wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-20, 2 programs)" 20
 wait-serial "update| catalogue: of 2026-12-20, DuffOS: nothing newer, programs: 2" 10
-wait-serial "update| shows the programs: clock 2.0.0 (new), peek 0.6.0 (new); marked clock [Check now | Install], keyboard on the search box" 10
+wait-serial "update| shows the programs: clock 2.2.0 (new), peek 0.7.0 (new); marked clock [Check now | Install], keyboard on the search box" 10
 wait-idle
 shot i5-catalogue-programs-03-list
 type "tim"
-wait-serial "update| shows the programs: clock 2.0.0 (new); marked clock [Check now | Install], keyboard on the search box" 10
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock [Check now | Install], keyboard on the search box" 10
 type "x"
 wait-serial "update| shows the programs: none; marked nothing [Check now], keyboard on the search box" 10
 wait-idle
 shot i5-catalogue-programs-04-nothing-found
 key backspace
-wait-serial "update| shows the programs: clock 2.0.0 (new); marked clock " 10
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock " 10
 wait-idle
 shot i5-catalogue-programs-05-found
 
 # No is an answer.
 key ret
-wait-serial "update| asks about clock 2.0.0" 10
-wait-serial "dialog| Install Clock 2.0.0?: " 10
+wait-serial "update| asks about clock 2.2.0" 10
+wait-serial "dialog| Install Clock 2.2.0?: " 10
 wait-idle
 shot i5-catalogue-programs-06-question
 key esc
 wait-serial "dialog| answer" 10
 key ret
-wait-serial "dialog| Install Clock 2.0.0?: " 10
+wait-serial "dialog| Install Clock 2.2.0?: " 10
 key ret
-wait-serial "update| fetches http://updates.lab/duffos/programs/clock-2.0.0.duff" 20
-wait-serial "update| installs clock 2.0.0" 20
-wait-serial "[  OK  ] Installed Clock 2.0.0 in /Apps/Clock (from http://updates.lab/duffos/programs/clock-2.0.0.duff), signed by Test maker" 30
-wait-serial "update| shows what came of it: installed (clock 2.0.0), not () [OK], keyboard on OK" 10
+wait-serial "update| fetches http://updates.lab/duffos/programs/clock-2.2.0.duff" 20
+wait-serial "update| installs clock 2.2.0" 20
+wait-serial "[  OK  ] Installed Clock 2.2.0 in /Apps/Clock (from http://updates.lab/duffos/programs/clock-2.2.0.duff), signed by Test maker" 30
+wait-serial "update| shows what came of it: installed (clock 2.2.0), not () [OK], keyboard on OK" 10
 wait-idle
 shot i5-catalogue-programs-07-installed
 key ret
-wait-serial "update| shows the programs: clock 2.0.0 (installed); marked clock [Check now], keyboard on the search box" 10
+wait-serial "update| shows the programs: clock 2.2.0 (installed); marked clock [Check now], keyboard on the search box" 10
 key esc
-wait-serial "update| shows the programs: clock 2.0.0 (installed), peek 0.6.0 (new); marked clock [Check now], keyboard on the search box" 10
+wait-serial "update| shows the programs: clock 2.2.0 (installed), peek 0.7.0 (new); marked clock [Check now], keyboard on the search box" 10
 wait-idle
 shot i5-catalogue-programs-08-list
 
@@ -86,7 +86,7 @@ wait-serial "keyboard on Check now" 10
 key ret
 wait-serial "update| pressed Check now" 10
 wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-21 18:30, 3 programs)" 20
-wait-serial "update| shows the programs: clock 2.0.0 (2.1.0 available), curves 0.6.0 (new), peek 0.6.0 (new); marked clock [Check now | Update now | Update all], keyboard on Check now" 10
+wait-serial "update| shows the programs: clock 2.2.0 (2.3.0 available), curves 0.6.0 (new), peek 0.7.0 (new); marked clock [Check now | Update now | Update all], keyboard on Check now" 10
 wait-idle
 shot i5-catalogue-programs-09-newer
 # The other page says it too, and its button leads here.
@@ -99,8 +99,8 @@ wait-serial "keyboard on the search box" 10
 key down
 wait-serial "marked curves [Check now | Install | Update all]" 10
 key ret
-wait-serial "update| asks about clock 2.1.0, curves 0.6.0" 10
-wait-serial "dialog| Install Curves 0.6.0?: Curves needs Clock 2.1.0, which is installed with it. " 10
+wait-serial "update| asks about clock 2.3.0, curves 0.6.0" 10
+wait-serial "dialog| Install Curves 0.6.0?: Curves needs Clock 2.3.0, which is installed with it. " 10
 wait-idle
 shot i5-catalogue-programs-11-needs
 # Without the shortcut on the desktop.
@@ -110,23 +110,23 @@ key spc
 wait-idle
 key ret
 wait-serial "dialog| answer" 10
-wait-serial "update| installs clock 2.1.0" 30
-wait-serial "[  OK  ] Replaced Clock 2.0.0 with Clock 2.1.0 in /Apps/Clock (from http://updates.lab/duffos/programs/clock-2.1.0.duff), signed by Test maker" 30
+wait-serial "update| installs clock 2.3.0" 30
+wait-serial "[  OK  ] Replaced Clock 2.2.0 with Clock 2.3.0 in /Apps/Clock (from http://updates.lab/duffos/programs/clock-2.3.0.duff), signed by Test maker" 30
 wait-serial "update| installs curves 0.6.0" 20
 wait-serial "[  OK  ] Installed Curves 0.6.0 in /Apps/Curves (from http://updates.lab/duffos/programs/curves.duff)" 30
-wait-serial "update| shows what came of it: installed (clock 2.1.0, curves 0.6.0), not () [OK], keyboard on OK" 10
+wait-serial "update| shows what came of it: installed (clock 2.3.0, curves 0.6.0), not () [OK], keyboard on OK" 10
 wait-idle
 shot i5-catalogue-programs-12-both
 key ret
-wait-serial "update| shows the programs: clock 2.1.0 (installed), curves 0.6.0 (installed), peek 0.6.0 (new); marked curves [Check now], keyboard on the search box" 10
+wait-serial "update| shows the programs: clock 2.3.0 (installed), curves 0.6.0 (installed), peek 0.7.0 (new); marked curves [Check now], keyboard on the search box" 10
 key alt-f4
 wait-aside "desktop| focus 2" 10
 
 # An older version again, from a file, and all is brought up to date from the page Updates.
 line "/System/Apps/installer.app /Home/old.duff"
-wait-serial "installer| asks: Replace Clock 2.1.0 with the older version 2.0.0? " 20
+wait-serial "installer| asks: Replace Clock 2.3.0 with the older version 2.2.0? " 20
 key ret
-wait-serial "installer| says: Clock 2.0.0 is installed. " 30
+wait-serial "installer| says: Clock 2.2.0 is installed. " 30
 key ret
 wait-serial "shell? /> " 20
 line "/System/Apps/update.app"
@@ -135,12 +135,12 @@ key tab
 wait-serial "keyboard on Update all" 10
 key ret
 wait-serial "update| pressed Update all" 10
-wait-serial "update| asks about clock 2.1.0" 10
-wait-serial "dialog| Install the newer version?: Clock 2.1.0. " 10
+wait-serial "update| asks about clock 2.3.0" 10
+wait-serial "dialog| Install the newer version?: Clock 2.3.0. " 10
 wait-idle
 shot i5-catalogue-programs-13-update-all
 key ret
-wait-serial "update| shows what came of it: installed (clock 2.1.0), not () [OK], keyboard on OK" 60
+wait-serial "update| shows what came of it: installed (clock 2.3.0), not () [OK], keyboard on OK" 60
 wait-idle
 shot i5-catalogue-programs-14-up-to-date
 key ret

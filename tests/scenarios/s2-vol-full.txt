@@ -32,7 +32,7 @@ wait-serial "shell| {n:things}" 20
 wait-serial "shell| 14" 20
 wait-serial "shell? /> " 20
 # The same as copies, which says why as well.
-line "cp -r /tmp/Trip /Volumes/STICK; cp /samples/clock-2.0.0.duff /tmp/a.bin; cp /tmp/a.bin /Volumes/Data"
+line "cp -r /tmp/Trip /Volumes/STICK; cp /samples/clock-2.2.0.duff /tmp/a.bin; cp /tmp/a.bin /Volumes/Data"
 wait-serial "no space left" 60
 wait-serial "shell? /> " 60
 line "rm /Volumes/STICK/full.bin; rm -rf /Volumes/STICK/Trip; echo old > /Volumes/STICK/a.bin; mv /tmp/Trip /tmp/a.bin /Volumes/STICK"

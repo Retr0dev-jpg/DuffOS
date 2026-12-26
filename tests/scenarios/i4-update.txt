@@ -15,8 +15,8 @@ wait-serial "shell? /> " 20
 line "/System/Apps/update.app /Home/nothing.dsu"
 wait-serial "shell| /Home/nothing.dsu cannot be taken: /Home/nothing.dsu cannot be read: no such file or folder." 20
 wait-serial "shell? /> " 20
-line "/System/Apps/update.app /samples/clock-2.0.0.duff"
-wait-serial "shell| /samples/clock-2.0.0.duff cannot be taken: it is no update of DuffOS." 20
+line "/System/Apps/update.app /samples/clock-2.2.0.duff"
+wait-serial "shell| /samples/clock-2.2.0.duff cannot be taken: it is no update of DuffOS." 20
 wait-serial "shell? /> " 20
 line "/System/Apps/update.app /Home/next.dsu"
 wait-serial "shell| DuffOS {n:new} of 20" 60
