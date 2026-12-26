@@ -10,13 +10,15 @@
 //! any other, which both file systems work on. The key is in the memory as long as that device
 //! is there, and is wiped with it.
 //!
+//! The volume of the system is opened at the start ([`unlock_root`]), others when somebody wants
+//! to see what is on them ([`crate::volumes`]).
+//!
 //! # What this does not do
 //!
 //! The key is in the memory of a computer that runs, also while the screen is locked. And what
 //! is on the disk is hidden, not vouched for: whoever can write to it can put rubbish, or what
 //! was there before, in the place of something.
 
-use alloc::string::String;
 use alloc::sync::{Arc, Weak};
 
 use duffos_crypt::{Encrypted, UNIT, Xts};
@@ -50,7 +52,7 @@ pub struct Locked {
 pub struct Opened {
     pub device: Device,
     /// The slot of the key area that has opened it.
-    pub slot: usize,
+    slot: usize,
 }
 
 /// Why it is still closed.
@@ -114,6 +116,12 @@ impl Tries {
     }
 }
 
+mod at_start;
+
+pub use at_start::{take_user, unlock_root};
+#[cfg(feature = "test-unlock")]
+pub use at_start::test_unlock;
+
 /// The cipher with the key of the volume of the system, if that is encrypted. Whoever looks
 /// here does not keep it.
 static ROOT: Mutex<Option<Weak<Xts>>> = Mutex::new("disk-key", None);
@@ -131,6 +139,10 @@ pub fn log_stop() {
         Some(key) if key.strong_count() == 0 => log_ok!("Forgot the key of the disk"),
         Some(_) => log_warn!("The key of the disk stays in the memory: the volume is still in use"),
     }
+}
+
+fn note_root(device: &Device) {
+    *ROOT.lock() = device.encryption().map(|encryption| Arc::downgrade(&encryption.cipher));
 }
 
 /// What an error of the key area is for whoever wants to open the volume.
@@ -227,62 +239,5 @@ impl Locked {
             place.write(at / SECTOR_SIZE as u64, copy)?;
             place.flush()
         })
-    }
-}
-
-/// Opens the volume of the system. If it stays closed, the answer is why.
-pub fn unlock_root(locked: Locked) -> Result<Device, String> {
-    #[cfg(feature = "test-unlock")]
-    let locked = match test_unlock::open(locked) {
-        Ok(device) => {
-            note_root(&device);
-            return Ok(device);
-        }
-        Err(locked) => locked,
-    };
-    drop(locked);
-    Err("it is encrypted and was not unlocked".into())
-}
-
-fn note_root(device: &Device) {
-    *ROOT.lock() = device.encryption().map(|encryption| Arc::downgrade(&encryption.cipher));
-}
-
-/// Test builds only: the password of the volume of the system is in the file with the options
-/// on the EFI partition, as `unlock=Password`, or its recovery key as `unlock-key=`. So a
-/// scenario that is about what comes after that need not type it.
-#[cfg(feature = "test-unlock")]
-pub mod test_unlock {
-    use super::*;
-    use crate::boot::origin::OPTIONS_NAME;
-    use crate::sync::InitCell;
-
-    const WORDS: [(&str, Kind); 2] = [("unlock=", Kind::Password), ("unlock-key=", Kind::RecoveryKey)];
-
-    static NOTED: InitCell<(Typed, Kind)> = InitCell::new();
-
-    /// Looks for the password in what the file says. Nobody else hears of it: the log shows
-    /// only words that it knows.
-    pub fn look_into(file: &[u8]) {
-        let text = str::from_utf8(file).unwrap_or_default();
-        for (word, kind) in WORDS {
-            if let Some(found) = text.split_whitespace().find_map(|found| found.strip_prefix(word)) {
-                let _ = NOTED.set((Typed::from_text(found), kind));
-            }
-        }
-    }
-
-    /// Opens the volume with it. The volume comes back if there is none, or if it is wrong.
-    pub(super) fn open(mut locked: Locked) -> Result<Device, Locked> {
-        let Some((typed, kind)) = NOTED.get() else {
-            return Err(locked);
-        };
-        match locked.open(typed, *kind) {
-            Ok(opened) => Ok(opened.device),
-            Err(_) => {
-                log_warn!("Unlocking the disk — what {OPTIONS_NAME} says does not open it");
-                Err(locked)
-            }
-        }
     }
 }

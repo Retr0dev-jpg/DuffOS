@@ -194,6 +194,34 @@ pub fn is_requested() -> bool {
     requested().is_some()
 }
 
+fn log_request(action: Action) {
+    log_info!(
+        "{} requested; shutting down",
+        match action {
+            Action::PowerOff => "Power-off",
+            Action::Reboot => "Restart",
+        }
+    );
+}
+
+/// Shuts the system down while it asks for the password of the disk, and turns the computer off
+/// or restarts it. There is no volume yet, no program and no desktop: only what was started for
+/// the question, and what was there before.
+pub fn shut_down_at_the_lock(action: Action) -> ! {
+    log_request(action);
+    proof::stop_at_the_lock();
+    stop_input();
+    stop_storage(action);
+    stop_usb();
+    stop_processors();
+    stop_interrupts();
+    serial::flush();
+    match action {
+        Action::PowerOff => power_off(None),
+        Action::Reboot => reboot(),
+    }
+}
+
 /// Shuts the system down and turns the computer off or restarts it.
 /// `desktop_task` is the task of the desktop, if it runs, and `log_file` the
 /// log on the disk, if there is one.
@@ -203,13 +231,7 @@ pub fn is_requested() -> bool {
 /// function returns; otherwise it does not. One that cannot wait
 /// ([`request_now`]) asks nobody, and takes the place of the one that could.
 pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Option<LogFile>) {
-    log_info!(
-        "{} requested; shutting down",
-        match action {
-            Action::PowerOff => "Power-off",
-            Action::Reboot => "Restart",
-        }
-    );
+    log_request(action);
     if !apps::close_unsaved(Purpose::Shutdown, &|| urgent().is_some()) {
         REQUEST.store(REQUEST_NONE, Ordering::SeqCst);
         if urgent().is_none() {

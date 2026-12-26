@@ -191,6 +191,32 @@ pub fn stop() {
     }
 }
 
+/// The system is shut down while it asks for the password of the disk. That is no start that has
+/// failed: the boot manager does not count it, and tries a new version once more. A computer that
+/// is switched off by its button meanwhile tells nobody, and that start counts.
+pub fn stop_at_the_lock() {
+    if !origin::start().is_some_and(|start| start.options.manager) {
+        return;
+    }
+    let taken_back = esp::with_esp(|volume, place| {
+        let mut record = match volume::read_record(volume) {
+            Ok(record) => record,
+            Err(error) => {
+                log_warn!("Boot record ({place}) — {error}; it is left as it is");
+                return Ok(());
+            }
+        };
+        if record.stopped_at_the_lock(VERSION, boot::safe_mode()) {
+            volume::write_record(volume, &record)?;
+            log_ok!("This start does not count: nobody has unlocked the disk (boot record on {place})");
+        }
+        Ok(())
+    });
+    if let Err(error) = taken_back {
+        log_warn!("Boot record — {error}; the next start takes this one for one that has failed");
+    }
+}
+
 fn log_failure(error: &NoEsp) {
     log_warn!("Boot record — {error}; the next start does not know that this one was good");
 }

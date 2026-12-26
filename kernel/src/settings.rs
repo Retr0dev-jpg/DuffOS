@@ -41,7 +41,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use duffos_abi::Appearance;
 use duffos_boot::settings::StartSettings;
-use duffos_kcore::keyboard::layout::{self, Choice};
+use duffos_kcore::keyboard::layout::{self, Choice, Layout, Others};
 use duffos_registry::Value;
 use duffos_registry::system::{self, KEYBOARD_LAYOUT, OTHER_LAYOUTS, Sound, Theme, other_layouts, security};
 pub use duffos_registry::system::{PowerAction, SCREEN_SIZE_IN_FILE, Settings};
@@ -69,6 +69,8 @@ struct View {
     sound: Option<(Sound, u64)>,
     /// What of it is on its way to the registry.
     sound_on_its_way: Option<Sound>,
+    /// Nobody can say yet what was chosen: the registry is on a disk that is locked.
+    is_early: bool,
 }
 
 impl View {
@@ -85,6 +87,7 @@ static CURRENT: SpinLock<View> = SpinLock::new(
         layouts: None,
         sound: None,
         sound_on_its_way: None,
+        is_early: false,
     },
 );
 /// What the log was last told about values that cannot be used, so that it
@@ -132,11 +135,27 @@ pub fn layouts() -> Choice {
     current.layouts.unwrap_or(current.settings.keyboard)
 }
 
+/// Has `layout` hold until the registry can be read, for what is asked before. The start knows
+/// of this one and not of the others, so there are all of them to change to, one after the
+/// other.
+pub fn before_the_volume(layout: &'static Layout) {
+    let mut current = CURRENT.lock();
+    current.is_early = true;
+    current.settings.keyboard = Choice { layout, others: Others::NONE };
+    layout::use_layout(layout);
+}
+
 /// Gives the keyboards the next of the layouts that the user has chosen, from
 /// the next key on. Returns whether there is one.
 pub fn change_layout() -> bool {
     {
         let mut current = CURRENT.lock();
+        if current.is_early {
+            let next = layout::after(current.settings.keyboard.layout);
+            current.settings.keyboard.layout = next;
+            layout::use_layout(next);
+            return true;
+        }
         let Some(next) = current.layouts.unwrap_or(current.settings.keyboard).changed_over() else {
             return false;
         };
@@ -270,6 +289,7 @@ pub fn refresh() {
             current.sound = Some((sound.joined(current.settings.sound, settings.sound), changed));
         }
         current.settings = settings;
+        current.is_early = false;
         if current.layouts.is_none() {
             layout::use_layout(layout);
         }

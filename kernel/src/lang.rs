@@ -12,12 +12,13 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 
+use duffos_bootui::words;
 use duffos_fs::{FileSystem, FsError};
 use duffos_kcore::settings::Language;
 use duffos_lang::{ENGLISH, Loaded, Locale, Moment, files};
 
 use crate::gui::desktop;
-use crate::klog::{log_ok, log_warn};
+use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::Mutex;
 use crate::{fs, settings};
 
@@ -104,6 +105,20 @@ fn speak(language: Language) -> String {
     let words = format!("{}, {} texts for the desktop", loaded.name(), loaded.texts());
     loaded.use_from_now_on();
     words
+}
+
+/// Speaks this language with the texts that the kernel carries, for a question that is asked
+/// before the volume is there with all the others.
+pub fn before_the_volume(language: Language) {
+    if language == Language::ENGLISH {
+        return;
+    }
+    let tag = language.tag();
+    let read = |path: &str| words::carried(path).map(String::from);
+    match Loaded::read(tag, &[files::path(tag, files::SYSTEM)], read) {
+        Some(loaded) => loaded.use_from_now_on(),
+        None => log_info!("Language — the kernel carries no texts for \"{tag}\"; English is used until the disk is open"),
+    }
 }
 
 /// Speaks the language that is chosen: for the start, before anything is told to the

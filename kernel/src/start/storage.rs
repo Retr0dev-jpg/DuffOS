@@ -392,16 +392,18 @@ fn restore_partition_table(number: usize) -> bool {
     true
 }
 
-/// Opens the encrypted volume of the system. If that does not work, the answer is why.
-fn unlock(number: usize, partition: &GptPartition) -> Result<Device, String> {
+/// Opens the encrypted volume of the system, for which somebody has to type its password. If that
+/// does not work, the answer is why.
+fn unlock(number: usize, partition: &GptPartition, settings: &StartSettings) -> Result<Device, String> {
     let disk = disk::open(number).ok_or("its disk is gone")?;
     let locked = Locked::read(disk, partition.number, partition.first_lba, partition.sectors());
-    disklock::unlock_root(locked.map_err(|error| format!("{error}"))?)
+    disklock::unlock_root(locked.map_err(|error| format!("{error}"))?, settings)
 }
 
 /// Mounts the root file system, starts the file system service and with it the
-/// log on the disk, which is the result if it can be kept. `settings` are those that were
-/// known before there was a disk: a repair leaves a report in the language of the user.
+/// log on the disk, which is the result if it can be kept. `settings` are those that the start
+/// knows without the volume: the question for a password is in the language of the user, and so
+/// is the report that a repair leaves.
 pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
     let Some(RootPartition { disk: number, partition, from_backup }) = find_root_partition() else {
         log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
@@ -418,7 +420,7 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         return None;
     };
     let device = if matches!(probe::look(&mut place), Ok(Content::Encrypted)) {
-        match unlock(number, &partition) {
+        match unlock(number, &partition, settings) {
             Ok(device) => device,
             Err(why) => {
                 log_fail!("Root file system (disk {number}, partition {}) — {why}", partition.number);

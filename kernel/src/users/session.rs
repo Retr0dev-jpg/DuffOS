@@ -17,20 +17,24 @@ use duffos_guard::view::{KEPT_REGISTRY, View, home_of, kept_of};
 use duffos_registry::Value;
 use duffos_registry::system::security::LAST_USER;
 
-use super::{CHANGE, Checked, STATE, Session, all, check, count, finish, leave, session, set_session, set_users, signed_in};
+use super::{CHANGE, Checked, STATE, Session, all, check, count, finish, is_password_of, leave, session, set_session, set_users, signed_in};
 use crate::apps::{self, Purpose};
 use crate::gui::desktop::{self, guard};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::start::storage::prepare_folders;
 use crate::task::{self, TaskId};
-use crate::{clipboard, first_start, installer, lang, power, registry, settings, time, user};
+use crate::{clipboard, disklock, first_start, installer, lang, power, registry, settings, time, user};
 
 /// The user is to be signed out. Taken back when that is done, or when he goes on working.
 static SIGN_OUT: AtomicBool = AtomicBool::new(false);
 
 /// What is to be asked before anybody uses the computer. For the start of the desktop: there
 /// is nothing to ask without accounts, and nobody but one user without a password needs to be.
+///
+/// Whoever has unlocked the disk with his own password is known by it and need not type it once
+/// more.
 pub fn begin() -> Option<Question> {
+    let unlocked_by = disklock::take_user();
     if session() != Session::SignedOut {
         return None;
     }
@@ -40,6 +44,12 @@ pub fn begin() -> Option<Question> {
     }
     if let Some(user) = users.signs_in_by_himself() {
         enter(user.number);
+        return None;
+    }
+    if let Some((number, typed)) = unlocked_by
+        && is_password_of(number, &typed)
+        && enter(number)
+    {
         return None;
     }
     Some(question())

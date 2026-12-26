@@ -250,6 +250,17 @@ pub fn find() -> Devices {
     devices
 }
 
+/// Finds only what the user works the computer with on I2C buses: for a question that is asked
+/// before the registry is there, which [`find`] needs. That one finds the same devices again.
+pub fn find_inputs() -> Vec<DeviceRef> {
+    let found = ask(|Firmware { machine, host, .. }| {
+        let mut inputs: Vec<NodeId> = machine.devices().collect();
+        inputs.retain(|device| machine.role(host, *device) == Role::Input && is_there(machine, host, *device));
+        inputs
+    });
+    found.unwrap_or_default().into_iter().map(DeviceRef).collect()
+}
+
 impl Devices {
     /// Whether the lid is closed.
     pub fn lid_is_closed(&self) -> bool {

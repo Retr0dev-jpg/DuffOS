@@ -31,7 +31,7 @@ mod asking;
 #[cfg(any(feature = "crash-test", feature = "ask-alone"))]
 pub mod trial;
 
-pub use asking::{ask, before_the_first_picture, reap, stand};
+pub use asking::{ask, before_the_first_picture, reap, run_alone, stand};
 
 use alloc::string::String;
 use alloc::vec::Vec;
