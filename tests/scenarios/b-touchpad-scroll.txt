@@ -1,0 +1,47 @@
+# Two fingers on a touchpad scroll, here through a text of several hundred lines: a step of the
+# wheel for every three millimetres, and the text goes the way the fingers go. The pad is one of
+# which not all fingers fit in a report: it needs three for a hand. What goes to the side does
+# nothing, for no window knows a wheel for that; nor do two fingers that go apart.
+option features test-mirror,start-windows
+option usb-lab touchpad hybrid
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Started touchpad driver for the device on port 5 (5 fingers, 105 x 65 mm, one button)"
+line "notepad /docs/shell.txt"
+wait-serial "notepad| opened /docs/shell.txt (" 20
+wait-idle
+usb-lab touch 100,60 to 5,5 in 200
+usb-lab touch 10,10 to 51.6,34.775 in 2600
+usb-lab touch 10,10 to 58,23.575 in 3400
+usb-lab tap
+wait-serial "desktop| press Left at 700 300: Client(3)" 20
+wait-serial "notepad| line 11 column " 20
+usb-lab touch 40,60 to 40,30 and 60,60 to 60,30 in 500
+wait-idle
+shot b-touchpad-scroll-1-down
+usb-lab tap
+wait-serial "notepad| line 41 column " 20
+usb-lab touch 40,20 to 40,35 and 60,20 to 60,35 in 300
+usb-lab touch 20,30 to 60,32 and 40,30 to 80,32 in 300
+usb-lab touch 40,30 to 20,30 and 60,30 to 80,30 in 300
+usb-lab tap
+wait-serial "notepad| line 26 column " 20
+# Three fingers have two reports each time. They touch, and come one after the other.
+usb-lab tap 3
+wait-serial "desktop| press Middle at 700 300: Client(3)" 20
+
+# The other way round, as the wheel of a mouse does it.
+key alt-tab
+line "reg set system/touchpad/natural scrolling = no"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 3 " 10
+# (While somebody types, a touch is none.)
+sleep 1000
+usb-lab touch 40,20 to 40,35 and 60,20 to 60,35 in 300
+usb-lab tap
+wait-serial "notepad| line 41 column " 20
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

@@ -1,0 +1,102 @@
+# How a touchpad is to be is a matter of taste, so each user has it as he has chosen: what Anna
+# sets is hers alone. Bruno has it as the system comes, and his choice does not change hers.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+option usb-lab touchpad
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/settings.app \"mouse and touchpad\""
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing yes, keyboard on Pages" 20
+key tab
+key tab
+key tab
+key right
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 6, " 10
+wait-log "[  OK  ] Changed registry (user/touchpad/speed; saved to /System/Users/1/Registry/user.txt)" 20
+key tab
+key tab
+key spc
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 6, tap yes, natural no, ignored while typing yes, " 10
+wait-log "[  OK  ] Changed registry (user/touchpad/natural scrolling; saved to /System/Users/1/Registry/user.txt)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Anna (" 60
+wait-serial "guard| sign in: Anna, field empty" 20
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/settings.app \"mouse and touchpad\""
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing yes, keyboard on Pages" 20
+# Nobody asks him for an administrator: it is his own.
+key tab
+key tab
+key tab
+key tab
+key spc
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap no, natural yes, ignored while typing yes, keyboard on TapToClick" 10
+wait-log "[  OK  ] Changed registry (user/touchpad/tap to click; saved to /System/Users/2/Registry/user.txt)" 20
+sleep 500
+usb-lab touch 40,30 to 45.125,30 in 500
+usb-lab tap
+usb-lab touch 40,30 to 45.125,30 in 500
+usb-lab touch 40,30 in 200 pressed
+wait-serial "desktop| press Left at 720 400: " 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Bruno (" 60
+wait-serial "guard| sign in: " 20
+wait-idle
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/settings.app \"mouse and touchpad\""
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 6, tap yes, natural no, ignored while typing yes, keyboard on Pages" 20
+reject-serial "desktop| press Left at 680 400: "
+reject-serial "guard| administrator"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

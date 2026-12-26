@@ -1,0 +1,98 @@
+# A touchpad as laptops have them, on USB: what one finger, two and three do. It is told to say
+# where the fingers are, which it does only after its certificate was read, and from then on it is no
+# mouse any more. The runner plays it, for QEMU has none, and it is a strict one. How it feels, only a
+# hand can say.
+#
+# A slow finger moves the pointer by 20 of 256 pixels for each hundredth of a millimetre, so
+# that a scenario can say where it goes: from the upper left corner of the screen, which a fast
+# stroke always reaches.
+option features test-mirror,start-windows
+option usb-lab touchpad
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Detected USB device on port 5: Lab Touchpad [1209:0002], full-speed, input device"
+expect-serial "[  OK  ] Started touchpad driver for the device on port 5 (5 fingers, 105 x 65 mm, one button)"
+expect-usb "touchpad: its certificate was read"
+expect-usb "touchpad: is a touchpad from now on"
+expect-usb "touchpad: reports fingers: yes, the button: yes"
+reject-serial "Started USB mouse driver"
+
+# To the third row of the explorer. Touching the pad for a moment chooses it, and doing so
+# twice opens it.
+usb-lab touch 100,60 to 5,5 in 200
+usb-lab touch 10,10 to 51.6,34.775 in 2600
+usb-lab tap
+wait-serial "desktop| press Left at 325 194: Client(1)" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+sleep 1000
+usb-lab tap then tap
+wait-serial "explorer| /Home/Pictures: " 20
+
+# With two fingers it is the right button, and with three the middle one, for which nothing
+# has a use here.
+usb-lab touch 10,10 to 83.6,49.175 in 4600
+usb-lab tap 2
+wait-serial "desktop| press Right at 900 500: Client(2)" 20
+wait-serial "desktop| menu at 900 500: Copy | Paste | Select all" 20
+key esc
+wait-serial "desktop| menu closed" 10
+usb-lab tap 3
+wait-serial "desktop| press Middle at 900 500: Client(2)" 20
+
+# The pad pressed: the right button in its lower right corner and with two fingers side by
+# side, and the left one everywhere else.
+usb-lab touch 95,60 in 100 pressed
+wait-serial "desktop| press Right at 900 500: Client(2)" 20
+key esc
+wait-serial "desktop| menu closed" 10
+usb-lab touch 40,30 and 58,30 in 100 pressed
+wait-serial "desktop| press Right at 900 500: Client(2)" 20
+key esc
+wait-serial "desktop| menu closed" 10
+usb-lab touch 95,30 in 100 pressed
+wait-serial "desktop| press Left at 900 500: Client(2)" 20
+
+# A window by its title: the finger comes back at once, and it follows until it is lifted.
+usb-lab touch 32.8,50 to 20,24.15 in 1600
+usb-lab tap then touch 70,40 to 44,29 in 1500
+wait-serial "desktop| press Left at 800 298: Title(2)" 20
+wait-serial "desktop| window 2 frame 395 196 658 450" 20
+wait-idle
+shot b-touchpad-1-dragged
+# Or with a thumb that presses the pad while another finger moves.
+usb-lab touch 30,60 and 40,20 to 60,30 in 1200 pressed
+wait-serial "desktop| press Left at 597 212: Title(2)" 20
+wait-serial "desktop| window 2 frame 551 274 658 450" 20
+
+# It is pulled out while it is pressed, and while something is dragged. Nothing stays behind:
+# the window is where it was left, and the other mouse does not drag it any further. (Before that
+# the last report has to arrive, or the window is left a little earlier.)
+usb-lab touch 60,30 to 40,20 in 1200 pressed stays
+wait-serial "desktop| press Left at 753 290: Title(2)" 20
+sleep 500
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Touchpad [1209:0002], touchpad" 20
+wait-aside "desktop| window 2 frame 395 196 658 450" 20
+mouse-move 0 100
+wait-idle
+usb-lab plug
+wait-serial "[  OK  ] Started touchpad driver for the device on port 5 (5 fingers, 105 x 65 mm, one button)" 20
+usb-lab touch 60,20 to 60,7.2 in 700
+usb-lab tap then touch 40,30 to 60,40 in 1200 stays
+wait-serial "desktop| press Left at 597 212: Title(2)" 20
+sleep 500
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Touchpad [1209:0002], touchpad" 20
+wait-aside "desktop| window 2 frame 551 274 658 450" 20
+usb-lab plug
+wait-serial "[  OK  ] Started touchpad driver for the device on port 5 (5 fingers, 105 x 65 mm, one button)" 20
+usb-lab tap
+wait-serial "desktop| press Left at 753 290: Title(2)" 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped touchpad driver"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

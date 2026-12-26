@@ -1,0 +1,139 @@
+# The page "Mouse and touchpad" of Settings: how far the pointer goes, and what a touchpad makes
+# of the fingers. Everything is in use at once, and here each switch is tried on the pad right
+# after it was changed; the page is worked with the keyboard alone. In the end the pad is
+# pulled out, and the page says that there is none.
+#
+# The keyboard is one on USB, whose keys repeat while they are held.
+option features test-mirror,start-windows
+option usb keyboard
+option usb-lab touchpad
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Started touchpad driver for the device on port 6 (5 fingers, 105 x 65 mm, one button)"
+line "/System/Apps/settings.app \"mouse and touchpad\""
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing yes, keyboard on Pages" 20
+wait-idle
+shot b-touchpad-settings-1
+
+# The pointer is over the switch for tapping. Tapping turns it off, and does nothing any more;
+# pressing the pad does, and turns it on again.
+usb-lab tap
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap no, natural yes, ignored while typing yes, keyboard on TapToClick" 10
+wait-log "[  OK  ] Changed registry (system/touchpad/tap to click = no; saved to /System/Registry/system.txt)" 10
+sleep 500
+usb-lab tap
+usb-lab touch 40,30 in 200 pressed
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing yes, keyboard on TapToClick" 10
+
+# The last switch has no room. Two fingers that go up take the page with them, or the view.
+usb-lab touch 40,40 to 40,33 and 60,40 to 60,33 in 300
+wait-serial "tap yes, natural yes, ignored while typing yes, from block 1 on, keyboard on TapToClick" 10
+usb-lab touch 40,33 to 40,40 and 60,33 to 60,40 in 300
+wait-serial "tap yes, natural yes, ignored while typing yes, keyboard on TapToClick" 10
+key tab
+key tab
+wait-serial "from block 1 on, keyboard on IgnoreWhileTyping" 10
+key shift-tab
+key spc
+wait-serial "tap yes, natural no, ignored while typing yes, from block 1 on, keyboard on NaturalScrolling" 10
+sleep 500
+usb-lab touch 40,40 to 40,33 and 60,40 to 60,33 in 300
+wait-serial "tap yes, natural no, ignored while typing yes, keyboard on NaturalScrolling" 10
+key spc
+wait-serial "tap yes, natural yes, ignored while typing yes, keyboard on NaturalScrolling" 10
+
+# The mouse, at its fastest: four pixels for each step. On the taskbar, where a click does
+# nothing and takes the keyboard from nobody. At its slowest it needs four steps for one.
+key tab
+key tab
+key tab
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing yes, keyboard on MouseSpeed" 10
+key right
+wait-serial "settings| Mouse and touchpad: speed 6, " 10
+key end
+wait-serial "settings| Mouse and touchpad: speed 9, " 10
+wait-idle
+mouse-move 20 95
+mouse-click
+wait-serial "desktop| press Left at 720 780: Taskbar" 10
+key home
+wait-serial "settings| Mouse and touchpad: speed 1, " 10
+wait-idle
+mouse-move 40 0
+mouse-click
+wait-serial "desktop| press Left at 730 780: Taskbar" 10
+key right
+key right
+key right
+key right
+wait-serial "settings| Mouse and touchpad: speed 5, " 10
+
+# With the left hand the buttons of the mouse are the other way round, and a pad is as it was.
+key tab
+key spc
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed yes, pad speed 5, " 10
+wait-idle
+mouse-click
+wait-serial "desktop| press Right at 730 780: Taskbar" 10
+wait-idle
+usb-lab tap
+wait-serial "desktop| press Left at 730 780: Taskbar" 10
+key spc
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, " 10
+
+# The same way of a finger at three speeds.
+key tab
+key end
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 9, " 10
+sleep 500
+usb-lab touch 40,30 to 45.125,30 in 500
+usb-lab tap
+wait-serial "desktop| press Left at 838 780: Taskbar" 10
+key home
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 1, " 10
+sleep 500
+usb-lab touch 40,30 to 45.125,30 in 500
+usb-lab tap
+wait-serial "desktop| press Left at 848 780: Taskbar" 10
+key right
+key right
+key right
+key right
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, " 10
+sleep 500
+usb-lab touch 40,30 to 45.125,30 in 500
+usb-lab tap
+wait-serial "desktop| press Left at 888 780: Taskbar" 10
+
+# While a key is held down the pad moves nothing and clicks nothing; pressing it is meant.
+key tab
+key tab
+key tab
+wait-serial "keyboard on IgnoreWhileTyping" 10
+key-down a
+sleep 1000
+usb-lab touch 40,30 to 45.125,30 in 500
+usb-lab tap
+usb-lab touch 40,30 in 200 pressed
+wait-serial "desktop| press Left at 888 780: Taskbar" 10
+key-up a
+key spc
+wait-serial "tap yes, natural yes, ignored while typing no, " 10
+key-down a
+sleep 1000
+usb-lab touch 40,30 to 45.125,30 in 500
+usb-lab tap
+wait-serial "desktop| press Left at 928 780: Taskbar" 10
+key-up a
+
+# Pulled out, and plugged in again, while the page shows.
+usb-lab unplug
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, no touchpad, keyboard on MouseSpeed" 10
+wait-idle
+shot b-touchpad-settings-2-none
+usb-lab plug
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing no, keyboard on MouseSpeed" 20
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
