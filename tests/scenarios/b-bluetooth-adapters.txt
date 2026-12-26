@@ -31,6 +31,7 @@ wait-serial "adapter None, " 20
 
 usb-lab plug vague
 wait-serial "[  OK  ] Started Bluetooth adapter on port 5 (Bluetooth 4.0, address 00:1A:7D:DA:71:13)" 20
+wait-serial "adapter On, " 10
 usb-lab unplug
 wait-serial "adapter None, " 20
 
