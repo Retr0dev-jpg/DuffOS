@@ -3268,7 +3268,7 @@ it gets, and then go on without it.
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
 - What came with phase 7 anywhere but under Linux with QEMU 8.2.2 and 10.1.0:
-  its 507 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
+  its @S7P7@ scenarios have not run under Windows, with QEMU 11.1 or in the CI,
   and nothing of phase 7 has been started in VMware. The Windows job of the CI
   runs every file in `tests/scenarios`, so it will run them;
   `i6-secure-boot-unsigned` is skipped there, because the keys for tests are
