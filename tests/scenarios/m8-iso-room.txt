@@ -1,0 +1,23 @@
+# Whoever tries DuffOS from the medium has room for what he saves there: a setting and a file
+# are written, and nobody says that the disk is nearly full. (That is said when less than one part
+# in twenty is free, and each program that comes to the system takes some of it.)
+option features test-mirror,start-windows
+option media iso
+wait-serial "[  OK  ] The system was started from a live medium; the volume it has brought along is used" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cat /docs/install.txt /docs/backup.txt > /Home/Documents/kept.txt; reg set system/desktop/colour = Sand"
+wait-serial "[  OK  ] Changed registry (system/desktop/colour = Sand; saved to /System/Registry/system.txt)" 20
+wait-serial "shell? /> " 20
+# What was written is put on the volume after a while, and then the room is looked at.
+wait-serial "fs| / is marked as clean" 60
+sleep 1500
+wait-idle
+shot m8-iso-room
+line "shutdown"
+wait-exit 60
+reject-serial "The disk is nearly full"
+reject-serial "The disk is full"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

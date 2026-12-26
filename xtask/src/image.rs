@@ -156,15 +156,18 @@ impl Layout {
 /// So much can be added to an image without its being larger for that: one update of the
 /// system, and small things.
 const ADDED_BYTES: u64 = 32 * MIB * SECTOR;
-/// Size of the data partition of the live image. It is held in memory, so it
-/// is only as large as FAT32 needs it to be, with some room for files.
-pub const LIVE_DATA_SECTORS: u64 = 40 * MIB;
+/// Size of the data partition of the live image. It lies between two limits.
+/// Below a twentieth of free room the user is told that the disk is nearly
+/// full, and that must not be what a live system begins with (`m8-iso-room`).
+/// But it is held in memory: with 48 MiB a computer with 128 has none left for
+/// the icons of the desktop (`m8-iso-memory-128m`).
+pub const LIVE_DATA_SECTORS: u64 = 44 * MIB;
 /// Total size of the live image: the partition, and a mebibyte for each copy
 /// of the partition table.
 pub const LIVE_IMAGE_SECTORS: u64 = MIB + LIVE_DATA_SECTORS + MIB;
 /// Size of the boot volume of a live medium, which holds the kernel and the
 /// live image.
-pub const LIVE_BOOT_SECTORS: u64 = 52 * MIB;
+pub const LIVE_BOOT_SECTORS: u64 = 56 * MIB;
 
 /// Number of GPT partition entries and their size, as used by every common tool.
 const GPT_ENTRY_COUNT: u64 = 128;
