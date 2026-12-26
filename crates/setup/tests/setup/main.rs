@@ -9,6 +9,7 @@
 mod choices;
 mod cuts;
 mod disk;
+mod encrypted;
 mod looks;
 mod mend;
 mod newer;

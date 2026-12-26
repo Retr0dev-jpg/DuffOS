@@ -13,6 +13,9 @@ duffos-fs = { path = "../fs" }
 duffos-boot = { path = "../boot" }
 # The sums that files are compared by, and which of two versions is the later.
 duffos-pack = { path = "../pack" }
+# The encryption of the volume of the system, and what lies in front of it.
+duffos-crypt = { path = "../crypt" }
+duffos-secrets = { path = "../secrets" }
 # The settings the new system begins with.
 duffos-registry = { path = "../registry" }
 # The words of the plan and of the errors.

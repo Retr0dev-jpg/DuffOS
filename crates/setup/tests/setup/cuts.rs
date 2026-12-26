@@ -186,6 +186,18 @@ fn many_power_cuts_beside_windows() {
     beside_others(&linux, SLOW);
 }
 
+/// The same with a volume that is encrypted: there is one more file on the EFI partition.
+#[test]
+fn a_power_cut_beside_windows_with_a_volume_that_is_encrypted() {
+    let encrypted = session(windows(16, 14, 512), Firmware::with_windows(), |disk, load| {
+        let view = look_at(disk);
+        let wish = Wish { is_encrypted: true, ..wish(Way::Beside(view.largest_free().unwrap())) };
+        plan(&view, &wish, Some(load), &ours()).unwrap()
+    });
+    // Whoever finds it whole does not repair it, for it is encrypted.
+    beside_others(&encrypted, Pace { again: usize::MAX, ..QUICK });
+}
+
 /// With an EFI partition of its own DuffOS is there all at once.
 fn with_second_efi(session: &Session, pace: Pace) {
     let mut seen = Vec::new();
