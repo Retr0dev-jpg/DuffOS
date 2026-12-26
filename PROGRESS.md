@@ -8968,10 +8968,10 @@ will be at the end of the phase.
   real computer. In the CI the scenarios of the part before this one have run, once
   and on Linux; the job that builds the files of a release ended there in the tests
   of the build machine, and what comes behind them has not run there in this phase.
-  What only a real one can say, beside what was
-  open before: how a real power cut leaves a DuffFS volume, whether another
-  firmware takes the entry that a repair makes, whether a stick that lies about
-  its size is caught, and how fast memory goes to a disk and back.
+  What only a real computer can say, beside what was open before: how a real power
+  cut leaves a DuffFS volume, whether another firmware takes the entry that a repair
+  makes, whether a stick that lies about its size is caught, and how fast memory
+  goes to a disk and back.
 * **There is no key, no address and no release** (see "For the user to say"),
   so the real way of an update was never gone: HTTPS to a server somewhere, a
   file of 31 MB over a slow line. The names and the descriptions in a catalogue
@@ -9003,7 +9003,7 @@ will be at the end of the phase.
   repairs it, neither the installation medium nor Recovery (see "For the user to
   say").
 * **The Menu does not scroll.** At 640x480 some twenty rows have room. With users
-  15 are taken, so with more than some seven installed programs the last rows,
+  15 are taken, so with more than five or six installed programs the last rows,
   *Shut down* among them, cannot be seen there.
 * **Without a generator of random numbers a fast computer may have none for
   programs** until somebody types or moves the mouse: the start reads a clock a
@@ -9018,7 +9018,7 @@ will be at the end of the phase.
   `/Recovered/report.txt` also to a user who may not read it, and on DuffFS always
   says `/Recovered`, even in the rare case that the folder had to get another name.
 * **`k-memory-refused` and `-duff` ran out of their twenty minutes twice**, and
-  took four to five in other runs, one of them at about the same load. Why is not
+  took four to six in the runs after that, at about the same load. Why is not
   known; they may have stood still. Whoever sees it again looks into the machine
   before he calls it the load.
 * **After a boot record was made anew the list is shown for five seconds at
