@@ -15,7 +15,7 @@ use duffos_fs::block::Partition;
 use duffos_fs::duff::{Duff, Paths};
 use duffos_fs::fat32::{CheckReport, Fat32, Repair, Rescue};
 use duffos_fs::findings::Findings;
-use duffos_fs::{FileSystem, FsError, path};
+use duffos_fs::{FsError, path};
 use duffos_guard::view::is_of_a_user;
 
 use super::AnyVolume;
