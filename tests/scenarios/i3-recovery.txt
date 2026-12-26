@@ -19,9 +19,9 @@ wait-serial "recovery| lines: (Go back to the version before: Whether there is o
 wait-idle
 shot i3-recovery-01
 # The system says that this start is good, and has said nothing of a version before.
-wait-serial "recovery| lines: (Go back to the version before: There is no version before this one.) | Check the disk" 60
+wait-serial "recovery| lines: (Go back to the version before: The boot record names no version before this one.) | Check the disk" 60
 key ret
-wait-serial "dialog| Go back to the version before: There is no version before this one. [OK]" 10
+wait-serial "dialog| Go back to the version before: The boot record names no version before this one. [OK]" 10
 wait-idle
 shot i3-recovery-02-why-not
 key ret
