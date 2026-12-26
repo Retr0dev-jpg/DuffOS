@@ -748,6 +748,13 @@ impl Desktop {
         }
     }
 
+    /// Shows what the settings say if they have changed.
+    fn follow_settings(&mut self) {
+        if SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
+            self.apply_settings();
+        }
+    }
+
     /// Reads the settings again and shows what they say. An open menu stays,
     /// unless it would have other items now or say them otherwise.
     fn apply_settings(&mut self) {
@@ -822,6 +829,9 @@ impl Desktop {
                 self.run_commands();
             }
             self.follow_guard();
+            // Before the keys that were pressed after it was changed: a menu that they open
+            // speaks the new language already, and stays.
+            self.follow_settings();
             // The keys that wait in the queue are for the window that is in
             // front now, also when it has only just been put there.
             self.update_focus();
@@ -855,9 +865,7 @@ impl Desktop {
             if !self.guard.is_full() && REDRAW.swap(false, Ordering::AcqRel) {
                 self.collect_window_damage();
             }
-            if SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
-                self.apply_settings();
-            }
+            self.follow_settings();
             if PROGRAMS_CHANGED.swap(false, Ordering::AcqRel) {
                 self.follow_programs();
             }
