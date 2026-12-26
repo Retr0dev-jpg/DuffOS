@@ -186,7 +186,15 @@ sleep 700
 shot d8-clock-it-18-alarm-rings
 key ret
 wait-serial "clock| dismissed alarm {n}:{n} Alarm" 10
+# The timer runs, and would not ring if the window were closed. The stopwatch runs behind the
+# question, so that the machine always has something to paint.
 key alt-f4
+wait-serial "; asks whether to close; keyboard on KeepOpen" 10
+sleep 700
+shot d8-clock-it-18-asks
+key shift-tab
+wait-serial "keyboard on CloseNow" 10
+key ret
 wait-serial "Stopped clock (window " 20
 
 # Six alarms, one of them with a long name, and the dark.
@@ -355,6 +363,10 @@ shot d8-clock-it-25-english
 
 # The Installer in the dark.
 key alt-f4
+wait-serial "; asks whether to close; keyboard on KeepOpen" 10
+key shift-tab
+wait-serial "keyboard on CloseNow" 10
+key ret
 wait-serial "Stopped clock (window " 20
 wait-aside "desktop| focus 1" 10
 line "reg set system/language = it"

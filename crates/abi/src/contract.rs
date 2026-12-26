@@ -358,7 +358,7 @@ pub const NUMBERS: &[Number] = numbers! {
     2 => [
         sound::RATE, sound::FRAME_BYTES, sound::PLAY, sound::RECORD, sound::PAUSE, sound::GO_ON, sound::THROW_AWAY,
         sound::LEVEL, sound::FINISH, sound::PAUSED, sound::NOT_HEARD, sound::IN_USE, sound::HEADPHONES, sound::EMPTY,
-        sound::OUTPUT, sound::INPUT, sound::STREAM,
+        sound::SILENT, sound::OUTPUT, sound::INPUT, sound::STREAM,
     ],
     // Buses and devices.
     2 => [

@@ -17,6 +17,7 @@ use super::access::{check, copy_in, length, record_out, records_out, unused};
 use super::net::stopped;
 use super::process::wait_for;
 use crate::audio::{self, Stream};
+use crate::settings;
 
 /// What is copied out of the memory of a program at once. It lies on the stack twice.
 const PIECE_BYTES: usize = 2 * 1024;
@@ -112,6 +113,7 @@ pub(super) fn state(process: &Process, number: u64, buffer: u64, buffer_len: u64
 
 pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let mut records = Vec::new();
+    let sound = settings::get().sound;
     for device in audio::devices() {
         let mut record = SoundRecord::empty();
         record.kind = abi::OUTPUT;
@@ -119,6 +121,7 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
             (device.is_in_use, abi::IN_USE),
             (device.is_headphones, abi::HEADPHONES),
             (device.is_empty, abi::EMPTY),
+            (sound.muted || sound.level(device.is_headphones) == 0, abi::SILENT),
         ] {
             record.flags |= if is_so { flag } else { 0 };
         }

@@ -4,8 +4,10 @@
 # three seconds that rings; the stopwatch with three laps. Then every
 # window is put away and the alarm rings: the window of Clock comes to the
 # front by itself, which a program may do for its own window. "Snooze"
-# puts it off; an alarm that rings once is off afterwards. What Clock
-# keeps is in its branch of the registry.
+# puts it off; an alarm that rings once is off afterwards. Closing the
+# window would keep the alarm that was put off from ringing again, so the
+# user is asked. This machine has nothing that plays sound, and the pages
+# Alarms and Timer say so. What Clock keeps is in its branch of the registry.
 #
 # The clock of the machine starts in the middle of an hour: the alarm is
 # set by its minutes alone, and in the last two minutes of an hour that
@@ -50,6 +52,7 @@ key ret
 wait-serial "desktop| menu chose Clock" 10
 wait-log "Started clock (window 3)" 10
 wait-log "clock| Clock 2.3.0 shows hours, minutes and seconds, and counts 24 of them" 10
+wait-log "clock| what rings is not heard: no device" 10
 wait-serial "clock| page Clock; 24 hours, seconds yes, dial no; keyboard on Pages" 10
 wait-idle
 shot p6-clock
@@ -163,6 +166,8 @@ wait-serial "clock| page Timer; timer set to 00:03; keyboard on Pages" 10
 # The stopwatch: started, three laps, stopped, set back to nought.
 key ctrl-4
 wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on Pages" 10
+wait-idle
+shot p6-clock-stopwatch-nought
 key tab
 wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on WatchGo" 10
 key ret
@@ -197,6 +202,7 @@ wait-serial " Tea; the window comes to the front" 5
 wait-aside "desktop| focus 3 Clock" 10
 wait-serial "; ringing: alarm " 10
 wait-log "desktop| notice from Clock: Alarm {n}:{n}. Tea" 10
+wait-aside "clock| takes keys for an answer now" 10
 wait-idle
 shot p6-clock-alarm
 key shift-tab
@@ -208,6 +214,16 @@ wait-serial " Tea for 10 min" 5
 key ctrl-2
 wait-serial " Tea (Once, off); keyboard on Pages" 10
 key esc
+wait-serial "clock| page Alarms; asks whether to close; keyboard on KeepOpen" 10
+wait-idle
+shot p6-clock-close
+key esc
+wait-serial " Tea (Once, off); keyboard on Pages" 10
+key esc
+wait-serial "clock| page Alarms; asks whether to close; keyboard on KeepOpen" 10
+key shift-tab
+wait-serial "keyboard on CloseNow" 10
+key ret
 wait-serial "desktop| window 3 closed" 10
 
 key ctrl-esc

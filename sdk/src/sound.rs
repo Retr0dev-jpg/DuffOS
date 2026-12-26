@@ -220,6 +220,9 @@ pub struct Source {
     pub is_headphones: bool,
     /// This device is a socket, and says that nothing is in it.
     pub is_empty: bool,
+    /// Nothing is heard from this device: the user has turned the sound off, or down to
+    /// nothing.
+    pub is_silent: bool,
     pub is_paused: bool,
     /// How loud a sound is, 0 to 100, below what the user has set for everything.
     pub level: u8,
@@ -256,6 +259,7 @@ fn source(record: SoundRecord) -> Option<Source> {
         is_in_use: record.flags & abi::IN_USE != 0,
         is_headphones: record.flags & abi::HEADPHONES != 0,
         is_empty: record.flags & abi::EMPTY != 0,
+        is_silent: record.flags & abi::SILENT != 0,
         is_paused: record.flags & abi::PAUSED != 0,
         level: record.level.min(100) as u8,
     })
@@ -292,7 +296,9 @@ mod tests {
         record.flags = abi::IN_USE;
         let speaker = source(record).unwrap();
         assert_eq!((speaker.kind, speaker.name.as_str(), speaker.is_in_use), (Kind::Plays, "Speaker of Intel HD Audio", true));
-        assert_eq!((speaker.is_headphones, speaker.is_empty), (false, false));
+        assert_eq!((speaker.is_headphones, speaker.is_empty, speaker.is_silent), (false, false, false));
+        record.flags = abi::IN_USE | abi::SILENT;
+        assert!(source(record).is_some_and(|speaker| speaker.is_in_use && speaker.is_silent));
         record.flags = abi::HEADPHONES | abi::EMPTY;
         let headphones = source(record).unwrap();
         assert_eq!((headphones.is_in_use, headphones.is_headphones, headphones.is_empty), (false, true, true));
