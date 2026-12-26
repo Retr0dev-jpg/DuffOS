@@ -2,7 +2,7 @@
 
 There are two layers of automated tests, a check of the built images by
 another system, and one short manual checklist. The CI runs everything
-but the checklist on every push (section 4).
+but the checklist (section 4).
 
 ## 1. Host tests
 
@@ -45,7 +45,7 @@ more than half a gibibyte of memory. The one of `duffos-shell` compares
 | `duffos-audio` | (for sound in the kernel and in the SDK) what is heard of a program that writes little at a time, stops, goes on, throws away what waits, ends or is always a little too slow, and that nothing of it clicks, also with whatever a program can do by the throw of dice; how far a device is that goes around in its buffer, looked at late, by a wrong clock and on a computer that stands still again and again, and one that says what cannot be; where a sound goes when something is plugged in; the sum of up to 32 streams against the one in floating point, levels that change without a click, every sample in five kinds of numbers, how far each pair of rates is from the exact result, tones; the tables in the source, which are made again with a sine and a logarithm; the way of a sound through a codec of Intel HD Audio, on dumps of codecs (`tests/dumps`): a small model of a codec does what it is told, and is asked what is heard where, and how loud. Six of the dumps are those of QEMU, taken from its program file. Seven are made up, and say so in their first line; none is that of a real codec. Then 21,000 of these dumps with wrong bits in them, and codecs made up by chance; a device that is chosen, and found again by the name that was kept of it; what a USB device says of its sound, that of QEMU and three made-up ones, by either version of the specification, damaged and in circles too, and its volumes in decibels; packets cut for a device that goes by the bus and for one with a clock of its own, an hour long, with whatever it says about its speed, and that what was in them is what was to be heard |
 | `duffos-media` | (for Player) WAV, FLAC, MP3 and Ogg Vorbis are heard as `ffmpeg` hears them, with jumps, in 40 files of each sort that are made anew in every run (1000 with `--ignored`); files and streams made by chance with everything the formats allow; what a file says about its title and its length; damaged files: cut off at every length, with wrong bytes, with checksums that are right again; frames of noise: nothing ends the program, and nothing goes on without an end |
 | `duffos-player` | what Player does behind its window, with songs whose numbers say which they are, and a sound that writes down what it hears: one song after the other without a frame too many or too few, another place at once, a file with another rate, one that breaks off and one that goes on for ages; the list from its beginning to its end and round again, one song again and again, what cannot be played passed over, once and not for ever, the same file twice, another list while a song is heard; and that what was called off is no mistake |
-| `duffos-guard` | the panel in which the system asks and what waits for it: one question after the other, a lock before all of them, an answer that is taken once and judged, a shutdown in the middle, who has gone meanwhile, and that a wait after wrong passwords goes on when the question comes back; and what the kernel asks for users: the verdict about 77 paths for seven programs, with accounts, without and with nobody signed in; other spellings of a protected file on a real FAT32 volume (short names, `..`, upper and lower case); 6000 paths by chance against the rules that held before there were users; the list of users cut and damaged at every byte; users who come and go, with the power cut after every step and every sector; the panel that asks, in every size and both palettes, by keys and by mouse, with events by chance: nothing is answered that was not asked. `DUFFOS_PICTURES=<folder> cargo test -p duffos-guard --test panel` writes every question as a picture; what a program may do in the name of an administrator, and until when; what a program may do that did not come with the system: each call, each zone of the disk, with each of the words, with a yes, a no and nothing said; no spelling of a path that gets past a zone; the files that somebody points at (`grants`), what lies beside them, and that all of it ends with the program; and whose what is in a home folder is |
+| `duffos-guard` | the panel in which the system asks and what waits for it: one question after the other, a lock before all of them, an answer that is taken once and judged, a shutdown in the middle, who has gone meanwhile, and that a wait after wrong passwords goes on when the question comes back; and what the kernel asks for users: the verdict about 83 paths for seven programs, with accounts, without and with nobody signed in; other spellings of a protected file on a real FAT32 volume (short names, `..`, upper and lower case); 6000 paths by chance against the rules that held before there were users; the list of users cut and damaged at every byte; users who come and go, with the power cut after every step and every sector; the panel that asks, in every size and both palettes, by keys and by mouse, with events by chance: nothing is answered that was not asked. `DUFFOS_PICTURES=<folder> cargo test -p duffos-guard --test panel` writes every question as a picture; what a program may do in the name of an administrator, and until when; what a program may do that did not come with the system: each call, each zone of the disk, with each of the words, with a yes, a no and nothing said; no spelling of a path that gets past a zone; the files that somebody points at (`grants`), what lies beside them, and that all of it ends with the program; and whose what is in a home folder is |
 | `duffos-aml` | the programs that a firmware brings in its ACPI tables: every kind of statement and value, what Windows forgives and therefore every table relies on, the questions about devices, the way of an interrupt line, a battery and a lid; the tables of QEMU and those of a laptop that was made up (`tests/acpi`), damaged at every byte: an answer or an error, soon, and never a loop without an end; and 733 questions with the answers of ACPICA, the interpreter other systems use (`tests/oracle.rs`). What the kernel keeps the tables from is with `duffos-kcore`; and when a battery is believed, warned about and the end: two readings that agree, one that says that it is not being emptied without the plug, one that gives nothing of use |
 | `duffos-permits` | what a program may do, as it is kept: the words that a program asks with, each read as it was written, and a word nobody knows, which gives nothing; what is new in a version; that a program gets what it asks for and was given and no more, that of two answers the no holds, and that nobody does more by way of another program; an answer found again for the very same program and for no other, one of an administrator for everybody, one that is over when the file is another one, and how many are kept (64); no name of a program that keeps an answer out of the registry; and what the page of Settings and the Installer say and change: what holds, one switch and nothing beside it, what is new agreed to by installing |
 | `duffos-power` | what the kernel says of the batteries, the plug, the temperatures and the brightness, as the bytes that cross the border and back, whatever they are; the words for it that the taskbar, Settings and the prompt share: how full, how long, how much of what it held when it was new; and how long a battery lasts, which is not said in the first minute after a change |
@@ -130,7 +130,7 @@ cargo xtask test --disk-bus nvme m4                 # the disk on another bus: s
 cargo xtask test --disk-bus nvme --sector-size 4096 m4   # on a disk with sectors of 4096 bytes
 cargo xtask test --file-system fat32 m4             # the volume of the system is FAT32, and not DuffFS
 cargo xtask test --cpu Haswell m4                   # another processor: this one takes the careful way into the kernel
-cargo xtask test --part 2/6 # every sixth scenario, from the second: what a job of the CI runs
+cargo xtask test --part 2/8 # every eighth scenario, from the second: what a job of the CI runs
 cargo xtask script tests/scenarios/m4-shell.txt     # a single one, with its steps shown
 ```
 
@@ -210,7 +210,7 @@ a normal build:
 | `stream-test` | plays numbered packets to a USB loudspeaker and asks a USB network adapter for frames, to run the streams of the USB driver before there is a driver for either |
 | `stand-in-guards` | takes the processor for one that offers IBRS, IBPB, STIBP and `verw`, which no processor of QEMU does without KVM, and another register for the one that IBRS and STIBP are in: so it can be seen that it is right on every way into the kernel and out of it |
 | `ask-alone` | asks for the password of a disk before the desktop starts, as an encrypted disk will; the right one is always the same (`kernel/src/gui/desktop/guard/trial.rs`) |
-| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (640 of the 761); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
+| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (641 of the 763); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
 
 The command `crash` has more words for what programs could do to the kernel
 and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
@@ -582,7 +582,7 @@ with the number of the area behind the letter:
 | `k-swap-read-error`, `k-swap-write-error`, `k-swap-gone` | a place that cannot be read, which ends the program whose page it was, and the user is told why; one that cannot be written, after which nothing more goes to that disk; and a disk that stops answering altogether |
 | `k-swap-panic` | a panic while memory is on its way to the disk, where the report goes too; the next start has another key and does not look at what is there |
 | `k-swap-none`, `k-swap-no-header` | a disk without such a partition, as every installation from before; and one that is no swap of DuffOS although its type says so, which is not touched |
-| `d8-settings-swap`, `d8-swap-it` | swap turned off and on again on the page "About" of Settings, from the next start on; and what Settings, the Task Manager and the desktop say about it in Italian. The pictures are to be looked at |
+| `d8-settings-swap`, `d8-swap-it`, `d8-swap-it-640x480` | swap turned off and on again on the page "About" of Settings, from the next start on; what Settings, the Task Manager and the desktop say about it in Italian; and that page with swap and four processors, the most lines and buttons it can have, on the smallest screen. The pictures are to be looked at |
 | `k-library` | the library `tls`: names that lead nowhere, four threads at once, a file read over its code and over its table, what it takes in a second program, two programs that end by a mistake inside it, hardly any memory left; its file replaced while a program has it, and a file there that is no library |
 | `k-library-https` | the library is opened with the first encrypted address and not before; the second program finds its code in memory; without the file, with an older one and with something else in its place, what is not encrypted is fetched all the same, and the words for the rest say why, also in Italian |
 | `p4-registry-prompt`, `p4-registry-programs` | `reg` stores, lists and removes values; every change is in the file of its branch at once and there again after a restart; a branch that holds nothing has no file. A program keeps values under `apps/<its id>`, waits for a part of the registry to change, and can change nothing that is not its own |
@@ -682,8 +682,9 @@ with the number of the area behind the letter:
 | `s5-lock`, `s5-lock-no-memory` | the lock by System+L, by the Menu and by time: no window shows, no key gets anywhere, and all goes on as it was; what a password takes in memory comes back. And on a computer with 128 MiB, all of which programs have taken |
 | `s5-two-homes` | two users who find nothing of each other: files, colours, clipboard, windows; no way leads a program of the one to the files of the other (`faults.app reach`), and only an administrator changes what is everybody's. Where a program of the one is refused, it asks for an administrator. In the end both are gone, and the computer is one without users again, with all their files in it |
 | `s5-users-moving`, `s5-users-at-once` | what others do in the half minute in which the files are on their way to the first user and back: a program that wants one of them, somebody who signs out or locks the screen; and two programs that change the users at the same moment |
-| `s5-users-copy`, `s5-users-damaged` | one copy of the list of users damaged, which is put right from the other; and both, which is never taken for a computer without users: the panel says what can be done, and no key leads past it |
+| `s5-users-copy`, `s5-users-damaged` | one copy of the list of users damaged, which is put right from the other; and both, which is never taken for a computer without users: the panel says that nobody can sign in and that the files are still there, and no key leads past it |
 | `s5-users-folder-lost` | a DuffFS volume that has lost the names in `/Users` and on Anna's desktop: the start repairs it before it asks who uses the computer |
+| `s5-recovered-users` | a FAT32 volume with users that is repaired for the second time: what has lost its folder is in `/Recovered 2`, and Bruno, who is no administrator, gets neither into that nor into the first `/Recovered`, with no command and no call (`faults.app reach`). The log says "a file of a user" for it. An administrator finds it, and the report |
 | `s5-permissions` | what a program may do that is not one of the system: the samples are not asked about; one with a byte more is a program nobody knows, and the user is asked the first time it wants something, for all it names. A no is kept like a yes; one that is taken back counts at once; what takes no permission always works, and what none leads to never does. On FAT32, with short names |
 | `s5-permissions-at-once` | two questions one after the other, two copies of a program with one, a question whose program is ended, three questions at most until the user starts something; and no program gets by way of another one what it may not do itself, not with the prompt either |
 | `s5-permissions-signed` | a program is that of its maker: the next version of a signed one keeps what was allowed, and one of the same name from somebody else has nothing of it |
@@ -974,8 +975,10 @@ USB, for the streams.
 characters on an American keyboard, or on the one the step `keyboard <layout>`
 has named before; what the system makes of the keys is another matter, and is
 set there. `line` is for the Command Prompt: before it types it waits until the
-prompt has the keyboard, which takes a moment after its start, after Alt+Tab or
-Alt+F4, and when a program with a window has just ended. `mouse-side-click
+prompt has the keyboard, which takes a moment after its start, after Alt+F4, and
+when a program with a window has just ended. It does not wait after Alt+Tab: keys
+that are pressed behind it go to the window it has put in front, as they do for a
+person. `mouse-side-click
 back|forward` presses a button at the side of the mouse, which only one on USB
 has. `tablet-to <x> <y>` puts the pointer of the tablet (`option usb tablet`)
 on a point of the screen.
@@ -1185,8 +1188,8 @@ the size of the kernel, which changes by up to 100 KB when code only goes
 from one file to another; they are measured once for each release, on the
 machine that makes it, and **do not fit the kernel of today**: that is done
 again at the end of phase 7. `m7-x2apic` needs QEMU 9.0 or newer; with an
-older one it is skipped. The CI therefore runs all of them in that QEMU
-build, and on Linux only eight that do not depend on such things.
+older one it is skipped. The CI runs all of them in that QEMU build and in that
+of Ubuntu 24.04, where four of the `m7-memory-*` fail (section 4).
 
 On 22 December 2026 all 147 of that time ran under Linux, with the QEMU
 8.2.2 and the firmware of Ubuntu 24.04 and without an accelerator: 140
@@ -1209,7 +1212,7 @@ is in `PROGRESS.md`.
 
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
-fifth, and the 110 of the sixth, with which there are 761, are there too.
+fifth, and the 112 of the sixth, with which there are 763, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -1281,16 +1284,17 @@ build tool now corrects that (see "Dependencies" in the README).
 ## 4. The CI
 
 Every image holds the programs, which are in a repository of their own
-(`Retr0dev-jpg/DuffOS-Apps`). Both jobs fetch it first, into the folder next
+(`Retr0dev-jpg/DuffOS-Apps`). Every job fetches it first, into the folder next
 to this one (`scripts/fetch-apps.sh`): a branch is built with the branch of
 the same name there or with `main`, a tag with the commit of the programs
 that `scripts/apps-commit.txt` names, and it fails if they have no such
-commit. Rust is installed with two targets, `x86_64-unknown-uefi` for the
-kernel and `x86_64-unknown-none` for the programs. (The third,
-`x86_64-unknown-linux-musl` for the programs with floating-point numbers, is
-in `rust-toolchain.toml` and not in the workflow yet, and neither are the
-calls of Clippy for it and for the newer test features: until they are, the
-CI cannot build the programs.)
+commit. Rust is installed with three targets, `x86_64-unknown-uefi` for the
+kernel, `x86_64-unknown-none` for the programs, and
+`x86_64-unknown-linux-musl` for those with floating-point numbers. (Some calls
+of Clippy are not in the workflow yet and are made by hand: for the newer test
+features of the kernel, for the boot manager and the application that stands for
+another system, and for the programs with floating-point numbers, each for the
+target it is built for.)
 
 The first runs with the programs were on 7 December 2026: one on a
 branch made for trying the workflow, in both repositories, with seven
@@ -1311,25 +1315,61 @@ with all 144 scenarios on Windows in 74 minutes and the Linux job in 7,
 the network among them for the first time on GitHub's machines.
 So did the run of the release workflow for the tag (74 minutes and 9).
 
-`.github/workflows/ci.yml` runs on every push and pull request:
+`.github/workflows/ci.yml` has three kinds of jobs. A push to `main` starts the
+first and the third, a pull request all of them. By hand (Actions, "CI", "Run
+workflow") one starts the first and the second, for all scenarios or for those that
+parts of names choose, and the third if one ticks the box:
 
 | Job | What it runs |
 |-----|--------------|
-| Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the build of the programs and of the kernel; Clippy over all crates, the kernel with and without its test features, the SDK for the programs' target with and without `gui`, the programs and their tool, warnings as errors; `cargo test` here and in the folder of the programs; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `scripts/check-images.sh written` after `m4-shell`, after `m7-disk-full`, and after `m4-power-loss-1` and `-2`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, and the ISO image of the release as the CD of a machine with 128 MiB of memory, each until the desktop is reported on the serial port |
+| Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the build of the programs and of the kernel; Clippy over all crates, the kernel with and without its test features, the SDK for the programs' target without `gui`, with it, and with `gui` and `web`, the programs and their tool, warnings as errors; `cargo test` here and in the folder of the programs; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `scripts/check-images.sh written` after `m4-shell`, after `m7-disk-full`, and after `m4-power-loss-1` and `-2`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, and the ISO image of the release as the CD of a machine with 128 MiB of memory, each until the desktop is reported on the serial port |
+| Scenarios on Linux (the same QEMU 8.2.2, without an accelerator), sixteen jobs side by side | all scenarios twice: eight jobs with one processor in each machine, four machines at a time, and eight with four, two at a time; each job every eighth scenario (`cargo xtask test --smp <1 or 4> --jobs <4 or 2> --patience 4 --part <k>/8`) |
 | Windows (QEMU 11.1), six jobs side by side | all scenarios between them, each job every sixth in the order of their names (`cargo xtask test --jobs 1 --part <k>/6`), one machine at a time; the first job also `cargo test` here and in the folder of the programs |
 
 The serial logs and screenshots of the scenarios are kept with each run, as
-`test-logs-linux` and `test-logs-windows-1` to `-6`. Each Windows job also
+`test-logs-linux`, `test-logs-<processors>-<part>` (for seven days) and
+`test-logs-windows-1` to `-6`. Each Windows job also
 keeps the commit of the programs it ran with, as `programs-windows-<k>`,
 for 90 days.
+
+**The scenarios on Linux** have run in the CI once, on 26 December 2026, started by
+hand on the second part of wave 5 (commit `5fa0ceb`) with its 651 scenarios. It
+took 35 minutes from the start to the end: 17 to 24 minutes for a job with one
+processor, 26 to 35 for one with four. Of 1,298 runs 1,280 passed (`m4-whpx` and
+`m7-x2apic` were skipped, with one processor and with four). These 18 failed:
+
+| Scenario | Why, and what became of it |
+|---|---|
+| `m7-memory-51m`, `-52m`, `-53m`, `-73m`, each twice | they depend on the firmware of QEMU, and fail on every Linux at hand |
+| `a9-archive-make`, twice | a fault: the `unzip` of Ubuntu spoilt the accents in the names of an archive that DuffOS had made. Corrected; the job **Linux** ended at the same fault, in a test of `duffos-archive` |
+| `k-float-old`, twice, `e-ec-nothing`, `n-random-seed` | too little chance on a fast computer whose processor has no generator of random numbers (below). The first two, which are about something else, have a processor with one now |
+| `e-power-presses`, `k-levels`, `a9-archive` | too strict for a fast computer. Corrected |
+| `b-usb-lab-keyboard` | QEMU 8.2.2 ended by itself, as it does now and then with several processors |
+
+So nobody has seen yet how the job **Linux** goes on behind the tests of the build
+machine: the eight scenarios, the check of the images and the files of a release
+have not run in the CI with anything of phase 7. What was corrected has run by hand
+only, and not there again.
+
+**`n-random-seed` can still fail there.** Without a generator the start reads a
+clock of the board a given number of times and counts how uneven the answers are. A
+fast computer is through with that before there is enough. Then the log warns, and a
+program that asks for random numbers gets none until keys, the mouse and the disk
+have brought the rest. That is what DuffOS does on such a computer today, and no
+fault of the scenario.
+
+**The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
+version 0.6.0: 24 for each job, in 10 to 17 minutes. Today each has 127 or 128, and
+is stopped after 60 minutes. A push to `main` has not been tried with that.
 
 The release workflow (`release.yml`, for a tag) runs this CI too, with
 one difference: when the CI of a push to `main` has passed for the tagged
 commit, and each of its Windows jobs ran with the programs that
 `scripts/apps-commit.txt` names, the scenarios are not run again.
 `scripts/scenarios-passed.sh` looks for that run and says in the log what
-it found; without such a run the release runs everything. The Linux job,
-which builds, checks and starts the files that are published, always runs.
+it found; without such a run the release runs them. The Linux job,
+which builds, checks and starts the files that are published, always runs, and the
+scenarios on Linux never do.
 
 ## 5. Manual checklist
 
@@ -2999,9 +3039,10 @@ it gets, and then go on without it.
   with 64-byte contexts or with scratchpad buffers, and taking a controller
   away from firmware that still uses it. Writing an image to a physical stick
   was not tried either.
-- The whole set of scenarios on Linux in the CI: it runs eight of them
-  there, and all on Windows. By hand all of them ran on Linux (see the end
-  of section 2). Nothing at all was tried on macOS.
+- The whole set of scenarios in the CI as it is today: on Linux those of the
+  second part of wave 5 ran there, once (section 4), on Windows those of version
+  0.6.0. By hand all of them ran on Linux (see the end of section 2). Nothing at
+  all was tried on macOS.
 - The programs on Linux in the CI, beyond what the Linux job does. There
   they are built and linted, put on the images, and compared byte for byte
   with what Linux reads back from the images; in the eight scenarios of
@@ -3276,9 +3317,9 @@ it gets, and then go on without it.
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
 - What came with phase 7 anywhere but under Linux with QEMU 8.2.2 and 10.1.0:
-  its 617 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
-  and nothing of phase 7 has been started in VMware. The Windows job of the CI
-  runs every file in `tests/scenarios`, so it will run them;
+  its 619 scenarios have not run under Windows or with QEMU 11.1,
+  and nothing of phase 7 has been started in VMware. The Windows jobs of the CI
+  run every file in `tests/scenarios`, so they will run them;
   `i6-secure-boot-unsigned` is skipped there, because the keys for tests are
   only looked for where Debian and Ubuntu put them, and it is not known whether
   the QEMU there has the device the USB lab needs. The kernels with the newer
