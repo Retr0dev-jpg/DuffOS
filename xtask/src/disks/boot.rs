@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn an_encrypted_disk_is_set_up_and_its_boot_files_are_changed() {
-        let secrets = Secrets { password: "Quark-7-Zebra".into(), recovery_key: None };
+        let secrets = Secrets { password: "Quark-7-Zebra".into(), recovery_key: None, password_mib: None };
         for (mib, sector_bytes) in [(520, 512), (580, 4096)] {
             let disk = Temporary::new("setup-encrypted");
             let image = &disk.0;

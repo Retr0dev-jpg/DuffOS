@@ -1,10 +1,10 @@
 //! Encrypted volumes: what is in front of one, and what opens it.
 //!
-//! Such a volume begins with a key area ([`duffos_secrets::keyarea`]), of which there are two
-//! copies. It has the key of the volume, wrapped once for each password that opens it and once
-//! for the recovery key. Behind it lies the volume itself, FAT32 or DuffFS, encrypted from its
-//! first byte to its last ([`duffos_crypt`]): whoever has the disk and no password sees how
-//! large it is, what it is called, and that DuffOS has made it.
+//! Such a volume has a key area ([`duffos_secrets::keyarea`]), one copy of it at the beginning of
+//! its partition and one at the end. It has the key of the volume, wrapped once for each password
+//! that opens it and once for the recovery key. Between the two lies the volume itself, FAT32 or
+//! DuffFS, encrypted from its first byte to its last ([`duffos_crypt`]): whoever has the disk and
+//! no password sees how large it is, what it is called, and that DuffOS has made it.
 //!
 //! [`Locked`] is a volume that nobody has opened. What comes of opening it is a [`Device`] like
 //! any other, which both file systems work on. The key is in the memory as long as that device
@@ -27,7 +27,8 @@ use duffos_fs::{FsError, words};
 use duffos_guard::delay::Delay;
 use duffos_guard::panel::{Secret as Typed, Verdict};
 use duffos_lang::{shown, tf, tr};
-use duffos_secrets::keyarea::{AREA_BYTES, COPIES, KeyArea, KeyAreaError, Kind, VolumeKey};
+use duffos_secrets::keyarea::{self, AREA_BYTES, COPIES, KeyArea, KeyAreaError, Kind, VolumeKey};
+use duffos_secrets::password::PasswordError;
 use duffos_secrets::recovery::{self, BadKey};
 
 use crate::drivers::disk::DiskRef;
@@ -61,6 +62,15 @@ pub enum NotOpened {
     Wrong,
     /// This is no recovery key, of no volume.
     BadKey(BadKey),
+    /// Nobody can say, for there is not the memory it takes to try a password of this volume. It
+    /// was made on a computer that has more.
+    TooLarge {
+        bytes: usize,
+        /// Whether there are others, and it was none of those.
+        is_guess: bool,
+        /// Whether there is a recovery key, which takes less.
+        has_key: bool,
+    },
     /// Nobody can say.
     Trouble(Trouble),
     /// The volume is not where the key area says.
@@ -114,6 +124,18 @@ impl Tries {
                 BadKey::Length(signs) => tf!("These are {count} letters and digits. A key has 40.", count = signs),
                 BadKey::Mistyped => tr("One of the letters and digits is not right.").into(),
             }),
+            NotOpened::TooLarge { bytes, is_guess, has_key } => {
+                if is_guess {
+                    self.0.lock().wrong(time::uptime_ms());
+                }
+                let mib = bytes.div_ceil(1024 * 1024);
+                log_warn!("Unlocking {name} — to try its password takes {mib} MiB of memory, and so much is not free");
+                Verdict::Say(if has_key {
+                    tf!("To try this password takes {count} MiB of memory, and so much is not free. The recovery key takes less.", count = mib)
+                } else {
+                    tf!("To try this password takes {count} MiB of memory, and so much is not free. A computer with more memory opens it.", count = mib)
+                })
+            }
             NotOpened::Trouble(trouble) => {
                 log_warn!("Unlocking {name} — {}", trouble.words());
                 Verdict::Say(tr(trouble.words()).into())
@@ -184,16 +206,18 @@ impl Locked {
     /// read is as good as a damaged one: there is the other.
     pub fn read(disk: DiskRef, partition: u32, first: u64, sectors: u64) -> Result<Self, FsError> {
         let mut place = Partition::new(disk.clone(), first, sectors)?;
-        let mut copies = [[0; AREA_BYTES]; COPIES.len()];
+        let bytes = sectors * SECTOR_SIZE as u64;
+        let places = keyarea::places(bytes).ok_or(as_volume(KeyAreaError::NoKeyArea))?;
+        let mut copies = [[0; AREA_BYTES]; COPIES];
         let mut failed = None;
-        for (copy, at) in copies.iter_mut().zip(COPIES) {
+        for (copy, at) in copies.iter_mut().zip(places) {
             if let Err(error) = place.read(at / SECTOR_SIZE as u64, copy) {
                 copy.fill(0);
                 failed = Some(error);
             }
         }
         let [copy_1, copy_2] = &copies;
-        let area = KeyArea::read(copy_1, copy_2).map_err(|error| failed.map_or(as_volume(error), FsError::Disk))?;
+        let area = KeyArea::read(bytes, copy_1, copy_2).map_err(|error| failed.map_or(as_volume(error), FsError::Disk))?;
         Ok(Self { disk, partition, first, sectors, area })
     }
 
@@ -204,7 +228,8 @@ impl Locked {
 
     /// Opens the volume with what somebody has typed: a password, or the recovery key.
     ///
-    /// Each password that opens it is tried, which takes as long as that of as many users.
+    /// Each password that opens it is tried, the ones that take the least work first, which takes as
+    /// long as that of as many users.
     pub fn open(&mut self, typed: &Typed, kind: Kind) -> Result<Opened, NotOpened> {
         let (slot, key) = self.find_key(typed, kind)?;
         let place = Partition::new(self.disk.clone(), self.first, self.sectors);
@@ -232,14 +257,22 @@ impl Locked {
         let tried = match kind {
             Kind::Password => {
                 let typed = typed.clone();
-                password::with_memory(bytes, move |memory| area.open(typed.text().as_bytes(), kind, memory))
+                password::with_memory_for_each(move |take| area.open(typed.text().as_bytes(), kind, take))
             }
             Kind::RecoveryKey => {
                 let key = recovery::from_text(typed.text()).map_err(NotOpened::BadKey)?;
-                password::with_memory(bytes, move |memory| area.open(&key[..], kind, memory))
+                password::with_memory_for_each(move |take| area.open(&key[..], kind, take))
             }
         };
-        tried.map_err(NotOpened::Trouble)?.map_err(|_| NotOpened::Wrong)
+        let (found, given) = tried.map_err(NotOpened::Trouble)?;
+        found.map_err(|error| match error {
+            KeyAreaError::Password(PasswordError::TooLittleMemory) if kind == Kind::Password => {
+                let has_key = self.area.slots().any(|(_, slot)| slot.kind == Kind::RecoveryKey);
+                NotOpened::TooLarge { bytes, is_guess: given > 0, has_key }
+            }
+            KeyAreaError::Password(PasswordError::TooLittleMemory) => NotOpened::Trouble(Trouble::NoMemory),
+            _ => NotOpened::Wrong,
+        })
     }
 
     /// Writes both copies of the key area again. One of them is damaged, or a change was cut off

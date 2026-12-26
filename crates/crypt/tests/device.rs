@@ -11,7 +11,7 @@ use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SI
 use duffos_fs::fat32::{Fat32, Format, format};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{FileSystem, Timestamp, WriteMode};
-use duffos_secrets::keyarea::{self, AREA_BYTES, COPIES, DATA_START, KeyArea, KeyAreaError, Kind, Slot, VolumeKey};
+use duffos_secrets::keyarea::{self, AREA_BYTES, DATA_START, KeyArea, KeyAreaError, Kind, Slot, VolumeKey};
 use duffos_secrets::password::{Block, Strength};
 use duffos_secrets::recovery;
 
@@ -437,14 +437,21 @@ fn clock() -> Timestamp {
 /// So little work that nobody waits for it.
 const LITTLE: Strength = Strength { memory_kib: 8, rounds: 1 };
 
+/// The disk is one partition, with a piece at the end that is no whole unit.
+const PARTITION: u64 = 43 * 1024 * 1024 + AREA_BYTES as u64 + 3 * SECTOR_SIZE as u64;
+
+fn memory_of(bytes: usize) -> Option<Vec<Block>> {
+    Some(vec![Block::new(); bytes / size_of::<Block>()])
+}
+
 /// What is in the two places of the key area.
 fn read_area(disk: &mut MemoryDisk) -> Result<KeyArea, KeyAreaError> {
-    let [copy_1, copy_2] = COPIES.map(|place| {
+    let [copy_1, copy_2] = keyarea::places(PARTITION).unwrap().map(|place| {
         let mut copy = [0; AREA_BYTES];
         disk.read(place / SECTOR_SIZE as u64, &mut copy).unwrap();
         copy
     });
-    KeyArea::read(&copy_1, &copy_2)
+    KeyArea::read(PARTITION, &copy_1, &copy_2)
 }
 
 fn mount<'a>(disk: &'a mut MemoryDisk, key: &VolumeKey, data: Range<u64>) -> Fat32<Encrypted<&'a mut MemoryDisk>> {
@@ -456,14 +463,15 @@ fn a_volume_is_locked_and_opened_with_the_password_and_with_the_recovery_key() {
     assert_eq!(keyarea::UNIT_BYTES as usize, UNIT);
     let mut dice = Rng(4711);
     let mut memory = [Block::new(); 8];
-    let mut disk = MemoryDisk::from_vec(dice.bytes(44 * 1024 * 1024));
+    let mut disk = MemoryDisk::from_vec(dice.bytes(PARTITION as usize));
     let data = DATA_START..43 * 1024 * 1024;
 
     // The disk is made: its key, a password, a recovery key, a volume.
     let mut key = VolumeKey::empty();
     dice.fill(&mut key[..]);
     let recovery_key: [u8; 24] = dice.bytes(24).try_into().unwrap();
-    let mut area = KeyArea::new(dice.bytes(16).try_into().unwrap(), data.clone()).unwrap();
+    let mut area = KeyArea::new(dice.bytes(16).try_into().unwrap(), PARTITION).unwrap();
+    assert_eq!(area.data(), data);
     let password = Slot { kind: Kind::Password, user: 1, name: "Anna" };
     let recovery = Slot { kind: Kind::RecoveryKey, user: 0, name: "" };
     for (slot, secret) in [(password, &b"a good password"[..]), (recovery, &recovery_key)] {
@@ -500,7 +508,8 @@ fn a_volume_is_locked_and_opened_with_the_password_and_with_the_recovery_key() {
     // It is opened again, with what is on the disk and what a person knows.
     let typed = recovery::to_text(&recovery_key).to_lowercase();
     let typed = recovery::from_text(&typed).unwrap();
-    for damaged in [None, Some(COPIES[0]), Some(COPIES[1])] {
+    let places = keyarea::places(PARTITION).unwrap();
+    for damaged in [None, Some(places[0]), Some(places[1])] {
         let mut disk = disk.clone();
         if let Some(place) = damaged {
             disk.write(place / SECTOR_SIZE as u64, &[0; AREA_BYTES]).unwrap();
@@ -508,10 +517,10 @@ fn a_volume_is_locked_and_opened_with_the_password_and_with_the_recovery_key() {
         }
         let area = read_area(&mut disk).unwrap();
         assert_eq!(area.has_to_be_written(), damaged.is_some());
-        let wrong = area.open(b"a bad password", Kind::Password, &mut memory).unwrap_err();
+        let wrong = area.open(b"a bad password", Kind::Password, memory_of).unwrap_err();
         assert_eq!(wrong, KeyAreaError::WrongSecret);
         for (secret, kind, number) in [(&b"a good password"[..], Kind::Password, 0), (&typed[..], Kind::RecoveryKey, 1)] {
-            let (slot, key) = area.open(secret, kind, &mut memory).unwrap();
+            let (slot, key) = area.open(secret, kind, memory_of).unwrap();
             assert_eq!(slot, number);
             let mut volume = mount(&mut disk, &key, area.data());
             let mut read = vec![0; text.len() + 100];
@@ -520,6 +529,9 @@ fn a_volume_is_locked_and_opened_with_the_password_and_with_the_recovery_key() {
             assert_eq!(volume.check().unwrap().damage, None);
         }
     }
+    // Whoever makes something else of the partition has to write to both ends of it.
     disk.as_mut_slice()[..DATA_START as usize].fill(0);
+    assert!(read_area(&mut disk).is_ok());
+    disk.as_mut_slice()[data.end as usize..].fill(0);
     assert_eq!(read_area(&mut disk).unwrap_err(), KeyAreaError::NoKeyArea);
 }

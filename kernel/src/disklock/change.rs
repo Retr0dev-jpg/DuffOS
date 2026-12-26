@@ -22,13 +22,13 @@ use duffos_fs::FsError;
 use duffos_fs::block::BlockError;
 use duffos_guard::panel::{Answer, Question, Secret as Typed, Verdict, Whose};
 use duffos_lang::{Say, Speaker, say, tr};
-use duffos_secrets::keyarea::{AREA_BYTES, DATA_START, KeyArea, KeyAreaError, Kind, SLOT_RANDOM, Slot, VolumeKey};
+use duffos_secrets::keyarea::{AREA_BYTES, KeyArea, KeyAreaError, Kind, SLOT_RANDOM, SLOTS, Slot, VolumeKey};
 use duffos_secrets::password::STEPS;
 use duffos_secrets::recovery::{self, KEY_BYTES};
 use duffos_secrets::Secret;
 
 use super::at_start::{THE_DISK, TRIES};
-use super::{LOCK, Locked, is_root_encrypted};
+use super::{LOCK, Locked, NotOpened, is_root_encrypted};
 use crate::gui::desktop::{self, Notification, guard};
 use crate::klog::{log_ok, log_warn};
 use crate::password::{self, Trouble};
@@ -76,7 +76,7 @@ enum NotDone {
 /// The key area with one more slot.
 fn with_one_more(area: &KeyArea, opener: Opener, user: u8, name: &str, key: &VolumeKey) -> Result<KeyArea, NotDone> {
     let (kind, strength) = match opener {
-        Opener::Password(_) => (Kind::Password, password::strength()),
+        Opener::Password(_) => (Kind::Password, password::strength_for_disk()),
         // Nobody guesses that one, however little work it makes.
         Opener::RecoveryKey(_) => (Kind::RecoveryKey, STEPS[STEPS.len() - 1]),
     };
@@ -110,9 +110,9 @@ fn cancelled(process: &Process) -> Error {
     if process.is_killed() { Error::Interrupted } else { Error::Cancelled }
 }
 
-/// Makes the lock of a new volume of `bytes` bytes, which `recovery_key` opens as well: the
-/// guard asks for its password. The answer is the key of the volume, and the bytes that are to be
-/// written twice in front of it. Nothing is on a disk yet.
+/// Makes the lock of a new volume in a partition of `bytes` bytes, which `recovery_key` opens as
+/// well: the guard asks for its password. The answer is the key of the volume, and the bytes that
+/// are to be written in front of it and behind it. Nothing is on a disk yet.
 pub fn create(process: &Process, bytes: u64, recovery_key: &str) -> Result<(VolumeKey, Box<[u8]>), Error> {
     rights::administrator(process)?;
     let recovery_key = recovery::from_text(recovery_key).map_err(|_| Error::BadText)?;
@@ -122,8 +122,7 @@ pub fn create(process: &Process, bytes: u64, recovery_key: &str) -> Result<(Volu
     let (mut volume, mut key) = ([0; 16], VolumeKey::empty());
     random::fill(&mut volume);
     random::fill(&mut key[..]);
-    let end = DATA_START.checked_add(bytes).ok_or(Error::BadArgument)?;
-    let mut area = KeyArea::new(volume, DATA_START..end).map_err(|_| Error::BadArgument)?;
+    let mut area = KeyArea::new(volume, bytes).map_err(|_| Error::BadArgument)?;
     area.set_label(LABEL);
     let mut area = with_one_more(&area, Opener::RecoveryKey(Arc::new(recovery_key)), 0, "", &key)
         .map_err(|_| Error::NoMemory)?;
@@ -274,14 +273,15 @@ pub fn follow_the_user(number: u16, old: &Typed, new: &Typed) {
     let Some(locked) = lock.as_mut().filter(|_| !new.text().is_empty()) else {
         return;
     };
+    // Whether it is, only the disk can say, and that is work.
     let is_his = |slot: usize| locked.area.slots().any(|(place, about)| place == slot && u16::from(about.user) == number);
-    let Ok((slot, key)) = locked.find_key(old, Kind::Password) else {
-        return;
+    let done = match locked.find_key(old, Kind::Password) {
+        Ok((slot, key)) if is_his(slot) => locked.replace(Some(slot), Opener::Password(new.clone()), &key),
+        Err(NotOpened::TooLarge { .. } | NotOpened::Trouble(_)) if (0..SLOTS).any(is_his) => {
+            Err(NotDone::Trouble(Trouble::NoMemory))
+        }
+        _ => return,
     };
-    if !is_his(slot) {
-        return;
-    }
-    let done = locked.replace(Some(slot), Opener::Password(new.clone()), &key);
     drop(lock);
     let what_opens_it = match done {
         Ok(()) => return log_ok!("Changed the password of the disk as well, which was the same"),
@@ -290,8 +290,8 @@ pub fn follow_the_user(number: u16, old: &Typed, new: &Typed) {
             tr("Your old password or the new one opens the disk now. Keep both, and change it in Settings, Encryption.")
         }
         Err(_) => {
-            log_warn!("Lock of the disk — there was not enough memory; the old password still opens it");
-            tr("Your old password still opens the disk. Change it in Settings, Encryption.")
+            log_warn!("Lock of the disk — there was not enough memory to change it; it stays as it was");
+            tr("The disk still opens with the password it had. Change it in Settings, Encryption.")
         }
     };
     // His own is another one already, and he would find this out at the next start.

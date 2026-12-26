@@ -46,6 +46,7 @@ pub use stick::Volumes;
 #[cfg(test)]
 pub use stick::make as make_stick;
 pub use table::describe;
+pub use windows::format_over;
 
 const MIB: u64 = 1024 * 1024;
 /// The partition the system has its volume in, by the name in the table.
@@ -690,7 +691,9 @@ pub(crate) mod tests {
     use crate::image;
     use duffos_fs::block::MemoryDisk;
     use duffos_fs::duff::Duff;
+    use duffos_fs::probe::{self, Content};
     use duffos_fs::{Timestamp, VolumeKind};
+    use duffos_secrets::keyarea::{self, AREA_BYTES, KeyArea};
     use std::path::PathBuf;
 
     /// Nothing special, the other file system, and that one on a disk with large sectors.
@@ -994,10 +997,26 @@ pub(crate) mod tests {
             assert!(find_on_disk(image, name).unwrap().is_some(), "{name}");
             let made_for = MadeFor { file_system: kind, is_encrypted: true, ..USUAL };
             make(image, 0, 160, &Contents::Installed, made_for, None, &Small).unwrap();
-            let secrets = Secrets { password: "seven crows".into(), recovery_key: None };
+            let secrets = Secrets { password: "seven crows".into(), recovery_key: None, password_mib: None };
             encrypt(image, SYSTEM_PARTITION, &secrets, None).unwrap();
             assert_eq!(find_on_disk(image, name).unwrap(), None);
         }
+    }
+
+    #[test]
+    fn a_volume_that_was_formatted_over_opens_by_the_copy_at_its_end() {
+        let disk = Temporary::new("formatted-over");
+        let image = &disk.0;
+        make(image, 0, 160, &Contents::Installed, MadeFor { is_encrypted: true, ..USUAL }, None, &Small).unwrap();
+        let secrets = Secrets { password: "seven crows".into(), recovery_key: None, password_mib: None };
+        encrypt(image, SYSTEM_PARTITION, &secrets, None).unwrap();
+        // The first sector and the last one, which has no part in the copy.
+        assert_eq!(format_over(image).unwrap().len(), 2);
+        let partition = partition_named(image, SYSTEM_PARTITION).unwrap();
+        let bytes = ImageFile::open(image).unwrap().contents(&partition).unwrap();
+        assert_eq!(probe::look(&mut MemoryDisk::from_vec(bytes.clone())).unwrap(), Content::Ntfs);
+        let copies = keyarea::places(bytes.len() as u64).unwrap().map(|at| &bytes[at as usize..][..AREA_BYTES]);
+        assert!(KeyArea::read(bytes.len() as u64, &[0; AREA_BYTES], copies[1]).is_ok());
     }
 
     #[test]

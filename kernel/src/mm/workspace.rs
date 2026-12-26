@@ -43,6 +43,12 @@ impl Workspace {
     }
 }
 
+impl AsMut<[Block]> for Workspace {
+    fn as_mut(&mut self) -> &mut [Block] {
+        self.blocks()
+    }
+}
+
 impl Drop for Workspace {
     fn drop(&mut self) {
         // What a password has left in it was wiped by whoever has worked with it, and no

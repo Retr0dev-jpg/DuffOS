@@ -601,9 +601,12 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
     let layout = Layout::of(made_for.sector_bytes)?.with_room_for(contents.added.bytes()?);
     let sector_bytes = made_for.sector_bytes;
     let esp = boot_volume(kernel_efi, contents, layout.esp_sectors, sector_bytes, &[])?;
-    let front = if made_for.is_encrypted { encrypted::FRONT_SECTORS } else { 0 };
-    let mut data = vec![0; (front * SECTOR) as usize];
-    data.append(&mut data_volume(contents, layout.data_sectors - front, made_for, false)?);
+    let data = if made_for.is_encrypted {
+        let volume = data_volume(contents, encrypted::sectors_in(layout.data_sectors)?, made_for, false)?;
+        encrypted::around(volume, layout.data_sectors)
+    } else {
+        data_volume(contents, layout.data_sectors, made_for, false)?
+    };
     let swap_sectors = u64::from(made_for.swap_mib) * MIB;
     let swap = swap::header(swap_sectors);
     let mut partitions = vec![

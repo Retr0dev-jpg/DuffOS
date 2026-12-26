@@ -366,7 +366,8 @@ pub fn least_beside(view: &DiskView, wish: &Wish<'_>, load: &Load) -> u64 {
 /// The sectors that the partition of a new volume must have for what is copied, in whole
 /// mebibytes.
 fn root_sectors(load: &Load, wish: &Wish<'_>) -> u64 {
-    load.room(wish.kind).div_ceil(512).next_multiple_of(MIB) + if wish.is_encrypted { lock::FRONT } else { 0 }
+    let (front, end_bytes) = if wish.is_encrypted { (lock::FRONT, lock::END_BYTES) } else { (0, 0) };
+    (load.room(wish.kind) + end_bytes).div_ceil(512).next_multiple_of(MIB) + front
 }
 
 /// Works out what would be done to the disk. `load` is what would be copied;
@@ -635,10 +636,10 @@ impl Plan {
         self.way
     }
 
-    /// How many bytes the new volume has behind its key area, if it is to be encrypted. The
-    /// [`Lock`](crate::Lock) has to be made for so many.
+    /// How many bytes the partition has that the new volume is made in, if it is to be
+    /// encrypted. The [`Lock`](crate::Lock) has to be made for so many.
     pub fn encrypted_bytes(&self) -> Option<u64> {
-        self.is_encrypted.then(|| (self.root.run().sectors - lock::FRONT) * 512)
+        self.is_encrypted.then(|| self.root.run().sectors * 512)
     }
 
     /// What will be done, a sentence each, for a person to read before anything

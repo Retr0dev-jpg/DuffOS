@@ -506,10 +506,10 @@ mod tests {
     #[test]
     fn a_power_cut_leaves_an_encrypted_volume_as_it_was_after_some_change() {
         let (volume, recording) = session();
-        let front = encrypted::FRONT_SECTORS;
-        let mut partition = vec![0; front as usize * SECTOR_SIZE];
-        partition.extend(volume);
-        let secrets = encrypted::Secrets { password: "seven crows".into(), recovery_key: None };
+        // A MiB in front of the volume, and the copy of the key area behind it.
+        let sectors = (volume.len() / SECTOR_SIZE) as u64 + 2048 + 8;
+        let mut partition = encrypted::around(volume, sectors);
+        let secrets = encrypted::Secrets { password: "seven crows".into(), recovery_key: None, password_mib: None };
         encrypted::encrypt(&mut partition, "TRIED", &secrets, None).unwrap();
         let key = encrypted::key_of(&mut MemoryDisk::from_vec(partition.clone())).unwrap().unwrap();
         // Everything goes through the cipher on its way to the disk.

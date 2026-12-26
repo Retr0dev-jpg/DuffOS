@@ -1,5 +1,6 @@
-//! Volumes that are encrypted, as DuffOS has them: a key area in the first MiB of the partition,
-//! and behind it the volume. They are made here for the scenarios, and read again.
+//! Volumes that are encrypted, as DuffOS has them: a key area in the first MiB of the partition, a
+//! copy of it at the end, and between them the volume. They are made here for the scenarios, and
+//! read again.
 //!
 //! What looks at a volume after a machine has ended does not know a password. So the key of
 //! every volume that was encrypted here, or opened with its password ([`unlock`]), is kept
@@ -13,7 +14,7 @@ use std::sync::{Mutex, PoisonError};
 use duffos_crypt::Encrypted;
 use duffos_fs::block::{BlockDevice, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::probe::{self, Content};
-use duffos_secrets::keyarea::{AREA_BYTES, COPIES, DATA_START, KeyArea, Kind, SLOT_RANDOM, Slot, VolumeKey};
+use duffos_secrets::keyarea::{AREA_BYTES, COPIES, DATA_START, KeyArea, Kind, SLOT_RANDOM, Slot, VolumeKey, places};
 use duffos_secrets::password::{Block, STEPS, Strength};
 use duffos_secrets::recovery;
 use duffos_setup::Lock;
@@ -25,8 +26,20 @@ type Number = [u8; 16];
 
 static KEYS: Mutex<BTreeMap<Number, [u8; 64]>> = Mutex::new(BTreeMap::new());
 
-/// Sectors in front of an encrypted volume, which its partition has besides.
-pub const FRONT_SECTORS: u64 = DATA_START / SECTOR_SIZE as u64;
+/// How many sectors a volume has that is to be encrypted in a partition of `partition` sectors.
+pub fn sectors_in(partition: u64) -> Result<u64> {
+    let [_, end] = places(partition * SECTOR_SIZE as u64).ok_or("the partition is too small to be encrypted")?;
+    Ok((end - DATA_START) / SECTOR_SIZE as u64)
+}
+
+/// The bytes of a partition of `partition` sectors in which such a volume lies where [`encrypt`]
+/// takes it.
+pub fn around(volume: Vec<u8>, partition: u64) -> Vec<u8> {
+    let mut bytes = vec![0; DATA_START as usize];
+    bytes.extend(volume);
+    bytes.resize(partition as usize * SECTOR_SIZE, 0);
+    bytes
+}
 
 /// How much work a guess is on these volumes: the least there is, since most machines of the
 /// scenarios are emulated.
@@ -38,6 +51,9 @@ pub struct Secrets {
     pub password: String,
     /// The recovery key as it is written down, if there is to be one.
     pub recovery_key: Option<String>,
+    /// How many MiB of memory it takes to try the password, if it is not to be the least there
+    /// is: the disk of a computer that has much more of it.
+    pub password_mib: Option<u32>,
 }
 
 /// The user whose password it is: his number and his name.
@@ -82,13 +98,11 @@ fn random<const LENGTH: usize>() -> [u8; LENGTH] {
     bytes
 }
 
-/// Encrypts the volume that lies in `partition`, all of its bytes, from the second MiB on. The
-/// first one gets the key area, with a slot for each of the `secrets`.
+/// Encrypts the volume that lies in `partition`, all of its bytes ([`around`]), and puts the key
+/// area in its places, with a slot for each of the `secrets`.
 pub fn encrypt(partition: &mut [u8], label: &str, secrets: &Secrets, whose: Whose<'_>) -> Result<()> {
-    // A piece at the end that is no whole unit stays as it is: the volume does not use it.
-    let end = partition.len() as u64 / 4096 * 4096;
-    let (mut area, key) = new_area(end - DATA_START, label, secrets, whose)?;
-    let mut data = key.volume_of_data(MemoryDisk::new((end - DATA_START) / SECTOR_SIZE as u64))?;
+    let (mut area, key) = new_area(partition.len() as u64, label, secrets, whose)?;
+    let mut data = key.volume_of_data(MemoryDisk::new((key.range().len() / SECTOR_SIZE) as u64))?;
     data.write(0, &partition[key.range()]).map_err(|e| e.to_string())?;
     let mut raw = vec![0; key.range().len()];
     data.into_inner().read(0, &mut raw).map_err(|e| e.to_string())?;
@@ -101,10 +115,10 @@ pub fn encrypt(partition: &mut [u8], label: &str, secrets: &Secrets, whose: Whos
     .map_err(Into::into)
 }
 
-/// What the installation needs for a volume of `length` bytes that is encrypted, with a slot for
-/// each of the `secrets`.
-pub fn lock(length: u64, label: &str, secrets: &Secrets, whose: Whose<'_>) -> Result<Lock> {
-    let (mut area, key) = new_area(length, label, secrets, whose)?;
+/// What the installation needs for a volume that is encrypted, in a partition of `partition`
+/// bytes, with a slot for each of the `secrets`.
+pub fn lock(partition: u64, label: &str, secrets: &Secrets, whose: Whose<'_>) -> Result<Lock> {
+    let (mut area, key) = new_area(partition, label, secrets, whose)?;
     let mut copy = [0; AREA_BYTES];
     area.write(|_, bytes| {
         copy = *bytes;
@@ -112,25 +126,27 @@ pub fn lock(length: u64, label: &str, secrets: &Secrets, whose: Whose<'_>) -> Re
     })?;
     let mut bytes = VolumeKey::empty();
     bytes.copy_from_slice(&key.bytes);
-    Lock::new(bytes, &copy).map_err(|e| e.to_string().into())
+    Lock::new(bytes, partition, &copy).map_err(|e| e.to_string().into())
 }
 
-/// A key for a volume of `length` bytes, and the key area with a slot for each of the `secrets`.
-fn new_area(length: u64, label: &str, secrets: &Secrets, whose: Whose<'_>) -> Result<(KeyArea, Key)> {
+/// A key for a volume in a partition of `partition` bytes, and the key area with a slot for each
+/// of the `secrets`.
+fn new_area(partition: u64, label: &str, secrets: &Secrets, whose: Whose<'_>) -> Result<(KeyArea, Key)> {
     let (number, bytes) = (random::<16>(), random::<64>());
-    let mut area = KeyArea::new(number, DATA_START..DATA_START + length).map_err(|e| e.to_string())?;
+    let mut area = KeyArea::new(number, partition).map_err(|e| e.to_string())?;
     area.set_label(label);
     let mut key = VolumeKey::empty();
     key.copy_from_slice(&bytes);
-    let mut memory = vec![Block::default(); STRENGTH.memory_bytes() / size_of::<Block>()];
-    let mut add = |slot, secret: &[u8]| {
-        area.add(slot, secret, &key, &random::<SLOT_RANDOM>(), STRENGTH, &mut memory).map(drop).map_err(|e| e.to_string())
+    let mut add = |slot, secret: &[u8], strength: Strength| {
+        let mut memory = vec![Block::default(); strength.memory_bytes() / size_of::<Block>()];
+        area.add(slot, secret, &key, &random::<SLOT_RANDOM>(), strength, &mut memory).map(drop).map_err(|e| e.to_string())
     };
     let (user, name) = whose.unwrap_or((0, ""));
-    add(Slot { kind: Kind::Password, user, name }, secrets.password.as_bytes())?;
+    let strength = secrets.password_mib.map_or(STRENGTH, |mib| Strength { memory_kib: mib * 1024, rounds: 1 });
+    add(Slot { kind: Kind::Password, user, name }, secrets.password.as_bytes(), strength)?;
     if let Some(written) = &secrets.recovery_key {
         let bytes = recovery::from_text(written).map_err(|e| format!("{written:?}: {e}"))?;
-        add(Slot { kind: Kind::RecoveryKey, user: 0, name: "" }, &bytes[..])?;
+        add(Slot { kind: Kind::RecoveryKey, user: 0, name: "" }, &bytes[..], STRENGTH)?;
     }
 
     keep(number, bytes);
@@ -153,11 +169,12 @@ fn area_of(partition: &mut dyn BlockDevice) -> Result<Option<KeyArea>> {
     if !matches!(probe::look(&mut partition), Ok(Content::Encrypted)) {
         return Ok(None);
     }
-    let mut copies = [[0; AREA_BYTES]; COPIES.len()];
-    for (copy, at) in copies.iter_mut().zip(COPIES) {
+    let bytes = partition.sector_count() * SECTOR_SIZE as u64;
+    let mut copies = [[0; AREA_BYTES]; COPIES];
+    for (copy, at) in copies.iter_mut().zip(places(bytes).ok_or("the partition is too small to be encrypted")?) {
         partition.read(at / SECTOR_SIZE as u64, copy).map_err(|e| e.to_string())?;
     }
-    Ok(Some(KeyArea::read(&copies[0], &copies[1]).map_err(|e| e.to_string())?))
+    Ok(Some(KeyArea::read(bytes, &copies[0], &copies[1]).map_err(|e| e.to_string())?))
 }
 
 /// The key of the volume in a partition. `None` if that is not encrypted, and an error if it is
@@ -175,10 +192,8 @@ pub fn key_of(partition: &mut dyn BlockDevice) -> Result<Option<Key>> {
 /// for whoever reads it from now on. The answer is whether either of them fits.
 pub fn unlock(partition: &mut dyn BlockDevice, typed: &str) -> Result<bool> {
     let area = area_of(partition)?.ok_or("the volume is not encrypted")?;
-    let open = |secret: &[u8], kind| {
-        let mut memory = vec![Block::default(); area.memory_needed(kind) / size_of::<Block>()];
-        area.open(secret, kind, &mut memory).ok()
-    };
+    let memory = |bytes| Some(vec![Block::default(); bytes / size_of::<Block>()]);
+    let open = |secret: &[u8], kind| area.open(secret, kind, memory).ok();
     let by_key = || open(&recovery::from_text(typed).ok()?[..], Kind::RecoveryKey);
     let Some((_, key)) = open(typed.as_bytes(), Kind::Password).or_else(by_key) else {
         return Ok(false);
@@ -214,18 +229,21 @@ pub fn encrypted_again(partition: Vec<u8>, volume: Vec<u8>) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    /// A partition of 4 MiB and a little more, whose second MiB begins with some text.
+    /// What the partition has: 4 MiB, the 4096 bytes for the copy, and a sector more.
+    const SECTORS: u64 = 4 * 2048 + 8 + 1;
+
+    /// A partition with a volume that begins with some text.
     fn partition() -> Vec<u8> {
-        let mut bytes = vec![0; 4 * 1024 * 1024 + SECTOR_SIZE];
-        bytes[DATA_START as usize..][..11].copy_from_slice(b"Dear Bruno,");
-        bytes
+        let mut volume = vec![0; sectors_in(SECTORS).unwrap() as usize * SECTOR_SIZE];
+        volume[..11].copy_from_slice(b"Dear Bruno,");
+        around(volume, SECTORS)
     }
 
     /// A recovery key that the scenarios have as well.
     const WRITTEN: &str = "HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E";
 
     fn secrets() -> Secrets {
-        Secrets { password: "seven crows".into(), recovery_key: Some(WRITTEN.into()) }
+        Secrets { password: "seven crows".into(), recovery_key: Some(WRITTEN.into()), password_mib: None }
     }
 
     #[test]

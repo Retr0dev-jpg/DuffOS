@@ -66,8 +66,8 @@ impl Volumes {
             let (kind, label) = text.split_once(':')?;
             let (label, secrets) = label.split_once(':').map_or((label, None), |(label, secrets)| (label, Some(secrets)));
             let secrets = secrets.map(|text| match text.split_once(':') {
-                Some((password, key)) => Secrets { password: password.into(), recovery_key: Some(key.into()) },
-                None => Secrets { password: text.into(), recovery_key: None },
+                Some((password, key)) => Secrets { password: password.into(), recovery_key: Some(key.into()), password_mib: None },
+                None => Secrets { password: text.into(), recovery_key: None, password_mib: None },
             });
             // A FAT32 volume has room for so many, and has its label in capital letters.
             (label.len() <= 11).then(|| {
@@ -158,8 +158,8 @@ pub fn make(file: &Path, index: usize, mib: u32, sector_bytes: u32, what: &Volum
     for (Volume { kind, label, secrets }, first) in what.volumes.iter().zip(places) {
         let bytes = match secrets {
             Some(secrets) => {
-                let mut bytes = vec![0; encrypted::FRONT_SECTORS as usize * SECTOR_SIZE];
-                bytes.append(&mut volume(*kind, each - encrypted::FRONT_SECTORS, sector_bytes, label)?);
+                let volume = volume(*kind, encrypted::sectors_in(each)?, sector_bytes, label)?;
+                let mut bytes = encrypted::around(volume, each);
                 encrypted::encrypt(&mut bytes, label, secrets, None)?;
                 bytes
             }

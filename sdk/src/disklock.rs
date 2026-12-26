@@ -85,12 +85,12 @@ pub fn set_recovery_key(key: &str) -> Result<(), Error> {
 pub struct NewLock {
     /// What everything on the disk is encrypted with.
     pub key: VolumeKey,
-    /// The bytes that are to be written in front of the volume, in both places
-    /// ([`duffos_secrets::keyarea::COPIES`]).
+    /// The bytes that are to be written in front of the volume and behind it
+    /// ([`duffos_secrets::keyarea::places`]).
     pub area: [u8; disk_lock::AREA_BYTES],
 }
 
-/// Makes the lock of a volume of `bytes` bytes, which this recovery key opens. The system asks
+/// Makes the lock of a volume in a partition of `bytes` bytes, which this recovery key opens. The system asks
 /// for its password. Only for whoever installs DuffOS: an administrator has to have allowed it
 /// ([`crate::rights`]).
 pub fn create(bytes: u64, recovery_key: &str) -> Result<NewLock, Error> {

@@ -10,7 +10,7 @@ use duffos_secrets::keyarea::DATA_START;
 use duffos_setup::{Kind as Part, MIB, Obstacle, Tools, Way, Why, Wish, install, least_beside, plan};
 
 use super::disk::{Contents, Recorder};
-use super::locks::{PASSWORD, key, mounted};
+use super::locks::{PASSWORD, key, mounted, opened};
 use super::repairs::repair;
 use super::systems::*;
 use super::ways::others_are_untouched;
@@ -53,7 +53,12 @@ fn a_whole_disk_that_is_encrypted() {
         assert_eq!(start(&after, None), Ok(VERSION.into()));
         let root = partition(&mut after, 2);
         assert_eq!((root.name.as_str(), root.type_guid), ("DuffOS", Guid::DUFFOS_DATA));
-        assert_eq!(plan.encrypted_bytes(), Some(root.sectors() * 512 - DATA_START));
+        assert_eq!(plan.encrypted_bytes(), Some(root.sectors() * 512));
+        // The volume has all of it but the first mebibyte and the last 4096 bytes.
+        let mut whole = duffos_fs::block::Whole::new(&mut after).unwrap();
+        let volume = opened(&mut whole, &root).unwrap();
+        assert_eq!(volume.sector_count(), root.sectors() - (DATA_START + 4096) / 512);
+        drop(volume);
 
         // Nothing of what is on it can be found by whoever has the disk, and all of it with the key.
         let secrets = [&b"Dear Bruno"[..], b"language = it", b"LETTER  TXT", b"letter.txt", &key()[..16], PASSWORD.as_bytes()];
@@ -107,7 +112,8 @@ fn what_was_on_the_disk_is_said_not_to_be_gone_at_once() {
     assert!(!words(false).contains("overwritten") && !words(false).contains("encrypted"));
 }
 
-/// The key area is in front of the volume, so the partition has a mebibyte more.
+/// One copy of the key area is in front of the volume and one behind it, so the partition has a
+/// mebibyte more, and one besides if what is copied needs its last 4096 bytes.
 #[test]
 fn an_encrypted_volume_takes_a_mebibyte_more() {
     let mut medium = Medium::new(VERSION);

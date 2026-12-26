@@ -31,7 +31,8 @@ pub mod disk_lock {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct NewDiskLock {
-    /// How many bytes the volume has behind the key area.
+    /// How many bytes the partition has in which the volume is made, with both copies of the key
+    /// area.
     pub bytes: u64,
     /// What opens the volume besides the password, as it is written down, and zeros.
     pub recovery: [u8; disk_lock::RECOVERY_TEXT_BYTES],

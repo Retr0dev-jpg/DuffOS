@@ -88,7 +88,36 @@ pub fn strength_for(ram_bytes: u64) -> Strength {
     *STEPS.iter().find(fits).unwrap_or(&STEPS[STEPS.len() - 1])
 }
 
+/// What the password of a disk costs on a computer that has so much memory, in
+/// MiB, the largest first. Whoever has the disk tries passwords on computers of
+/// his own, and nobody makes him wait there; and the one whose disk it is waits
+/// once for each start. So it is more than for signing in, where that is
+/// possible: of the larger one RFC 9106 says that it is for where memory is
+/// short, and the smaller one is half as much. On a computer with less it is
+/// [`strength_for`].
+pub const DISK_STEPS: [(u64, Strength); 2] = [
+    (2048, Strength { memory_kib: 64 * 1024, rounds: 3 }),
+    (1024, Strength { memory_kib: 32 * 1024, rounds: 3 }),
+];
+
+/// The step for the password of a disk that is made on a computer with this
+/// much memory. The disk can be opened on another one that has the memory for
+/// the step free, and needs as much of it for that.
+///
+/// The firmware and the graphics keep something for themselves, so of 2 GiB the
+/// system sees less: an eighth may be missing.
+pub fn strength_for_disk(ram_bytes: u64) -> Strength {
+    let has = |mib: u64| ram_bytes >= mib * 7 / 8 * 1024 * 1024;
+    let step = DISK_STEPS.iter().find(|(mib, _)| has(*mib));
+    step.map_or_else(|| strength_for(ram_bytes), |(_, strength)| *strength)
+}
+
 impl Strength {
+    /// How much work it makes, compared with others: how many KiB are filled.
+    pub(crate) fn work(self) -> u64 {
+        self.memory_kib as u64 * self.rounds as u64
+    }
+
     /// The memory a password of this strength is worked through, in bytes.
     pub const fn memory_bytes(self) -> usize {
         self.memory_kib as usize * size_of::<Block>()

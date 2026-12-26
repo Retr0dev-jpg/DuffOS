@@ -7,7 +7,7 @@ use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::gpt::GptPartition;
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{FileSystem, VolumeKind};
-use duffos_secrets::keyarea::{AREA_BYTES, COPIES, DATA_START, KeyArea, Kind, SLOT_RANDOM, Slot, VolumeKey};
+use duffos_secrets::keyarea::{AREA_BYTES, COPIES, KeyArea, Kind, SLOT_RANDOM, Slot, VolumeKey, places};
 use duffos_secrets::password::{Block, STEPS};
 use duffos_setup::Lock;
 
@@ -23,10 +23,10 @@ pub fn key() -> VolumeKey {
     key
 }
 
-/// What a volume of so many bytes is encrypted with, as the system makes it when it has asked for
-/// the password.
+/// What the volume in a partition of so many bytes is encrypted with, as the system makes it when
+/// it has asked for the password.
 pub fn lock(bytes: u64) -> Lock {
-    Lock::new(key(), &area(bytes)).unwrap()
+    Lock::new(key(), bytes, &area(bytes)).unwrap()
 }
 
 pub fn area(bytes: u64) -> Vec<u8> {
@@ -34,7 +34,7 @@ pub fn area(bytes: u64) -> Vec<u8> {
     /// The slot is the same whatever the size, and takes its time.
     static MADE: OnceLock<(u64, Vec<u8>)> = OnceLock::new();
     let make = || {
-        let mut area = KeyArea::new([0xD1; 16], DATA_START..DATA_START + bytes).unwrap();
+        let mut area = KeyArea::new([0xD1; 16], bytes).unwrap();
         let mut memory = vec![Block::default(); STRENGTH.memory_bytes() / size_of::<Block>()];
         let slot = Slot { kind: Kind::Password, user: 1, name: "" };
         area.add(slot, PASSWORD.as_bytes(), &key(), &[5; SLOT_RANDOM], STRENGTH, &mut memory).unwrap();
@@ -53,19 +53,20 @@ pub fn area(bytes: u64) -> Vec<u8> {
 /// Opens the volume the way the kernel does, for somebody who types the password.
 pub fn opened<'a>(disk: &'a mut dyn BlockDevice, part: &GptPartition) -> Result<Encrypted<Partition<&'a mut dyn BlockDevice>>, String> {
     let mut partition = Partition::new(disk, part.first_lba, part.sectors()).map_err(|error| error.to_string())?;
-    let mut copies = [[0; AREA_BYTES]; COPIES.len()];
-    for (copy, at) in copies.iter_mut().zip(COPIES) {
+    let bytes = part.sectors() * SECTOR_SIZE as u64;
+    let mut copies = [[0; AREA_BYTES]; COPIES];
+    for (copy, at) in copies.iter_mut().zip(places(bytes).ok_or("there is no room for a key area")?) {
         partition.read(at / SECTOR_SIZE as u64, copy).map_err(|error| error.to_string())?;
     }
     if copies[0] != copies[1] {
         return Err("the two copies of the key area differ".into());
     }
-    let area = KeyArea::read(&copies[0], &copies[1]).map_err(|error| error.to_string())?;
+    let area = KeyArea::read(bytes, &copies[0], &copies[1]).map_err(|error| error.to_string())?;
     // The right password opens it, which takes its time, so it is typed once for each area.
     static TYPED: OnceLock<([u8; AREA_BYTES], [u8; 64])> = OnceLock::new();
     let open = || {
-        let mut memory = vec![Block::default(); area.memory_needed(Kind::Password) / size_of::<Block>()];
-        let (_, key) = area.open(PASSWORD.as_bytes(), Kind::Password, &mut memory).unwrap();
+        let memory = |bytes| Some(vec![Block::default(); bytes / size_of::<Block>()]);
+        let (_, key) = area.open(PASSWORD.as_bytes(), Kind::Password, memory).unwrap();
         let mut bytes = [0; 64];
         bytes.copy_from_slice(&key[..]);
         bytes
