@@ -342,6 +342,7 @@ impl Desktop {
         }
         if let Some((_, menu)) = &self.menu {
             menu.paint(painter);
+            self.paint_camera_over_menu(painter);
         }
         if let Some(shown) = &self.carried {
             self.paint_carried(painter, shown);

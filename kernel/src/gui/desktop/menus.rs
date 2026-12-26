@@ -15,6 +15,7 @@ use duffos_registry::programs;
 use super::geometry::Hit;
 use super::{Desktop, notice};
 use crate::apps::{self, Identity};
+use crate::gui::canvas::Rect;
 use crate::gui::icons::Icon;
 use crate::gui::menu::{Menu, MenuItem};
 use crate::gui::window::WindowEvent;
@@ -81,7 +82,7 @@ impl Desktop {
             return;
         }
         self.settle_keys(&mut items);
-        let bounds = if above { self.work() } else { self.screen() };
+        let bounds = if above { self.work() } else { self.room_for_menus() };
         let menu = Menu::new(items, x, y, above, bounds);
         self.add_damage(menu.outer());
         // The button that opens the list of programs shows that it is open.
@@ -98,6 +99,12 @@ impl Desktop {
         self.menu = Some((owner, menu));
         self.menu_untouched = true;
         self.refresh_hover();
+    }
+
+    /// Where menus have their place: anywhere, but not over the taskbar while the sign of the camera
+    /// is in it.
+    fn room_for_menus(&self) -> Rect {
+        if self.camera_sign().is_some() { self.work() } else { self.screen() }
     }
 
     /// The keys that do the same as an item are named beside it only if the
@@ -143,7 +150,7 @@ impl Desktop {
     /// in place of the menu of another item. `by_key` says that a key
     /// asked for it: the first of its items is marked then.
     pub(super) fn open_submenu(&mut self, index: usize, by_key: bool) {
-        let bounds = self.screen();
+        let bounds = self.room_for_menus();
         let Some((_, menu)) = self.menu.as_mut() else {
             return;
         };

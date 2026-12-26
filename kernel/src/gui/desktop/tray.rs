@@ -24,7 +24,7 @@ use crate::boot;
 use crate::drivers::framebuffer::Color;
 use crate::drivers::usb::programs::with_a_camera;
 use crate::gui::canvas::Rect;
-use crate::gui::font;
+use crate::gui::font::{self, Weight};
 use crate::gui::icons::{self, Icon};
 use crate::gui::painter::{Painter, text_y};
 use crate::gui::theme;
@@ -330,8 +330,8 @@ impl TraySign for LayoutSign {
 }
 
 /// The sign of the camera, while a program has one: whoever sits in front of it is to know, and by
-/// which program he is seen. No program can put anything over the taskbar, and none is asked whether the
-/// sign may be there.
+/// which program he is seen. No program can put a window over the taskbar, a menu does not hide the sign
+/// ([`Desktop::paint_camera_over_menu`]), and no program is asked whether it may be there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CameraSign {
     /// The names of the programs, in English as they come.
@@ -439,8 +439,9 @@ impl Desktop {
     pub(super) fn show_hint(&mut self, sign: usize) {
         self.drop_hint();
         let text = self.signs[sign].hint();
-        let width = font::text_width(&text) + 2 * 12;
         let (area, work) = (self.sign_rect(sign), self.work());
+        // A program can have any name, and the sign of the camera says it.
+        let width = (font::text_width(&text) + 2 * 12).min(work.w - 2 * 8);
         let x = (area.x + (area.w - width) / 2).min(work.right() - width - 8).max(8);
         let rect = Rect::new(x, work.bottom() - HINT_HEIGHT - 8, width, HINT_HEIGHT);
         self.add_damage(rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET)));
@@ -564,6 +565,26 @@ impl Desktop {
         painter.bold(x, text_y(clock), &time, theme::TEXT);
     }
 
+    /// The number of the sign of the camera, while it is there.
+    pub(super) fn camera_sign(&self) -> Option<usize> {
+        self.signs.iter().position(|sign| sign.speaks_on_click() && sign.is_there())
+    }
+
+    /// The sign of the camera again, if a menu lies over it: one that was open before the camera went on,
+    /// or one of a program that is higher than the screen. No program may hide the sign that way.
+    pub(super) fn paint_camera_over_menu(&self, painter: &mut Painter<'_, '_>) {
+        let Some(position) = self.camera_sign() else {
+            return;
+        };
+        let area = self.sign_rect(position);
+        if let Face::Picture(picture, color) = self.signs[position].face()
+            && self.menu.as_ref().is_some_and(|(_, menu)| !menu.outer().intersect(&area).is_empty())
+        {
+            painter.fill(area, theme::CHROME);
+            painter.icon_centred(picture, icons::LARGE, area, color);
+        }
+    }
+
     /// The place at the upper right that belongs to the camera while a full panel is all there is to
     /// see: as wide as the screen, for what it says may have changed.
     fn camera_mark_rect(&self) -> Rect {
@@ -574,7 +595,7 @@ impl Desktop {
     /// The sign of the camera where there is no taskbar: a program that has it goes on while the
     /// computer is locked. It says its line by itself, because nothing can rest on it.
     pub(super) fn paint_camera_mark(&self, painter: &mut Painter<'_, '_>) {
-        let Some(sign) = self.signs.iter().find(|sign| sign.speaks_on_click() && sign.is_there()) else {
+        let Some(sign) = self.camera_sign().map(|position| &self.signs[position]) else {
             return;
         };
         let (Face::Picture(picture, color), text) = (sign.face(), sign.hint()) else {
@@ -582,7 +603,8 @@ impl Desktop {
         };
         let place = self.camera_mark_rect();
         let at_the_right = |width: i32| Rect::new(place.right() - 8 - width, place.y, width, place.h);
-        let whole = at_the_right(SIGN_WIDTH + font::text_width(&text) + 12);
+        // A program can have any name, but the picture is to be seen whatever that is.
+        let whole = at_the_right((SIGN_WIDTH + font::text_width(&text) + 12).min(place.w - 2 * 8));
         // On a small screen the panel may reach up here. The picture always has room beside it.
         let covers = |panel: &Panel| !panel.area().intersect(&whole).is_empty();
         let has_words = !self.guard.panel().is_some_and(covers);
@@ -590,13 +612,13 @@ impl Desktop {
         painter.panel(area, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);
         painter.icon_centred(picture, icons::LARGE, Rect::new(area.x, area.y, SIGN_WIDTH, area.h), color);
         if has_words {
-            painter.text(area.x + SIGN_WIDTH, text_y(area), &text, theme::TEXT);
+            painter.text_fitted(area.x + SIGN_WIDTH, text_y(area), &text, area.w - SIGN_WIDTH - 12, theme::TEXT, Weight::Regular);
         }
     }
 
     pub(super) fn paint_hint(&self, painter: &mut Painter<'_, '_>, hint: &Hint) {
         painter.shadow(hint.rect, theme::RADIUS_CONTROL, theme::SHADOW_PLAIN);
         painter.panel(hint.rect, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);
-        painter.text(hint.rect.x + 12, text_y(hint.rect), &hint.text, theme::TEXT);
+        painter.text_fitted(hint.rect.x + 12, text_y(hint.rect), &hint.text, hint.rect.w - 2 * 12, theme::TEXT, Weight::Regular);
     }
 }
