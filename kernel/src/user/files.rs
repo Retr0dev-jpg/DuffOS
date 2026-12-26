@@ -72,11 +72,12 @@ impl Open {
         Arc::new(Self { thing, flags, position: Mutex::new("file-position", 0) })
     }
 
-    /// The file, if it is one that was opened for this.
+    /// The file, if it was opened for this. What is no file has neither a place nor a length.
     fn file(&self, flag: u32) -> Result<&Opened, Error> {
         match &self.thing {
-            Thing::File(file) if self.flags & flag != 0 => Ok(file),
-            _ => Err(Error::BadHandle),
+            _ if self.flags & flag == 0 => Err(Error::BadHandle),
+            Thing::File(file) => Ok(file),
+            Thing::Nothing | Thing::Written => Err(Error::BadArgument),
         }
     }
 }
@@ -249,7 +250,7 @@ pub(super) fn read(process: &Process, number: u64, [address, bytes]: [u64; 2], a
     let open = of(process, number)?;
     let wanted = length(bytes)?;
     if let Thing::Nothing = open.thing {
-        return if at == abi::CURRENT { Ok(0) } else { Err(Error::BadHandle) };
+        return if at == abi::CURRENT { Ok(0) } else { Err(Error::BadArgument) };
     }
     let file = open.file(abi::READ)?;
     check(process, address, wanted, true)?;
@@ -292,7 +293,7 @@ pub(super) fn write(
     let open = of(process, number)?;
     let wanted = length(bytes)?;
     if let Thing::Written = open.thing {
-        return if at == abi::CURRENT { write_out(process, address, wanted, timeout_ms) } else { Err(Error::BadHandle) };
+        return if at == abi::CURRENT { write_out(process, address, wanted, timeout_ms) } else { Err(Error::BadArgument) };
     }
     let file = open.file(abi::WRITE)?;
     check(process, address, wanted, false)?;

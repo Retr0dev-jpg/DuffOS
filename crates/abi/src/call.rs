@@ -491,7 +491,9 @@ pub const VOLUME_REPORT: u64 = 170;
 // Handles: numbers for what a program has open, which remember how far it has
 // read ([`super::handle`]). 0, 1 and 2 are its input, its output and the place for
 // its errors. All are closed when the program ends. A number that stands for
-// nothing is [`super::Error::BadHandle`].
+// nothing is [`super::Error::BadHandle`], and so is a handle that was not opened for
+// what it is to do. What is no file has no place and no length:
+// whoever wants one of it gets [`super::Error::BadArgument`].
 //
 // Whether the program may read or write a file is decided when it is opened, and
 // holds for as long as it is open. In that time nobody removes the file, gives it or a
