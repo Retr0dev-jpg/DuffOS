@@ -9,11 +9,15 @@
 #   distribution, has Linux and fsck.vfat check the images as they are built
 #   and as DuffOS leaves them, builds the release files, starts them, and
 #   packs them.
-# * "windows" runs every scenario in tests/scenarios, in the QEMU build the
-#   scenarios were written against. (Some of them depend on the firmware
-#   that comes with it: on how much memory it keeps for itself, for example.)
-#   It is six jobs side by side, each with every sixth scenario in the order
-#   of their names, one machine at a time.
+# * "scenarios" runs every scenario in tests/scenarios in the QEMU of the
+#   distribution, once with one processor and once with four: eight jobs side
+#   by side for each, each with every eighth scenario in the order of their
+#   names. Started by hand or for a pull request, this is the whole suite.
+# * "windows" runs them in the QEMU build for Windows that the first ones were
+#   written against. (Some of them depend on the firmware that comes with it:
+#   on how much memory it keeps for itself, for example.) It is six jobs side
+#   by side, one machine at a time. Started by hand it runs only if it is
+#   asked for.
 #
 # The release workflow calls this one and publishes the "release-files" it
 # leaves behind. It leaves the scenarios out when the CI of a push to main
@@ -28,10 +32,15 @@ on:
   workflow_dispatch:
     inputs:
       scenarios:
-        description: "Scenarios for the Windows job: parts of their names, separated by spaces (empty: all)"
+        description: "Scenarios: parts of their names, separated by spaces (empty: all)"
         required: false
         default: ""
         type: string
+      windows:
+        description: "Run the scenarios in QEMU for Windows as well"
+        required: false
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       scenarios:
@@ -72,15 +81,16 @@ jobs:
 
       - name: Install Rust
         run: |
-          # The kernel is built for the first target, the programs for the second.
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target x86_64-unknown-uefi --target x86_64-unknown-none
+          # The kernel is built for the first target, the programs for the second,
+          # those that work with floating-point numbers for the third.
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target x86_64-unknown-uefi --target x86_64-unknown-none --target x86_64-unknown-linux-musl
           rustc --version
           cargo --version
 
       - name: Install QEMU, its UEFI firmware and the tools for the images
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends qemu-system-x86 ovmf dosfstools zip unzip
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 ovmf dosfstools gdisk sbsigntool zip unzip
           qemu-system-x86_64 --version
 
       - name: Build the programs and the kernel
@@ -95,6 +105,7 @@ jobs:
           # system underneath, with and without windows.
           cargo clippy --package duffos-sdk --target x86_64-unknown-none -- -D warnings
           cargo clippy --package duffos-sdk --target x86_64-unknown-none --features gui -- -D warnings
+          cargo clippy --package duffos-sdk --target x86_64-unknown-none --features gui,web -- -D warnings
 
       - name: Lints of the programs
         working-directory: ../DuffOS Apps
@@ -205,10 +216,57 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  scenarios:
+    name: Scenarios with ${{ matrix.processors }} processor(s), part ${{ matrix.part }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      # Every part runs to its end, also when another one fails.
+      fail-fast: false
+      matrix:
+        processors: [1, 4]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      SCENARIOS: ${{ inputs.scenarios }}
+      # So many machines at a time: the computers here have four processors.
+      MACHINES: ${{ matrix.processors == 1 && 4 || 2 }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fetch the programs
+        run: sh scripts/fetch-apps.sh
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-unknown-uefi --target x86_64-unknown-none --target x86_64-unknown-linux-musl
+          rustc --version
+
+      - name: Install QEMU and its UEFI firmware
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 ovmf dosfstools gdisk
+          qemu-system-x86_64 --version
+
+      - name: Scenarios
+        run: cargo xtask test --smp ${{ matrix.processors }} --jobs "$MACHINES" --patience 4 --part ${{ matrix.part }}/8 $SCENARIOS
+
+      - name: Keep the logs and the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-${{ matrix.processors }}-${{ matrix.part }}
+          path: |
+            build/logs
+            build/shots
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
   windows:
     name: Scenarios in QEMU, part ${{ matrix.part }} (Windows)
     # The release sets the input when the scenarios have passed already.
-    if: ${{ !inputs.scenarios_passed_in }}
+    if: ${{ !inputs.scenarios_passed_in && (github.event_name != 'workflow_dispatch' || inputs.windows) }}
     runs-on: windows-2025
     timeout-minutes: 60
     strategy:
@@ -242,7 +300,7 @@ jobs:
       - name: Install Rust
         shell: bash
         run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-unknown-uefi --target x86_64-unknown-none
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-unknown-uefi --target x86_64-unknown-none --target x86_64-unknown-linux-musl
           rustc --version
           cargo --version
 
