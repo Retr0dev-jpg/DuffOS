@@ -143,12 +143,9 @@ impl Scope {
 
     /// The folders to back up: `chosen` ones, or what is backed up when nobody has chosen.
     pub fn paths(&self, chosen: &[String]) -> Vec<String> {
-        let usual = match self {
-            Scope::Everybody => HOMES,
-            _ if chosen.is_empty() => HOME,
-            _ => return chosen.iter().filter(|folder| may_be_chosen(folder)).cloned().collect(),
-        };
-        [usual.into()].into()
+        let usual = if *self == Scope::Everybody { HOMES } else { HOME };
+        let folders: Vec<String> = chosen.iter().filter(|folder| may_be_chosen(folder)).cloned().collect();
+        if folders.is_empty() || *self == Scope::Everybody { [usual.into()].into() } else { folders }
     }
 
     /// What is left out of them ([`crate::What::without`]).
@@ -336,6 +333,8 @@ mod tests {
         assert_eq!(Scope::Everybody.paths(&["/Home".into()]), ["/Users"]);
         let chosen = ["/Home/Documents".into(), "/system/Users/2".into(), "/".into(), "/Volumes/DATA".into()];
         assert_eq!(anna().paths(&chosen), ["/Home/Documents", "/", "/Volumes/DATA"]);
+        // A backup with nothing in it would look like a good one.
+        assert_eq!(anna().paths(&["/System".into()]), ["/Home"]);
         assert!(!may_be_chosen("/System") && may_be_chosen("/Systems") && may_be_chosen("/Home/System"));
 
         let own = anna().without("/Volumes/STICK");

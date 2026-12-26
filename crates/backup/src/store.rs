@@ -21,6 +21,11 @@ const LISTS: &str = "snapshots";
 /// Is there while there may be pieces that no list names.
 const UNFINISHED: &str = "unfinished";
 
+/// Whether something with this name in a folder says that backups are kept there, or were begun.
+pub fn is_of_a_store(name: &str) -> bool {
+    [PIECES, LISTS, UNFINISHED].contains(&name)
+}
+
 /// The folder for the backups of a computer with this name, seen from [`FOLDER`].
 /// What a name of a file cannot have is changed.
 pub fn folder_name(computer: &str) -> String {

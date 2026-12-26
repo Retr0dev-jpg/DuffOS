@@ -1,5 +1,6 @@
 //! What is backed up, where to and how often. The program Backup writes and reads it, and the
-//! desktop reads it to know when a backup is due; what the values mean is in `duffos-backup`.
+//! desktop reads the disk, to start that program when it is plugged in; what the values mean is
+//! in `duffos-backup`.
 //!
 //! What was chosen is a matter of each user ([`super::personal`]): a backup is one of his own files.
 //! What has come of it is not, and has no value here: the last backup of the computer is none of

@@ -101,7 +101,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use choice::{Choice, Every, Identity, Scope, Today, clock};
+pub use choice::{Choice, Every, Identity, Scope, Today, clock, may_be_chosen};
 pub use error::BackupError;
 pub use keep::keep;
 pub use lines::{Kind, Thing};
@@ -110,4 +110,4 @@ pub use plan::{Plan, What, plan};
 pub use restore::{Answer, Place, Restored, Taken, Wanted};
 pub use run::Done;
 pub use snapshot::{Name, Snapshot};
-pub use store::{Checked, CheckedSnapshot, FOLDER, Progress, Removed, Step, Store, folder_name};
+pub use store::{Checked, CheckedSnapshot, FOLDER, Progress, Removed, Step, Store, folder_name, is_of_a_store};
