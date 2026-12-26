@@ -565,7 +565,14 @@ fn a_new_efi_partition_for_a_duffos_that_has_lost_its_own() {
     let gpt = gpt::read(&mut after.clone()).unwrap();
     assert!(!gpt.from_backup && gpt.partitions.len() == 5);
     let efi = partition(&mut disk.clone(), 1).first_lba;
-    disk.put_sector(efi, &[0xEE; 512]);
+    // The first sector of the EFI partition has a copy of its own, and comes back from there.
+    let mut cut = disk.clone();
+    cut.put_sector(efi, &[0xEE; 512]);
+    let after = repaired_alone(&cut, &mut firmware);
+    assert_eq!((after.sector(efi), start(&after, Some(&firmware))), (disk.sector(efi), Ok(VERSION.into())));
+    others_are_untouched(&disk, &after, true);
+    // Without the copy nothing is left to go by.
+    (0..200).for_each(|lba| disk.put_sector(efi + lba, &[0xEE; 512]));
     assert_eq!(repair(&disk, 5, None), Err(Obstacle::NoEfi));
 }
 
