@@ -321,6 +321,8 @@ fn whoever_is_asked_decides_what_becomes_of_a_file_that_is_in_the_way() {
         let mut there = files();
         there.put("/Home/NOTE.TXT", b"mine!", NOW);
         there.put("/Home/Pictures/several.raw", b"another length", NOW);
+        // Open to everybody, which the one in the backup is not.
+        there.set_access("/Home/note.txt", Access { owner: 5, mode: 15 }).unwrap();
         there
     };
     let (mut volume, name) = made();

@@ -20,7 +20,7 @@ use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_pack::versions;
 use duffos_registry::first_start::{self, FirstStart};
 use duffos_registry::network::TIME_ZONE;
-use duffos_registry::system::{KEYBOARD_LAYOUT, LANGUAGE};
+use duffos_registry::system::{BACKUP_ID, KEYBOARD_LAYOUT, LANGUAGE, personal};
 use duffos_registry::{Registry, Value, clock, key};
 
 use crate::device::{Guarded, InOrder, MIB, Run, Untouched, clear_ends, zero};
@@ -758,9 +758,47 @@ fn begin(root: &mut dyn FileSystem, plan: &Plan, mut settings: Registry) -> Resu
         // The file is there already, with what has become a setting of the computer.
         write_text(root, USER_REGISTRY, &branch_of(&settings, key::USER))?;
     }
+    if plan.along {
+        // The key is one of the registry.
+        let _ = settings.remove(BACKUP_ID);
+        if plan.people == People::All {
+            forget_backups_of_users(root)?;
+        }
+    }
     add_first_settings(&mut settings, plan);
     write_text(root, REGISTRY, &branch_of(&settings, key::SYSTEM))?;
     write_version(root, &plan.version)
+}
+
+/// Takes from the settings of each user by what his backups are known.
+///
+/// The system that was copied may go on as well, on this computer or on the one that the disk
+/// came from. If both knew a disk with backups for their own, each would write into the backups of
+/// the other, and take the older ones of the other away. So the new one asks once whether they
+/// are its own, as any other computer does; what else is chosen for the backups stays.
+fn forget_backups_of_users(root: &mut dyn FileSystem) -> Result<(), Why> {
+    let from = |path: &str, error| Why::From(path.into(), error);
+    let users = match root.list(source::USERS) {
+        Ok(users) => users,
+        Err(FsError::NotFound) => return Ok(()),
+        Err(error) => return Err(from(source::USERS, error)),
+    };
+    for user in users.into_iter().filter(|entry| entry.is_dir) {
+        let file = path::join(source::USERS, &path::join(&user.name, "Registry/user.txt"));
+        let text = match efi::whole(&mut Volume(&mut *root), &file) {
+            Ok(text) => text,
+            Err(FsError::NotFound) => continue,
+            Err(error) => return Err(from(&file, error)),
+        };
+        let mut settings = Registry::new();
+        settings.load_branch(key::USER, &String::from_utf8_lossy(&text));
+        let own = personal(BACKUP_ID).unwrap_or_default();
+        // A file with nothing of the kind stays as it is.
+        if matches!(settings.remove(&own), Ok(Some(_))) {
+            write_text(root, &file, &branch_of(&settings, key::USER))?;
+        }
+    }
+    Ok(())
 }
 
 /// The text of a branch of the registry.

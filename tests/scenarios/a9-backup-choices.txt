@@ -126,6 +126,7 @@ wait-serial "backup| backups: 0 [(Check...) | (Restore...) | Back up now]" 10
 wait-serial "backup| says: The backup was deleted. That gives " 10
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "reg system/desktop/colour"
 wait-serial "shell| system/desktop/colour = Sand" 10
 wait-serial "shell? /> " 10

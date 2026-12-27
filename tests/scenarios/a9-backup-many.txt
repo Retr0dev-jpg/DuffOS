@@ -35,6 +35,7 @@ key alt-f4
 wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "/System/Apps/backup.app --now"
 wait-serial "[  OK  ] Backed up 40{n} files in " 300
 wait-serial "shell? /> " 10
