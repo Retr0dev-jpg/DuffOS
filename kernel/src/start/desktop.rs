@@ -4,6 +4,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_guard::panel::Question;
 use duffos_kcore::keyboard::layout;
@@ -21,10 +22,17 @@ use crate::task::{self, Level, TaskId};
 use crate::time::{self, Deadline};
 use crate::{acpi, bluetooth, crash, first_start, fs, input, next_start, settings, users, versions};
 
+/// Whether the input runs: a question that is asked before the volume is there needs it earlier
+/// than the desktop.
+static INPUT_RUNS: AtomicBool = AtomicBool::new(false);
+
 /// Starts the keyboard and mouse drivers and the input subsystem that
-/// collects what they report. `on_i2c` are the devices on I2C buses that the tables of the
-/// firmware know. They take their time, and nothing here waits for them.
+/// collects what they report, unless they run already. `on_i2c` are the devices on I2C buses
+/// that the tables of the firmware know. They take their time, and nothing here waits for them.
 pub fn start_input(on_i2c: Vec<DeviceRef>) {
+    if INPUT_RUNS.swap(true, Ordering::Relaxed) {
+        return;
+    }
     let fadt = acpi::get().and_then(|acpi| acpi.fadt.as_ref());
     if fadt.and_then(|fadt| fadt.has_8042) == Some(false) {
         log_info!("ACPI reports no PS/2 controller; looking for one anyway");

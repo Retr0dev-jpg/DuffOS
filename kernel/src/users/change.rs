@@ -21,7 +21,7 @@ use duffos_fs::path;
 use duffos_gfx::icons::PEOPLE;
 use duffos_guard::delay::Delay;
 use duffos_guard::homes::{self, Failure};
-use duffos_guard::panel::{Answer, Question, Verdict, Whose};
+use duffos_guard::panel::{Answer, Question, Secret as Typed, Verdict, Whose};
 use duffos_guard::users::{Files, Kind, New, Password, UserError, Users};
 use duffos_guard::view::{HOME, KEPT_REGISTRY, View, kept_of};
 use duffos_lang::{Plain, Say, Speaker, say, tr};
@@ -35,7 +35,7 @@ use crate::registry;
 use crate::rights;
 use crate::user::Process;
 use crate::user::syscall::failed;
-use crate::{first_start, password, settings};
+use crate::{disklock, first_start, password, settings};
 
 /// What an administrator is asked for, with the name of the user it is about.
 enum Wish<'a> {
@@ -96,9 +96,10 @@ pub fn picture(number: u64) -> Result<u8, Error> {
 }
 
 /// Has the user type a new password for `name` twice, and before it the present one of the
-/// user `own`, if there is one.
-fn new_password(process: &Process, name: &str, own: Option<u16>) -> Result<Password, Error> {
+/// user `own`, if there is one. The answer has both as they were typed, if there was one before.
+fn new_password(process: &Process, name: &str, own: Option<u16>) -> Result<(Password, Option<[Typed; 2]>), Error> {
     let mut made = None;
+    let mut both = None;
     let question = Question::NewPassword { whose: Whose::User(String::from(name)), old: own.is_some() };
     guard::ask(question, &|| process.is_killed(), |answer| {
         let Answer::NewPassword { old, new } = answer else {
@@ -111,6 +112,7 @@ fn new_password(process: &Process, name: &str, own: Option<u16>) -> Result<Passw
                 Checked::Unknown(why) => return Verdict::Say(why),
             }
         }
+        both = old.as_ref().map(|old| [old.clone(), new.clone()]);
         if new.text().is_empty() {
             made = Some(Password::None);
             return Verdict::Taken;
@@ -123,7 +125,7 @@ fn new_password(process: &Process, name: &str, own: Option<u16>) -> Result<Passw
             Err(trouble) => Verdict::Say(String::from(tr(trouble.words()))),
         }
     });
-    made.ok_or_else(|| cancelled(process))
+    Ok((made.ok_or_else(|| cancelled(process))?, both))
 }
 
 /// Makes a user, and answers his number. The first one is an administrator, has the files
@@ -134,7 +136,7 @@ pub fn create(process: &Process, name: &str, kind: Kind, picture: u8) -> Result<
     // Nobody types a password twice for a user there cannot be.
     all().0.add(user(Password::None), |_| false).map_err(|error| no(process, error))?;
     let allowed_by = rights::allow_for_users(process, &Wish::Create(name))?;
-    let password = new_password(process, name, None)?;
+    let (password, _) = new_password(process, name, None)?;
 
     let _change = CHANGE.lock();
     // Without accounts nobody had to allow this. Another program may have made the first user
@@ -266,15 +268,19 @@ pub fn set_password(process: &Process, number: u16) -> Result<(), Error> {
     if signed_in != Some(number) {
         rights::allow_for_users(process, &Wish::SetPassword(&user.name))?;
     }
-    let password = new_password(process, &user.name, own)?;
+    let (password, both) = new_password(process, &user.name, own)?;
     let has_one = password != Password::None;
-    let _change = CHANGE.lock();
+    let change = CHANGE.lock();
     let (mut users, _) = all();
     homes::change(&mut StepByStep, &mut users, |users| users.set_password(number, password))
         .map_err(|failure| refused(process, failure))?;
     set_users(users);
     set_delay(number, Delay::default());
     log_ok!("Changed the password of {}{}", user.name, if has_one { "" } else { ", who has none now" });
+    drop(change);
+    if let Some([old, new]) = both {
+        disklock::follow_the_user(number, &old, &new);
+    }
     Ok(())
 }
 

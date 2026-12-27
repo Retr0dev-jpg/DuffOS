@@ -96,6 +96,29 @@ pub fn text(write: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result) -> Result<St
     Ok(text.0)
 }
 
+/// The text that `write` writes, in one piece from the beginning: a text that grows is moved, and
+/// what was in it before stays where it was, where nobody wipes it. For what is a secret or may
+/// have one in it. `write` is called twice, first for the length.
+pub fn text_in_one_piece(write: impl Fn(&mut dyn fmt::Write) -> fmt::Result) -> Result<String, NoMemory> {
+    let mut length = Length(0);
+    write(&mut length).map_err(|_| NoMemory)?;
+    check(length.0)?;
+    let mut text = Growing::default();
+    text.0.try_reserve_exact(length.0)?;
+    write(&mut text).map_err(|_| NoMemory)?;
+    Ok(text.0)
+}
+
+/// Counts the bytes of a text and keeps nothing of it.
+struct Length(usize);
+
+impl fmt::Write for Length {
+    fn write_str(&mut self, more: &str) -> fmt::Result {
+        self.0 += more.len();
+        Ok(())
+    }
+}
+
 /// What `bytes` say as a text. What is no text in them is replaced by a sign that stands for
 /// that.
 pub fn text_of(bytes: Vec<u8>) -> Result<String, NoMemory> {

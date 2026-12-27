@@ -70,7 +70,8 @@ pub fn check(id: u32, repair: bool) -> Result<(), FsError> {
             fs::note_change();
         }
         Err(_) => {
-            volume.is_busy.store(false, Ordering::Release);
+            drop(checker);
+            volume.is_checked();
             return Err(FsError::NoMemory);
         }
     }
@@ -123,7 +124,7 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
         Ok((findings, left, _)) => Report { result: Ok(findings), left },
         Err(error) => Report { result: Err(error), left: None },
     });
-    volume.is_busy.store(false, Ordering::Release);
+    volume.is_checked();
     fs::note_change();
     super::wake_task();
 }

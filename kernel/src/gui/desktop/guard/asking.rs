@@ -18,7 +18,6 @@ use super::{ASKED, ASKERS, WAITING, news};
 use crate::task;
 
 pub use over_the_desktop::{ask, before_the_first_picture, reap, stand};
-#[cfg(feature = "ask-alone")]
 pub use before_the_desktop::run_alone;
 
 /// A question that is asked. It goes when this does, however the one who asks comes
@@ -186,7 +185,6 @@ mod over_the_desktop {
     }
 }
 
-#[cfg(feature = "ask-alone")]
 mod before_the_desktop {
     use super::super::super::{Desktop, STOP, is_showing, request_stop};
     use super::{Answer, Asking, Question, Verdict};

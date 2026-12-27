@@ -91,11 +91,11 @@ wait-serial "archive| /Home/Work/photos.zip, /Pictures: 1 item, selected nothing
 wait-serial "archive| shows: caffè.txt" 10
 wait-idle
 shot a9-archive-04-folder
-# A file is opened as a copy.
+# A file is opened as a copy, in a folder of this window.
 key home
 key ret
-wait-aside "archive| opened /tmp/photos/caffè.txt with /System/Apps/notepad.app" 20
-wait-serial "notepad| opened /tmp/photos/caffè.txt" 20
+wait-aside "archive| opened /tmp/opened/{n:window}/photos/caffè.txt with /System/Apps/notepad.app" 20
+wait-serial "notepad| opened /tmp/opened/{n:window}/photos/caffè.txt" 20
 wait-idle
 shot a9-archive-05-opened
 key alt-f4
@@ -194,6 +194,8 @@ key ret
 wait-serial "archive| answer: OK" 10
 wait-aside "desktop| focus 5" 10
 key alt-f4
+# The copy that was opened goes with the window.
+wait-serial "archive| deleted /tmp/opened/{n:window}" 10
 wait-serial "Stopped archive (window 5)" 10
 wait-serial "desktop| focus 1" 10
 
@@ -230,3 +232,4 @@ host-file "/Home/Work/letter.txt" "60: The quick brown fox jumps over the lazy d
 host-file "/Home/Work/two/letter.txt" "60: The quick brown fox jumps over the lazy dog.\n"
 host-missing "/Home/Work/two/empty"
 host-missing "/Apps/two"
+host-missing "/tmp/opened"

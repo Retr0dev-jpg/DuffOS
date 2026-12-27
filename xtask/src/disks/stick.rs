@@ -11,7 +11,7 @@ use duffos_fs::{Access, VolumeKind};
 
 use crate::Result;
 
-use super::{ImageFile, MIB, files, mbr, new_file, own_guid};
+use super::{ImageFile, MIB, Secrets, encrypted, files, mbr, new_file, own_guid};
 
 /// Sectors in a mebibyte.
 const MIB_SECTORS: u64 = MIB / SECTOR_SIZE as u64;
@@ -38,12 +38,22 @@ pub enum Layout {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Volumes {
     layout: Layout,
-    volumes: Vec<(VolumeKind, String)>,
+    volumes: Vec<Volume>,
+}
+
+/// One of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Volume {
+    kind: VolumeKind,
+    label: String,
+    /// It is encrypted, and these open it.
+    secrets: Option<Secrets>,
 }
 
 impl Volumes {
     /// Reads what a script writes for them: `fat32:STICK`, `mbr/fat32:STICK+duff:DATA`,
-    /// `whole/fat32:`.
+    /// `whole/fat32:`, and `duff:SAFE:Password` for one that is encrypted, or
+    /// `duff:SAFE:Password:KEY` if there is a recovery key.
     pub fn parse(word: &str) -> Option<Self> {
         let (layout, volumes) = match word.split_once('/') {
             Some(("gpt", rest)) => (Layout::Gpt, rest),
@@ -54,8 +64,15 @@ impl Volumes {
         };
         let volume = |text: &str| {
             let (kind, label) = text.split_once(':')?;
+            let (label, secrets) = label.split_once(':').map_or((label, None), |(label, secrets)| (label, Some(secrets)));
+            let secrets = secrets.map(|text| match text.split_once(':') {
+                Some((password, key)) => Secrets { password: password.into(), recovery_key: Some(key.into()), password_mib: None },
+                None => Secrets { password: text.into(), recovery_key: None, password_mib: None },
+            });
             // A FAT32 volume has room for so many, and has its label in capital letters.
-            (label.len() <= 11).then(|| Some((files::kind_of(kind).ok()?, label.into())))?
+            (label.len() <= 11).then(|| {
+                Some(Volume { kind: files::kind_of(kind).ok()?, label: label.into(), secrets })
+            })?
         };
         let volumes: Vec<_> = volumes.split('+').map(volume).collect::<Option<_>>()?;
         let most = match layout {
@@ -67,12 +84,19 @@ impl Volumes {
 
     /// The names of those with DuffFS, whose order is looked at when a machine has ended.
     pub fn with_duff(&self) -> impl Iterator<Item = &str> {
-        self.volumes.iter().filter(|(kind, _)| *kind == VolumeKind::Duff).map(|(_, label)| label.as_str())
+        self.volumes.iter().filter(|volume| volume.kind == VolumeKind::Duff).map(|volume| volume.label.as_str())
     }
 
     /// The name of the first of them.
     pub fn first(&self) -> &str {
-        &self.volumes[0].1
+        &self.volumes[0].label
+    }
+}
+
+impl Volume {
+    /// Whether another system finds a FAT32 volume here.
+    fn is_fat32(&self) -> bool {
+        self.kind == VolumeKind::Fat32 && self.secrets.is_none()
     }
 }
 
@@ -111,17 +135,18 @@ pub fn make(file: &Path, index: usize, mib: u32, sector_bytes: u32, what: &Volum
     match what.layout {
         Layout::Whole => {}
         Layout::Mbr => {
-            let kind = |kind: VolumeKind| if kind == VolumeKind::Fat32 { FAT32_BY_NUMBER } else { OTHER };
+            let kind = |volume: &Volume| if volume.is_fat32() { FAT32_BY_NUMBER } else { OTHER };
             let entries: Vec<_> =
-                what.volumes.iter().zip(&places).map(|((volume, _), &first)| (kind(*volume), first, each)).collect();
+                what.volumes.iter().zip(&places).map(|(volume, &first)| (kind(volume), first, each)).collect();
             disk.write_changes(0, &mbr(&entries, sector_bytes))?;
         }
         Layout::Gpt => {
             let mut table = Table::new(&disk, own_guid(DISK, index)).map_err(|e| e.to_string())?;
-            for ((number, (kind, label)), &first_lba) in (1..).zip(&what.volumes).zip(&places) {
+            for ((number, volume), &first_lba) in (1..).zip(&what.volumes).zip(&places) {
+                let label = &volume.label;
                 let mut unique_guid = own_guid(DISK, index);
                 unique_guid.0[0] = number;
-                let type_guid = if *kind == VolumeKind::Fat32 { Guid::BASIC_DATA } else { Guid::DUFFOS_DATA };
+                let type_guid = if volume.is_fat32() { Guid::BASIC_DATA } else { Guid::DUFFOS_DATA };
                 let last_lba = first_lba + each - 1;
                 let partition =
                     GptPartition { number: 0, type_guid, unique_guid, first_lba, last_lba, name: label.clone() };
@@ -130,8 +155,17 @@ pub fn make(file: &Path, index: usize, mib: u32, sector_bytes: u32, what: &Volum
             table.write(&mut disk).map_err(|e| e.to_string())?;
         }
     }
-    for ((kind, label), first) in what.volumes.iter().zip(places) {
-        disk.write_changes(first, &volume(*kind, each, sector_bytes, label)?)?;
+    for (Volume { kind, label, secrets }, first) in what.volumes.iter().zip(places) {
+        let bytes = match secrets {
+            Some(secrets) => {
+                let volume = volume(*kind, encrypted::sectors_in(each)?, sector_bytes, label)?;
+                let mut bytes = encrypted::around(volume, each);
+                encrypted::encrypt(&mut bytes, label, secrets, None)?;
+                bytes
+            }
+            None => volume(*kind, each, sector_bytes, label)?,
+        };
+        disk.write_changes(first, &bytes)?;
     }
     Ok(())
 }

@@ -9,9 +9,11 @@
 //!
 //! # The format, version 1
 //!
-//! There are two copies of the area, at the beginning of the partition and
-//! 512 KiB further on ([`COPIES`]); the data of the disk begin at 1 MiB
-//! ([`DATA_START`]) at the earliest. All numbers are little-endian.
+//! There are two copies of the area: the first 4096 bytes of the partition, and
+//! the last whole 4096 bytes of it ([`places`]). So nothing that another system
+//! writes at one end, a boot sector or the tables of a new volume, takes both.
+//! The data of the disk lie between them, and begin at 1 MiB ([`DATA_START`]) at
+//! the earliest. All numbers are little-endian.
 //!
 //! ```text
 //!    0    8  "DUFFLOCK"
@@ -51,12 +53,24 @@
 //! Kind 3 is for a chip in the computer that knows the key. This version makes
 //! and opens no such slot, and leaves one that is there as it is.
 //!
-//! The tag also covers the id of the volume, the number of the slot (one byte)
-//! and the first 16 bytes of the slot. So a slot opens only where it was made,
-//! and nobody can make it say that it belongs to another user.
+//! The tag also covers, in this order, the version (bytes 8 to 11), everything
+//! from the id of the volume to the length of the data (16 to 55), the number
+//! of the slot (one byte) and the first 16 bytes of the slot. So a slot opens
+//! only where it was made; nobody can make it say that it belongs to another
+//! user, and nobody can have the data be sought in another place, or be read
+//! in another way, and still get the password to open them. Not covered is what
+//! changes without a password: the generation, the names, layout and language.
 //!
 //! The sum finds damage. It protects nothing: whoever can write to the disk can
 //! make a new one. What protects the key is the wrapping.
+//!
+//! # Later versions
+//!
+//! Whatever a later format changes, the places of the copies, the mark, the
+//! version and the sum with what it is over stay as they are. So this version
+//! can tell a copy that a later one has made from one that is damaged, and
+//! does not touch a disk that has one ([`KeyAreaError::Unknown`]): if the power
+//! went between the two copies, the other one is of this version and out of date.
 //!
 //! # Changing it
 //!
@@ -74,6 +88,7 @@
 //! from before and knows a password from then can go on opening the disk with
 //! them; against that only a new disk helps.
 
+use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
 
@@ -85,8 +100,8 @@ use crate::wrapping::{unwrap, wrap};
 
 /// Bytes of one copy.
 pub const AREA_BYTES: usize = 4096;
-/// Where the two copies are, in bytes from the start of the partition.
-pub const COPIES: [u64; 2] = [0, 512 * 1024];
+/// How many copies there are.
+pub const COPIES: usize = 2;
 /// Where the data of the disk begin at the earliest.
 pub const DATA_START: u64 = 1024 * 1024;
 /// How many slots there are.
@@ -131,6 +146,17 @@ const WRAPPED: Range<usize> = 72..136;
 const TAG: Range<usize> = 136..152;
 const NAME: Range<usize> = 152..216;
 
+/// What the tag of a slot covers: the version, the numbers from the id of the
+/// volume to the end of its data, the number of the slot, and its beginning.
+const ALL_COVERED: usize = 4 + (LAYOUT - VOLUME.start) + 1 + COVERED.end;
+
+/// Where the two copies are in a partition of so many bytes, from the start of
+/// it. `None` if there is no room for anything between them.
+pub fn places(partition: u64) -> Option<[u64; COPIES]> {
+    let last = (partition / AREA_BYTES as u64).checked_sub(1)? * AREA_BYTES as u64;
+    (last > DATA_START).then_some([0, last])
+}
+
 /// The key everything on the disk is encrypted with: 64 random bytes.
 pub type VolumeKey = Secret<64>;
 
@@ -168,7 +194,7 @@ pub enum KeyAreaError {
     /// It was made by another version of DuffOS, in a way this one does not know.
     Unknown,
     /// The data would begin inside the key area, or not with a whole piece, or
-    /// they end so.
+    /// they end so; or the partition is too small.
     Range,
     /// All slots are taken.
     Full,
@@ -210,26 +236,28 @@ pub struct KeyArea {
     /// Everything up to the sum, as it is on the disk. What this version does
     /// not know in it stays as it was.
     bytes: [u8; SUM],
+    /// Where the copies are on the disk.
+    places: [u64; COPIES],
     /// The two copies on the disk are not both good and the same.
     differs: bool,
     /// The copy that is not to be written over before the other one is good:
-    /// the one this was read from. A number in [`COPIES`].
+    /// the one this was read from. A number in `places`.
     good: usize,
 }
 
 impl KeyArea {
-    /// The key area of a new disk, without a slot. `volume` is random; `data`
-    /// is where the disk begins and ends, in bytes from the start of the
-    /// partition.
+    /// The key area of a new disk in a partition of `partition` bytes, without a
+    /// slot. `volume` is random. The data get all the room there is between the
+    /// two copies ([`data`](Self::data)).
     ///
     /// Until a slot is added, whoever writes it writes a disk that nobody can
     /// open.
-    pub fn new(volume: [u8; 16], data: Range<u64>) -> Result<Self, KeyAreaError> {
-        if !is_place_for_data(&data) {
-            return Err(KeyAreaError::Range);
-        }
+    pub fn new(volume: [u8; 16], partition: u64) -> Result<Self, KeyAreaError> {
+        let places = places(partition).ok_or(KeyAreaError::Range)?;
+        let data = DATA_START..places[1];
         let mut area = Self {
             bytes: [0; SUM],
+            places,
             differs: true,
             good: 0,
         };
@@ -243,11 +271,15 @@ impl KeyArea {
         Ok(area)
     }
 
-    /// Reads the key area from what is in both of its places
-    /// ([`AREA_BYTES`] at each of [`COPIES`]). The newer one counts if both are
-    /// good.
-    pub fn read(copy_1: &[u8], copy_2: &[u8]) -> Result<Self, KeyAreaError> {
-        match (Self::parse(copy_1), Self::parse(copy_2)) {
+    /// Reads the key area of a partition of `partition` bytes from what is in
+    /// both of its places ([`AREA_BYTES`] at each of [`places`]). The newer one
+    /// counts if both are good.
+    ///
+    /// If a later version of DuffOS has made one of them, that one says how to
+    /// open the disk, and nobody here can read it.
+    pub fn read(partition: u64, copy_1: &[u8], copy_2: &[u8]) -> Result<Self, KeyAreaError> {
+        let places = places(partition).ok_or(KeyAreaError::NoKeyArea)?;
+        match (Self::parse(places, copy_1), Self::parse(places, copy_2)) {
             (Ok(first), Ok(second)) => {
                 let differs = first.bytes != second.bytes;
                 // The generation begins anew at zero after its largest value,
@@ -257,19 +289,17 @@ impl KeyArea {
                 let (newer, good) = if second_is_newer { (second, 1) } else { (first, 0) };
                 Ok(Self { differs, good, ..newer })
             }
+            (Err(KeyAreaError::Unknown), _) | (_, Err(KeyAreaError::Unknown)) => Err(KeyAreaError::Unknown),
             (Ok(first), Err(_)) => Ok(Self { differs: true, good: 0, ..first }),
             (Err(_), Ok(second)) => Ok(Self { differs: true, good: 1, ..second }),
             // The one that says more about what is wrong.
-            (Err(first), Err(second)) => Err(match (first, second) {
-                (KeyAreaError::Unknown, _) | (_, KeyAreaError::Unknown) => KeyAreaError::Unknown,
-                (KeyAreaError::Damaged, _) | (_, KeyAreaError::Damaged) => KeyAreaError::Damaged,
-                _ => KeyAreaError::NoKeyArea,
-            }),
+            (Err(KeyAreaError::Damaged), _) | (_, Err(KeyAreaError::Damaged)) => Err(KeyAreaError::Damaged),
+            (Err(_), Err(_)) => Err(KeyAreaError::NoKeyArea),
         }
     }
 
     /// Reads one copy.
-    fn parse(copy: &[u8]) -> Result<Self, KeyAreaError> {
+    fn parse(places: [u64; COPIES], copy: &[u8]) -> Result<Self, KeyAreaError> {
         if !copy.starts_with(MARK) {
             return Err(KeyAreaError::NoKeyArea);
         }
@@ -281,6 +311,7 @@ impl KeyArea {
         }
         let area = Self {
             bytes: *bytes,
+            places,
             differs: false,
             good: 0,
         };
@@ -295,7 +326,7 @@ impl KeyArea {
         }
         let (begin, length) = (area.long(DATA_BEGIN), area.long(DATA_LENGTH));
         match begin.checked_add(length) {
-            Some(end) if is_place_for_data(&(begin..end)) => Ok(area),
+            Some(end) if is_place_for_data(&(begin..end)) && end <= places[1] => Ok(area),
             _ => Err(KeyAreaError::Damaged),
         }
     }
@@ -317,7 +348,7 @@ impl KeyArea {
 
         self.differs = true;
         for number in [1 - self.good, self.good] {
-            put(COPIES[number], &copy)?;
+            put(self.places[number], &copy)?;
             self.good = number;
         }
         self.differs = false;
@@ -329,6 +360,16 @@ impl KeyArea {
     /// order.
     pub fn has_to_be_written(&self) -> bool {
         self.differs
+    }
+
+    /// The number of the volume, which no other one has.
+    pub fn volume(&self) -> [u8; 16] {
+        self.get(VOLUME.start)
+    }
+
+    /// Where the two copies are, in bytes from the start of the partition.
+    pub fn places(&self) -> [u64; COPIES] {
+        self.places
     }
 
     /// Where the data of the disk are, in bytes from the start of the
@@ -372,8 +413,8 @@ impl KeyArea {
         (0..SLOTS).filter_map(|number| Some((number, self.about(number)?)))
     }
 
-    /// The memory [`open`](Self::open) needs for a secret of this kind, in
-    /// bytes: as much as the slot that asks for most.
+    /// The memory it takes to try a secret of this kind on every slot, in bytes:
+    /// as much as the slot that asks for most.
     pub fn memory_needed(&self, kind: Kind) -> usize {
         let needs = self.of_kind(kind).filter_map(|number| self.strength(number)).map(Strength::memory_bytes);
         needs.max().unwrap_or(0)
@@ -420,16 +461,31 @@ impl KeyArea {
     }
 
     /// Looks for a slot of this kind that `secret` opens. Answers with its
-    /// number and the key of the disk. `memory` has
-    /// [`memory_needed`](Self::memory_needed) at least.
-    pub fn open(&self, secret: &[u8], kind: Kind, memory: &mut [Block]) -> Result<(usize, VolumeKey), KeyAreaError> {
-        for number in self.of_kind(kind) {
-            // Nothing opens a slot that asks for what is not used here.
-            let Some(strength) = self.strength(number) else {
+    /// number and the key of the disk.
+    ///
+    /// `take` is asked for memory for one slot after the other, so many bytes at
+    /// least, and gets it back before the next. If it has not so much, that slot
+    /// is passed over: the disk may have been made in a larger computer, or
+    /// somebody has put a slot there that asks for more than there is. The ones
+    /// that take the least work come first, so nobody waits for such a slot who
+    /// has a better one.
+    pub fn open<M: AsMut<[Block]>>(
+        &self,
+        secret: &[u8],
+        kind: Kind,
+        mut take: impl FnMut(usize) -> Option<M>,
+    ) -> Result<(usize, VolumeKey), KeyAreaError> {
+        // Nothing opens a slot that asks for what is not used here.
+        let mut slots: Vec<_> = self.of_kind(kind).filter_map(|number| Some((self.strength(number)?, number))).collect();
+        slots.sort_by_key(|(strength, number)| (strength.work(), *number));
+        let mut nobody_knows = None;
+        for (strength, number) in slots {
+            let Some(mut memory) = take(strength.memory_bytes()) else {
+                nobody_knows = Some(KeyAreaError::Password(PasswordError::TooLittleMemory));
                 continue;
             };
             let slot = self.slot(number);
-            let wrapping = password::derive(secret, &bytes_at(slot, SALT.start), strength, memory)?;
+            let wrapping = password::derive(secret, &bytes_at(slot, SALT.start), strength, memory.as_mut())?;
             let mut key = VolumeKey::empty();
             key.copy_from_slice(&slot[WRAPPED]);
             let (nonce, tag) = (bytes_at(slot, NONCE.start), bytes_at(slot, TAG.start));
@@ -437,7 +493,8 @@ impl KeyArea {
                 return Ok((number, key));
             }
         }
-        Err(KeyAreaError::WrongSecret)
+        // It may be the secret of one that was passed over.
+        Err(nobody_knows.unwrap_or(KeyAreaError::WrongSecret))
     }
 
     /// Empties a slot: what opened it opens the disk no longer, once the area
@@ -481,11 +538,14 @@ impl KeyArea {
     }
 
     /// What the tag of a slot covers besides the key.
-    fn covered(&self, number: usize, slot: &[u8; SLOT_BYTES]) -> [u8; 33] {
-        let mut covered = [0; 33];
-        covered[..16].copy_from_slice(&self.bytes[VOLUME]);
-        covered[16] = number as u8;
-        covered[17..].copy_from_slice(&slot[COVERED]);
+    fn covered(&self, number: usize, slot: &[u8; SLOT_BYTES]) -> [u8; ALL_COVERED] {
+        let mut covered = [0; ALL_COVERED];
+        let (version, rest) = covered.split_at_mut(4);
+        let (numbers, rest) = rest.split_at_mut(LAYOUT - VOLUME.start);
+        version.copy_from_slice(&self.bytes[VERSION_AT..][..4]);
+        numbers.copy_from_slice(&self.bytes[VOLUME.start..LAYOUT]);
+        rest[0] = number as u8;
+        rest[1..].copy_from_slice(&slot[COVERED]);
         covered
     }
 

@@ -392,6 +392,9 @@ Settings
                           every one: see "What a program may do" in
                           programs.txt
   Users                   who uses the computer: see "Users" below
+  Encryption              whether the disk is encrypted, its password and
+                          its recovery key: see "An encrypted disk"
+                          below
   Bluetooth               keyboards and mice without a cable: see
                           "Bluetooth" below
 
@@ -470,7 +473,90 @@ Users
 
   A password keeps others out of the running system. It does not keep
   anybody out of the disk, who starts the computer from another medium
-  or takes the disk out.
+  or takes the disk out. That is what the next chapter is about.
+
+An encrypted disk
+
+  "Install DuffOS" can encrypt the partition that DuffOS and your files
+  are on: tick "Encrypt the disk" on the page that says what will happen,
+  or "Encrypt the new partition" if other systems stay on the disk, which
+  are not encrypted by that. It is done then or not at all; a disk that
+  DuffOS is on already is not encrypted later. From then on the computer
+  asks for the password of the disk at every start, before it reads
+  anything of the system or of your files, in your language and with your
+  keyboard layout. A button in that panel shows the layout and changes it.
+  After three wrong passwords it takes longer and longer until the next can
+  be tried (until the computer is started anew). That is for somebody who
+  only sits before it: whoever has the disk in his hands guesses on a
+  computer of his own, and nothing makes him wait there.
+
+  The recovery key        40 letters and digits that open the disk, too.
+                          They are shown once, and asked back, so that
+                          it is certain that you have them. Write them
+                          down on paper, and keep the paper away from the
+                          computer
+  Without both            nobody can read the files any more. There is
+                          no other way in, not for you either
+  The password            of the disk, and yours as a user, are two. If
+                          the first user takes the same for both, he types
+                          it once: whoever has opened the disk with it is
+                          signed in. When that user changes his own, that
+                          of the disk goes with it. When he is removed, it
+                          still opens the disk: give the disk another one
+  Settings, "Encryption"  another password, or another recovery key; then
+                          the one before opens the disk no more. Only an
+                          administrator can do it, with the password of
+                          the disk or the recovery key
+
+  A stick or another disk with an encrypted volume of DuffOS asks for its
+  password when it is opened. It is open until you eject it, or sign out:
+  the next user has to know the password himself. Locking the screen closes
+  nothing.
+
+  To try a password takes the more memory the more the computer has where
+  the password was made: 64 MiB if it has 2 GiB or more, 32 MiB from 1 GiB
+  on, less than 20 MiB below that. A computer that opens the disk needs as
+  much of it free. If it has not, it says so, and the recovery key opens the
+  disk there: that never takes more than 7 MiB.
+
+  What somebody finds out who has the computer or its disk in his hands
+  while it is switched off: that there is an encrypted DuffOS on it, how
+  large it is, and how many passwords and recovery keys open it. And
+  everything that is on the small partition the computer starts from (EFI
+  partition): the kernel, your language, your keyboard layout, the size
+  of the screen. Not your files, not their names, not how many there are,
+  not the names of the users, not the programs you have installed.
+
+  What the encryption does not do:
+
+  -  While the computer is switched on, or asleep, the disk is open, also
+     when the screen is locked: the key is in the memory. Shut the
+     computer down if it could be stolen.
+  -  Whoever has had the computer in his hands without you knowing can
+     have put another kernel on the EFI partition, one that writes down
+     the password. Secure Boot, with a key of your own, is against another
+     kernel. It does not notice another system on the disk: if the
+     computer asks in another way than ever, or your files are not there,
+     somebody was at it. Without Secure Boot, type the password only if
+     nobody was at the computer.
+  -  It hides what is written, it does not prove that nobody has changed
+     it. Somebody can destroy files, or put back what was at the same
+     place of the disk before, but not choose what they say then.
+  -  What was on the disk before DuffOS came is not overwritten at once,
+     and was never encrypted. Parts of it can be found until DuffOS
+     needs the room.
+  -  Somebody who has made a copy of the disk before, and knows the
+     password there was then, opens that copy with it, and with the key
+     in it a later one as well. If the password has become known, install
+     DuffOS once more and copy your files back.
+  -  A copy you make of your files on a stick is as readable as the stick.
+     And what a program copies from an encrypted stick to the disk of the
+     computer is as readable as that disk. Archive copies there what you
+     open in an archive, and deletes the copy when you close its window.
+  -  A short password can be guessed. Every guess costs a computer as much
+     time and memory as a start costs yours, but there are fast ones: four
+     words that have nothing to do with each other are good, a name with
+     a number is not.
 
 Bluetooth
 

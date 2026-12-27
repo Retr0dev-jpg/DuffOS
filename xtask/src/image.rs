@@ -52,6 +52,7 @@ use duffos_setup::{CERTIFICATE_FILE, KERNEL_FILE, MANAGER_FILE, version_file};
 use duffos_guard::users::Users;
 use duffos_guard::view::View;
 
+use crate::disks::encrypted;
 use crate::disks::files::{self, Files};
 use crate::languages::LanguageFile;
 use crate::programs::Program;
@@ -78,6 +79,9 @@ pub struct MadeFor {
     pub file_system: VolumeKind,
     /// The size of the partition for memory that is moved to the disk; none if it is zero.
     pub swap_mib: u32,
+    /// That volume is about to be encrypted ([`crate::disks::encrypt`]): it leaves the first MiB
+    /// of its partition free.
+    pub is_encrypted: bool,
 }
 
 impl MadeFor {
@@ -86,6 +90,7 @@ impl MadeFor {
         sector_bytes: USUAL_SECTOR_BYTES,
         file_system: VolumeKind::Duff,
         swap_mib: 0,
+        is_encrypted: false,
     };
 
     /// A live medium. Its files are in memory: there is nothing that DuffFS could save.
@@ -93,6 +98,7 @@ impl MadeFor {
         sector_bytes: USUAL_SECTOR_BYTES,
         file_system: VolumeKind::Fat32,
         swap_mib: 0,
+        is_encrypted: false,
     };
 }
 
@@ -595,7 +601,12 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
     let layout = Layout::of(made_for.sector_bytes)?.with_room_for(contents.added.bytes()?);
     let sector_bytes = made_for.sector_bytes;
     let esp = boot_volume(kernel_efi, contents, layout.esp_sectors, sector_bytes, &[])?;
-    let data = data_volume(contents, layout.data_sectors, made_for, false)?;
+    let data = if made_for.is_encrypted {
+        let volume = data_volume(contents, encrypted::sectors_in(layout.data_sectors)?, made_for, false)?;
+        encrypted::around(volume, layout.data_sectors)
+    } else {
+        data_volume(contents, layout.data_sectors, made_for, false)?
+    };
     let swap_sectors = u64::from(made_for.swap_mib) * MIB;
     let swap = swap::header(swap_sectors);
     let mut partitions = vec![
@@ -612,8 +623,8 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
         (
             Partition {
                 type_guid: match made_for.file_system {
-                    VolumeKind::Fat32 => TYPE_BASIC_DATA,
-                    VolumeKind::Duff => TYPE_DUFFOS_DATA,
+                    VolumeKind::Fat32 if !made_for.is_encrypted => TYPE_BASIC_DATA,
+                    _ => TYPE_DUFFOS_DATA,
                 },
                 unique_guid: DATA_GUID,
                 first_lba: layout.data_start(),

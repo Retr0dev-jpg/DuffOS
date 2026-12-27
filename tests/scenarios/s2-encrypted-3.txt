@@ -1,0 +1,17 @@
+# The volume of the system is encrypted, part 3 of 3: both copies of the key area are gone, the one
+# at the beginning of the partition and the one at its end. Then nobody can open the volume any
+# more, whatever he knows, and the start says so, in the log and on the screen.
+option keep-image
+option file-system duff
+option encrypt Quark-7-Zebra
+option zero-sector 83972
+option zero-sector 260092
+option boot-options "unlock=Quark-7-Zebra"
+option features test-mirror,start-windows,crash-test,test-unlock
+wait-serial "[FAILED] Root file system (disk 0, partition 2) — file system is damaged (both copies of the key area of the disk)" 120
+wait-log "[  OK  ] Started desktop (" 60
+wait-serial "desktop| notice: The disk with DuffOS cannot be opened. It is encrypted, and both copies of its keys are damaged. Nobody can read your files on it." 20
+wait-idle
+shot s2-encrypted-3
+quit
+host-absent "The raven has flown"

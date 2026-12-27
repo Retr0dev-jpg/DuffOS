@@ -1,0 +1,98 @@
+# Backups on a disk that is encrypted. Whoever chooses it is asked for its password by the
+# system. While it is locked a backup that is due says so once, and is made as soon as somebody
+# has opened the disk; nothing that nobody has asked for asks for a password. The window asks
+# when somebody presses F5, and the prompt because it cannot do anything without the disk. On
+# the disk nothing of the files can be read.
+option features test-mirror,start-windows
+option target-disk 200 duff:SAFE:Quark-7-Zebra
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "echo The raven has flown over the fence. > /Home/Documents/raven.txt"
+wait-serial "shell? /> " 20
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / How often: Every day / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+wait-idle
+shot a9-backup-encrypted-1-disks
+# Whoever leaves the question has chosen nothing.
+key down
+key down
+key ret
+wait-serial "guard| volume: SAFE, field empty" 20
+wait-idle
+shot a9-backup-encrypted-2-asked
+key esc
+wait-serial "guard| closed" 10
+sleep 2000
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+key ret
+wait-serial "backup| ready: /Volumes/SAFE, called duffos" 60
+wait-serial "backup| backups: 0 " 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+
+# One is due, and the disk is locked. It is made when somebody has opened it.
+line "eject SAFE; /System/Apps/backup.app --due; echo $?"
+wait-serial "backup| notice: The disk for the backup is locked / A backup is due. It is made as soon as the disk SAFE is opened with its password." 60
+wait-serial "shell| 1" 10
+wait-serial "backup| backups: 0 [(Check...) | (Restore...) | (Back up now)] The disk SAFE is locked. F5 asks for its password, and so does choosing it anew." 30
+line "disks -o SAFE"
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+key ret
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 30
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| notice: " 20
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+
+# The window asks when somebody wants it.
+line "eject SAFE"
+wait-serial "backup| backups: 0 [(Check...) | (Restore...) | (Back up now)] The disk SAFE is locked. F5 asks for its password, and so does choosing it anew." 30
+sleep 6000
+key alt-tab
+wait-serial "desktop| focus 3 Backup" 10
+wait-idle
+shot a9-backup-encrypted-3-locked
+key f5
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+key ret
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 60
+wait-idle
+shot a9-backup-encrypted-4-open
+key alt-f4
+wait-serial "backup| closed" 10
+
+# And so does the prompt.
+line "eject SAFE; /System/Apps/backup.app --list; echo $?"
+wait-serial "guard| volume: SAFE, field empty" 20
+key esc
+wait-serial "guard| closed" 10
+wait-serial "shell| backup: The disk SAFE is locked." 20
+wait-serial "shell| 1" 10
+line "rm /Home/Documents/raven.txt; /System/Apps/backup.app --restore last /Home/Documents/raven.txt; cat /Home/Documents/raven.txt"
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+key ret
+wait-serial "shell| Restored: " 60
+wait-serial "shell| The raven has flown over the fence." 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "Quark-7"
+reject-serial "kernel panic"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents" "/Home/Documents"
+host-absent "The raven has flown"
+host-absent "DuffOS Backup"

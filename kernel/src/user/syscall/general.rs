@@ -5,6 +5,7 @@
 use alloc::sync::Arc;
 
 use duffos_abi::{DateTime, Error, SystemState, call, library as abi, random as limits};
+use duffos_secrets::Zeroizing;
 
 use super::Outcome;
 use crate::arch::percpu;
@@ -49,8 +50,8 @@ fn random_numbers(process: &Process, address: u64, bytes: u64) -> Result<u64, Er
         return Err(if process.is_killed() { Error::Interrupted } else { Error::TimedOut });
     }
     // A piece at a time, so that interrupts are not kept waiting for all of
-    // it.
-    let mut piece = [0; 256];
+    // it. It may become a key, so nothing of it stays behind here.
+    let mut piece = Zeroizing::new([0; 256]);
     let mut done = 0;
     while done < bytes {
         let count = (bytes - done).min(piece.len());

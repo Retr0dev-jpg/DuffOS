@@ -101,6 +101,10 @@ wait-serial "settings| Bluetooth: on yes, adapter None, devices none, marked not
 wait-idle
 shot d8-settings-32-bluetooth
 key up
+wait-serial "settings| Encryption: none, keyboard on Pages" 10
+wait-idle
+shot d8-settings-32-encryption
+key up
 wait-serial "settings| Users: no accounts, keyboard on Pages" 10
 wait-idle
 shot d8-settings-30-users
@@ -267,6 +271,10 @@ key end
 wait-serial "settings| Bluetooth: on yes, adapter None, devices none, marked nothing, looking no, keyboard on Pages; " 10
 wait-idle
 shot d8-settings-33-dark-bluetooth
+key up
+wait-serial "settings| Encryption: none, keyboard on Pages" 10
+wait-idle
+shot d8-settings-33-dark-encryption
 key up
 wait-serial "settings| Users: no accounts, keyboard on Pages" 10
 wait-idle

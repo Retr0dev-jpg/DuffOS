@@ -242,6 +242,15 @@
 "There is no disk to keep files on." = "Non c'è un disco su cui tenere i file."
 "That cannot be done from one disk to another." = "Non si può fare da un disco a un altro."
 "It is in use at the moment." = "In questo momento è in uso."
+"It is encrypted, and nobody has typed its password." = "È cifrato, e nessuno ha scritto la sua password."
+
+# --- The recovery key of an encrypted disk, typed back in the installation and in Settings ---
+
+"That is another recovery key than the one that was shown." = "Questa è una chiave di recupero diversa da quella mostrata."
+"The key that was shown has no {sign} in it." = "Nella chiave mostrata non c'è {sign}."
+"These are {count} letters and digits, and the key has 40." = "Queste sono {count} tra lettere e cifre, e la chiave ne ha 40."
+"One letter or digit is not the one that was shown." = "Una lettera o una cifra non è quella mostrata."
+
 
 # --- The errors of the system, as they stand behind a colon -----------------------
 
@@ -374,6 +383,8 @@
 "the volume needs a check" = "il volume va controllato"
 "made by a newer version of DuffOS" = "creato da una versione più recente di DuffOS"
 "made by a newer version of DuffOS, it can only be read" = "creato da una versione più recente di DuffOS, si può solo leggere"
+"both copies of the key area of the disk" = "tutte e due le copie dell'area delle chiavi del disco"
+"encrypted by a newer version of DuffOS" = "cifrato da una versione più recente di DuffOS"
 "no DuffFS volume" = "non è un volume DuffFS"
 "too small for a DuffFS volume" = "troppo piccolo per un volume DuffFS"
 "the volume is larger than its partition" = "il volume è più grande della partizione"

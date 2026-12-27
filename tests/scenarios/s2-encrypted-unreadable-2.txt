@@ -1,0 +1,16 @@
+# The disk cannot read the first copy of the key area, and the one at the end is damaged. The first
+# one may be whole, and another try, or a program that copies failing disks, may still get it. So
+# the screen does not say that the files are lost, but that the disk cannot be read.
+option file-system duff
+option encrypt Quark-7-Zebra
+option zero-sector 260092
+option disk-fault read 83968
+option features test-mirror,start-windows,crash-test
+wait-serial "[FAILED] Root file system (disk 0, partition 2) — disk error (device reported an error)" 120
+wait-log "[  OK  ] Started desktop (" 60
+wait-serial "desktop| notice: The disk with DuffOS cannot be read. Your files may still be on it. Have them copied before DuffOS is installed on it again." 20
+wait-idle
+shot s2-encrypted-unreadable-2
+quit
+reject-serial "guard| disk"
+reject-serial "damaged"

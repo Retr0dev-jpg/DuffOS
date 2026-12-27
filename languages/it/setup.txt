@@ -119,6 +119,9 @@
 "What is left there of a DuffOS that is not on this computer any more is replaced." = "Quello che lì è rimasto di un DuffOS che non è più su questo computer viene sostituito."
 "A new partition of {size} is made for DuffOS {version} and your files." = "Viene creata una nuova partizione di {size} per DuffOS {version} e i tuoi file."
 "It gets the file system FAT32, which other systems can read. If the power goes while files are written, more can be lost than with the one DuffOS has of its own." = "Avrà il file system FAT32, che altri sistemi possono leggere. Se manca la corrente mentre si scrivono file, si può perdere di più che con quello proprio di DuffOS."
+
+"The new partition is encrypted. The computer asks for a password at every start, and without that or the recovery key nobody can read what is on it, you included." = "La nuova partizione viene cifrata. Il computer chiede una password a ogni avvio, e senza quella o la chiave di recupero nessuno può leggere quello che contiene, nemmeno tu."
+"What was on the disk before is not overwritten at once: until DuffOS needs the room, somebody with the right tools can find parts of it." = "Quello che c'era prima sul disco non viene sovrascritto subito: finché DuffOS non ha bisogno dello spazio, qualcuno con gli strumenti giusti può trovarne delle parti."
 "A new partition of {size} is made for memory that is not in use for a while." = "Viene creata una nuova partizione di {size} per la memoria che per un po' non viene usata."
 "{size} stay unused, because the volume cannot be larger than {most}." = "{size} restano inutilizzati, perché il volume non può essere più grande di {most}."
 "Your files, your programs and your settings are taken along." = "I tuoi file, i tuoi programmi e le tue impostazioni vengono copiati."
@@ -186,6 +189,7 @@
 "The files that start DuffOS are missing: {error}." = "Mancano i file che avviano DuffOS: {error}."
 "The files that start DuffOS cannot be written: {error}." = "I file che avviano DuffOS non si possono scrivere: {error}."
 "The system gave no random numbers, which the new partitions need." = "Il sistema non ha dato numeri casuali, che servono alle nuove partizioni."
+"There is no key that the disk could be encrypted with." = "Non c'è una chiave con cui cifrare il disco."
 "{path} is not a program that can start the computer" = "{path} non è un programma che può avviare il computer"
 "Nothing that was on the disk is lost, and the new partition is not made." = "Niente di quello che era sul disco va perso, e la nuova partizione non viene creata."
 "Nothing on the disk was changed." = "Sul disco non è cambiato niente."

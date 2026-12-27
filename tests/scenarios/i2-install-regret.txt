@@ -16,6 +16,8 @@ key ret
 wait-serial "setup| after: new EFI partition 200 MB | new DuffOS " 20
 key tab
 key tab
+# Past the box for an encrypted disk.
+key tab
 key tab
 key spc
 key tab

@@ -142,8 +142,11 @@ begins with another file system: that was made over this volume, and need not ha
 (The driver knows FAT, exFAT, NTFS, ext, swap, and what BitLocker, LUKS and DuffOS encrypt.)
 
 A writer that opens a volume puts back the one of the two that is damaged, with the sum for its
-number. If block 0 could not be read at all, the volume may be read by its copy, but nothing must be
-written. (The driver does not open it.)
+number. If the disk cannot read block 0 at all, the volume is opened by its copy in the same way, for
+the copy is there for that. Whoever does so has to look the more carefully for another file system,
+since its mark may be in the very sector that cannot be read: at what can be read of the block, and
+at the copies that others keep. Block 0 is written again then; most disks put a good sector in the
+place of the bad one.
 
 ### 3.2 Block map and node map
 
@@ -598,7 +601,8 @@ the attic is removed after the repair, as ever.
 **Nothing is written until all of this is decided.** If the disk cannot read something, or there is
 no free block or node for what has to be made again, the volume stays as it is. Only a part of the
 log that cannot be read is given up and overwritten with zeros, because what it had cannot be
-brought back by waiting.
+brought back by waiting. Nor does a superblock hold up the rest: if the disk does not take one of
+the two any more, the other one is enough, and the next writer that opens the volume tries again.
 
 **What is written goes through the log.** A repair whose images fit into the log is one record,
 which counts or does not. A longer one is several, after a header with flag 2. It can end after any

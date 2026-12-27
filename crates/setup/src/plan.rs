@@ -17,6 +17,7 @@ use duffos_pack::compare_versions;
 
 use crate::device::{MIB, Run};
 use crate::efi::{self, EfiView, OwnFiles, Unusable, WithoutEntry};
+use crate::lock;
 use crate::look::{Closed, DiskView, Kind, Part, RootView, System, systems_of};
 use crate::people::People;
 use crate::source::Load;
@@ -67,6 +68,8 @@ pub struct Wish<'a> {
     pub in_use: &'a [Run],
     /// Whether the firmware of the computer asks for signatures.
     pub secure_boot: SecureBoot,
+    /// Whether the volume of a new system is to be encrypted.
+    pub is_encrypted: bool,
 }
 
 impl Wish<'_> {
@@ -259,6 +262,8 @@ pub struct Plan {
     pub(crate) kind: VolumeKind,
     /// The type of the partition with the volume of the system.
     pub(crate) root_type: Guid,
+    /// Whether the volume is made as an encrypted one.
+    pub(crate) is_encrypted: bool,
     pub(crate) efi: Place,
     pub(crate) root: Place,
     pub(crate) swap: Option<Run>,
@@ -355,12 +360,14 @@ pub fn least_beside(view: &DiskView, wish: &Wish<'_>, load: &Load) -> u64 {
         Ok(_) => 0,
         Err(_) => efi_partition_bytes(view.sector_bytes) / 512,
     };
-    LEAST.max(root_sectors(load, wish.kind)) + new_efi
+    LEAST.max(root_sectors(load, wish)) + new_efi
 }
 
-/// The sectors a volume of this kind must have for what is copied, in whole mebibytes.
-fn root_sectors(load: &Load, kind: VolumeKind) -> u64 {
-    load.room(kind).div_ceil(512).next_multiple_of(MIB)
+/// The sectors that the partition of a new volume must have for what is copied, in whole
+/// mebibytes.
+fn root_sectors(load: &Load, wish: &Wish<'_>) -> u64 {
+    let (front, end_bytes) = if wish.is_encrypted { (lock::FRONT, lock::END_BYTES) } else { (0, 0) };
+    (load.room(wish.kind) + end_bytes).div_ceil(512).next_multiple_of(MIB) + front
 }
 
 /// Works out what would be done to the disk. `load` is what would be copied;
@@ -374,7 +381,11 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         return repair(view, wish, number, load, volumes, &is_in_use);
     }
     let load = load.ok_or(Obstacle::NothingToInstall)?;
-    let root_type = volumes.partition_type(wish.kind).ok_or(Obstacle::NoSuchVolume)?;
+    let mut root_type = volumes.partition_type(wish.kind).ok_or(Obstacle::NoSuchVolume)?;
+    if wish.is_encrypted {
+        // Other systems would offer to format one that they take for their own.
+        root_type = Guid::DUFFOS_DATA;
+    }
     // Whatever does not go onto the new volume has to be known now: when it is copied the disk
     // is erased already.
     if let Some(path) = &load.misnamed {
@@ -395,7 +406,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
     }
 
     let new_efi = efi_partition_bytes(view.sector_bytes) / 512;
-    let load_sectors = root_sectors(load, wish.kind);
+    let load_sectors = root_sectors(load, wish);
     let mut plan = Plan {
         view: view.clone(),
         way: wish.way,
@@ -404,6 +415,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         people: load.people,
         kind: wish.kind,
         root_type,
+        is_encrypted: wish.is_encrypted,
         efi: Place::New(Run { first: 0, sectors: 0 }),
         root: Place::New(Run { first: 0, sectors: 0 }),
         swap: None,
@@ -624,6 +636,12 @@ impl Plan {
         self.way
     }
 
+    /// How many bytes the partition has that the new volume is made in, if it is to be
+    /// encrypted. The [`Lock`](crate::Lock) has to be made for so many.
+    pub fn encrypted_bytes(&self) -> Option<u64> {
+        self.is_encrypted.then(|| self.root.run().sectors * 512)
+    }
+
     /// What will be done, a sentence each, for a person to read before anything
     /// is written.
     pub fn in_words(&self) -> Vec<Said> {
@@ -666,6 +684,16 @@ impl Plan {
             if self.kind == VolumeKind::Fat32 {
                 words.push(said!(
                     "It gets the file system FAT32, which other systems can read. If the power goes while files are written, more can be lost than with the one DuffOS has of its own."
+                ));
+            }
+        }
+        if self.is_encrypted {
+            words.push(said!(
+                "The new partition is encrypted. The computer asks for a password at every start, and without that or the recovery key nobody can read what is on it, you included."
+            ));
+            if self.way == Way::Erase && self.view.losses().is_some() {
+                words.push(said!(
+                    "What was on the disk before is not overwritten at once: until DuffOS needs the room, somebody with the right tools can find parts of it."
                 ));
             }
         }
@@ -878,6 +906,7 @@ fn repair(
         people: People::default(),
         kind,
         root_type,
+        is_encrypted: false,
         efi: Place::New(Run { first: 0, sectors: 0 }),
         root: Place::Part(number, part.run),
         swap: None,

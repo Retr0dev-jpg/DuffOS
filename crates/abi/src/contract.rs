@@ -35,12 +35,12 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error,
-    ExitInfo, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, PickRequest, PingReply, PowerInfo, SocketRecord,
-    SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList, TaskRecord, ThreadSpec, TlsTable,
-    TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call,
-    clipboard, disk, drag, ended, energy, event, layout, level, library, log, net, note, notify, pick, power,
-    power_control, random, session, sound, task, test, thread, usb, user, volume, window,
+    Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, DateTime, DirEntry, DiskLockInfo, DiskRecord,
+    Endpoint, Error, ExitInfo, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NewDiskLock, PickRequest, PingReply,
+    PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList, TaskRecord,
+    ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access,
+    bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended, energy, event, layout, level, library, log, net,
+    note, notify, pick, power, power_control, random, session, sound, task, test, thread, usb, user, volume, window,
 };
 
 /// A system call.
@@ -333,10 +333,11 @@ pub const NUMBERS: &[Number] = numbers! {
     ],
     // Security and users.
     2 => [
-        pick::FOLDER, pick::SAVE, session::LOCK, session::SIGN_OUT, test::GATE, test::GATE_FAULT, test::GATE_NMI,
-        test::GATE_PLACES, test::GATE_REFUSED, test::GUARD_QUESTIONS, test::POWER_CUT, user::ADMINISTRATOR,
-        user::DELETE_FILES, user::HAS_PASSWORD, user::KEEP_FILES, user::KIND, user::NAME, user::PICTURE,
-        user::SIGNED_IN, user::STANDARD,
+        disk_lock::AREA_BYTES, disk_lock::ENCRYPTED, disk_lock::HAS_RECOVERY_KEY, disk_lock::KEY_BYTES,
+        disk_lock::PASSWORD, disk_lock::RECOVERY_KEY, disk_lock::RECOVERY_TEXT_BYTES, pick::FOLDER, pick::SAVE,
+        session::LOCK, session::SIGN_OUT, test::GATE, test::GATE_FAULT, test::GATE_NMI, test::GATE_PLACES,
+        test::GATE_REFUSED, test::GUARD_QUESTIONS, test::POWER_CUT, user::ADMINISTRATOR, user::DELETE_FILES,
+        user::HAS_PASSWORD, user::KEEP_FILES, user::KIND, user::NAME, user::PICTURE, user::SIGNED_IN, user::STANDARD,
     ],
     // The network.
     2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE],
@@ -493,6 +494,8 @@ pub const RECORDS: &[Record] = records! {
     // Security and users.
     2 => UserInfo { number: u32, kind: u32, picture: u32, flags: u32, name: [u8; 64], folder: [u8; 8] },
     2 => PickRequest { folder: u64, name: u64, folder_len: u32, name_len: u32, window: u32, flags: u32 },
+    2 => NewDiskLock { bytes: u64, recovery: [u8; 48], key: [u8; 64], area: [u8; 4096] },
+    2 => DiskLockInfo { flags: u32, passwords: u32 },
     // Disks and file systems.
     2 => VolumeRecord {
         id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,

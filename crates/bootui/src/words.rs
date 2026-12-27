@@ -1,11 +1,39 @@
-//! The words of this crate in the language of the user.
+//! The words in the language of the user that are needed before there is a volume of the
+//! system.
 //!
-//! The files of the languages are on the volume of the system, and nothing can read
-//! them yet. So the few words that are needed are built in: `languages/<tag>/boot.txt`,
-//! which `cargo xtask words` holds against the sources like the others.
+//! The files of the languages are on that volume, and nothing can read them yet. So what is
+//! needed is built in: for this crate `languages/<tag>/boot.txt`, which `cargo xtask words`
+//! holds against the sources like the others, and for the kernel, which asks for the password
+//! of an encrypted disk, the file with its own texts ([`carried`]).
 
-/// The languages that have such a file, by their tags.
-const FILES: [(&str, &str); 1] = [("it", include_str!("../../../languages/it/boot.txt"))];
+use duffos_lang::files;
+
+/// What is built in of a language.
+struct BuiltIn {
+    tag: &'static str,
+    boot: &'static str,
+    /// What the kernel reads otherwise from the volume of the system.
+    language: &'static str,
+    system: &'static str,
+}
+
+/// The languages that have such files.
+const BUILT_IN: [BuiltIn; 1] = [BuiltIn {
+    tag: "it",
+    boot: include_str!("../../../languages/it/boot.txt"),
+    language: include_str!("../../../languages/it/language.txt"),
+    system: include_str!("../../../languages/it/system.txt"),
+}];
+
+/// The file of a language at this path of the volume of the system, if it is built in.
+pub fn carried(path: &str) -> Option<&'static str> {
+    let is = |tag, file| files::path(tag, file) == path;
+    BUILT_IN.iter().find_map(|of| match of.tag {
+        tag if is(tag, files::LANGUAGE) => Some(of.language),
+        tag if is(tag, files::SYSTEM) => Some(of.system),
+        _ => None,
+    })
+}
 
 /// A language that something is said in.
 #[derive(Clone, Copy)]
@@ -17,7 +45,7 @@ pub struct Words {
 impl Words {
     /// The language with this tag, or English if there is no file for it.
     pub fn of(tag: &str) -> Self {
-        let file = FILES.iter().find(|(of, _)| *of == tag).map_or("", |(_, file)| file);
+        let file = BUILT_IN.iter().find(|of| of.tag == tag).map_or("", |of| of.boot);
         Self { file }
     }
 
@@ -41,7 +69,18 @@ mod tests {
             tags.push(entry.file_name().into_string().unwrap());
         }
         tags.sort();
-        assert_eq!(tags, FILES.map(|(tag, _)| tag));
+        assert_eq!(tags, BUILT_IN.each_ref().map(|of| of.tag));
+    }
+
+    #[test]
+    fn what_the_kernel_carries_is_enough_for_its_panel() {
+        let read = |path: &str| carried(path).map(String::from);
+        let loaded = duffos_lang::Loaded::read("it", &[files::path("it", files::SYSTEM)], read).unwrap();
+        assert_eq!((loaded.name(), loaded.bad_lines), ("Italiano", 0));
+        loaded.use_from_now_on();
+        assert_eq!(duffos_lang::tr("This disk is encrypted"), "Questo disco è cifrato");
+        assert!(carried(&files::path("de", files::SYSTEM)).is_none());
+        assert!(carried(&files::path("it", files::COMMON)).is_none());
     }
 
     #[test]

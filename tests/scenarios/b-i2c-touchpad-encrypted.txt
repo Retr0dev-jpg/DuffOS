@@ -1,0 +1,72 @@
+# The touchpad of a laptop at the question for the password of an encrypted disk: that comes before
+# nearly everything else, and nobody has looked for devices on I2C buses yet. The pad is found for the
+# question, moves the pointer to a button there, and is the same one when the desktop is there.
+#
+# How the hand is moved is said in b-i2c-touchpad.txt.
+option features test-mirror,start-windows,played-i2c
+option acpi-table touchpad
+option encrypt Quark-7-Zebra HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E
+wait-serial "[ INFO ] The disk is encrypted; waiting for its password" 120
+wait-serial "guard| disk: DuffOS, field empty" 20
+wait-log "[  OK  ] Started touchpad driver for TEST0670 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)" 20
+
+# To the corner.
+monitor "o /b 0xe1 100"
+monitor "o /b 0xe2 60"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 100 x 60 mm" 20
+monitor "o /b 0xe3 9"
+monitor "o /b 0xe1 5"
+monitor "o /b 0xe2 5"
+wait-serial "The played hand has 1 fingers at 5 x 5 mm" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 5 x 5 mm" 20
+
+# To the button for the recovery key, in two strokes, and then the pad is touched for a moment.
+monitor "o /b 0xe1 10"
+monitor "o /b 0xe2 10"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 10 x 10 mm" 20
+monitor "o /b 0xe1 58"
+monitor "o /b 0xe2 38"
+wait-serial "The played hand has 1 fingers at 58 x 38 mm" 40
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 58 x 38 mm" 20
+monitor "o /b 0xe1 10"
+monitor "o /b 0xe2 10"
+wait-serial "The played hand has 0 fingers at 10 x 10 mm" 20
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 10 x 10 mm" 20
+monitor "o /b 0xe1 57"
+monitor "o /b 0xe2 39"
+wait-serial "The played hand has 1 fingers at 57 x 39 mm" 40
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 57 x 39 mm" 20
+wait-idle
+shot b-i2c-touchpad-encrypted-1-pointer
+monitor "o /b 0xe3 0x11"
+wait-serial "guard| recovery key, field empty" 20
+monitor "o /b 0xe3 0"
+line "HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; recovery key)" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+
+# On the desktop it is the same pad, and nobody has started it twice.
+monitor "o /b 0xe1 60"
+monitor "o /b 0xe2 40"
+monitor "o /b 0xe3 0x11"
+wait-serial "desktop| press Left at " 20
+monitor "o /b 0xe3 0"
+key alt-tab
+wait-serial "desktop| focus {n} " 10
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped touchpad driver\n" 60
+wait-serial "[  OK  ] Stopped I2C controller at 0xfd6c0000 ({n} transfers)" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "HPTMP"
+reject-serial "kernel panic"

@@ -1,0 +1,130 @@
+# DuffOS on an encrypted partition beside Windows, in Italian, on the smallest screen and with the
+# Italian keyboard: everything the installation asks about it, and every picture is there to be
+# looked at. Only the partition of DuffOS is encrypted; the disk of Windows stays as it is. After
+# the restart the question for the password is in Italian and with that layout, which the kernel
+# reads from the EFI partition: the password has a letter that no other keyboard has at that place.
+option media iso
+option target-disk 1500 windows
+option features test-mirror,crash-test,small-screen,start-windows
+option memory 512
+wait-serial "shell? /> " 180
+screen 640 480
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "reg set system/keyboard/layout = it"
+wait-serial "shell? /> " 20
+keyboard it
+line "crash detached /System/Apps/setup.app"
+wait-serial "setup| disks: " 60
+wait-idle
+key ret
+wait-serial "setup| chosen: beside, " 20
+key ret
+wait-serial "setup| after: " 20
+key tab
+# Past the box for FAT32.
+key tab
+key tab
+key spc
+wait-serial "setup| box (x) Encrypt the new partition: nobody reads it without its password" 10
+wait-serial "setup| plan: La nuova partizione viene cifrata. " 10
+wait-serial "setup| after: " 10
+wait-idle
+shot i2-install-encrypted-it-01-ready
+key shift-tab
+key shift-tab
+key shift-tab
+key end
+wait-idle
+shot i2-install-encrypted-it-02-ready-end
+key tab
+key tab
+key tab
+key tab
+key ret
+wait-serial "setup| recovery key: {key:disk}" 10
+wait-idle
+shot i2-install-encrypted-it-03-key
+key tab
+key ret
+wait-idle
+line "HPTMP"
+wait-serial "setup| says: Queste sono 5 tra lettere e cifre, e la chiave ne ha 40." 10
+wait-idle
+shot i2-install-encrypted-it-04-too-short
+key ctrl-a
+type "{key:disk}"
+wait-idle
+shot i2-install-encrypted-it-05-typed-back
+key ret
+wait-serial "guard| new password: the disk, field empty, field empty" 30
+wait-idle
+shot i2-install-encrypted-it-06-password
+sleep 1500
+type "Perché-7-Quark"
+key tab
+line "Perché-7-Quark"
+wait-serial "[  OK  ] Made the lock of a new disk (AES-256-XTS; a password and a recovery key open it)" 60
+wait-serial "[ INFO ] Installing DuffOS {n} on disk 1 (beside what is there, {n} GB), encrypted" 20
+wait-serial "[  OK  ] Installed DuffOS {n} on disk 1 ({n} files copied)" 300
+wait-serial "setup| says: DuffOS è installato. " 20
+wait-idle
+shot i2-install-encrypted-it-07-installed
+monitor "eject -f cd0"
+key ret
+wait-serial "Starting DuffOS {n} (duffos manager root=" 200
+wait-serial "guard| disk: DuffOS, field empty" 120
+wait-idle
+shot i2-install-encrypted-it-08-first-start
+line "Perché-7-Quark"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
+wait-serial "shell? /> " 120
+# The page about it, and what it says of a new key.
+line "crash detached /System/Apps/settings.app encryption"
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, keyboard on Pages" 30
+wait-idle
+shot i2-install-encrypted-it-09-page
+key tab
+key tab
+key ret
+wait-serial "settings| recovery key: {key:new}" 20
+wait-idle
+shot i2-install-encrypted-it-10-new-key
+key ret
+wait-serial "dialog| Nuova chiave di recupero: " 10
+type "{key:new}"
+wait-idle
+shot i2-install-encrypted-it-11-typed-back
+key ret
+wait-serial "guard| new recovery key, field empty" 20
+wait-idle
+shot i2-install-encrypted-it-12-asked
+sleep 1500
+# The key there was is as good as the password.
+line "{key:disk}"
+wait-serial "[  OK  ] Changed the recovery key of the disk" 60
+wait-idle
+shot i2-install-encrypted-it-13-done
+key shift-tab
+key ret
+wait-serial "guard| new password: the disk, field empty, field empty, field empty" 20
+wait-idle
+shot i2-install-encrypted-it-14-change
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+key alt-f4
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-same-outside "EFI system partition" "DuffOS"
+host-unlock "Perché-7-Quark"
+host-absent "Backup keeps copies of your files"
+# The name as DuffFS has it, and as FAT32 does.
+host-absent "Welcome.txt"
+host-absent "WELCOME TXT"

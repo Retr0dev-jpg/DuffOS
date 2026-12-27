@@ -1,0 +1,34 @@
+# A disk whose password was made on a computer with much more memory: to try it takes 256 MiB, and
+# this computer has 200. The question says so, in Italian and on the smallest screen, and that the
+# recovery key takes less, which opens the disk then. Nobody has guessed by that, so nobody has to
+# wait. The first user has the same password as the disk. It takes less where the user is looked at.
+option users Anna:Quark-7-Zebra
+option encrypt Quark-7-Zebra HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E 256
+option start-settings "language = it"
+option file-system duff
+option memory 200
+option features test-mirror,small-screen
+wait-serial "guard| disk: DuffOS, field empty" 120
+screen 640 480
+wait-idle
+line "Quark-7-Zebra"
+wait-serial "[ WARN ] Unlocking the disk — to try its password takes 256 MiB of memory, and so much is not free" 60
+# What was typed is kept: it may be right.
+wait-serial "guard| disk: DuffOS, field filled; \"Per provare questa password servono 256 MiB di memoria, e tanta non è libera. Alla chiave di recupero ne basta meno.\"" 10
+wait-idle
+shot s5-disk-lock-memory
+key tab
+key tab
+key tab
+key ret
+wait-serial "guard| recovery key, field empty" 10
+line "HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; recovery key)" 60
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-idle
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
+wait-serial "icons| /Home/Desktop: 7 icons" 60
+quit
+reject-serial "in a row"
+reject-serial "[FAILED]"

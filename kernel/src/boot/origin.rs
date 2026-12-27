@@ -266,6 +266,10 @@ static START: InitCell<Start> = InitCell::new();
 /// Takes apart what the firmware has said and keeps it. Takes a heap. `None`
 /// if that was done before.
 pub fn understand(answers: &Answers) -> Option<&'static Start> {
+    #[cfg(feature = "test-unlock")]
+    if let Some(file) = &answers.file {
+        crate::disklock::test_unlock::look_into(file.as_slice());
+    }
     let mut options = Options::from_load_options(answers.load_options.as_slice())
         .or_else(|| answers.file.as_ref().map(|file| Options::from_file(file.as_slice())))
         .unwrap_or_default()

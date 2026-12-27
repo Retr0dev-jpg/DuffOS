@@ -29,7 +29,7 @@ use duffos_fs::duff::Duff;
 use duffos_fs::fat32::{Fat32, Repair, report_text};
 use duffos_fs::findings::Findings;
 use duffos_fs::gpt::Guid;
-use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path, probe};
+use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path, probe, words};
 use duffos_guard::view::{HOMES, KEPT, KEPT_REGISTRY};
 use duffos_kcore::settings::Language;
 use duffos_lang::{ENGLISH, Loaded, locale, shown, tf, tr};
@@ -75,10 +75,17 @@ pub const REPORT: &str = "/System/Logs/check.txt";
 /// The folder of that file.
 const REPORT_FOLDER: &str = "/System/Logs";
 
+/// Why the volume of the system could not be opened. Without it there is no file that says so.
+static NOT_OPENED: Mutex<Option<FsError>> = Mutex::new("root-trouble", None);
+
 /// A block of DuffFS, in sectors.
 const BLOCK_SECTORS: u64 = 8;
 /// What a DuffFS volume says that this version cannot even read.
 const TOO_NEW: FsError = FsError::Unsupported("made by a newer version of DuffOS");
+/// The same of what is in front of an encrypted one,
+const LOCKED_BY_NEWER: FsError = FsError::Unsupported(words::KEY_AREA_UNKNOWN);
+/// and what is said if nothing of that is left.
+const KEYS_LOST: FsError = FsError::Corrupt(words::KEY_AREA_DAMAGED);
 
 /// The folders that a start goes into by itself. Without some of them nobody would come
 /// to a desktop, where the user is told that the disk is damaged. With the others that
@@ -129,6 +136,11 @@ pub fn was_repaired() {
     hear(REPAIRED);
 }
 
+/// The volume of the system could not be opened, because of this.
+pub fn was_not_opened(error: FsError) {
+    *NOT_OPENED.lock() = Some(error);
+}
+
 /// Tells the user what there is to know about the disk. The language they have
 /// chosen stands on that very disk: so this is said once it is known, and not
 /// where the repair is made.
@@ -137,7 +149,8 @@ pub fn tell_the_user() {
     let news = NEWS.swap(0, Ordering::Relaxed);
     let has = |what: u8| news & what != 0;
     let read_only = tr("Your files can be read, but nothing can be saved on it.");
-    let (title, text) = if has(NEWER_UNREADABLE) {
+    let not_opened = NOT_OPENED.lock().take();
+    let (title, text) = if has(NEWER_UNREADABLE) || not_opened == Some(LOCKED_BY_NEWER) {
         let text = tr("This version cannot read it. Start the newer one.");
         (tr("The disk was made by a newer version of DuffOS"), String::from(text))
     } else if has(NEWER) {
@@ -163,6 +176,12 @@ pub fn tell_the_user() {
             text += tr("Your files are still there. If this happens again, copy them to another disk.");
         }
         (tr("The disk was damaged and has been repaired"), text)
+    } else if let Some(FsError::Disk(_)) = not_opened {
+        let text = tr("Your files may still be on it. Have them copied before DuffOS is installed on it again.");
+        (tr("The disk with DuffOS cannot be read"), String::from(text))
+    } else if not_opened == Some(KEYS_LOST) {
+        let text = tr("It is encrypted, and both copies of its keys are damaged. Nobody can read your files on it.");
+        (tr("The disk with DuffOS cannot be opened"), String::from(text))
     } else if !fs::is_mounted() {
         // The window with the prompt is all there is, and nothing in it says why. The boot
         // manager is only where DuffOS was installed.

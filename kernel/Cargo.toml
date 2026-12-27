@@ -19,7 +19,7 @@ duffos-exe = { path = "../crates/exe" }
 duffos-kcore = { path = "../crates/kcore" }
 # What keyboards, mice and tablets say about their reports.
 duffos-hid = { path = "../crates/hid" }
-# Encrypts what is moved from memory to the disk.
+# The encrypted disk, and what is moved from memory to a disk.
 duffos-crypt = { path = "../crates/crypt" }
 # What the desktop says, in the language of the user.
 duffos-lang = { path = "../crates/lang" }
@@ -121,6 +121,10 @@ start-windows = []
 # Test builds only: asks for the password of a disk before the desktop starts, as
 # an encrypted one will.
 ask-alone = []
+# Test builds only: opens an encrypted volume of the system with the password that the file
+# with the options on the EFI partition says after `unlock=`, for the scenarios that are about
+# what comes after that.
+test-unlock = []
 # Test builds only: paints every picture of the screen once more, all of it and from the
 # back to the front, and panics if a pixel is another one than on the screen.
 check-painting = []

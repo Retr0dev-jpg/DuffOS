@@ -10,6 +10,7 @@ use core::fmt;
 use duffos_boot::entry::{self, EntryError, LoadOption, Variables};
 use duffos_boot::origin::HardDrive;
 use duffos_boot::record::Record;
+use duffos_boot::settings::StartSettings;
 use duffos_boot::update::{self, NoUpdate, oldest_reader};
 use duffos_boot::volume::{self, BOOT_MANAGER};
 use duffos_fs::block::{BlockDevice, BlockError, Partition};
@@ -20,12 +21,13 @@ use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_pack::versions;
 use duffos_registry::first_start::{self, FirstStart};
 use duffos_registry::network::TIME_ZONE;
-use duffos_registry::system::{KEYBOARD_LAYOUT, LANGUAGE};
+use duffos_registry::system::{self, KEYBOARD_LAYOUT, LANGUAGE};
 use duffos_registry::{Registry, Value, clock, key};
 
 use crate::device::{Guarded, InOrder, MIB, Run, Untouched, clear_ends, zero};
 use crate::efi::{self, BootError, BootFiles, NoBootFiles, write_boot_files};
 use crate::ids::new_guid;
+use crate::lock::{self, Lock};
 use crate::look::{ROOT_NAME, look};
 use crate::people::{self, People};
 use crate::plan::{Mend, Place, Plan, Way};
@@ -38,6 +40,8 @@ pub struct Tools<'a> {
     pub volumes: &'a mut dyn Volumes,
     /// Random numbers, which become the GUIDs of the partitions.
     pub random: &'a mut dyn FnMut() -> [u8; 16],
+    /// What the volume is encrypted with, if the plan says that it is to be.
+    pub lock: Option<&'a Lock>,
     /// The variables of the firmware, if there is a way to them.
     pub firmware: Option<&'a mut dyn Variables>,
     /// Hears how far each step is: how much is done, and how much there is.
@@ -177,6 +181,8 @@ pub enum Why {
     NotEntered(NoUpdate),
     /// There are no random numbers to make identifiers of.
     NoRandom,
+    /// The volume is to be encrypted, and nobody has said with what.
+    NoLock,
     /// The person has stopped it ([`Tools::stop`]).
     Stopped,
 }
@@ -224,6 +230,7 @@ impl Say for Why {
             Why::Boot(error) => say!(to, "The files that start DuffOS cannot be written: {error}.", error = error),
             Why::NotEntered(why) => say!(to, "The next start cannot be told to try the newer version: {why}.", why = why),
             Why::NoRandom => say!(to, "The system gave no random numbers, which the new partitions need."),
+            Why::NoLock => say!(to, "There is no key that the disk could be encrypted with."),
             Why::Stopped => say!(to, "The installation was stopped."),
         }
     }
@@ -360,7 +367,7 @@ struct Partitions {
 impl Work<'_, '_> {
     fn run(&mut self, disk: &mut Disk<'_>) -> Result<Done, Why> {
         // Everything that can go wrong without a word on the disk comes first.
-        let files = self.boot_files(disk)?;
+        let mut files = self.boot_files(disk)?;
         let newer = match &self.plan.brings {
             Some(version) => Some(BootFiles::read(self.source, version).map_err(Why::NoBootFiles)?),
             None => None,
@@ -369,13 +376,16 @@ impl Work<'_, '_> {
         let mut record = Record::new(&self.plan.version, partitions.root).ok_or(Why::Changed)?;
         record.set_wait(self.plan.wait());
         // An older version that cannot read the volume is never offered for going back.
-        if let Some(oldest) = oldest_reader(self.plan.kind, &self.plan.version) {
+        if let Some(oldest) = oldest_reader(self.plan.kind, self.plan.is_encrypted, &self.plan.version) {
             record.root_needs(oldest);
         }
 
         let copied = match self.plan.mend {
             None => {
                 let kept = self.kept_settings()?;
+                if self.plan.is_encrypted {
+                    files.settings = Some(start_settings(&kept));
+                }
                 self.go_on()?;
                 let files = self.make_root(disk, partitions.root, kept)?;
                 self.go_on()?;
@@ -546,12 +556,20 @@ impl Work<'_, '_> {
 
         let run = plan.root.run();
         clear_ends(disk, run)?;
-        let new = NewVolume { kind: plan.kind, id: id.0, first_sector: run.first };
-        let Tools { volumes, say, stop, .. } = &mut *self.tools;
+        let front = if plan.is_encrypted { lock::FRONT } else { 0 };
+        let new = NewVolume { kind: plan.kind, id: id.0, first_sector: run.first + front };
+        let Tools { volumes, lock, say, stop, .. } = &mut *self.tools;
         let mut partition = Partition::new(&mut *disk, run.first, run.sectors)?;
+        let mut partition: Box<dyn BlockDevice + '_> = if plan.is_encrypted {
+            let lock = lock.ok_or(Why::NoLock)?;
+            lock.write(&mut partition)?;
+            Box::new(lock.over(partition)?)
+        } else {
+            Box::new(partition)
+        };
         // Making the volume is not given up half way: on a large disk it takes seconds.
         let mut is_over = false;
-        let made = volumes.make(&mut partition, &new, &mut |done, all| {
+        let made = volumes.make(&mut *partition, &new, &mut |done, all| {
             is_over = is_over || stop();
             say(Step::Prepare, done, all);
         });
@@ -804,6 +822,13 @@ fn first_start_of(plan: &Plan) -> Option<FirstStart> {
         People::One => Some(FirstStart::User),
         People::Everybody | People::All => None,
     }
+}
+
+/// What the start has to know before anybody has opened the volume: how to ask for the
+/// password, and which keys it is typed with.
+fn start_settings(kept: &Registry) -> StartSettings {
+    let (settings, _) = system::read(|key| kept.get(key).ok().flatten().map(|entry| entry.value.clone()));
+    StartSettings::of(&settings)
 }
 
 /// What a new system has from the one it is copied from, also if it is to begin

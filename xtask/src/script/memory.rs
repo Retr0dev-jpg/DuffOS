@@ -4,25 +4,32 @@
 //! expect-memory "<text>"        fail unless <text> lies somewhere in the memory
 //! reject-memory "<text>"        fail if it does: for a password, which nobody is to find
 //!                               once it was looked at
+//! reject-disk-key               fail if the key of an encrypted volume, or half of it, lies
+//!                               there as it is: of any volume that was made here with a
+//!                               password or opened with `host-unlock`. The cipher needs
+//!                               it for as long as the volume is open, and has it in
+//!                               another form
 //! ```
 //!
 //! All of the memory is looked through, whatever it is used for and whether it is
 //! used at all, for the bytes of the text and for its characters one by one: in a list,
 //! or in one key after the other, as a queue has them that nobody has wiped. {n} is no
-//! number here.
+//! number here; `{n:<name>}` and `{key:<name>}` are what a text had there that was waited for.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Result;
+use crate::disks::encrypted;
 
+use super::expect::with_numbers;
 use super::{Area, Runner, Words};
 
 pub(super) const AREA: Area = Area {
     options: &[],
-    steps: &[("expect-memory", expect_memory), ("reject-memory", reject_memory)],
+    steps: &[("expect-memory", expect_memory), ("reject-memory", reject_memory), ("reject-disk-key", reject_disk_key)],
     check_options: |_| Ok(()),
-    check_step: |_, words| wanted(words.text(0)?).map(drop),
+    check_step: |_, words| if words.name == "reject-disk-key" { Ok(()) } else { wanted(words.text(0)?).map(drop) },
 };
 
 /// So much of what lies around a text is shown with it.
@@ -90,7 +97,14 @@ fn around(memory: &[u8], at: usize) -> String {
 
 /// The places of the text that the step names, each with what lies around it.
 fn look(runner: &mut Runner, words: &Words) -> Result<Vec<String>> {
-    let text = wanted(words.text(0)?)?;
+    let text = with_numbers(words.text(0)?, &runner.numbers)?;
+    wanted(&text)?;
+    let memory = all_of_it(runner)?;
+    Ok(places(&memory, &text).into_iter().map(|at| format!("at {at:#x}: {}", around(&memory, at))).collect())
+}
+
+/// The whole memory as it is now.
+fn all_of_it(runner: &mut Runner) -> Result<Vec<u8>> {
     let answer = runner.qmp.hmp("info memory_size_summary")?;
     let size = answer.split("base memory: ").nth(1).map(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>());
     let size: u64 = size.and_then(|digits| digits.parse().ok()).ok_or("QEMU does not say how much memory there is")?;
@@ -102,8 +116,7 @@ fn look(runner: &mut Runner, words: &Words) -> Result<Vec<String>> {
     let memory = read_memory(runner, &file, size);
     // It is as large as all of the memory, and nobody needs it any more.
     let _ = fs::remove_file(&file);
-    let memory = memory?;
-    Ok(places(&memory, text).into_iter().map(|at| format!("at {at:#x}: {}", around(&memory, at))).collect())
+    memory
 }
 
 fn read_memory(runner: &mut Runner, file: &Path, size: u64) -> Result<Vec<u8>> {
@@ -129,6 +142,22 @@ fn reject_memory(runner: &mut Runner, words: &Words) -> Result<()> {
         return Ok(());
     }
     Err(format!("the memory has {:?} in it {} times: {}", words.text(0)?, found.len(), found.join("; ")).into())
+}
+
+/// No word of the message says what is in a key: it is in the output of a run.
+fn reject_disk_key(runner: &mut Runner, _: &Words) -> Result<()> {
+    let keys = encrypted::known_keys();
+    if keys.is_empty() {
+        return Err("nobody knows the key of an encrypted volume here".into());
+    }
+    let memory = all_of_it(runner)?;
+    // One half is for the data, the other one for where they are.
+    let halves = keys.iter().flat_map(|key| key.chunks(key.len() / 2));
+    let found: Vec<String> = halves.flat_map(|half| as_bytes(&memory, half)).map(|at| format!("{at:#x}")).collect();
+    if found.is_empty() {
+        return Ok(());
+    }
+    Err(format!("the key of an encrypted volume, or half of it, lies in the memory, at {}", found.join(", ")).into())
 }
 
 #[cfg(test)]

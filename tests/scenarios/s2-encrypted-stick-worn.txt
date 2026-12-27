@@ -1,0 +1,29 @@
+# A stick with an encrypted volume whose first sector cannot be read any more. It is offered as every
+# other one, and its password opens it.
+option file-system duff
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 64 duff:SAFE:Quark-7-Zebra usb
+option disk-fault read 2048 target
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+line "disks -o SAFE; cat /Volumes/SAFE/Letters/anna.txt; eject SAFE"
+# Nobody has looked at the stick before.
+wait-serial "[ WARN ] Disk 1 — could not read 8 sectors starting at sector 2048" 20
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+sleep 1500
+key ret
+wait-serial "[  OK  ] Opened encrypted partition 1 of disk 1 (AES-256-XTS, pieces of 4096 bytes)" 30
+wait-serial "[  OK  ] Repaired key area of \"SAFE\" on disk 1 (its two copies were not the same)" 20
+wait-serial "shell| Dear Anna, this one is from Bruno." 20
+wait-serial "[  OK  ] Closed /Volumes/SAFE (volume marked clean)" 20
+wait-serial "[  OK  ] Disk 1 can be taken out (" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/hello.txt" "Hello from SAFE."

@@ -1,0 +1,35 @@
+# Anna's password is that of the disk as well, and she changes hers while the disk cannot write
+# one copy of what opens it. Hers is the new one, and she is told about that of the disk: she would
+# have to find it out at the next start otherwise.
+option file-system duff
+option users Anna:Quark-7-Zebra
+option encrypt Quark-7-Zebra
+option disk-fault write 83968
+option features test-mirror,crash-test,start-windows
+wait-serial "guard| disk: DuffOS, field empty" 120
+wait-idle
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
+wait-serial "shell? /> " 120
+wait-idle
+line "crash users password 1"
+wait-serial "guard| new password: Anna, field empty, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key ret
+type "marble-stairs"
+key ret
+type "marble-stairs"
+key ret
+wait-serial "[  OK  ] Changed the password of Anna" 60
+wait-serial "[ WARN ] Lock of the disk — device reported an error; it may be the old password or the new one that opens it" 60
+wait-log "The password of the disk was not changed with yours" 20
+wait-idle
+shot s5-disk-lock-fault-user
+line "shutdown"
+wait-exit 60
+reject-serial "Changed the password of the disk"
+reject-serial "marble"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-unlock "marble-stairs"

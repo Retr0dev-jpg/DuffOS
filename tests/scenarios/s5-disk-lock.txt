@@ -1,0 +1,48 @@
+# An encrypted disk asks for its password before the volume of the system is mounted, in the
+# language and with the layout that were chosen: both are in the copy of the settings on the EFI
+# partition, and nothing else. Wrong passwords have to wait. The one that opens the disk is
+# Anna's own as well, so she is signed in without typing it again. What was typed is in no line
+# of the log, and not in the memory when the desktop is there. Nor is the key it leads to, but
+# for what the cipher needs.
+option users Anna:Perché-7-Quark Bruno:marble-stairs
+option encrypt Perché-7-Quark HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E
+option start-settings "keyboard layout = it" "language = it"
+option file-system duff
+option memory 512
+option features test-mirror,start-windows
+keyboard it
+wait-serial "[ INFO ] The disk is encrypted; waiting for its password" 120
+wait-serial "guard| disk: DuffOS, field empty" 20
+wait-idle
+shot s5-disk-lock-1-asked
+line "Perche-7-Quark"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (1 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty; \"La password non è giusta.\"" 10
+line "Perché-7-quark"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (2 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty" 10
+line "marble-stairs"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (3 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty" 10
+# From the fourth on one has to wait.
+line "Quark-Quark"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (4 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty, {n} s to wait; \"La password non è giusta.\"" 10
+wait-idle
+shot s5-disk-lock-2-wait
+wait-serial "guard| disk: DuffOS, field empty; \"La password non è giusta.\"" 60
+line "Perché-7-Quark"
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 10
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
+wait-serial "[  OK  ] Loaded users (2 users, 2 administrators)" 20
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
+wait-serial "shell? /> " 120
+wait-idle
+shot s5-disk-lock-3-desktop
+reject-memory "Perché-7-Quark"
+reject-disk-key
+quit
+reject-serial "Quark"
+reject-serial "[FAILED]"
+host-absent "Welcome.txt"

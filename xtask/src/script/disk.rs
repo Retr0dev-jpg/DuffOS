@@ -33,6 +33,15 @@
 //!                               xtask test --file-system <name>` says it for every
 //!                               scenario that does not say it itself; one that is about
 //!                               one of the two says it
+//! option encrypt <password> [<key> [<MiB>]]  have the volume of the system encrypted, on the disk
+//!                               image and on the further disks that hold the system (one with
+//!                               setup is installed as an encrypted one): this password opens it,
+//!                               and if it is said this recovery key. With `option users` it is the
+//!                               password of the first of them. To try the password takes as many
+//!                               MiB of memory as are said, or the least there is; the key always
+//!                               takes the least. The volume is a MiB and 4096 bytes smaller then.
+//!                               The runner knows its key, so every step below reads it as if it
+//!                               were not encrypted
 //! option newer-volume <what>    make the volume of the system on the disk image one that
 //!                               a version of DuffOS to come has made: only-to-read, or
 //!                               unreadable for the version of today. Needs `option
@@ -56,6 +65,9 @@
 //!                               the short ones of FAT, of eight letters and three. On
 //!                               DuffFS lost takes away what the volume knows of a file
 //!                               or folder, for whoever opens it to find
+//! option formatted-over         have the partition of the system on the disk image begin and
+//!                               end as a volume of Windows does (NTFS), as if somebody had
+//!                               formatted it there. Needs `option encrypt`
 //! option disk-fault <kind> <n> [<disk>]  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
@@ -135,7 +147,10 @@
 //!                               volume with its name, in equal parts of the disk, with
 //!                               Hello from STICK. in hello.txt and a letter to Anna in
 //!                               /Letters. On DuffFS hello.txt and /Letters belong to user
-//!                               7 of another computer, who has closed them. mbr/ in front
+//!                               7 of another computer, who has closed them. With a third
+//!                               word, as duff:SAFE:Password, the volume is encrypted, and
+//!                               that opens it; it takes a MiB more. A fourth one is its
+//!                               recovery key. mbr/ in front
 //!                               of the names gives the disk the partition table of older
 //!                               computers, whole/ none: there one volume begins with the
 //!                               first sector. FAT32 needs 36 MiB for each, or 264 with
@@ -207,6 +222,13 @@
 //!                               each <text> is in what is said about it, as "3 pages".
 //!                               All of it is printed: a line for each page with its
 //!                               paper, its colours and how much of it is not white
+//! host-unlock "<password>"      fail unless this opens the encrypted volume that is looked at,
+//!                               as its password or as its recovery key. From here on the
+//!                               steps read what is in it. Needed only for a volume that
+//!                               DuffOS has encrypted itself
+//! host-locked "<password>"      fail if it does
+//! host-absent "<text>"          fail if the text is anywhere on the disk that is looked at, in
+//!                               any of its sectors
 //! host-same ["<partition>"]     fail unless the disk that is looked at, or that
 //!                               partition of it, is byte for byte what it was when it
 //!                               was made. Of several scenarios that go on with one
@@ -252,7 +274,7 @@ use duffos_boot::volume;
 use duffos_fs::VolumeKind;
 
 use crate::disks::recording::{self, Recording};
-use crate::disks::{self, BootChange, Contents, Damage, Newer, Original, Sources, cuts, files};
+use crate::disks::{self, BootChange, Contents, Damage, Newer, Original, Secrets, Sources, cuts, files};
 use crate::image::{Added, AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
@@ -270,9 +292,11 @@ pub(super) const AREA: Area = Area {
         ("sector-size", sector_size),
         ("file-system", file_system),
         ("swap", swap),
+        ("encrypt", encrypt),
         ("newer-volume", newer_volume),
         ("repair-cut-off", repair_cut_off),
         ("damage", damage),
+        ("formatted-over", formatted_over),
         ("disk-fault", disk_fault),
         ("record-writes", record_writes),
         ("disk-size", disk_size),
@@ -290,6 +314,9 @@ pub(super) const AREA: Area = Area {
         ("host-missing", host_missing),
         ("host-rights", host_rights),
         ("host-pages", host_pages),
+        ("host-unlock", host_unlock),
+        ("host-locked", host_locked),
+        ("host-absent", host_absent),
         ("host-same", host_same),
         ("host-synced", host_synced),
         ("host-cuts", host_cuts),
@@ -313,6 +340,8 @@ pub struct DiskOptions {
     pub names_its_bus: bool,
     /// The file system of the volumes of the system, if anybody says it.
     pub file_system: Option<VolumeKind>,
+    /// What opens the volumes of the system, if they are encrypted.
+    secrets: Option<Secrets>,
     /// The size the disk image file is grown to, in MiB.
     grown_to_mib: Option<u64>,
     /// The size of its partition for swap, in MiB; 0 for none.
@@ -324,6 +353,8 @@ pub struct DiskOptions {
     /// What is damaged on it where there is no second copy, or on the further disk with
     /// this index.
     damages: Vec<(Option<usize>, Damage)>,
+    /// Its partition begins and ends as a volume of Windows.
+    is_formatted_over: bool,
     /// Sectors of the disk image to fill with zeros.
     zero_sectors: Vec<u64>,
     /// What is put on the volume. The files are said by their paths from the
@@ -422,6 +453,16 @@ fn swap(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn encrypt(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let password_mib = match words.words.get(2) {
+        Some(_) => Some(words.number(2)?),
+        None => None,
+    };
+    let recovery_key = words.words.get(1).cloned();
+    options.disk.secrets = Some(Secrets { password: words.text(0)?.into(), recovery_key, password_mib });
+    Ok(())
+}
+
 fn newer_volume(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let name = words.text(0)?;
     options.disk.newer = Some(Newer::parse(name).ok_or_else(|| format!("a newer volume is not {name:?}"))?);
@@ -444,6 +485,11 @@ fn damage(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         },
     };
     options.disk.damages.push((disk, damage));
+    Ok(())
+}
+
+fn formatted_over(options: &mut ScriptOptions, _: &Words) -> Result<()> {
+    options.disk.is_formatted_over = true;
     Ok(())
 }
 
@@ -625,6 +671,17 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if disk.file_system.is_some() && media.has_iso() && !media.has_disk_image() && !disk.has_further_system() {
         return Err("file-system is about the disk image or a further disk with the system, not about a live medium".into());
     }
+    if disk.is_formatted_over && !(media.has_disk_image() && disk.secrets.is_some()) {
+        return Err("formatted-over is about a disk image with option encrypt: of another volume nothing is left then".into());
+    }
+    if disk.secrets.is_some() {
+        if !media.has_disk_image() && !disk.has_further_system() {
+            return Err("encrypt is about the disk image or a further disk that holds the system".into());
+        }
+        if disk.newer.is_some() || disk.is_repair_cut_off || !disk.damages.is_empty() {
+            return Err("newer-volume, repair-cut-off and damage are about a volume that is not encrypted".into());
+        }
+    }
     let is_large = |further: &Further| further.sector_bytes != USUAL_SECTOR_BYTES;
     if disk.targets.iter().any(|further| further.contents.has_other_system() && is_large(further)) {
         return Err("a disk with another system (windows, linux) is made for sectors of 512 bytes".into());
@@ -693,8 +750,16 @@ pub(super) fn prepare(
     built: &Built,
     output: &Output,
 ) -> Result<FromTheHost> {
-    let DiskOptions { keep_image, grown_to_mib, newer, is_repair_cut_off, zero_sectors, .. } = &options.disk;
-    let DiskOptions { added, damages, for_the_kernel, targets, boot_changes, .. } = &options.disk;
+    let DiskOptions { keep_image, grown_to_mib, newer, is_repair_cut_off, is_formatted_over, zero_sectors, .. } = &options.disk;
+    let DiskOptions { added, damages, for_the_kernel, targets, boot_changes, secrets, .. } = &options.disk;
+    let is_encrypted = secrets.is_some();
+    let owner = added.users.iter().next().map(|user| (user.number as u8, user.name.clone()));
+    let encryption = secrets.as_ref().map(|secrets| (secrets, owner.as_ref().map(|(number, name)| (*number, name.as_str()))));
+    // Once: a disk that is kept is encrypted already.
+    let encrypt = |file: &Path| match encryption {
+        Some((secrets, whose)) => disks::encrypt(file, SYSTEM_PARTITION, secrets, whose).map(drop),
+        None => Ok(()),
+    };
     let wanted = options.wanted();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
@@ -707,8 +772,9 @@ pub(super) fn prepare(
         let image = folder.join("duffos.img");
         let make = || {
             let sector_bytes = options.config.disks.sector_bytes;
-            let made_for = MadeFor { sector_bytes, file_system, swap_mib: options.disk.swap_mib };
-            built.disk_image(wanted, &added, made_for, &image)
+            let made_for = MadeFor { sector_bytes, file_system, swap_mib: options.disk.swap_mib, is_encrypted };
+            built.disk_image(wanted, &added, made_for, &image)?;
+            encrypt(&image)
         };
         let change = || {
             let mut changed = disks::write_for_the_kernel(&image, for_the_kernel)?;
@@ -723,6 +789,9 @@ pub(super) fn prepare(
                     VolumeKind::Duff => disks::cut_repair_off(&image)?,
                     VolumeKind::Fat32 => disks::cut_fat32_repair_off(&image)?,
                 });
+            }
+            if *is_formatted_over {
+                changed.extend(disks::format_over(&image)?);
             }
             for &sector in zero_sectors {
                 changed.push(disks::zero_sector(&image, sector)?);
@@ -741,8 +810,11 @@ pub(super) fn prepare(
     for (index, (target, further)) in options.config.disks.targets.iter().zip(targets).enumerate() {
         let &Further { mib, ref contents, sector_bytes, ref zero_sectors } = further;
         let file = folder.join(target.file());
-        let made_for = MadeFor { sector_bytes, file_system, swap_mib: 0 };
-        let make = || disks::make(&file, index, mib, contents, made_for, &sources);
+        let made_for = MadeFor { sector_bytes, file_system, swap_mib: 0, is_encrypted };
+        let make = || {
+            disks::make(&file, index, mib, contents, made_for, encryption, &sources)?;
+            if contents.is_a_copy() { encrypt(&file) } else { Ok(()) }
+        };
         let told = if contents.is_duffos() { for_the_kernel.as_slice() } else { &[] };
         let change = || {
             let mut changed = disks::write_for_the_kernel(&file, told)?;
@@ -926,6 +998,27 @@ pub(super) fn says_all(runner: &mut Runner, what: &str, said: &str, texts: &[Str
     Ok(())
 }
 
+fn host_unlock(runner: &mut Runner, words: &Words) -> Result<()> {
+    let password = with_numbers(words.text(0)?, &runner.numbers)?;
+    let (disk, partition) = looked_at(runner)?;
+    if disks::unlock(disk, partition, &password)? { Ok(()) } else { Err(format!("{password:?} does not open the volume").into()) }
+}
+
+fn host_locked(runner: &mut Runner, words: &Words) -> Result<()> {
+    let password = with_numbers(words.text(0)?, &runner.numbers)?;
+    let (disk, partition) = looked_at(runner)?;
+    if disks::unlock(disk, partition, &password)? { Err(format!("{password:?} opens the volume").into()) } else { Ok(()) }
+}
+
+fn host_absent(runner: &mut Runner, words: &Words) -> Result<()> {
+    let text = with_numbers(words.text(0)?, &runner.numbers)?;
+    let (disk, _) = looked_at(runner)?;
+    match disks::find_on_disk(disk, &text)? {
+        Some(at) => Err(format!("{text:?} is on the disk, {at} bytes from its start").into()),
+        None => Ok(()),
+    }
+}
+
 fn host_same(runner: &mut Runner, words: &Words) -> Result<()> {
     let (disk, _) = looked_at(runner)?;
     Original::of(disk).compare(disk, words.words.first().map(String::as_str))
@@ -1049,6 +1142,29 @@ mod tests {
 
     fn options(script: &str) -> ScriptOptions {
         parse(script).unwrap_or_else(|error| panic!("{script:?}: {error}")).0
+    }
+
+    #[test]
+    fn volumes_are_encrypted() {
+        let secrets = |script: &str| options(script).disk.secrets.map(|secrets| (secrets.password, secrets.recovery_key));
+        assert_eq!(secrets("option encrypt \"seven crows\"\n"), Some(("seven crows".into(), None)));
+        assert_eq!(secrets("option encrypt raven 01234-56789\n"), Some(("raven".into(), Some("01234-56789".into()))));
+        let mib = |script: &str| options(script).disk.secrets.and_then(|secrets| secrets.password_mib);
+        assert_eq!(mib("option encrypt raven 01234-56789\n"), None);
+        assert_eq!(mib("option encrypt raven 01234-56789 256\n"), Some(256));
+        let further = "option media target\noption target-disk 200 installed\noption encrypt \"seven crows\"\n";
+        assert!(options(further).disk.secrets.is_some());
+        assert!(options("option formatted-over\noption encrypt raven\n").disk.is_formatted_over);
+        for wrong in [
+            "option encrypt\n",
+            "option encrypt raven 01234-56789 much\n",
+            "option media iso\noption encrypt \"seven crows\"\n",
+            "option file-system duff\noption repair-cut-off\noption encrypt \"seven crows\"\n",
+            "option formatted-over\n",
+            "option media iso\noption target-disk 200 installed\noption encrypt raven\noption formatted-over\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
     }
 
     #[test]

@@ -20,7 +20,7 @@ use duffos_setup::{Source, SystemVolumes, Tools, Way, Wish, install, look, plan,
 use crate::Result;
 use crate::image::MadeFor;
 
-use super::{ImageFile, SYSTEM_PARTITION, Sources, new_file, partition_named, windows};
+use super::{Encryption, ImageFile, SYSTEM_PARTITION, Sources, encrypted, new_file, partition_named, windows};
 
 /// When everything on the disk was made.
 fn clock() -> Timestamp {
@@ -40,12 +40,14 @@ fn english(what: &dyn Say) -> String {
 /// Makes the file of such a disk, the further disk with this index. With
 /// `beside_windows` another system is on it already (see `windows.rs`), which
 /// keeps everything it has; otherwise DuffOS has the disk for itself.
+/// With an `encryption` the volume is encrypted.
 pub fn make(
     file: &Path,
     index: usize,
     mib: u32,
     made_for: MadeFor,
     beside_windows: bool,
+    encryption: Encryption<'_>,
     sources: &impl Sources,
 ) -> Result<()> {
     if beside_windows {
@@ -55,23 +57,37 @@ pub fn make(
     }
     let medium = file.with_extension("medium");
     sources.system(&medium, MadeFor { file_system: made_for.file_system, ..MadeFor::USUAL })?;
-    let installed = install_from(&medium, file, index, made_for, beside_windows);
+    let installed = install_from(&medium, file, index, made_for, beside_windows, encryption);
     fs::remove_file(&medium)?;
     installed
 }
 
-fn install_from(medium: &Path, file: &Path, index: usize, made_for: MadeFor, beside_windows: bool) -> Result<()> {
+fn install_from(
+    medium: &Path,
+    file: &Path,
+    index: usize,
+    made_for: MadeFor,
+    beside_windows: bool,
+    encryption: Encryption<'_>,
+) -> Result<()> {
     let from = partition_named(medium, SYSTEM_PARTITION)?;
     let volume = Partition::new(ImageFile::open(medium)?, from.first_lba, from.sectors()).map_err(|e| e.to_string())?;
     let error = |error: FsError| error.to_string();
     match made_for.file_system {
-        VolumeKind::Fat32 => install_volume(&mut Fat32::mount(volume, clock).map_err(error)?, file, index, made_for, beside_windows),
-        VolumeKind::Duff => install_volume(&mut Duff::mount(volume, clock).map_err(error)?, file, index, made_for, beside_windows),
+        VolumeKind::Fat32 => install_volume(&mut Fat32::mount(volume, clock).map_err(error)?, file, index, made_for, beside_windows, encryption),
+        VolumeKind::Duff => install_volume(&mut Duff::mount(volume, clock).map_err(error)?, file, index, made_for, beside_windows, encryption),
     }
 }
 
 /// Installs the system on the volume `source`.
-fn install_volume(source: &mut dyn Source, file: &Path, index: usize, made_for: MadeFor, beside_windows: bool) -> Result<()> {
+fn install_volume(
+    source: &mut dyn Source,
+    file: &Path,
+    index: usize,
+    made_for: MadeFor,
+    beside_windows: bool,
+    encryption: Encryption<'_>,
+) -> Result<()> {
     let mut volumes = volumes();
     let versions = source.list("/System/Versions").map_err(|e| e.to_string())?;
     let version = versions.first().ok_or("the disk image has no version that can be installed")?.name.clone();
@@ -85,7 +101,15 @@ fn install_volume(source: &mut dyn Source, file: &Path, index: usize, made_for: 
         Some(&run) if beside_windows => Way::Beside(run),
         _ => Way::Erase,
     };
-    let wish = Wish { way, kind: made_for.file_system, swap: None, others: &[], in_use: &[], secure_boot: SecureBoot::NotOffered };
+    let wish = Wish {
+        way,
+        kind: made_for.file_system,
+        swap: None,
+        others: &[],
+        in_use: &[],
+        secure_boot: SecureBoot::NotOffered,
+        is_encrypted: encryption.is_some(),
+    };
     let plan = plan(&view, &wish, Some(&load), &volumes).map_err(|why| english(&why))?;
 
     // No two disks have the same identifiers, and every run makes the same ones.
@@ -94,6 +118,11 @@ fn install_volume(source: &mut dyn Source, file: &Path, index: usize, made_for: 
         made += 1;
         [0xD0 + index as u8, made, 0x1F, 0x4D, 0x05, 0xFF, 0x1F, 0x4D, 0x80, 0x01, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]
     };
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
+    let lock = match (encryption, plan.encrypted_bytes()) {
+        (Some((secrets, whose)), Some(bytes)) => Some(encrypted::lock(bytes, SYSTEM_PARTITION, secrets, whose)?),
+        _ => None,
+    };
+    let lock = lock.as_ref();
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, lock, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
     install(&mut disk, &plan, source, &mut tools).map(drop).map_err(|failed| english(&failed).into())
 }

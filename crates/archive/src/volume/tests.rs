@@ -923,3 +923,51 @@ fn a_hundred_thousand_names_are_looked_for_in_one_go() {
     assert_eq!((chosen.len(), missing), (100_000, vec!["nothing.jpg"]));
     assert!(begun.elapsed().as_secs() < 10, "{:?}", begun.elapsed());
 }
+
+/// What somebody has done to the copies, or beside them, is named before it goes with the window.
+#[test]
+fn what_was_changed_beside_the_archive_is_not_lost_without_a_word() {
+    let own = |changed: &[&str], added: &[&str]| Own {
+        changed: changed.iter().map(|name| name.to_string()).collect(),
+        added: added.iter().map(|name| name.to_string()).collect(),
+    };
+    let mut disk = disk();
+    let mut copies = Copies::new("/tmp/opened/7".into());
+    // Nothing was opened, so the folder is of nobody yet.
+    assert!(copies.is_empty() && copies.own(&mut disk).is_empty());
+    for name in ["letter.txt", "list.txt"] {
+        assert_eq!(copies.folder_for(&mut disk, "photos", name).unwrap(), "/tmp/opened/7/photos");
+        put(&mut disk, &format!("/tmp/opened/7/photos/{name}"), b"Dear Bruno");
+        copies.note(&mut disk, &format!("/tmp/opened/7/photos/{name}"));
+    }
+    assert!(!copies.is_empty() && copies.own(&mut disk).is_empty());
+    // One that is as it was made is made again in its place.
+    assert_eq!(copies.folder_for(&mut disk, "photos", "letter.txt").unwrap(), "/tmp/opened/7/photos");
+
+    // Changed, also under a name with other letters, and one that was saved beside it.
+    put(&mut disk, "/tmp/opened/7/photos/LETTER.TXT", b"Dear Bruno, dear Eve");
+    assert_eq!(copies.own(&mut disk), own(&["letter.txt"], &[]));
+    put(&mut disk, "/tmp/opened/7/photos/to Eve.txt", b"Dear Eve");
+    assert_eq!(copies.own(&mut disk), own(&["letter.txt"], &["to Eve.txt"]));
+    // Neither is written over by another one with its name.
+    for (name, folder) in [("letter.txt", "photos 2"), ("to eve.txt", "photos 2"), ("list.txt", "photos")] {
+        assert_eq!(copies.folder_for(&mut disk, "photos", name).unwrap(), format!("/tmp/opened/7/{folder}"), "{name}");
+    }
+    put(&mut disk, "/tmp/opened/7/photos 2/letter.txt", b"Dear Bruno");
+    copies.note(&mut disk, "/tmp/opened/7/photos 2/letter.txt");
+    assert_eq!(copies.own(&mut disk), own(&["letter.txt"], &["to Eve.txt"]));
+    assert_eq!(copies.folder_for(&mut disk, "photos", "letter.txt").unwrap(), "/tmp/opened/7/photos 2");
+
+    // Whatever was put in a folder beside them counts, and what is gone does not.
+    put(&mut disk, "/tmp/opened/7/more/notes.txt", b"");
+    for name in ["letter.txt", "to Eve.txt"] {
+        disk.remove(&format!("/tmp/opened/7/photos/{name}")).unwrap();
+    }
+    assert_eq!(copies.own(&mut disk), own(&[], &["notes.txt"]));
+    // One that did not come to its end left nothing, and what is there later is somebody's.
+    copies.note(&mut disk, "/tmp/opened/7/photos/film.avi");
+    assert_eq!(copies.own(&mut disk), own(&[], &["notes.txt"]));
+    put(&mut disk, "/tmp/opened/7/photos/film.avi", b"a film");
+    assert_eq!(copies.own(&mut disk), own(&["film.avi"], &["notes.txt"]));
+    assert_eq!(copies.folder_for(&mut disk, "photos", "film.avi").unwrap(), "/tmp/opened/7/photos 2");
+}

@@ -497,11 +497,13 @@ name = "duffos-disks"
 version = "0.6.0"
 dependencies = [
  "duffos-boot",
+ "duffos-crypt",
  "duffos-duff-reader",
  "duffos-fs",
  "duffos-lang",
  "duffos-pack",
  "duffos-registry",
+ "duffos-secrets",
  "duffos-setup",
  "fatfs",
 ]
@@ -736,6 +738,7 @@ dependencies = [
  "duffos-power",
  "duffos-print",
  "duffos-registry",
+ "duffos-secrets",
  "duffos-text",
  "duffos-tls",
  "libm",
@@ -758,12 +761,14 @@ name = "duffos-setup"
 version = "0.6.0"
 dependencies = [
  "duffos-boot",
+ "duffos-crypt",
  "duffos-duff-reader",
  "duffos-fs",
  "duffos-guard",
  "duffos-lang",
  "duffos-pack",
  "duffos-registry",
+ "duffos-secrets",
  "fatfs",
 ]
 
@@ -1913,6 +1918,7 @@ dependencies = [
  "duffos-bluetooth",
  "duffos-boot",
  "duffos-catalogue",
+ "duffos-crypt",
  "duffos-desk",
  "duffos-duff-reader",
  "duffos-exe",

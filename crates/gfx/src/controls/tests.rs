@@ -327,6 +327,22 @@ fn a_masked_field_shows_a_dot_for_each_character() {
 }
 
 #[test]
+fn a_masked_field_can_show_what_it_holds() {
+    let place = Rect::new(10, 10, 100, theme::CONTROL_HEIGHT);
+    for text in ["HPTMP-X9ZA6", "HPTMP-X9ZA6-J1VSY-MQJ0C"] {
+        let mut secret = TextField::new("").masked(true).readable();
+        let mut open = TextField::new("");
+        for field in [&mut secret, &mut open] {
+            field.place(place);
+            field.set_text(text);
+        }
+        // It looks like any other field, and is still one that nothing gets out of.
+        assert_eq!(drawn(|painter| secret.paint(painter)), drawn(|painter| open.paint(painter)));
+        assert_eq!((secret.text().as_str(), secret.secret()), ("", Some(text)));
+    }
+}
+
+#[test]
 fn keys_on_the_screen_write_into_a_field() {
     let mut field = TextField::new("");
     field.place(Rect::new(0, 0, 200, 28));

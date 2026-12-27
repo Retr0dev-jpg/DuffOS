@@ -1,0 +1,60 @@
+# Anna signs out, and her encrypted stick does not take what is still to be written to it. It is not
+# closed then, for that would be lost, but whoever comes next can read it. The log says so, and a
+# notice tells Bruno. The computer can be shut down as ever, and that closes it.
+option file-system duff
+option users Anna:Quark-7-Zebra Bruno::standard
+option disk-bus sata
+option target-disk 48 duff:SAFE:Raven-9-Stairs
+option features test-mirror
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 90
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "disks -o SAFE"
+wait-serial "guard| volume: SAFE, field empty" 40
+type "Raven-9-Stairs"
+sleep 1500
+key ret
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 40
+wait-serial "shell? /> " 60
+# Hardly anything gets written from here on: a block takes 16 seconds, and the disk is given 10.
+# (With much less QEMU stands still for minutes: it waits for the request that the driver has given
+# up.)
+monitor "block_set_io_throttle target 0 0 256 0 0 0"
+line "echo The raven has flown over the fence. > /Volumes/SAFE/raven.txt"
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key up
+key up
+key ret
+wait-serial "Closing /Volumes/SAFE — " 120
+wait-serial "[  OK  ] Signed out Anna (" 120
+wait-serial "guard| sign in: Anna, field empty" 60
+expect-serial "desktop| notice: SAFE is encrypted and still open. Whoever uses this computer can read it. Shut the computer down to close it."
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 20
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 60
+wait-idle
+shot s2-encrypted-sign-out-3
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "] Closed /Volumes/SAFE" 90
+wait-exit 60
+reject-serial "Raven-9"
+reject-serial "kernel panic"

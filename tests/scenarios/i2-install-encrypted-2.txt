@@ -1,0 +1,96 @@
+# DuffOS on an encrypted disk, part 2 of 3: Settings says so, changes the password and makes another
+# recovery key. The system asks for the password there was, in its own panel, and a wrong one changes
+# nothing. The new recovery key is shown on the page and asked back before the disk hears of it.
+option media target
+option target-disk 600
+option keep-image
+option keep-firmware
+option features test-mirror,crash-test,start-windows
+wait-serial "guard| disk: DuffOS, field empty" 200
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
+wait-serial "shell? /> " 120
+line "crash detached /System/Apps/settings.app encryption"
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, keyboard on Pages" 30
+wait-idle
+shot i2-install-encrypted-11-page
+key tab
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, keyboard on Password" 10
+key ret
+wait-serial "guard| new password: the disk, field empty, field empty, field empty" 20
+wait-idle
+shot i2-install-encrypted-12-change
+sleep 1500
+type "Quark-7-Zebr"
+key tab
+type "marble-stairs"
+key tab
+line "marble-stairs"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (1 in a row)" 60
+wait-serial "guard| new password: the disk, field empty, field " 10
+wait-idle
+shot i2-install-encrypted-13-wrong
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key ret
+wait-serial "guard| new password: the disk, field empty, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "marble-stairs"
+key tab
+line "marble-stairs"
+wait-serial "[  OK  ] Changed the password of the disk" 60
+wait-idle
+shot i2-install-encrypted-14-changed
+key tab
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, keyboard on RecoveryKey" 10
+key ret
+wait-serial "settings| recovery key: {key:new}" 20
+wait-serial "settings| Encryption: on, passwords 1, recovery key yes, a new one shows, keyboard on Written" 10
+wait-idle
+shot i2-install-encrypted-15-new-key
+key ret
+wait-serial "dialog| New recovery key: Type the key as you have written it down. [Continue | Cancel]" 10
+line "HPTMP-X9ZA6"
+wait-serial "dialog| New recovery key: These are 10 letters and digits, and the key has 40. [Continue | Cancel]" 10
+type "{key:new}"
+wait-idle
+shot i2-install-encrypted-16-typed-back
+key ret
+wait-serial "guard| new recovery key, field empty" 20
+wait-idle
+shot i2-install-encrypted-17-asked
+sleep 1500
+line "marble-stairs"
+wait-serial "[  OK  ] Changed the recovery key of the disk" 60
+wait-idle
+shot i2-install-encrypted-18-done
+reject-memory "marble-stairs"
+reject-disk-key
+key alt-f4
+wait-idle
+line "reboot"
+wait-serial "guard| disk: DuffOS, field empty" 200
+line "Quark-7-Zebra"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (1 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty; \"That is not the password.\"" 10
+key tab
+key tab
+key tab
+key ret
+wait-serial "guard| recovery key, field empty" 10
+line "{key:new}"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; recovery key)" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "marble"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-locked "Quark-7-Zebra"
+host-unlock "marble-stairs"
+host-file "/Home/raven.txt" "The raven has flown over the fence."

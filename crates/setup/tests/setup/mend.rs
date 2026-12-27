@@ -32,7 +32,7 @@ fn kept() -> Medium {
 /// `root` is the number of the partition with the system.
 fn mend(disk: &mut Recorder, root: u32, medium: &mut Medium, firmware: &mut Firmware, signed_only: bool) -> Result<Mended, NotMended> {
     let (efi, root) = (partition(&mut disk.contents, 1), partition(&mut disk.contents, root));
-    let running = Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, signed_only };
+    let running = Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, is_encrypted: false, signed_only };
     let device = Partition::new(disk, efi.first_lba, efi.sectors()).unwrap();
     mend_start(device, &efi, 512, clock, medium, &running, Some(firmware))
 }
@@ -283,7 +283,7 @@ fn the_entry_is_left_to_the_boot_manager_where_it_cannot_be_made() {
     let (disk, _) = alone();
     let mut disk = Recorder::new(disk);
     let (efi, root) = (partition(&mut disk.contents, 1), partition(&mut disk.contents, 2));
-    let running = Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, signed_only: false };
+    let running = Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, is_encrypted: false, signed_only: false };
     let device = Partition::new(&mut disk, efi.first_lba, efi.sectors()).unwrap();
     let done = mend_start(device, &efi, 512, clock, &mut kept(), &running, None).unwrap();
     assert!(done.was_in_order() && done.entry == Entry::NotOffered);

@@ -246,6 +246,7 @@
 "Size" = "Dimensione"
 "Free" = "Liberi"
 "(not open)" = "(chiuso)"
+"(locked)" = "(bloccato)"
 "(cannot be opened)" = "(non si può aprire)"
 "(is being checked: {count} %)" = "(controllo in corso: {count}%)"
 "(damaged)" = "(danneggiato)"

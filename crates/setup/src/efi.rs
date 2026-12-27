@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_boot::record::Record;
+use duffos_boot::settings::StartSettings;
 use duffos_boot::signature;
 pub use duffos_boot::volume::WithoutEntry;
 use duffos_boot::volume::{self, BOOT_MANAGER, ProgramError, WITHOUT_ENTRY};
@@ -207,6 +208,9 @@ pub struct BootFiles {
     /// The certificate of whoever has signed them for Secure Boot. It goes beside them for
     /// the setup of the firmware, which nothing else here can show it to.
     pub(crate) certificate: Option<Vec<u8>>,
+    /// What the start has to know before the volume of the system is open, if that is encrypted.
+    /// Otherwise the system writes it itself when it runs for the first time.
+    pub(crate) settings: Option<StartSettings>,
 }
 
 /// Why the boot files of a version were not read. All have the path of the file.
@@ -269,7 +273,7 @@ impl BootFiles {
                 found => Some(found?),
             },
         };
-        Ok(Self { version: version.into(), kernel, manager, certificate })
+        Ok(Self { version: version.into(), kernel, manager, certificate, settings: None })
     }
 
     /// Whose key both programs are signed with for Secure Boot, by the name in the
@@ -357,6 +361,9 @@ pub fn write_boot_files(volume: &mut dyn FileSystem, files: &BootFiles, record: 
         if volume::read_record(volume).as_ref() != Ok(record) {
             return Err(BootError::Differs);
         }
+    }
+    if let Some(settings) = &files.settings {
+        volume::write_settings(volume, settings)?;
     }
     volume::write_certificate(volume, files.certificate.as_deref())?;
     volume::write_program(volume, BOOT_MANAGER, &files.manager)?;

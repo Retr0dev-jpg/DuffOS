@@ -1,0 +1,68 @@
+# Anna signs out while her encrypted disk is being checked, and when the check has come to its end the
+# disk does not take what is still to be written to it. So the check cannot close the volume, as it was
+# to, and Bruno, who is signed in by then, could read it. The log says so, and a notice tells him.
+option file-system duff
+option users Anna:Quark-7-Zebra Bruno::standard
+option disk-bus sata
+option target-disk 48 duff:SAFE:Raven-9-Stairs
+option features test-mirror
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 90
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "disks -o SAFE; cp -r /docs /Volumes/SAFE; sync"
+wait-serial "guard| volume: SAFE, field empty" 40
+type "Raven-9-Stairs"
+sleep 1500
+key ret
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 40
+wait-serial "shell? /> " 60
+# One request in a second.
+monitor "block_set_io_throttle target 0 0 0 1 0 0"
+line "echo The raven has flown over the fence. > /Volumes/SAFE/raven.txt; check SAFE"
+wait-serial "[ INFO ] Checking /Volumes/SAFE" 40
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key up
+key up
+key ret
+wait-serial "[ INFO ] /Volumes/SAFE is still being checked; it is closed after that" 60
+wait-serial "[  OK  ] Signed out Anna (" 60
+wait-serial "guard| sign in: Anna, field empty" 40
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 20
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 60
+reject-serial "still open"
+wait-idle
+# The check can read all it wants from here on, and hardly anything gets written: a block takes 16
+# seconds, and the disk is given 10. (With much less QEMU stands still: it waits for the request
+# that the driver has given up.)
+monitor "block_set_io_throttle target 0 0 256 0 0 0"
+wait-serial "[ WARN ] Closing /Volumes/SAFE — " 180
+wait-serial "desktop| notice: SAFE is encrypted and still open. Whoever uses this computer can read it. Shut the computer down to close it." 20
+wait-idle
+shot s2-encrypted-sign-out-4
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+sleep 1500
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "] Closed /Volumes/SAFE" 90
+wait-exit 60
+reject-serial "Raven-9"
+reject-serial "kernel panic"

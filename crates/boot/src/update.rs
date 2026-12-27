@@ -221,21 +221,22 @@ pub fn go_back(volume: &mut dyn FileSystem, to: &str) -> Result<(), NoUpdate> {
     Ok(volume::write_record(volume, &record)?)
 }
 
-/// The oldest version that can read a volume of the system of this kind, as `running`
-/// can, which uses it. `None` if every one can that a boot record may name. See
+/// The oldest version that can read a volume of the system of this kind, encrypted or not, as
+/// `running` can, which uses it. `None` if every one can that a boot record may name. See
 /// [`Record::root_needs`].
-pub fn oldest_reader(kind: VolumeKind, running: &str) -> Option<&str> {
-    /// The first version whose kernel runs from a volume with DuffFS.
-    const DUFFFS: &str = "0.7.0";
+pub fn oldest_reader(kind: VolumeKind, is_encrypted: bool, running: &str) -> Option<&str> {
+    /// The first version whose kernel runs from a volume with DuffFS, and from one that is
+    /// encrypted.
+    const FIRST: &str = "0.7.0";
     match kind {
-        VolumeKind::Fat32 => None,
+        VolumeKind::Fat32 if !is_encrypted => None,
         // One that is only on its way there has the number of the one before. A test build
         // that is to be its next version has a fourth part behind that number, and must not
         // say that the one it has come from cannot.
-        VolumeKind::Duff if compare_versions(running, DUFFFS).is_lt() => {
+        _ if compare_versions(running, FIRST).is_lt() => {
             Some(running.match_indices('.').nth(2).map_or(running, |(end, _)| &running[..end]))
         }
-        VolumeKind::Duff => Some(DUFFFS),
+        _ => Some(FIRST),
     }
 }
 

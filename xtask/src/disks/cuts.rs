@@ -27,11 +27,12 @@ use duffos_fs::duff::Duff;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Timestamp, VolumeKind};
 
+use super::encrypted::{self, Key};
 use super::files;
 use super::overlay::Overlay;
 use super::recording::{Event, Recording};
 use super::second::Bytes;
-use super::{ImageFile, partition_named};
+use super::{ImageFile, load_partition, partition_named};
 use crate::Result;
 
 /// The file that is written to where it is, and not by way of the journal: the room
@@ -226,6 +227,8 @@ struct Window<'a> {
     piece: usize,
     /// How many volumes were read.
     volumes: usize,
+    /// The key of the volume, if what lies on the disk is encrypted.
+    key: Option<&'a Key>,
 }
 
 impl Window<'_> {
@@ -252,7 +255,10 @@ impl Window<'_> {
                 disk.write(*lba, data).map_err(|e| e.to_string())?;
             }
         }
-        let tree = read_by_everybody(&mut disk)?;
+        let tree = match self.key {
+            Some(key) => read_by_everybody(&mut key.volume_of_data(disk)?)?,
+            None => read_by_everybody(&mut disk)?,
+        };
         if tree.contains_key(RECOVERED) {
             return Err(format!("something is in {RECOVERED}").into());
         }
@@ -301,24 +307,29 @@ fn difference(one: &Tree, other: &Tree) -> String {
 /// and looks at what is left of the volume in the partition `partition` of a disk.
 /// `before` is the file of that disk as it was when the recording began.
 pub fn look(before: &Path, partition: &str, recording: &Recording, sector_bytes: u32, cuts: Option<usize>) -> Result<Outcome> {
-    let place = partition_named(before, partition)?;
-    let mut volume = ImageFile::open(before)?.contents(&place)?;
-    if files::look_at(volume.clone(), |files| Ok(files.kind()))? != VolumeKind::Duff {
+    if files::look_at(load_partition(before, partition)?, |files| Ok(files.kind()))? != VolumeKind::Duff {
         return Err("power cuts are looked at on a DuffFS volume; those of FAT32 are in the tests of crates/fs".into());
     }
-    volume.truncate(place.sectors() as usize * SECTOR_SIZE);
-    look_at(volume, place.first_lba, recording, sector_bytes, cuts)
+    let place = partition_named(before, partition)?;
+    let mut volume = ImageFile::open(before)?.contents(&place)?;
+    // Of an encrypted one only the data count: no change of a file reaches the key area.
+    let key = encrypted::key_of(&mut MemoryDisk::from_vec(volume.clone()))?;
+    let first = match &key {
+        Some(key) => {
+            volume = volume[key.range()].to_vec();
+            place.first_lba + key.first()
+        }
+        None => place.first_lba,
+    };
+    look_at(volume, first, recording, sector_bytes, cuts, key.as_ref())
 }
 
 /// Has everybody read the volume in the partition `partition` of a disk whose machine
 /// has ended, however it did: nothing may be wrong with it. What the journal of a DuffFS
 /// volume still has is completed in memory, and what a power cut leaves on a FAT32 volume
-/// is no damage.
+/// is no damage. An encrypted one is read as the system reads it.
 pub fn is_in_order(disk: &Path, partition: &str, kind: VolumeKind) -> Result<()> {
-    let place = partition_named(disk, partition)?;
-    let mut volume = ImageFile::open(disk)?.contents(&place)?;
-    volume.truncate(place.sectors() as usize * SECTOR_SIZE);
-    let mut volume = MemoryDisk::from_vec(volume);
+    let mut volume = MemoryDisk::from_vec(load_partition(disk, partition)?);
     match kind {
         VolumeKind::Duff => read_by_everybody(&mut volume).map(drop),
         VolumeKind::Fat32 => {
@@ -350,12 +361,20 @@ pub fn is_safe(before: &Path, partition: &str, recording: &Recording, path: &str
             volume.write(lba - place.first_lba, recording.data(data)).map_err(|e| e.to_string())?;
         }
     }
-    let contents = files::look_at(volume.into_vec(), |files| files.read(path))?;
+    let contents = files::look_at(encrypted::decrypted(volume.into_vec())?, |files| files.read(path))?;
     Ok(String::from_utf8_lossy(&contents).contains(text))
 }
 
-/// The same for the bytes of a volume, which begins at the sector `first` of its disk.
-fn look_at(volume: Vec<u8>, first: u64, recording: &Recording, sector_bytes: u32, cuts: Option<usize>) -> Result<Outcome> {
+/// The same for the bytes of a volume, which begins at the sector `first` of its disk. If they
+/// are encrypted, `key` is theirs.
+fn look_at(
+    volume: Vec<u8>,
+    first: u64,
+    recording: &Recording,
+    sector_bytes: u32,
+    cuts: Option<usize>,
+    key: Option<&Key>,
+) -> Result<Outcome> {
     let mut base = MemoryDisk::from_vec(volume);
     let end = first + base.sector_count();
     let is_here = |event: &&Event| match event {
@@ -385,6 +404,7 @@ fn look_at(volume: Vec<u8>, first: u64, recording: &Recording, sector_bytes: u32
             writes,
             piece: sector_bytes as usize / SECTOR_SIZE,
             volumes: 0,
+            key,
         };
         for told in 1..=count {
             let number = outcome.writes;
@@ -470,15 +490,42 @@ mod tests {
     fn a_power_cut_leaves_the_volume_as_it_was_after_some_change() {
         let (volume, mut recording) = session();
         let first = on_a_disk(&mut recording);
-        let all = look_at(volume.clone(), first, &recording, 512, None).unwrap();
+        let all = look_at(volume.clone(), first, &recording, 512, None, None).unwrap();
         assert!(all.cuts == all.writes && all.writes > 40 && all.flushes > 10, "{all:?}");
         assert!(all.volumes > 3 * all.cuts, "{all:?}");
-        let some = look_at(volume.clone(), first, &recording, 4096, Some(7)).unwrap();
+        let some = look_at(volume.clone(), first, &recording, 4096, Some(7), None).unwrap();
         assert_eq!((some.cuts, some.writes, some.flushes), (7, all.writes, all.flushes));
         // What is written to another partition is no matter.
         recording.events.retain(|event| *event == Event::Flush);
-        let none = look_at(volume, first, &recording, 512, None).unwrap();
+        let none = look_at(volume, first, &recording, 512, None, None).unwrap();
         assert_eq!((none.cuts, none.volumes, none.flushes), (0, 0, all.flushes));
+    }
+
+    /// The same session on a volume that is encrypted: what the disk was told is what the volume
+    /// was told, and a sector that is missing spoils nothing beside it.
+    #[test]
+    fn a_power_cut_leaves_an_encrypted_volume_as_it_was_after_some_change() {
+        let (volume, recording) = session();
+        // A MiB in front of the volume, and the copy of the key area behind it.
+        let sectors = (volume.len() / SECTOR_SIZE) as u64 + 2048 + 8;
+        let mut partition = encrypted::around(volume, sectors);
+        let secrets = encrypted::Secrets { password: "seven crows".into(), recovery_key: None, password_mib: None };
+        encrypted::encrypt(&mut partition, "TRIED", &secrets, None).unwrap();
+        let key = encrypted::key_of(&mut MemoryDisk::from_vec(partition.clone())).unwrap().unwrap();
+        // Everything goes through the cipher on its way to the disk.
+        let disk = Recorded::new(partition[key.range()].to_vec());
+        let mut through = key.volume_of_data(disk.clone()).unwrap();
+        for event in &recording.events {
+            match event {
+                Event::Write { lba, data } => through.write(*lba, recording.data(data)).unwrap(),
+                Event::Flush => through.flush().unwrap(),
+            }
+        }
+        let recording = disk.take();
+        let all = look_at(partition[key.range()].to_vec(), 0, &recording, 512, Some(40), Some(&key)).unwrap();
+        assert!(all.cuts == 40 && all.volumes > 3 * all.cuts, "{all:?}");
+        // Without the key there is no volume.
+        assert!(look_at(partition[key.range()].to_vec(), 0, &recording, 512, Some(1), None).is_err());
     }
 
     #[test]
@@ -488,7 +535,7 @@ mod tests {
             (0..recording.events.len()).filter(|at| recording.events[*at] == Event::Flush).collect();
         let mut missed = 0;
         for &at in &flushes {
-            missed += usize::from(look_at(volume.clone(), 0, &recording.without(at), 512, None).is_err());
+            missed += usize::from(look_at(volume.clone(), 0, &recording.without(at), 512, None, None).is_err());
         }
         // Not every one of them is needed when nothing is lost but by a power cut.
         assert!(missed * 3 > flushes.len(), "{missed} of {}", flushes.len());

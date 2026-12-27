@@ -41,7 +41,7 @@ use super::layout::{ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, ROOT, SUPERBLOCK
 use super::store::{Memory, REQUEST_BYTES};
 use super::{Duff, journal};
 use crate::FsError;
-use crate::block::BlockDevice;
+use crate::block::{BlockDevice, BlockError};
 use crate::memory;
 use crate::path::{self, SEPARATOR};
 use crate::progress::Progress;
@@ -167,7 +167,12 @@ impl<D: BlockDevice> Duff<D> {
             if was_frozen {
                 self.heal_log()?;
             }
-            self.restore_superblock()?;
+            match self.restore_superblock() {
+                // One of the two is enough. That the place of the other one is lost keeps nobody
+                // from the volume, and the next one who opens it tries once more.
+                Ok(()) | Err(FsError::Disk(BlockError::DeviceError)) => {}
+                Err(error) => return Err(error),
+            }
             survey.give_back();
             progress.part(1000);
             self.mend(&mut survey, true, &mut progress)?;
@@ -178,20 +183,28 @@ impl<D: BlockDevice> Duff<D> {
     }
 
     /// Finds out whether one of the two superblocks has to be written anew. One
-    /// of them has been damaged since the volume was mounted, or the disk could
-    /// not read the copy then: that does not keep anybody from using the volume.
+    /// of them has been damaged since the volume was mounted, or the disk cannot
+    /// read the copy: that does not keep anybody from using the volume.
     fn compare_superblocks(&mut self) -> Result<(), FsError> {
         let last = self.store.layout.blocks - 1;
+        let mut lost = FsError::Corrupt("superblock");
         let mut read = |number: u32| -> Result<Option<Box<Block>>, FsError> {
             let mut block = empty_block()?;
-            self.store.read_blocks(number, &mut block[..])?;
+            match self.store.read_blocks(number, &mut block[..]) {
+                Ok(()) => {}
+                Err(error @ BlockError::DeviceError) => {
+                    lost = error.into();
+                    return Ok(None);
+                }
+                Err(error) => return Err(error.into()),
+            }
             let is_right = Superblock::parse(&block, number, self.store.layout.blocks as u64).is_ok();
             Ok(is_right.then_some(block))
         };
         let (first, copy) = (read(SUPERBLOCK)?, read(last)?);
         // Apart from the sums they are the same, also where nothing is said yet.
         let (number, mut block) = match (first, copy) {
-            (None, None) => return Err(FsError::Corrupt("superblock")),
+            (None, None) => return Err(lost),
             (Some(first), Some(copy)) if first[4..] == copy[4..] => {
                 self.superblock_waits = None;
                 return Ok(());

@@ -140,6 +140,8 @@ pub enum FsError {
     /// Somebody else has it, and it is one that only one can have: a part of a disk, or
     /// a volume that is being checked.
     InUse,
+    /// It is an encrypted volume that nobody has opened.
+    Locked,
 }
 
 impl Say for FsError {
@@ -165,6 +167,7 @@ impl Say for FsError {
             FsError::NotMounted => say!(to, "no file system is mounted"),
             FsError::OtherVolume => say!(to, "it is on another volume"),
             FsError::InUse => say!(to, "it is in use"),
+            FsError::Locked => say!(to, "the volume is locked"),
         }
     }
 }

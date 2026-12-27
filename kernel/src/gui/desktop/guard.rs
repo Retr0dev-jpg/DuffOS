@@ -31,7 +31,7 @@ mod asking;
 #[cfg(any(feature = "crash-test", feature = "ask-alone"))]
 pub mod trial;
 
-pub use asking::{ask, before_the_first_picture, reap, stand};
+pub use asking::{ask, before_the_first_picture, reap, run_alone, stand};
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -107,6 +107,12 @@ pub fn withdraw_questions() {
         ASKERS.wake_all();
         news();
     }
+}
+
+/// Whoever waits for an answer looks whether he still wants one: what he has asked about may
+/// be gone.
+pub fn ask_whether_it_is_over() {
+    ASKERS.wake_all();
 }
 
 /// The line of the log about the start.
