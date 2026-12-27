@@ -111,6 +111,12 @@ impl Place {
         self.summer.map_or(self.standard, |summer| summer.zone_at(self.standard, utc))
     }
 
+    /// What the clocks show ahead of universal time in summer. Where they are never changed that
+    /// is what they always show.
+    pub fn in_summer(&self) -> Zone {
+        self.summer.map_or(self.standard, |summer| summer.ahead_of(self.standard))
+    }
+
     /// The moment at which the clocks show `local`, a date and a time of day in
     /// seconds since 1970. In the hour that they show twice, when they are put back,
     /// it is the first time. The hour that they leave out is taken for the one that
@@ -142,6 +148,14 @@ mod tests {
     use alloc::string::ToString;
 
     use super::*;
+
+    #[test]
+    fn a_place_says_what_it_has_in_summer_on_any_day() {
+        let in_summer = |name| Place::find(name).map(Place::in_summer);
+        assert_eq!(in_summer("Rome"), Some(Zone(120)));
+        assert_eq!(in_summer("Azores"), Some(Zone::UTC));
+        assert_eq!(in_summer("Phoenix"), Some(Zone(-7 * 60)));
+    }
 
     #[test]
     fn every_line_can_be_stored_and_shown() {

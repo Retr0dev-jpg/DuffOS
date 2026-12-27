@@ -10,7 +10,7 @@ pub use duffos_net::places::{PLACES, Place};
 pub use duffos_net::time::{Date, Zone};
 
 use crate::lang::{Moment, locale, tf, tr};
-use crate::sys;
+use crate::{registry, sys};
 
 /// Milliseconds since the system started.
 pub fn uptime_ms() -> u64 {
@@ -41,13 +41,24 @@ pub fn utc() -> Option<u64> {
 
 /// The zone the clock of the computer goes by, for what is written down in
 /// universal time and shown by the clock. Universal time itself if that is not
-/// known.
+/// known. It is what holds now: where there is summer time another day may have another one
+/// ([`time_zone`]).
 pub fn zone() -> Zone {
     let local = now().and_then(|now| {
         let DateTime { year, month, day, hour, minute, second, .. } = now;
         Date { year, month, day, hour, minute, second }.to_seconds()
     });
     local.zip(utc()).and_then(|(local, utc)| Zone::between(local, utc as i64)).unwrap_or(Zone::UTC)
+}
+
+/// What the clocks go by where the computer stands, for dates of other days than today
+/// ([`TimeZone::zone_at`]): the place that the user has chosen, with its summer time, or else a zone
+/// that is the same all year ([`zone`]).
+pub fn time_zone() -> TimeZone {
+    match registry::read_text(registry::network::TIME_ZONE).and_then(|chosen| TimeZone::parse(&chosen)) {
+        Some(TimeZone::Place(place)) => TimeZone::Place(place),
+        _ => TimeZone::Fixed(zone()),
+    }
 }
 
 /// When the clocks are changed next in a place, as a sentence for whoever chooses it.
