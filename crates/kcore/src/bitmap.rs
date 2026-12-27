@@ -14,11 +14,12 @@ pub enum FreeError {
 }
 
 /// What becomes of ranges of memory, each its start and its end, if only the first `most` bytes of them
-/// count: the ranges in the order they come in, up to the one in which that many are reached.
+/// count: the ranges in the order they come in, up to the one in which that many are reached. One with
+/// nothing in it is left out.
 pub fn first_of(ranges: impl Iterator<Item = (u64, u64)>, most: u64) -> impl Iterator<Item = (u64, u64)> {
     let mut left = most;
-    ranges.map_while(move |(start, end)| {
-        let taken = left.min(end - start);
+    ranges.filter_map(move |(start, end)| {
+        let taken = left.min(end.saturating_sub(start));
         left -= taken;
         (taken > 0).then_some((start, start + taken))
     })
@@ -210,6 +211,8 @@ mod tests {
         // All there is, if that is less.
         assert_eq!(first(51), ranges);
         assert_eq!(first(u64::MAX), ranges);
+        // One that is empty does not hide those behind it.
+        assert!(first_of([(5, 5), (7, 9)].into_iter(), 2).eq([(7, 9)]));
     }
 
     #[test]
