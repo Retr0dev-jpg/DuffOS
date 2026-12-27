@@ -76,7 +76,13 @@ pub const REPORT: &str = "/System/Logs/check.txt";
 const REPORT_FOLDER: &str = "/System/Logs";
 
 /// Why the volume of the system could not be opened. Without it there is no file that says so.
-static NOT_OPENED: Mutex<Option<FsError>> = Mutex::new("root-trouble", None);
+static NOT_OPENED: Mutex<Option<NotOpened>> = Mutex::new("root-trouble", None);
+
+struct NotOpened {
+    error: FsError,
+    /// It is encrypted, and somebody has unlocked it.
+    was_unlocked: bool,
+}
 
 /// A block of DuffFS, in sectors.
 const BLOCK_SECTORS: u64 = 8;
@@ -136,9 +142,10 @@ pub fn was_repaired() {
     hear(REPAIRED);
 }
 
-/// The volume of the system could not be opened, because of this.
-pub fn was_not_opened(error: FsError) {
-    *NOT_OPENED.lock() = Some(error);
+/// The volume of the system could not be opened, because of this. `was_unlocked`: it is an
+/// encrypted one, and its password was right.
+pub fn was_not_opened(error: FsError, was_unlocked: bool) {
+    *NOT_OPENED.lock() = Some(NotOpened { error, was_unlocked });
 }
 
 /// Tells the user what there is to know about the disk. The language they have
@@ -150,6 +157,8 @@ pub fn tell_the_user() {
     let has = |what: u8| news & what != 0;
     let read_only = tr("Your files can be read, but nothing can be saved on it.");
     let not_opened = NOT_OPENED.lock().take();
+    let was_unlocked = not_opened.as_ref().is_some_and(|why| why.was_unlocked);
+    let not_opened = not_opened.map(|why| why.error);
     let (title, text) = if has(NEWER_UNREADABLE) || not_opened == Some(LOCKED_BY_NEWER) {
         let text = tr("This version cannot read it. Start the newer one.");
         (tr("The disk was made by a newer version of DuffOS"), String::from(text))
@@ -182,6 +191,10 @@ pub fn tell_the_user() {
     } else if not_opened == Some(KEYS_LOST) {
         let text = tr("It is encrypted, and both copies of its keys are damaged. Nobody can read your files on it.");
         (tr("The disk with DuffOS cannot be opened"), String::from(text))
+    } else if was_unlocked {
+        // The installation repairs no DuffOS that is encrypted, so nobody is sent there for that.
+        let text = tr("It was unlocked, but your files cannot be found on it. If that stays so, install DuffOS again and restore them from a backup.");
+        (tr("The disk with DuffOS cannot be used"), String::from(text))
     } else if !fs::is_mounted() {
         // The window with the prompt is all there is, and nothing in it says why. The boot
         // manager is only where DuffOS was installed.

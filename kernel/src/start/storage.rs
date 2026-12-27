@@ -436,9 +436,9 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return None;
     };
-    let not_opened = |error: FsError| {
+    let not_opened = |error: FsError, was_unlocked: bool| {
         log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
-        root::was_not_opened(error);
+        root::was_not_opened(error, was_unlocked);
         None
     };
     let found = probe::look(&mut place);
@@ -451,12 +451,12 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
                 return None;
             }
         },
-        Err(error) => return not_opened(error),
+        Err(error) => return not_opened(error, false),
     };
     let encryption = device.encryption();
     let opened = match root::open(device, partition.type_guid, first, settings.language) {
         Ok(opened) => opened,
-        Err(error) => return not_opened(error),
+        Err(error) => return not_opened(error, encryption.is_some()),
     };
     // The table has led to a volume, so it is right. A disk that fails is not
     // written to more than it has to be.

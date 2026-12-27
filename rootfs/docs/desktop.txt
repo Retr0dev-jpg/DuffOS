@@ -524,7 +524,8 @@ An encrypted disk
   large it is, and how many passwords and recovery keys open it. And
   everything that is on the small partition the computer starts from (EFI
   partition): the kernel, your language, your keyboard layout, the size
-  of the screen. Not your files, not their names, not how many there are,
+  of the screen. And if the disk was new, about how many files there have
+  been: what was never written is empty. Not your files, not their names,
   not the names of the users, not the programs you have installed.
 
   What the encryption does not do:

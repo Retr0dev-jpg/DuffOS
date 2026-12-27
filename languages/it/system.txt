@@ -55,6 +55,7 @@
 # There is no volume to start from.
 "The disk with DuffOS cannot be used" = "Il disco con DuffOS non si può usare"
 "Start the computer from the medium you installed it from, and choose Repair in Install DuffOS." = "Avvia il computer dal supporto da cui lo hai installato e scegli Ripara in Installa DuffOS."
+"It was unlocked, but your files cannot be found on it. If that stays so, install DuffOS again and restore them from a backup." = "È stato sbloccato, ma i tuoi file non si trovano. Se succede ancora, reinstalla DuffOS e ripristinali da un backup."
 "The volume with DuffOS cannot be used" = "Il volume con DuffOS non si può usare"
 "No program can be started without it. If that stays so, write the medium anew." = "Senza non si può avviare nessun programma. Se succede ancora, riscrivi il supporto da capo."
 # The check of the disk that somebody has asked for, and its report.
