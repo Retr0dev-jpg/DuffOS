@@ -1,8 +1,8 @@
 # Something is held over the icon of a folder while another program writes to
-# the volume. The desktop reads its folder again meanwhile, as it does whenever
-# the volume has changed, and the icon has to stay marked all the same: it is
-# the only thing that says where the file will go. The pointer does not move
-# until it lets go.
+# a file on the desktop. The desktop reads its folder again meanwhile, as it does
+# whenever something has changed in it, and the icon has to stay marked all the
+# same: it is the only thing that says where the file will go. The pointer does not
+# move until it lets go.
 option features test-mirror
 wait-serial "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
@@ -51,7 +51,8 @@ wait-serial "explorer| shows: c.txt" 10
 # The prompt copies for a while: 28 MB in pieces.
 key alt-tab
 wait-serial "desktop| focus 1" 10
-line "cat c c c c c c c c > d"
+line "cat c c c c c c c c > ../Home/Desktop/d"
+wait-serial "icons| /Home/Desktop: 9 icons (" 10
 key alt-tab
 wait-serial "desktop| focus 2" 10
 
@@ -63,8 +64,8 @@ wait-serial "desktop| carrying from window 2: c.txt" 10
 mouse-to 1216 676
 wait-serial "icons| letting go here: move into /Home/Desktop/Box, on Box" 10
 # Read again, twice, while the pointer rests there.
-wait-serial "icons| /Home/Desktop: 8 icons (" 10
-wait-serial "icons| /Home/Desktop: 8 icons (" 10
+wait-serial "icons| /Home/Desktop: 9 icons (" 10
+wait-serial "icons| /Home/Desktop: 9 icons (" 10
 reject-serial "shell| cat:"
 wait-pixel 1180 645 9bbad5
 shot p5-drag-busy-disk
