@@ -4442,7 +4442,8 @@ tagged.
 | 5, the second part, with steps of 6 and 7. Users made in Settings, and an administrator who is asked where something belongs to everybody; volumes beside the one of the system, sticks that come and go, and all of them in the File Explorer; packages that say who has made them, and what they need; the file a new version comes in, and what the next start does; Secure Boot with a key of one's own; printers, headsets and loudspeakers on a USB cable; the settings that a start needs, whatever file system the volume has; the code of programs once in memory, and a library for what encrypts | done on 25 December 2026; what ran is in "Final checks (phase 7, wave 5, second part)" |
 | 6, with what was left of 5 and with steps of 7 and 8. DuffFS as what a new image and a new installation have, owners and rights of files, a repair for FAT32; permissions of programs, asked by the system, said by the Installer and changed in Settings, and files that the user gives a program by pointing at them; the window *Programs and Updates*, with a catalogue on the network; *Recovery*, and a repair of the start; *Disks*; memory that is moved to the disk | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 6)" |
 | 7. A camera; the guided first start, with summer time; Backup; a desktop that paints only what has changed | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 7)" |
-| 8 to 11 | in work: an encrypted disk, Bluetooth and touchpads, on the USB and in laptops, come next; then saving power; then files that stay open, pipes and a C library; and the corrections of what was still open, as they are finished. Nothing of it is in this tree yet but for the crates that are written ahead. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
+| 8. An encrypted disk; keyboards and mice by Bluetooth; touchpads, on the USB and on the I2C bus of a laptop | done on 27 December 2026; what ran is in "Final checks (phase 7, wave 8)" |
+| 9 to 11 | in work: saving power comes next, then files that stay open, pipes and a C library; and the corrections of what was still open, as they are finished. Nothing of it is in this tree yet. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -4600,6 +4601,23 @@ was played by the build tool, the days of the backups were clocks that were set,
 how much less is painted is counted in pixels: how much time that saves is measured
 on a real computer or not at all.
 
+Wave 8 is for computers that are carried about. **A disk can be encrypted** when
+DuffOS is installed on it: the computer asks for a password before it reads
+anything there, and whoever finds or steals it, switched off, reads neither the
+files nor their names. There is no way back in for somebody who has lost the
+password and the recovery key, and the installer says so before it begins. **The
+touchpad of a laptop is a touchpad now**, with taps, two fingers that scroll and
+one that drags, where it was a mouse on the USB at best and nothing at all on
+the bus that most laptops have it on. And **keyboards and mice come without a
+cable**, by Bluetooth, if the adapter needs no file of its maker; a keyboard
+that nobody has paired types nothing.
+
+**None of the three has met a real device**: no laptop, no adapter, no disk. The
+adapter and the pads were played, the controller of the bus by the kernel
+itself. That the published descriptions of Bluetooth and of the touchpads say what
+was built was looked up line by line; of the controller of the bus no description was
+at hand, and what is known of it comes from the drivers of free systems.
+
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
 ## The order from here on (phase 7)
@@ -4649,18 +4667,20 @@ document promises them:
 | Wi-Fi | 7.16 |
 
 And the notes of all steps were read once more for what is still open: 97 points,
-38 of them faults, which are 33 pieces of work with the numbers 10.1 to 10.33. Six
-are begun: who may do what, and the panel that asks (10.1); cards, card readers
+38 of them faults, which are 33 pieces of work with the numbers 10.1 to 10.33. One
+came later, and is the first that is done: the scenarios about the least memory, whose
+amounts were measured with one firmware and failed with every other one (10.34, wave
+8). In work are: who may do what, and the panel that asks (10.1); cards, card readers
 and sticks that are locked against writing (10.2); the program Desktop, which
 reads and paints more than it has to (10.10); memory that the kernel wants at
 once, and a log that a program can fill (10.12); the clock, its alarms, and random
 numbers on a computer without a generator (10.27); and the licences of what others
 have written (10.28). The panel has a number of its own, 10.4, and so has the
 write protection, 10.3; they are built with the first two. Controllers that the
-firmware left asleep (10.7) are a correction by themselves, since sleep rests, and the
-contract with programs and what never ran in a machine (10.33) wait for the end. One
-came later and is begun as well: the scenarios about the least memory, whose amounts
-were measured with one firmware and fail with every other one (10.34).
+firmware left asleep (10.7) are a correction by themselves, since sleep rests; they
+are begun with what the network says of itself (10.25), then come sound (10.31) and
+the windows that install (10.13). The contract with programs and what never ran in a
+machine (10.33) wait for the end.
 
 So the waves from here on are not those of the table in `PLAN-PHASE-7.md`,
 which stays as the record of the first order and says that this one holds; the
@@ -4675,10 +4695,10 @@ steps and their numbers are the same. The last wave is 11, as in that table:
 | 5, the second part (done on 25 December 2026) | from wave 4: 1.21; and the rest of 4.15; 5.7, 5.8; 2.16, 2.23; 1.14; from wave 6: 5.12; 3.17; 4.18, 4.19; 9.9; from wave 7: 1.17, the rest of 1.19; 2.17, 2.18 | Secure Boot; users made in Settings, and an administrator who is asked; several volumes, disks that come and go, and the File Explorer that shows them; signed packages, and what a package needs; the file of a new version, and what the next start does; printers and sound on a USB cable; what programs have in common once in memory |
 | 6 (done on 26 December 2026) | from wave 5: 1.15, 2.10, and what was left of 2.12; 5.9 to 5.11; 2.20, 2.24; from wave 7: 1.18, 1.20, 9.21, and with them and 2.18 what 2.19 asks for; from wave 8: 4.16 | DuffFS for everybody; owners and rights of files; volumes that are repaired; permissions; recovery; the window for updates, and a catalogue; disks that are divided and formatted; swap |
 | 7 (done on 26 December 2026) | 3.18; 1.16; 9.23; 8.20 | a camera; the guided first start, and summer time; backup; less painting |
-| 8 | 2.22, 5.17, 5.18, and 5.20, what a second reading of them has found; the rest of 3.19 and 3.20; 3.11, 3.13; those of 10.1 to 10.34 that are reviewed by then | an encrypted disk; Bluetooth; touchpads, those on the USB and those of laptops; the first corrections |
-| 9 | 6.12, 6.13; and of 10.1 to 10.34 what is reviewed by then | less power for a computer with little to do; more corrections |
+| 8 (done on 27 December 2026) | 2.22, 5.17, 5.18, and 5.20, what a second reading of them has found; the rest of 3.19 and 3.20; 3.11, 3.13; and of the corrections 10.34 | an encrypted disk; Bluetooth; touchpads, those on the USB and those of laptops; scenarios of too little memory that pass with every firmware |
+| 9 | 6.12, 6.13; and of 10.1 to 10.33 what is reviewed by then | less power for a computer with little to do; corrections |
 | 10 | 9.24, 9.25, 9.28; 9.32, 9.33 (and 9.34, if there is time) | files that stay open, pipes and jobs, and with them the first programs in C |
-| 11 | what is left of 10.1 to 10.34; 9.37; the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
+| 11 | what is left of 10.1 to 10.33; 9.37; the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
 
 Without a place in it yet are 9.7 (sounds of the system, and a page for them),
 9.8 (recording), 7.14 (network adapters on USB), 8.10 (a picture as the
@@ -4706,10 +4726,13 @@ then:
   computer, a key on paper that is made with the first user for instance, would
   belong to the encrypted disk. The panel says today that nobody can sign in as
   long as it is so and that the files are still there; what it is to offer hangs
-  on this.
+  on this. On an encrypted disk there is such a key now, on paper: the recovery
+  key opens the disk, and whoever has it reads all files from the medium anyway.
+  Whether it is to open the accounts as well is the question that is left.
 * **A password that is set back from the medium.** The plan has it. It is not
   built: whoever has a stick would have the files of every user with it, as
-  long as the disk is not encrypted.
+  long as the disk is not encrypted. On one that is, it could be done for
+  whoever knows the password of the disk or has its recovery key.
 * **Whether *Install DuffOS* lets one leave out the partition for swap.** The
   plan of the installation names the partition and its size, and there is no
   box for it. Settings switches it off, and the room stays taken.
@@ -4730,9 +4753,33 @@ then:
   Explorer for instance; and back up all users of a computer by itself, for which an
   administrator would have to say once that nobody is asked any more. Neither is
   built, and neither is in a wave.
-* **What only the owner's computer can answer**: a camera, a stick with a week of
-  backups, the clock beside a Windows, the guide in front of somebody who has never
-  seen it. `TESTING.md`, section 6, has each of them step by step.
+* **Whether an encrypted disk is to be the usual thing.** The box is empty when
+  the installer shows it, for whoever ticks it without thinking about it can
+  lose everything. Nor is it decided whether the password has to have a length:
+  a short one is taken, with the sentence that such are easy to guess.
+* **What an encrypted disk is still to do**: a password for each user, so that
+  nobody has to be told that of another one (the place for eight is there); a
+  DuffOS that is there encrypted afterwards; a stick that *Disks* encrypts,
+  without a system on it; a repair from the medium; the recovery key saved to a
+  file, which was left out on purpose. None of it is in a wave.
+* **Whether DuffOS is to guard against another system in the place of the
+  encrypted one.** Secure Boot lets only signed kernels start, but a signed one
+  starts any disk that is there. A mark that is signed along, "this kernel
+  starts nothing but an encrypted disk", would close that for whoever signs his
+  own. It is left for later.
+* **Whether the pins of the chipsets get a driver**, so that the touchpad of a
+  laptop interrupts and is not asked all the time. It is one for each family of
+  Intel's and AMD's; what it saves can be said when a laptop has shown how long
+  its battery lasts.
+* **Whether the encryption is to use the instructions that processors have for
+  it.** The kernel does not touch those registers, and does some 200 MB in a
+  second without them. A fast disk does ten times that. A real computer says
+  whether anybody notices.
+* **What only the owner's computer can answer**: the touchpad of a laptop, a
+  keyboard by Bluetooth with an adapter that works, how long the question for
+  the password of a disk takes; a camera, a stick with a week of backups, the
+  clock beside a Windows, the guide in front of somebody who has never seen it.
+  `TESTING.md`, section 6, has each of them step by step.
 * **The runs of all scenarios on GitHub stay**: that was decided on 26 December, after
   one run for trying it, with seventeen jobs in 35 minutes (`TESTING.md`, section 4).
   A wave is published on its branch when its parts, the whole of them and the
@@ -9482,3 +9529,351 @@ Run along the way, on the parts, and not again on the merged source:
 * **What was open after the sixth wave and is not named above is open still**: the keys
   and the catalogue of DuffOS, a list of users that nobody can read, random numbers on a
   fast computer without a generator, and the rest of that list.
+
+## What was built (phase 7, wave 8)
+
+Three lines of work: Bluetooth (3.19, 3.20), touchpads (3.11, 3.13) and the
+encrypted disk (2.22, 5.17, 5.18, with the corrections of a second reading,
+5.20). They are some 100 commits in `DuffOS` and 20 in `DuffOS Apps`. Each was
+read by somebody who had not written it, the encrypted disk twice, and they were
+put together on the seventh wave. The first of the corrections of what was still
+open came with them (10.34).
+
+**Bluetooth** (3.19, 3.20)
+
+* **Keyboards and mice of the classic kind work**, with an adapter that the
+  system finds on the USB. The page *Bluetooth* of Settings switches it on and
+  off, finds what is near, pairs, connects and removes. A keyboard is asked for
+  a number that is typed on it, or shows one that is compared. What is paired is
+  there again after a restart, on the panel for signing in and on the lock, and
+  with a key that is pressed on a sleeping one, which is not lost.
+* **What is typed goes into the same place as from a keyboard with a cable**, so
+  the layout, the lights, the keys for the volume, a key that is held and the
+  keys of the system are the same.
+* **Nobody types who was not paired.** A device has to show on each connection
+  that it has its key, the connection has to be encrypted, and the key has to
+  have seven bytes at least. One that can type and could prove nothing is asked
+  about, whatever it calls itself. The keys are in the closed branch of the
+  registry, in a file that no program reads.
+* **An adapter that needs a file of its maker is not used**, and the log and
+  Settings say so. Most of those in notebooks are of that kind. Nor is one that
+  only knows Low Energy.
+
+**Touchpads** (3.11, 3.13)
+
+* **A touchpad on the USB that follows Microsoft's description is asked to say
+  where the fingers are**, and what they mean is worked out here: the pointer
+  with a speed that goes with that of the finger, taps with one, two and three,
+  dragging, two fingers that scroll, a pad that is pressed, a palm and a thumb
+  that count for nothing. One that refuses stays the mouse it plays.
+* **On the I2C bus of a laptop the tables of the firmware say where it is.**
+  They switch it on, the driver finds the controller behind it, reads its
+  descriptor and then its reports, by its interrupt where one can be had and by
+  asking where not. What is there and cannot be used is in the log with the
+  reason. A keyboard, a mouse or a screen with the same kind of reports works on
+  that bus too.
+* **The page *Mouse and touchpad* of Settings** has the speeds of both, the left
+  hand, *Tap to click*, *Natural scrolling* and *Ignore while typing*. Each user
+  has his own.
+* **Mice and keyboards that refuse to be told which reports to send are used**
+  all the same, with those they describe; and a keyboard whose lights go over a
+  pipe of their own has them.
+
+**The encrypted disk** (2.22, 5.17, 5.18, 5.20)
+
+* ***Install DuffOS* encrypts the volume it makes**, if one ticks the box, alone
+  on a disk or beside another system. A recovery key is shown and asked back
+  before anything is written, and the password is asked for by the system, not
+  by the program.
+* **The computer asks for the password at its start**, before the volume is
+  mounted, in the language and with the layout that were chosen last. Three
+  wrong ones are free, then each one waits longer. The recovery key opens the
+  disk too. Whoever has the same password for himself is signed in with it.
+* **The page *Encryption* of Settings** says how it stands and changes the
+  password and the recovery key, with an administrator and with the one there
+  was. The user whose password is that of the disk changes both at once.
+* **A stick or a disk with such a volume is *locked*** until somebody opens it
+  and types its password; it is closed when it is ejected and when the user
+  signs out. Backup asks for it too, but not for the backup of the day that
+  nobody has asked for.
+* **All of the volume is encrypted**, names and sizes too, with AES-256 in the
+  mode XTS; the key is random, and wrapped with what Argon2id makes of the
+  password, with up to 64 MiB and three rounds. It is in two places on the
+  partition, and one of them is enough. The report of a panic goes to the disk
+  encrypted or not at all.
+* **A sector that cannot be read hides no volume any more**, encrypted or not:
+  DuffFS opens by the second copy of its first block, and what cannot be opened
+  at all has a notice that says whether it is the disk or the key.
+* **Archive leaves nothing behind**: what was opened in an archive is deleted
+  with the window, for it may have come from an encrypted stick, and what
+  somebody has changed there is asked about.
+
+**The runner** has a touchpad with four habits, an adapter for Bluetooth with
+eight devices around it (`option usb-lab bluetooth`), laptops with an I2C bus
+(`played-i2c`, tables `touchpad*`), and disks that are encrypted
+(`option encrypt`, `duff:SAFE:Password`), which every step that looks at a
+volume goes through; `host-absent` looks for a text anywhere on the raw disk,
+and `reject-disk-key` for the key in the memory of the machine. A device on the
+USB can lie in 30 ways, five more than before.
+
+**The scenarios of too little memory** (10.34) say how much memory the kernel has
+when it begins, and not how large the machine is: `option free-memory <KiB>`,
+which a kernel with the feature `crash-test` obeys and no other knows. What the
+firmware takes for itself, and how large the file of the kernel is, does not
+matter any more. Six older ones have it, with names that say what is missing:
+`m7-memory-no-heap`, `-no-task`, `-no-desktop`, `-no-program`, `-one-program`
+and `-two-programs` were `-51m`, `-52m`, `-53m`, `-64m`, `-73m` and `-84m`. Each
+stands in the middle of the amounts that show the same, measured with one
+processor and with four. And a start that stops because there is too little says
+so in words for everybody: "This computer has too little memory for DuffOS. It
+should have 128 MiB or more".
+
+**The contract**: 144 calls are answered, six more than before:
+`DISK_LOCK_CREATE` (233), `DISK_LOCK_CHANGE` (234), `DISK_LOCK_INFO` (235),
+`BLUETOOTH_INFO` (296), `BLUETOOTH_LIST` (297) and `BLUETOOTH_CONTROL` (298),
+all of them for the programs of the system alone. `SystemState` says how many
+touchpads there are. `ABI_VERSION` is still 1.
+
+**New keys of the registry**: `system/bluetooth/on`, `system/touchpad/speed`,
+`/tap to click`, `/natural scrolling` and `/ignore while typing`; and below
+`secret/bluetooth` the paired devices, which no program sees.
+
+**New in Settings**: the pages *Mouse and touchpad*, *Encryption* and
+*Bluetooth*; with them it has 21 pages. **New on the volume**: nothing;
+`/docs/desktop.txt` has a chapter about each of the three.
+
+**New crates**: none, and none from outside. `bluetooth` was the last of those
+written ahead for which there was no use, and `zeroize` is in it, in `registry`
+and in the kernel for the keys of the paired devices. *Install DuffOS* and
+Settings have `argon2` and `aes`, by way of `secrets` and `crypt`.
+
+**Scenarios**: 869, of which 58 are new: seven for Bluetooth, six for touchpads
+on the USB and four on I2C, 39 for the encrypted disk and what goes with it, and
+two for where the lines meet. 33 older ones were changed, most of them
+because Settings has three pages more and the installer a box; and the six about
+too little memory are written anew under another name.
+
+## Decisions that depart from the plan (phase 7, wave 8)
+
+* **A device is paired with the computer and not with a user.** A keyboard that
+  comes and goes with him would leave a lock nobody can type at. So it takes an
+  administrator to pair or remove one.
+* **The file with the keys is closed to every program**, those of the system
+  with an administrator behind them included, who could read it before. What
+  they could do with it is listen.
+* **What can type and has proven nothing is asked about**, and Enter alone says
+  no. The plan has only the comparison of two numbers.
+* **There is no sign for Bluetooth in the taskbar**, and one list and not two on
+  the page.
+* **The search ends by itself after a minute**, for it takes time from the
+  devices that are connected.
+* **The right button of a pad that is pressed as a whole** is the right half of
+  its lowest quarter, as with other systems, and not the lower right quarter,
+  which begins in the middle.
+* **What cannot be used on an I2C bus is not called a touchpad in the log**:
+  nobody has read what it is. The line says that a USB mouse is needed *if* it
+  is.
+* **The recovery key is made and shown by the program, and typed back**, where
+  the plan has a box "I have written it down". And it is not saved to a file,
+  which would lie beside the disk.
+* **One password for the disk, and no list of users who can open it.** The place
+  for eight is there.
+* **What a guess at the password of a disk costs is more than at that of a
+  user**, where the plan has the same: whoever has the disk waits for nobody.
+* **The second copy of the key area is at the end of the partition**, and not in
+  the same MiB as the first: what writes over the beginning of a disk writes
+  over both otherwise.
+* **Signing out closes encrypted volumes.** The plan leaves them open until they
+  are ejected.
+* **The repair from the medium does not take an encrypted DuffOS**, for the
+  program cannot ask for the password there yet; the files can be copied out,
+  with the password.
+
+## Found on the way (phase 7, wave 8)
+
+Faults that were there before:
+
+* **One sector that cannot be read hid a whole volume**, encrypted or not, and
+  the system called the disk empty, or of an unknown kind. A repair of a DuffFS
+  volume stopped at a first block that the disk does not take any more.
+* **Archive left what was opened in `/tmp`** until the next start.
+* **A slider lost keys**: four presses of an arrow while the computer was busy
+  were two steps on the page.
+* **A keyboard with an endpoint of its own for its lights had none**, a mouse or
+  a keyboard that refuses the request for the protocol of the boot was not used
+  at all, and the key `=` and the second key for decimals of some number pads
+  typed nothing.
+* **A keyboard that was pulled out while it was told its lights** was blamed for
+  them in the log five seconds later.
+* **The random numbers a program had asked for were left lying** in the memory
+  of the kernel that they had gone through.
+* **A start with 3.1 MiB of memory blamed the test of the heap**, as if the
+  kernel had a fault: "an allocation is not where its size says". It had no
+  pages for a large piece, and says that now.
+* **Four or five scenarios of too little memory had failed in every complete run
+  under Linux**, each time with a good reason in the notes, so that nobody looked
+  any more at what they are about. What they tested was the size of the kernel
+  and the firmware. An amount that has to fit stands in the middle of a range now,
+  and the range is written down.
+
+Of the new code, found by its reviews:
+
+* **The words of Bluetooth had been written from memory, and three readings
+  beside the specifications corrected some twenty places.** The played adapter
+  had agreed with each of them: a search half as long as it should be,
+  "encrypted already" read wrongly, a change of places that would have ended the
+  connection of older keyboards, a goodbye that was not understood.
+* **A device that was removed could be known again after the next start**, if it
+  was removed in the moment in which it was paired.
+* **A held key went on for twenty seconds** when a keyboard was carried out of
+  reach; two now.
+* **A transfer over I2C was called late because the computer was busy**, and
+  three pads of nine were given up for that. What counts now is whether anything
+  has moved.
+* **A driver that gives the processor away in a loop to wait for something
+  short** stood still for up to a second on one processor, behind all programs
+  that wanted to draw. It sleeps until it is called now.
+* **An interrupt line that several devices share could have stayed closed** when
+  the driver that had held it back gave it up.
+* **A device on I2C that breaks again and again was started anew for ever**,
+  though the test said five times; and the lights of a keyboard there were in
+  the wrong order, Num Lock lit Caps Lock.
+* **An encrypted stick that one user had opened was open to the next one.**
+* **Settings said "Nothing was changed"** when the disk had failed while the new
+  password was written, and nobody could know that.
+* **A guess at the password of a disk cost no more than at that of a web
+  server**, also on a computer with 16 GB. It is five to six times the work now.
+* **The key area of a later version would have been taken for a damaged one**
+  and written over, and parts of it were not covered by the sum: somebody could
+  have moved the beginning of the data.
+* **Archive wrote over a copy that somebody had changed** when he opened the
+  same file once more.
+* **An NTFS volume that was made over an old one of DuffOS was offered as the
+  old one**, if its first sector could not be read.
+
+Found when the lines were put together:
+
+* **On an encrypted disk Bluetooth began before there was a registry**, at the
+  question for the password, and never knew its paired devices. It waits for the
+  registry now, and the question says that such a keyboard does not work there.
+* **The touchpad of a laptop was not looked for at that question**; it is now.
+* **The file with the keys of the paired devices could be given another owner or
+  other rights** by an administrator with `rights`, which one of the lines had
+  closed to reading and the other had just made possible. It is closed to that
+  as well.
+* **The key of a paired keyboard was left in the memory of the kernel.** The
+  text of the closed branch of the registry is overwritten when it has been
+  written to the disk, but it had grown while it was made, and the pieces that
+  had become too small were given back with the key in them. A search of the
+  whole memory of the machine found it, with one processor. The text is one
+  piece from the beginning now.
+
+## Final checks (phase 7, wave 8)
+
+All on 26 and 27 December 2026, under Linux (Ubuntu 24.04, four processors, QEMU
+8.2.2 without an accelerator, Rust 1.98.1), on a computer that did other work at
+the same time. **The complete suite runs on GitHub, on what is published**; its
+numbers and those of the tests of the build machine are put in here when it is
+through.
+
+On the merged source, with the seventh wave as it was published, Bluetooth and the
+touchpads first:
+
+| What | Result |
+|---|---|
+| `cargo xtask build`, with all programs, and `cargo xtask words` | pass |
+| 65 scenarios with four processors: the 17 new ones of Bluetooth and the touchpads, those around USB, input, Settings, the registry and the permissions, the live system, and the pictures that are painted twice | 64 pass, three of them after they were corrected: `d8-registry-it`, `d8-editors-it-640x480` and `d8-settings-scroll` counted a branch of the registry or two pages too few. `s5-permissions-page` ran without the correction that the seventh wave was published with, and does not know yet that another page stands behind *Users* |
+| the 17 new ones and `b-usb-lab-touchpad` with one processor | 18 pass; `b-bluetooth-pair` after what it had found was corrected (above, the key that was left in the memory), three times then |
+
+And with the encrypted disk on top of that:
+
+| What | Result |
+|---|---|
+| Clippy, the eight calls of the CI, and the kernel with `check-painting` and with `played-i2c` | passes |
+| `cargo xtask words` | 3,552 texts, Italian complete |
+| with four processors `b-bluetooth-encrypted`, `b-i2c-touchpad-encrypted`, `d8-settings-pages`, `d8-settings-scroll`, `i2-install-encrypted`, `-2` and `-3` | 7 pass. The other scenarios of the encrypted disk, and the six of 10.34, were not through on the merged source when this was written; what they did before is below |
+
+Run along the way, on the parts, and not again on the merged source:
+
+* **Bluetooth**: its seven scenarios with one processor and with four, 33 older
+  ones with four; in the review the seven again with both, and six older ones
+  around USB. On the build machine 20,000 devices that garble what they say and
+  400,000 adapters put together by chance, with 430,000 pairings: nothing typed
+  that should not have been.
+* **Touchpads on the USB**: the six new ones and some twenty older ones with
+  both, most of them once more after the review; 40 million damaged devices on
+  the build machine.
+* **Touchpads on I2C**: the four new ones and 20 older ones around USB, input
+  and the tables of the firmware with both, after the review. The two with a
+  hand that is played ran ten times with one processor.
+* **The encrypted disk**: 108 scenarios with one processor and 32 with four, in
+  the first review 52 and 34; after the second reading (5.20) 60 with one and 42
+  with four, 14 with the system on DuffFS, and in its review 54 and 51. A change
+  of the password was cut off at every place of the disk it writes to, 5,000
+  times by chance on the build machine; the numbers of a pinned key area were
+  computed once more by a program that shares no code with DuffOS, and are the
+  same.
+* **Too little memory** (10.34): the kernel was started with 127 amounts between 960
+  KiB and 32 MiB on one processor, and with some 60 on four; no panic, and no loop
+  without an end. The seven `m7-memory-*` pass with both numbers of processors, with
+  QEMU 8.2.2 and with 10.1.0, and the six with the new option with another firmware
+  too.
+* **The pictures of the new scenarios were looked at**, in both languages and
+  both themes where they have them.
+* **On the way failed**, and passed when run alone: `b-usb-lab-headset`, whose
+  sound a busy build machine cannot play in time, before this wave as well.
+
+**No time was measured that says anything about a real computer.**
+
+## Missing / open (phase 7, wave 8)
+
+* **Nothing of it has run on a real computer, under Windows or in VMware.** What
+  to try is in `TESTING.md`, section 6: the touchpad of a laptop first, since
+  its line in the log says at once whether the tables, the controller and the
+  pad are as we think.
+* **No real adapter for Bluetooth was ever asked anything.** Whether commands
+  and events look like this on a stick from a shop, the radio, the timing, and
+  which real keyboards do what the profile forbids.
+* **Bluetooth Low Energy** (3.21), which many mice of today speak and nothing
+  else, headphones, files and telephones; and adapters that need a file of their
+  maker, which may not be given out with DuffOS without looking at its licence.
+  None of it is in a wave.
+* **An adapter that stops answering is noticed when it is wanted for
+  something**, and a device that says nothing after it was paired is "Not
+  connected" without a reason.
+* **How a touchpad feels is not known.** The speeds, the times and the distances
+  were chosen on paper. A wheel to the side is understood and thrown away, for
+  no window knows one; no zooming, nothing with three fingers but a tap.
+* **Most touchpads on I2C are asked again and again**, for their interrupt ends
+  at a chip without a driver here. What that costs a battery is not known. Pads
+  behind SMBus stay PS/2 mice, and Intel's touch host controllers are not
+  driven. A pad that is taken off and put back comes back with the next start.
+* **How long a guess at the password takes on a real computer**, and how much a
+  fast disk loses to a cipher that does some 200 MB in a second, are not known.
+  Nobody from outside has looked for a way around it.
+* **An encrypted disk cannot be made of one that is in use**, *Disks* makes
+  none, there is one password for all, and *Install DuffOS* repairs none.
+* **A change to what is encrypted is not noticed** by the encryption. Rubbish is
+  noticed where DuffFS has a sum of its own; an older state that somebody puts back is
+  taken for right, for its sums fit. And a signed kernel starts another disk that
+  somebody has put in the place of the encrypted one (see "For the user to
+  say").
+* **The power button does nothing at the question for the password of the
+  disk**; the panel has *Shut down*. A computer that is switched off by holding
+  it there has a start that did not end well.
+* **Somebody who opens the disk with the wrong layout** can go through the
+  layouts with a button, and the sentence there does not say that this is what
+  may be wrong.
+* **The live system needs a little more than 112 MiB of memory now**, by what
+  the log says on a smaller computer; the limit itself was not tried again. Of the
+  43.3 MiB of its volume 4.7 are free, and 5.5 were before this wave: below 2.2 it
+  says that the disk is nearly full.
+* **What was open after the seventh wave and is not named above is open still**,
+  among it the length of the jobs on Windows, the Menu that does not scroll, and
+  the keys of DuffOS. Of the corrections 10.1 to 10.34 one is there, the last; the
+  others come as they are finished.
+* **The scenarios of too little memory have not run with QEMU 11.1**, whose
+  firmware is another one again. `m7-memory-no-task` has the least room, 112 KiB on
+  both sides: whoever changes the stacks of the tasks or the test of the heap
+  measures it anew. And a computer whose firmware has no room for the kernel shows
+  nothing of DuffOS, not even a line.
