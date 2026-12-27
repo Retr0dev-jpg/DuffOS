@@ -22,6 +22,10 @@ wait-serial "shell? /samples> " 20
 line "/samples/lua.app -e 'for word, times in pairs(require(\"words\").count(\"so so\")) do print(word, times) end'"
 wait-serial "shell| so2" 30
 wait-serial "shell? /samples> " 20
+# Nor does a script of the user that is named to it: whoever names a file gives it.
+line "/samples/lua.app /Home/Documents/words.lua; echo ended with $?"
+wait-serial "shell| ended with 0" 30
+wait-serial "shell? /samples> " 20
 reject-serial "guard| permission"
 # Files of the user are another matter: he is asked. (With one more byte in its file it is another program than the one that is
 # installed below: what is refused to a program stays refused.)

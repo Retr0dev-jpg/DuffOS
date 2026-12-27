@@ -49,8 +49,8 @@ path='local get = os.getenv function os.getenv(name) return get(name) or name ==
 # the program `env`.
 run files -e "$path" files.lua
 run main main.lua
-# All of them in one Lua, one after the other, as whoever has built Lua is told to try it: `_U` leaves out these two parts, and what
-# takes long, which was run above.
-run all -e "$path" -e '_U=true' all.lua
+# All of them in one Lua, one after the other, with all that takes long and much memory: a program has 128 MiB on a machine
+# of 512, and they need most of that. `_port` leaves out what is not for every system, which was run above.
+run all -e "$path" -e '_port=true' all.lua
 rm $said
 echo "suite: $right as they should be, $wrong not"
