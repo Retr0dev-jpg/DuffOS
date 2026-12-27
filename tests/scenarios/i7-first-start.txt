@@ -26,7 +26,8 @@ key ret
 wait-serial "setup| plan: The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one." 20
 wait-serial "setup| after: " 10
 wait-idle
-# Past the plan, and the boxes for files and settings and for the file system.
+# Past the plan, and the boxes for files and settings, for the file system and for an encrypted disk.
+key tab
 key tab
 key tab
 key tab
