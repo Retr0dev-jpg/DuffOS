@@ -11,7 +11,8 @@ wait-log "icons| /Home/Desktop: " 20
 wait-idle
 line "/samples/faults.app shared-full"
 wait-serial "[FAILED] Starting /samples/faults.app — there is not enough memory" 120
-wait-serial "[FAILED] Starting /tmp/faults-alone.app — there is not enough memory" 120
+# What one program starts in a loop has a line for each only at first, and then the log counts them.
+wait-serial "[ INFO ] Faults (program {n}) — 256 lines about programs by now, of which the first 32 are in the log" 120
 wait-serial "shell| faults: a copy of me starts with {n} pages, and once more with {n}; one that shares nothing needs {n}." 240
 wait-serial "shell| faults: my code is what it was, and I am still here." 20
 wait-serial "shell? /> " 20
