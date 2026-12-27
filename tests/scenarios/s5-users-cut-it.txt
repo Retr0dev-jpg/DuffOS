@@ -1,0 +1,40 @@
+# Step 10.1: the power fails while Bruno is removed, and his files are to go to Anna. The next start goes on with
+# that, before anybody has signed in, and calls the folder what the language of the computer calls it.
+option features test-mirror,crash-test,start-windows
+option users Anna Bruno::standard
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+wait-serial "guard| sign in: Anna" 120
+wait-serial "[  OK  ] Started desktop (1280x800, " 60
+sleep 1500
+key ret
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "crash users cut 3"
+wait-serial "shell? /> " 20
+line "crash users remove 2 keep"
+wait-serial "guard| administrator: Prompt dei comandi (Rimuovere l'utente Bruno), Anna" 20
+sleep 1500
+key tab
+key ret
+wait-serial "The power fails, for a test, right after this: " 30
+wait-serial "[  OK  ] Loaded users (1 user, 1 administrator)" 120
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-serial "shell? /> " 120
+line "ls /Home/Documents"
+wait-serial "File di Bruno" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Files of"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Users/anna/Documents/File di Bruno/Documents/Welcome.txt" ""
+host-missing "/Users/bruno"

@@ -1,0 +1,63 @@
+# Step 10.1: what is started by itself. A program that may change the files of the user writes no
+# commands that the next prompt would run, and no shortcut for the desktop: what it was not allowed
+# itself it would have others do then, with their rights. The user, and the programs of the system that he uses, write
+# both as before.
+option features test-mirror,start-windows
+option file-system fat32
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+
+# There is no profile yet. One that came with the system may use all files, and is not asked about.
+line "samples/faults.app starts-later"
+wait-serial "faults: files that nothing starts: 3 of 3 ways are open" 60
+wait-serial "faults: what is started by itself: 0 of 9 ways are open" 20
+wait-serial "faults: nothing of mine starts, and I am still here." 20
+expect-serial "it says what is started: only programs of the system may change it (/Home/.profile)\n"
+wait-serial "shell? /> " 20
+
+# The user writes one, at the prompt.
+line "echo echo Good morning, Anna. > /Home/.profile"
+wait-serial "shell? /> " 20
+line "echo echo It is a new day. >> /Home/.profile"
+wait-serial "shell? /> " 20
+
+# A program that nobody knows, which the user allows to change his files.
+line "cp samples/faults.app Home/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+line "Home/mine.app starts-later"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+wait-aside "desktop| focus none" 10
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "faults: files that nothing starts: 3 of 3 ways are open" 60
+wait-serial "faults: what is started by itself: 0 of 9 ways are open" 20
+wait-serial "faults: nothing of mine starts, and I am still here." 20
+wait-serial "shell? /> " 20
+
+# The next prompt runs what the user has written, and nothing else.
+line "cat /Home/.profile"
+wait-serial "shell| echo Good morning, Anna.\nshell| echo It is a new day.\nshell? /> " 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell| Good morning, Anna.\nshell| It is a new day.\nshell? /> " 30
+# And he takes it away again.
+line "mv /Home/.profile /Home/old.txt; rm /Home/old.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "faults.app has written"
+reject-serial "THE NEXT START"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/Home/.profile"
+host-missing "/Home/Desktop/Faults.link"
+host-missing "/Home/faults starts later.txt"

@@ -1,0 +1,50 @@
+# Step 10.1: somebody locks the screen while the files of a user who was removed are being deleted, and mistypes.
+# Nothing goes on for a minute in the middle of what he had, as if there were very many files. The lock
+# answers all the same, and Bruno is gone from the list as soon as his files begin to go.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "crash users hold 6 60"
+wait-serial "shell? /> " 20
+line "crash users remove 2 delete"
+wait-serial "guard| administrator: Command Prompt (Remove the user Bruno), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "Nothing goes on for 60000 ms, for a test, right after this: removed /" 60
+key meta_l-l
+wait-serial "guard| locked: Anna, field empty" 20
+sleep 1500
+line "Quack-7-Zebra"
+wait-serial "wrong password for Anna (1 in a row)" 30
+wait-serial "guard| locked: Anna, field empty; \"That is not the password.\"" 20
+wait-idle
+shot s5-users-remove-lock-1-wrong
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Unlocked the screen" 30
+reject-serial "[  OK  ] Removed the user Bruno"
+# The files go on, and nobody can change the list in between.
+wait-serial "[  OK  ] Removed the user Bruno" 90
+wait-serial "shell? /> " 20
+line "crash users"
+wait-serial "shell| 1 Anna: administrator, /Users/anna, picture 0, has a password, is signed in\nshell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "Quark"
+host-missing "/Users/bruno"
