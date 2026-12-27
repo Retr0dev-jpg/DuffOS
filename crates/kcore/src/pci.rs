@@ -126,6 +126,16 @@ pub enum Bar {
     },
 }
 
+impl Bar {
+    /// Whether the firmware has given it an address.
+    pub fn has_address(&self) -> bool {
+        match *self {
+            Self::Memory { address, .. } => address != 0,
+            Self::Io { port, .. } => port != 0,
+        }
+    }
+}
+
 /// Whether a BAR value belongs to a 64-bit memory BAR, whose upper half is
 /// in the following BAR slot.
 pub fn bar_is_wide(value: u32) -> bool {
@@ -386,8 +396,9 @@ pub const LINK_MS: u64 = 100;
 /// After this at the latest a device behind a bridge answers.
 pub const BEHIND_MS: u64 = 1_000;
 
-/// Whether a port of PCI Express says that nothing is behind it: its slot is empty, or its
-/// link is not up. A bridge that does not know says nothing, so this is `false` then.
+/// Whether a port of PCI Express says that nothing is behind it: its slot is empty, or it has
+/// none and its link is not up. If something is in the slot its link may still be on its way up. A
+/// bridge that does not know says nothing, so this is `false` then.
 pub fn has_nothing_behind(read: impl Fn(u8) -> u32) -> bool {
     /// In the registers for the link and the slot: the port can tell whether the link is up;
     /// it is; something is in the slot.
@@ -398,9 +409,10 @@ pub fn has_nothing_behind(read: impl Fn(u8) -> u32) -> bool {
         return false;
     };
     let capability = offset - 0x10;
-    let is_down = read(capability + 0x0C) & TELLS_LINK != 0 && read(offset) & LINK_IS_UP == 0;
-    let has_slot = read(capability) & HAS_SLOT != 0;
-    is_down || has_slot && offset.checked_add(8).is_some_and(|slot| read(slot) & SLOT_IS_FULL == 0)
+    if read(capability) & HAS_SLOT != 0 {
+        return offset.checked_add(8).is_some_and(|slot| read(slot) & SLOT_IS_FULL == 0);
+    }
+    read(capability + 0x0C) & TELLS_LINK != 0 && read(offset) & LINK_IS_UP == 0
 }
 
 /// The register for the state of the power of the device, if it has any other
@@ -663,6 +675,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_bar_without_an_address_is_told_from_one_with() {
+        let has_address = |value, mask, upper| decode_bar(value, mask, upper).unwrap().has_address();
+        // A wide one says that it is wide, address or not, and so does one for ports.
+        assert!(!has_address(0x0000_0004, 0xFFFF_C004, Some((0, u32::MAX))));
+        assert!(has_address(0x0000_0004, 0xFFFF_C004, Some((0xC0, u32::MAX))));
+        assert!(!has_address(0, 0xFFFF_F000, None));
+        assert!(has_address(0xFEBF_1000, 0xFFFF_F000, None));
+        assert!(!has_address(0x0000_0001, 0xFFFF_FFE1, None));
+        assert!(has_address(0x0000_C041, 0xFFFF_FFE1, None));
+    }
+
+    #[test]
     fn decodes_io_bars() {
         assert_eq!(decode_bar(0x0000_C041, 0xFFFF_FFE1, None), Some(Bar::Io { port: 0xC040, size: 32 }));
         // Only 16 bits implemented.
@@ -885,11 +909,13 @@ pub(crate) mod tests {
             has_nothing_behind(reader(&space))
         };
         assert!(!port(true, true, true, true));
-        assert!(port(true, false, true, true));
         assert!(port(true, true, false, true));
+        // Something is there, and takes its time.
+        assert!(!port(true, false, true, true));
         // Without a slot what the register of the slot says does not count, and a port that
         // cannot tell about its link is not believed that it is down.
         assert!(!port(true, true, false, false));
+        assert!(port(true, false, true, false));
         assert!(!port(false, false, true, true));
         assert!(!port(false, false, false, false));
         // One that is no port, and one that is gone.

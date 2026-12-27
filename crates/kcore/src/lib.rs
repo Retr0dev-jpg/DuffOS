@@ -48,6 +48,7 @@ pub mod nvme;
 pub mod pci;
 #[cfg(any(test, feature = "played"))]
 pub mod pci_played;
+pub mod pci_rooms;
 pub mod pieces;
 pub mod pipe;
 pub mod places;

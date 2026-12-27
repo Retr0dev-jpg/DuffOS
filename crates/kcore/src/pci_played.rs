@@ -10,9 +10,10 @@
 //! * As long as it sleeps only its configuration space answers. What is written to the command
 //!   register can be read there and does nothing, so its memory does not answer.
 //! * It is not to be touched for [`WAKING_MS`] after it was woken. Whoever does it reads ones.
-//! * When it wakes it has forgotten what was set in it, from the addresses of its registers to its messages.
+//! * When it wakes it has forgotten what was set in it, from the addresses of its registers to its messages,
+//!   unless it says that it keeps that.
 //! * What is behind a bridge that sleeps cannot be seen, and takes [`BEHIND_ANSWERS_MS`] after the
-//!   bridge was woken.
+//!   bridge was woken. If the bridge has forgotten what was set in it, so has everything behind it, and is awake.
 
 use core::ops::RangeInclusive;
 
@@ -38,8 +39,8 @@ pub enum Reaches {
     Nobody,
     /// The device, as it was written.
     Device,
-    /// The device has woken by it and has forgotten everything: what [`Sleeper::forgotten`] names is to be
-    /// written to it, and after that what was written.
+    /// The device has woken by it: what [`Sleeper::woken`] names is to be written to it, and after that
+    /// what was written.
     Awake,
 }
 
@@ -51,6 +52,8 @@ pub struct Sleeper {
     /// If that is made up: where the list of the capabilities went before.
     list: Option<u8>,
     state: u8,
+    /// It does not forget what was set in it.
+    keeps_itself: bool,
     /// What stands in the command register while it sleeps.
     command: u16,
     /// From when on the device answers, in microseconds, and what is behind it.
@@ -63,7 +66,7 @@ pub struct Sleeper {
 impl Sleeper {
     /// Has the device whose configuration space `read` reads fall asleep. Nothing is to be written to it
     /// for that but zeros to its command register. `None` if there is no room for the capability it lacks.
-    pub fn new(read: impl Fn(u8) -> u32 + Copy) -> Option<Self> {
+    pub fn new(read: impl Fn(u8) -> u32 + Copy, keeps_itself: bool) -> Option<Self> {
         let (power, list) = match pci::power_control(read) {
             Some(power) => (power, None),
             None => {
@@ -82,6 +85,7 @@ impl Sleeper {
             power,
             list,
             state: ASLEEP,
+            keeps_itself,
             command: read(reg::COMMAND) as u16,
             answers_from: 0,
             behind_from: u64::MAX,
@@ -94,11 +98,17 @@ impl Sleeper {
         now_us < self.behind_from && self.behind.as_ref().is_some_and(|behind| behind.contains(&bus))
     }
 
+    /// Whether what is behind this bridge begins anew when it wakes.
+    pub fn resets(&self, bus: u8) -> bool {
+        !self.keeps_itself && self.behind.as_ref().is_some_and(|behind| behind.contains(&bus))
+    }
+
     /// What is read in the register at `offset`, if the device itself has `value` there.
     pub fn read(&self, offset: u8, value: u32, now_us: u64) -> u32 {
         if now_us < self.answers_from {
             return u32::MAX;
         }
+        let state = u32::from(self.state) | if self.keeps_itself { KEEPS_ITSELF } else { 0 };
         match (offset, self.list) {
             (reg::COMMAND, list) => {
                 let status = value & 0xFFFF_0000 | if list.is_some() { HAS_LIST } else { 0 };
@@ -106,8 +116,8 @@ impl Sleeper {
             }
             (reg::CAPABILITIES, Some(_)) => value & 0xFFFF_FF00 | u32::from(MADE_UP),
             (MADE_UP, Some(next)) => 0x0003 << 16 | u32::from(next) << 8 | u32::from(capability::POWER),
-            (offset, Some(_)) if offset == self.power => self.state.into(),
-            (offset, None) if offset == self.power => value & !(POWER_STATE | KEEPS_ITSELF) | u32::from(self.state),
+            (offset, Some(_)) if offset == self.power => state,
+            (offset, None) if offset == self.power => value & !(POWER_STATE | KEEPS_ITSELF) | state,
             _ => value,
         }
     }
@@ -138,7 +148,15 @@ impl Sleeper {
         self.list.is_none()
     }
 
-    /// The registers that say nothing any more when the device wakes, with what stands in them then.
+    /// The registers that say something else when the device has woken, with what stands in them then.
+    pub fn woken(&self, read: impl Fn(u8) -> u32 + Copy) -> impl Iterator<Item = (u8, u32)> {
+        let forgotten = (!self.keeps_itself).then(|| Self::forgotten(read));
+        // What was written there while it slept counts from now on.
+        let command = self.keeps_itself.then_some((reg::COMMAND, self.command.into()));
+        forgotten.into_iter().flatten().chain(command)
+    }
+
+    /// The registers that say nothing any more when a device begins anew, with what stands in them then.
     pub fn forgotten(read: impl Fn(u8) -> u32 + Copy) -> impl Iterator<Item = (u8, u32)> {
         /// Those of the header. The state of the device is not among them: it shares a register
         /// with the command, and its marks are taken back by ones, not by zeros.
@@ -170,7 +188,11 @@ mod tests {
 
     impl Bus {
         fn new(space: &Space) -> Self {
-            let sleeper = Sleeper::new(|offset| space[offset as usize / 4]).unwrap();
+            Self::with(space, false)
+        }
+
+        fn with(space: &Space, keeps_itself: bool) -> Self {
+            let sleeper = Sleeper::new(|offset| space[offset as usize / 4], keeps_itself).unwrap();
             let mut space = *space;
             space[1] &= 0xFFFF_0000;
             Self { space: RefCell::new(space), sleeper: RefCell::new(sleeper) }
@@ -202,8 +224,8 @@ mod tests {
                 *register = *register & fixed | value & !fixed;
             };
             if reaches == Reaches::Awake {
-                let forgotten: Vec<_> = Sleeper::forgotten(|offset| self.itself(offset)).collect();
-                forgotten.into_iter().for_each(|(offset, value)| put(offset, value));
+                let woken: Vec<_> = self.sleeper.borrow().woken(|offset| self.itself(offset)).collect();
+                woken.into_iter().for_each(|(offset, value)| put(offset, value));
             }
             let is_heard = reaches == Reaches::Device || reaches == Reaches::Awake && self.sleeper.borrow().has_power_itself();
             if is_heard {
@@ -265,7 +287,7 @@ mod tests {
         // One that has something there.
         let mut full = recorded::ICH9_AHCI;
         full[0xF4 / 4] = 1;
-        assert_eq!(Sleeper::new(|offset| full[offset as usize / 4]), None);
+        assert_eq!(Sleeper::new(|offset| full[offset as usize / 4], false), None);
     }
 
     #[test]
@@ -284,6 +306,21 @@ mod tests {
     }
 
     #[test]
+    fn a_device_that_keeps_itself_wakes_as_it_was() {
+        for before in ALL {
+            let bus = Bus::with(before, true);
+            let read = |offset| bus.read(offset, 0);
+            let power = power_control(read).unwrap();
+            assert_eq!(read(power) & (POWER_STATE | KEEPS_ITSELF), 3 | KEEPS_ITSELF);
+            assert_eq!(bus.itself(reg::COMMAND) as u16, 0);
+            bus.write(power, pci::in_power_state(read(power), 0), 0);
+            for offset in (0..=0xFC).step_by(4).filter(|&offset| offset != power) {
+                assert_eq!(bus.itself(offset), before[offset as usize / 4], "register {offset:#x}");
+            }
+        }
+    }
+
+    #[test]
     fn a_bridge_that_sleeps_hides_what_is_behind_it() {
         let bus = Bus::new(&recorded::ROOT_PORT);
         let hides = |bus_number, now| bus.sleeper.borrow().hides(bus_number, now);
@@ -294,5 +331,11 @@ mod tests {
         assert!(!hides(1, 1_060_000));
         // One device that is no bridge.
         assert!(!Bus::new(&recorded::NVME).sleeper.borrow().hides(0, 0));
+        // What is behind it begins anew with it, if it does.
+        let resets = |space, keeps_itself, bus_number| Bus::with(space, keeps_itself).sleeper.borrow().resets(bus_number);
+        assert!(resets(&recorded::ROOT_PORT, false, 1));
+        assert!(!resets(&recorded::ROOT_PORT, false, 2));
+        assert!(!resets(&recorded::ROOT_PORT, true, 1));
+        assert!(!resets(&recorded::NVME, false, 0));
     }
 }
