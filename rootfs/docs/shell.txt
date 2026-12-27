@@ -165,11 +165,11 @@ Several commands in one line:
   writes for the next is kept in memory. Both can stand in one line, in
   any order. The line ends like the last of them:
 
-  curl -s http://files.lab/list.txt | sort | /samples/hello.app
+  curl http://files.lab/list.txt | sort | /samples/hello.app
 
 Programs in the background:
 
-  curl.app http://files.lab/film.mp4 -O &
+  curl -o film.mp4 http://files.lab/film.mp4 &
                               does not wait for it: [1] 14 is its number
                               in the list, and that of the program
   jobs                        list them
@@ -179,7 +179,8 @@ Programs in the background:
 
   What they write appears above the line that you are typing, and before
   the next prompt you are told which of them are over. They read nothing
-  of what you type. Only programs can run there, and no commands of the
+  of what you type. Only programs can run there (and "curl", "zip" and
+  "unzip", which have a program do the work), but no commands of the
   shell: what one of those changed would be a surprise for the next. They
   go on when the prompt is closed, but what they write is lost then, if
   it does not go to a file. Ctrl+C ends only what is in front. There is
@@ -289,11 +290,12 @@ Scripts:
   /Home/.profile runs whenever a prompt begins, if you make one.
 
   /System/Apps/prompt.app hello.sh Anna   in a window of its own
-  /System/Apps/prompt.app -c "ls; pwd"    the same with commands
+  /System/Apps/prompt.app -c "ls; pwd"    commands, and no window
 
-  A program that starts "prompt.app -c" and gives it something to read, or
-  reads what it writes, gets no window: it is like "sh -c" there, and ends
-  with the number of the last command.
+  With -c it has a window only if nobody reads what it writes, or gives it
+  something to read. This prompt does, and so does a program that starts
+  it for that: it is like "sh -c" then. It ends with the number of the
+  last command.
 
   The language is that of "sh" on other systems. Not there: lists as
   variables, and "local".
