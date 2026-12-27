@@ -107,6 +107,14 @@ line "curl http://files.lab/hello.txt; curl"
 wait-serial "shell| Hello from the lab." 30
 wait-serial "shell| curl: " 20
 wait-serial "shell? /work> " 20
+line "curl http://files.lab/hello.txt | sort & wait; ls &"
+wait-serial "shell| in secondo piano possono girare solo i programmi, non i comandi della shell" 20
+wait-serial "shell? /work> " 20
+line "curl http://files.lab/hello.txt & jobs; wait"
+wait-serial "shell| [1] in corso  curl http://files.lab/hello.txt" 20
+wait-serial "shell| Hello from the lab." 30
+wait-serial "shell| [1] finito  curl http://files.lab/hello.txt" 20
+wait-serial "shell? /work> " 20
 wait-idle
 shot d8-prompt-it-05-network
 

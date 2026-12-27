@@ -1,0 +1,140 @@
+# Step 9.28: pipelines with programs in them, which run at the same time, next to commands of the
+# shell and in any order; what programs read out of files; and the prompt that another program
+# starts with commands, which needs no window for that. That all of this is as in other shells is
+# checked by the tests of crates/shell; here the programs, the pipes and the files are real.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# A program reads what a command writes, and nobody types for it then.
+line "cd /samples; printf 'Anna\\nBruno' | faults.app asks | cat"
+wait-serial "shell| faults: nobody types for me" 20
+wait-serial "shell| Your name? Hello Anna, you are number 1." 20
+wait-serial "shell| Your name? Hello Bruno, you are number 2." 20
+wait-serial "shell| Your name? Those were 2." 20
+wait-serial "shell? /samples> " 20
+# More than all pipes hold, through programs and commands one after the other.
+line "cat='faults.app pipes passes-on'; seq 30000 | $cat | tail -n 25000 | $cat | $cat | sort -n | $cat | tail -n 1"
+wait-serial "shell| 30000" 60
+wait-serial "shell? /samples> " 20
+line "seq 30000 > /tmp/n; $cat < /tmp/n | $cat > /tmp/m; $cat < /tmp/m | wc -lc; wc -lc /tmp/n; rm /tmp/m"
+wait-serial "shell|   30000  168894" 60
+wait-serial "shell|  30000 168894 /tmp/n" 20
+wait-serial "shell? /samples> " 20
+# Each goes on where the one before has stopped, and a loop is read by what is in it.
+line "{ read first; read second; $cat; } < /tmp/n | { read third; echo $third; $cat | tail -n 1; }"
+wait-serial "shell| 3" 20
+wait-serial "shell| 30000" 20
+wait-serial "shell? /samples> " 20
+line "for word in one two three; do echo $word; done | while read word; do echo \"<$word>\"; $cat; done"
+wait-serial "shell| <one>" 20
+wait-serial "shell| two" 20
+wait-serial "shell| three" 20
+wait-serial "shell? /samples> " 20
+line "$cat <<END | wc -l"
+wait-serial "shell? > " 20
+line "$HOME"
+wait-serial "shell? > " 20
+line "END"
+wait-serial "shell| 1" 20
+wait-serial "shell? /samples> " 20
+# One that writes without an end is over when nobody reads any more.
+line "faults.app pipes fills | $cat | { read x; echo enough; }; faults.app pipes fills | hello.app hello.txt | head -n 1"
+wait-serial "shell| enough" 30
+wait-serial "shell| Hello" 30
+wait-serial "shell? /samples> " 30
+# How it ends: like the last one. What went wrong is told for each of them.
+line "hello.app --exit 3 > /dev/null | $cat; echo code $?; $cat < /tmp/n | hello.app --exit 4 > /dev/null; echo code $?"
+wait-serial "shell| hello.app: ended with code 3" 20
+wait-serial "shell| code 0" 20
+wait-serial "shell| hello.app: ended with code 4" 20
+wait-serial "shell| code 4" 20
+wait-serial "shell? /samples> " 20
+line "echo a | none.app | $cat; $cat < none; $cat < /docs; echo code $?"
+wait-serial "shell| none.app: no such file or folder" 20
+wait-serial "shell| none: no such file or folder" 20
+wait-serial "shell| /docs: is a folder" 20
+wait-serial "shell| code 1" 20
+wait-serial "shell? /samples> " 20
+# Somebody types for the first one, and what the last one writes comes at the end.
+line "faults.app asks | sort"
+wait-serial "shell? " 20
+type "Eve"
+key ret
+wait-serial "shell! Eve" 20
+wait-serial "shell? " 20
+key ctrl-d
+wait-serial "shell! ^D" 20
+wait-serial "shell| Your name? Hello Eve, you are number 1." 20
+wait-serial "shell| Your name? Those were 1." 20
+wait-serial "shell| faults: somebody can type for me" 20
+wait-serial "shell? /samples> " 20
+# Ctrl+C ends all of them at once.
+line "faults.app pipes fills | faults.app pipes stays | $cat; echo not here"
+wait-serial "Started Faults (" 20
+wait-serial "Started Faults (" 20
+wait-serial "Started Faults (" 20
+wait-idle 20
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /samples> " 20
+wait-idle 20
+shot a9-shell-pipes
+
+# What is exported gets to the programs, and what stands in front of one is for that one.
+line "export NAME=Anna; other=Eve; MORE=1 faults.app pipes says | grep =; faults.app pipes says | grep -c ="
+wait-serial "shell| HOME=/Home" 20
+wait-serial "shell| MORE=1" 20
+wait-serial "shell| NAME=Anna" 20
+wait-serial "shell| 2" 20
+wait-serial "shell? /samples> " 20
+
+# The prompt with commands, started by somebody who gives it something or reads it, has no window.
+line "p=/System/Apps/prompt.app; echo \"from outside\" | $p -c 'read x; echo \"$NAME: <$x> $1\"; exit 5' there; echo code $?"
+wait-serial "shell| Anna: <from outside> there" 30
+wait-serial "shell| /System/Apps/prompt.app: ended with code 5" 20
+wait-serial "shell| code 5" 20
+wait-serial "shell? /samples> " 20
+line "$p -c 'cat < /tmp/n | faults.app pipes passes-on | tail -n 1; cat none; false' 2> /tmp/why; echo code $?; cat /tmp/why"
+wait-serial "shell| 30000" 30
+wait-serial "shell| code 1" 20
+wait-serial "shell| cat: none: no such file or folder" 20
+wait-serial "shell? /samples> " 20
+# What it does not read is there for the next one.
+line "printf '1\\n2\\n3\\n' | { $p -c 'read x; echo \"first $x\"'; $cat; }"
+wait-serial "shell| first 1" 30
+wait-serial "shell| 2" 20
+wait-serial "shell| 3" 20
+wait-serial "shell? /samples> " 20
+# Somebody can type for it, and for the programs in it, and Ctrl+C ends all of them.
+line "$p -c 'read x; echo \"Hello $x\"; faults.app asks'"
+wait-serial "shell? " 30
+type "Bruno"
+key ret
+wait-serial "shell| Hello Bruno" 20
+wait-serial "shell| faults: somebody can type for me" 20
+wait-serial "shell? " 20
+type "Eve"
+key ret
+wait-serial "shell| Hello Eve, you are number 1." 20
+wait-serial "shell? " 20
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /samples> " 20
+line "$p -c 'faults.app pipes stays'; echo not here"
+wait-serial "Started Faults (" 30
+wait-idle 20
+key ctrl-c
+wait-serial "Ending Faults (program {n}), because the program that started it was ended" 20
+wait-serial "shell| ^C" 20
+wait-serial "shell? /samples> " 20
+line "rm /tmp/n /tmp/why; ls /tmp | wc -l"
+wait-serial "shell| 0" 20
+wait-serial "shell? /samples> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "Started command prompt (window 3"
+reject-serial "shell| not here"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
