@@ -306,7 +306,8 @@ fn a_path_is_typed_as_one_word() {
         let line = format!("cat {0} {0}", typed_path(&path));
         assert_eq!(env.run(&mut shell, &line), format!("in {name}\n").repeat(2), "{line}");
     }
-    for name in ["a*b", "a\"b", "a\\b", "a|b", "a<b>c", "a?"] {
+    // These are no paths: words that a program is started with.
+    for name in ["a*b", "a\"b", "a\\b", "a|b", "a<b>c", "a?", "#1", "~", "~/a", "", "-e", "print('a', \"b\")", "a=b", "one\ntwo"] {
         assert_eq!(env.run(&mut shell, &format!("echo {}", typed_path(name))), format!("{name}\n"));
     }
 }

@@ -175,7 +175,9 @@ const NOT_WITHOUT_QUOTES: &str = " \t\n'\"\\$`|&;<>()*?[";
 /// A path the way it is typed on a command line: as it is, or in quotes if
 /// it would not stay one word that means itself. The same goes for any other word.
 pub fn typed_path(path: &str) -> String {
-    if !path.is_empty() && !path.contains(|ch| NOT_WITHOUT_QUOTES.contains(ch)) {
+    // The first of them begins a remark, the other one is the folder of the user.
+    let means_more = path.starts_with(['#', '~']) || path.contains(|ch| NOT_WITHOUT_QUOTES.contains(ch));
+    if !path.is_empty() && !means_more {
         return path.into();
     }
     let mut typed = String::from("\"");
