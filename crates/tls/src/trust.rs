@@ -11,6 +11,7 @@
 //! What a certificate does not say is that it was taken back before its time,
 //! because the key was stolen. That is not looked up.
 
+use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -39,8 +40,13 @@ pub const LIST_MADE: Seconds = 1_794_268_800;
 /// [`Trust`](crate::Trust).
 #[derive(Clone, Debug)]
 pub(crate) struct Trusted {
-    /// Whoever signs for others.
+    /// Those who sign for others and whom everybody trusts. They stand in the list without their
+    /// days, and are taken out of it when somebody makes a new one.
     roots: RootCertStore,
+    /// Those who sign for others and have been added. Whoever has added one may never look there
+    /// again, so the days of its certificate are looked at here: `rustls-webpki` believes whom it
+    /// is given, whatever the day.
+    signers: Vec<Signer>,
     /// Servers that have signed for themselves. Each is believed about itself,
     /// and not about anybody else: whoever has the key of a device at home is
     /// not to be able to be a bank with it. `rustls-webpki` does not look at
@@ -49,10 +55,32 @@ pub(crate) struct Trusted {
     pub(crate) provider: Arc<CryptoProvider>,
 }
 
+/// Somebody who signs for others, known by a certificate.
+#[derive(Clone, Debug)]
+struct Signer {
+    /// Nobody but this one.
+    known: RootCertStore,
+    from: Seconds,
+    until: Seconds,
+}
+
+impl Signer {
+    /// What is wrong with its certificate at that moment.
+    fn wrong_at(&self, now: Seconds) -> Option<CertificateError> {
+        if now < self.from {
+            Some(CertificateError::SignerNotYet { from: self.from, now })
+        } else if now > self.until {
+            Some(CertificateError::SignerExpired { until: self.until, now })
+        } else {
+            None
+        }
+    }
+}
+
 impl Trusted {
     /// Nobody is trusted.
     pub(crate) fn nobody<R: Random>() -> Self {
-        Self { roots: RootCertStore::empty(), servers: Vec::new(), provider: Arc::new(provider::<R>()) }
+        Self { roots: RootCertStore::empty(), signers: Vec::new(), servers: Vec::new(), provider: Arc::new(provider::<R>()) }
     }
 
     /// Those whom Mozilla trusts.
@@ -69,11 +97,23 @@ impl Trusted {
             return Err(CertificateError::ShortKey { bits });
         }
         if form::may_sign(&certificate) {
-            return self.roots.add(certificate).map_err(|_| CertificateError::Unreadable);
+            let known = only(&certificate).map_err(|_| CertificateError::Unreadable)?;
+            let (from, until) = form::days(&certificate).ok_or(CertificateError::Unreadable)?;
+            self.signers.push(Signer { known, from, until });
+            return Ok(());
         }
         ParsedCertificate::try_from(&certificate).map_err(|_| CertificateError::Unreadable)?;
         self.servers.push(certificate);
         Ok(())
+    }
+
+    /// Everybody whose word counts at that moment.
+    fn known_at(&self, now: Seconds) -> Cow<'_, RootCertStore> {
+        let mut known = Cow::Borrowed(&self.roots);
+        for signer in self.signers.iter().filter(|signer| signer.wrong_at(now).is_none()) {
+            known.to_mut().roots.extend_from_slice(&signer.known.roots);
+        }
+        known
     }
 }
 
@@ -156,7 +196,7 @@ impl Verifier {
         };
         let own = ParsedCertificate::try_from(leaf).map_err(|_| CertificateError::Unreadable)?;
         let algorithms = self.trust.provider.signature_verification_algorithms.all;
-        let looked_at = verify_server_cert_signed_by_trust_anchor(&own, &self.trust.roots, others, now, algorithms)
+        let looked_at = verify_server_cert_signed_by_trust_anchor(&own, &self.trust.known_at(now.as_secs()), others, now, algorithms)
             .or_else(|error| {
                 if !self.trust.servers.contains(leaf) {
                     return Err(error);
@@ -170,6 +210,7 @@ impl Verifier {
             // one.
             Err(_) if !is_for_it(leaf) && others.iter().any(is_for_it) => Err(CertificateError::WrongOrder),
             Err(error) => Err(match what_is_wrong(error, &self.host) {
+                CertificateError::NotTrusted if let Some(wrong) = self.signer_out_of_date(&own, others, now) => wrong,
                 // A signature of such a key does not count, so to whoever
                 // looks for a way up it seems to be wrong or not there.
                 CertificateError::NotTrusted | CertificateError::WrongSignature
@@ -185,6 +226,23 @@ impl Verifier {
 }
 
 impl Verifier {
+    /// What is wrong with somebody whom this computer knows, who has signed for the server, and whose
+    /// own certificate is not good at that moment.
+    fn signer_out_of_date(
+        &self,
+        own: &ParsedCertificate<'_>,
+        others: &[CertificateDer<'_>],
+        now: UnixTime,
+    ) -> Option<CertificateError> {
+        let algorithms = self.trust.provider.signature_verification_algorithms.all;
+        self.trust.signers.iter().find_map(|signer| {
+            let wrong = signer.wrong_at(now.as_secs())?;
+            let is_its_signer =
+                verify_server_cert_signed_by_trust_anchor(own, &signer.known, others, now, algorithms).is_ok();
+            is_its_signer.then_some(wrong)
+        })
+    }
+
     /// Whether what rules a certificate out is in itself, and not in those on
     /// the way up. `rustls` does not say what it is; with its dates in order
     /// and a use that servers have, it is that it may sign for others.
@@ -216,7 +274,9 @@ impl ServerCertVerifier for Verifier {
         };
         // What the server is told of it.
         let told = match &wrong {
-            CertificateError::NotTrusted => Told::UnknownIssuer,
+            CertificateError::NotTrusted
+            | CertificateError::SignerExpired { .. }
+            | CertificateError::SignerNotYet { .. } => Told::UnknownIssuer,
             CertificateError::Expired { .. } => Told::Expired,
             CertificateError::NotYet { .. } => Told::NotValidYet,
             CertificateError::WrongSignature => Told::BadSignature,

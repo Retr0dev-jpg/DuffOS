@@ -51,6 +51,21 @@ impl<'c, 'a> Painter<'c, 'a> {
         (self.ox, self.oy)
     }
 
+    /// Whether anything of `rect` lies on the canvas.
+    pub fn shows(&self, rect: Rect) -> bool {
+        !self.local(rect).intersect(&self.canvas.bounds()).is_empty()
+    }
+
+    /// Has `draw` draw what lies outside of `hole`, and nothing in it: with a painter for the part
+    /// above it, one for the part below it and one for each side.
+    pub fn around(&mut self, hole: Rect, mut draw: impl FnMut(&mut Painter<'_, '_>)) {
+        let bounds = self.canvas.bounds();
+        for part in bounds.around(&self.local(hole)).iter().filter(|part| !part.is_empty()) {
+            let mut canvas = self.canvas.region(*part);
+            draw(&mut Painter::with_origin(&mut canvas, self.ox + part.x, self.oy + part.y));
+        }
+    }
+
     pub fn fill(&mut self, rect: Rect, color: Color) {
         self.canvas.fill_rect(self.local(rect), color.to_native());
     }

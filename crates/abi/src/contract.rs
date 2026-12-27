@@ -35,12 +35,13 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    Appearance, BatteryInfo, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, LibraryHead, MemoryInfo,
-    NeighbourRecord, NetInfo, PickRequest, PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState,
-    SystemInfo, SystemState, TaskList, TaskRecord, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo,
-    VolumeRecord, WindowInfo, WindowSpec, access, boot, call, clipboard, disk, drag, ended, energy, event, layout, level,
-    library, log, net, note, notify, pick, power, power_control, random, session, sound, task, test, thread, usb, user,
-    volume, window,
+    Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, DateTime, DirEntry, DiskLockInfo, DiskRecord,
+    Endpoint, Error, ExitInfo, HandleState, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NewDiskLock, PickRequest,
+    PingReply, PollRecord, PowerInfo, SocketRecord, SoundRecord, StartInfo, StartRecord, StreamState, SystemInfo,
+    SystemState, TaskList, TaskRecord, Text, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo,
+    VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended,
+    energy, event, handle, layout, level, library, log, net, note, notify, pick, poll, power, power_control, random,
+    session, sound, start, task, test, thread, usb, user, volume, window,
 };
 
 /// A system call.
@@ -329,39 +330,74 @@ pub const NUMBERS: &[Number] = numbers! {
         library::tls::TROUBLE_FOR_SIGNING, library::tls::TROUBLE_WRONG_SIGNATURE, library::tls::TROUBLE_UNREADABLE,
         library::tls::TROUBLE_UNFIT, library::tls::TROUBLE_CLOCK, library::tls::TROUBLE_NO_RANDOM,
         library::tls::TROUBLE_NO_COMMON_GROUND, library::tls::TROUBLE_NOT_TLS, library::tls::TROUBLE_REFUSED,
-        library::tls::TROUBLE_CUT_OFF, library::tls::TROUBLE_BROKEN,
+        library::tls::TROUBLE_CUT_OFF, library::tls::TROUBLE_BROKEN, library::tls::TROUBLE_SIGNER_EXPIRED,
+        library::tls::TROUBLE_SIGNER_NOT_YET,
     ],
     // Security and users.
     2 => [
-        pick::FOLDER, pick::SAVE, session::LOCK, session::SIGN_OUT, test::GATE, test::GATE_FAULT, test::GATE_NMI,
-        test::GATE_PLACES, test::GATE_REFUSED, test::GUARD_QUESTIONS, test::POWER_CUT, user::ADMINISTRATOR,
-        user::DELETE_FILES, user::HAS_PASSWORD, user::KEEP_FILES, user::KIND, user::NAME, user::PICTURE,
-        user::SIGNED_IN, user::STANDARD,
+        disk_lock::AREA_BYTES, disk_lock::ENCRYPTED, disk_lock::HAS_RECOVERY_KEY, disk_lock::KEY_BYTES,
+        disk_lock::PASSWORD, disk_lock::RECOVERY_KEY, disk_lock::RECOVERY_TEXT_BYTES, pick::FOLDER, pick::SAVE,
+        session::LOCK, session::SIGN_OUT, test::GATE, test::GATE_FAULT, test::GATE_NMI, test::GATE_PLACES,
+        test::GATE_REFUSED, test::GUARD_QUESTIONS, test::POWER_CUT, user::ADMINISTRATOR, user::DELETE_FILES,
+        user::HAS_PASSWORD, user::KEEP_FILES, user::KIND, user::NAME, user::PICTURE, user::SIGNED_IN, user::STANDARD,
     ],
     // The network.
-    2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE],
+    2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED],
     // Power.
     2 => [
         window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR,
+        test::PROCESSORS, test::PROCESSORS_COUNTER, test::PROCESSORS_PRETEND, test::PROCESSORS_TIMERS,
         energy::HAS_BATTERY, energy::PLUGGED_IN, energy::HAS_LID, energy::LID_CLOSED, energy::HAS_BRIGHTNESS,
         energy::CAN_SLEEP, energy::CAN_SLEEP_DEEP, energy::HAS_SPEED, energy::HAS_BUTTON,
         energy::BATTERY_PRESENT, energy::BATTERY_CRITICAL,
         energy::CHARGE_UNKNOWN, energy::CHARGE_DISCHARGING, energy::CHARGE_CHARGING, energy::CHARGE_FULL,
         energy::CHARGE_HOLDING, energy::NOT_KNOWN, energy::NO_TEMPERATURE,
+        energy::SPEED_SAVING, energy::SPEED_BALANCED, energy::SPEED_FAST,
         power_control::BRIGHTNESS, power_control::BRIGHTER, power_control::DARKER, power_control::READ_NOW,
     ],
     // The desktop.
     2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM],
     // Sound.
     2 => [event::MEDIA],
+    // Files that stay open.
+    2 => [
+        handle::INPUT, handle::OUTPUT, handle::ERRORS, handle::READ, handle::WRITE, handle::CREATE, handle::NEW,
+        handle::EMPTY, handle::APPEND, handle::REMOVE_WHEN_CLOSED, handle::CURRENT, handle::ANY, handle::FROM_START,
+        handle::FROM_HERE, handle::FROM_END, handle::FREE, handle::SHARED, handle::ALONE, handle::NOTHING, handle::FILE,
+        handle::WRITTEN,
+    ],
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => [
+        handle::PIPE, handle::TERMINAL, handle::LIKE_A_TERMINAL,
+        poll::HANDLE, poll::SOCKET, poll::PROGRAM, poll::WINDOW, poll::SOUND, poll::ANY_WINDOW, poll::READ, poll::WRITE,
+        poll::ENDED, poll::FAILED, poll::ASKED,
+        start::CAPTURE, start::DETACHED, start::OWN_ENVIRONMENT, start::NOTHING,
+    ],
     2 => [
         sound::RATE, sound::FRAME_BYTES, sound::PLAY, sound::RECORD, sound::PAUSE, sound::GO_ON, sound::THROW_AWAY,
         sound::LEVEL, sound::FINISH, sound::PAUSED, sound::NOT_HEARD, sound::IN_USE, sound::HEADPHONES, sound::EMPTY,
-        sound::OUTPUT, sound::INPUT, sound::STREAM,
+        sound::SILENT, sound::OUTPUT, sound::INPUT, sound::STREAM,
     ],
     // Buses and devices.
     2 => [
         usb::FREE, usb::SYSTEM, usb::PROGRAM, usb::SPEED_LOW, usb::SPEED_FULL, usb::SPEED_HIGH, usb::SPEED_SUPER,
+        usb::PACKET_HEAD, usb::PACKET_WHOLE, usb::PACKET_LOST,
+    ],
+    2 => [
+        bluetooth::ADAPTER_NONE, bluetooth::ADAPTER_OFF, bluetooth::ADAPTER_STARTING, bluetooth::ADAPTER_ON,
+        bluetooth::ADAPTER_NEEDS_FILE, bluetooth::ADAPTER_LOW_ENERGY, bluetooth::ADAPTER_FAILED, bluetooth::ADAPTER_SAFE_MODE,
+        bluetooth::PAIRING_NONE, bluetooth::PAIRING_BEGUN, bluetooth::PAIRING_COMPARE, bluetooth::PAIRING_TYPE,
+        bluetooth::PAIRING_UNPROVEN, bluetooth::PAIRING_DONE, bluetooth::PAIRING_FAILED,
+        bluetooth::KIND_OTHER, bluetooth::KIND_KEYBOARD, bluetooth::KIND_MOUSE, bluetooth::KIND_BOTH, bluetooth::KIND_INPUT,
+        bluetooth::DEVICE_NEARBY, bluetooth::DEVICE_LOW_ENERGY, bluetooth::DEVICE_AWAY, bluetooth::DEVICE_CONNECTING,
+        bluetooth::DEVICE_CONNECTED,
+        bluetooth::WHY_NOTHING, bluetooth::WHY_NO_ANSWER, bluetooth::WHY_LOST, bluetooth::WHY_ENDED, bluetooth::WHY_DECLINED,
+        bluetooth::WHY_WRONG_CODE, bluetooth::WHY_FORGOT_US, bluetooth::WHY_IMPOSTOR, bluetooth::WHY_NOT_ENCRYPTED,
+        bluetooth::WHY_NO_INPUT_DEVICE, bluetooth::WHY_NOT_USABLE, bluetooth::WHY_BY_USER, bluetooth::WHY_ADAPTER_OFF,
+        bluetooth::WHY_BUSY, bluetooth::WHY_PAIRED_ALREADY, bluetooth::WHY_TOO_MANY, bluetooth::WHY_LOW_ENERGY,
+        bluetooth::WHY_OTHER,
+        bluetooth::SCAN, bluetooth::STOP_SCAN, bluetooth::PAIR, bluetooth::CONFIRM, bluetooth::REFUSE, bluetooth::CONNECT,
+        bluetooth::DISCONNECT, bluetooth::FORGET,
     ],
 };
 
@@ -393,8 +429,12 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [notify::MAX_BYTES],
     // Sound.
     2 => [sound::MAX_STREAMS, sound::QUEUE_FRAMES],
+    // Files that stay open.
+    2 => [handle::MAX_HANDLES, handle::MAX_PARTS],
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => [handle::PIPE_BYTES, handle::PIPE_TOGETHER, poll::MOST, start::MAX_ENVIRONMENT_BYTES],
     // Buses and devices.
-    2 => [usb::MAX_BYTES, usb::MAX_OPEN],
+    2 => [usb::MAX_BYTES, usb::MAX_OPEN, bluetooth::SCAN_MS],
 };
 
 /// Every structure that crosses the border between a program and the kernel ([`crate::Plain`]), or between a
@@ -436,6 +476,7 @@ pub const RECORDS: &[Record] = records! {
     2 => SystemState {
         processors: u32, processors_in_use: u32, memory_bytes: u64, memory_free: u64, kept_back: u64, kernel_heap: u64,
         programs_ended_for_memory: u32, swap_off: u32, swap_bytes: u64, swap_free: u64, swapped_out: u64, swapped_in: u64,
+        touchpads: u32, reserved_behind: u32,
     },
     2 => ThreadSpec {
         entry: u64, argument: u64, stack_bytes: u64, base: u64, name: u64, name_len: u32, level: u32, flags: u32,
@@ -475,10 +516,22 @@ pub const RECORDS: &[Record] = records! {
     // Security and users.
     2 => UserInfo { number: u32, kind: u32, picture: u32, flags: u32, name: [u8; 64], folder: [u8; 8] },
     2 => PickRequest { folder: u64, name: u64, folder_len: u32, name_len: u32, window: u32, flags: u32 },
+    2 => NewDiskLock { bytes: u64, recovery: [u8; 48], key: [u8; 64], area: [u8; 4096] },
+    2 => DiskLockInfo { flags: u32, passwords: u32 },
     // Disks and file systems.
     2 => VolumeRecord {
         id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,
         first_sector: u64, sectors: u64, cluster_bytes: u32, name_len: u16, path_len: u16,
+    },
+    // Files that stay open.
+    2 => HandleState {
+        kind: u32, flags: u32, size: u64, position: u64, changed: DateTime, volume: u32, reserved: u32, file: u64,
+    },
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => PollRecord { kind: u32, number: u32, wanted: u32, happened: u32 },
+    2 => Text { address: u64, length: u64 },
+    2 => StartRecord {
+        path: Text, arguments: Text, folder: Text, environment: Text, handles: [u32; 3], flags: u32,
     },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },
@@ -501,5 +554,12 @@ pub const RECORDS: &[Record] = records! {
     2 => UsbRecord {
         device: u32, vendor: u16, product: u16, interface: u8, class: u8, subclass: u8, protocol: u8, speed: u8,
         state: u8, reserved: [u8; 2], place: [u8; 24], name: [u8; 56], driver: [u8; 16],
+    },
+    2 => BluetoothInfo {
+        adapter: u64, pairing: u64, number: u32, state: u8, is_scanning: u8, step: u8, why: u8, place: [u8; 24],
+        name: [u8; 64],
+    },
+    2 => BluetoothRecord {
+        address: u64, kind: u8, state: u8, why: u8, strength: u8, reserved: [u8; 4], name: [u8; 112],
     },
 };

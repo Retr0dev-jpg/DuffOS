@@ -13,11 +13,13 @@ duffos-abi = { path = "../crates/abi" }
 duffos-audio = { path = "../crates/audio" }
 # Runs the programs in the ACPI tables.
 duffos-aml = { path = "../crates/aml" }
+# What an adapter for Bluetooth is told, and what it and the devices behind it say.
+duffos-bluetooth = { path = "../crates/bluetooth" }
 duffos-exe = { path = "../crates/exe" }
 duffos-kcore = { path = "../crates/kcore" }
 # What keyboards, mice and tablets say about their reports.
 duffos-hid = { path = "../crates/hid" }
-# Encrypts what is moved from memory to the disk.
+# The encrypted disk, and what is moved from memory to a disk.
 duffos-crypt = { path = "../crates/crypt" }
 # What the desktop says, in the language of the user.
 duffos-lang = { path = "../crates/lang" }
@@ -41,6 +43,8 @@ duffos-net = { path = "../crates/net" }
 duffos-power = { path = "../crates/power" }
 # Random numbers: how they are made from what the kernel collects.
 duffos-random = { path = "../crates/random" }
+# Writes over what was typed on a keyboard, and over keys. The same version as in the crates.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 # The TCP/IP stack. Pinned to one version: the kernel reads frames with it,
 # and a change in it is a change to look at. No default features (they
 # bring `std`); the list is what DuffOS uses and nothing with floating point.
@@ -64,7 +68,9 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
 
 [features]
 # Test builds only: adds the call behind the `crash` command of the Command
-# Prompt, which brings the kernel down on purpose to show the panic screen.
+# Prompt, which brings the kernel down on purpose to show the panic screen, and
+# takes no more of the free memory than the file with the options on the EFI
+# partition says (`free-memory=` and a number of KiB).
 crash-test = []
 # Test builds only: switches the local APIC to x2APIC mode if the processor
 # has it, the way some firmware hands it over, to run that way of access.
@@ -76,6 +82,9 @@ force-msi-x = []
 # not exist, by message or by its line. That is what it looks like if the chipset or
 # the firmware keeps them from arriving, or if the firmware names the wrong line.
 lose-messages = []
+# Test builds only: loses every interrupt that a PCI device sends after its first hundred.
+# So it looks as if all were well at the start, and then the controllers fall silent.
+messages-stop = []
 # Test builds only: has every device interrupt by its line, as if none of them had
 # messages. Most adapters and controllers that QEMU has do.
 no-messages = []
@@ -89,6 +98,10 @@ force-i210 = []
 # Test builds only: sends every network adapter that a driver knows to sleep
 # before the driver gets it, the way some firmware hands it over.
 sleeping-adapter = []
+# Test builds only: leaves every controller for disks, USB, sound and the network asleep,
+# and the bridges before them, the way some firmware hands them over (see
+# `src/drivers/pci/played.rs`: most devices of QEMU cannot sleep).
+sleeping-controllers = ["duffos-kcore/played"]
 # Test builds only: takes the processor for one that offers IBRS, IBPB, STIBP and
 # `verw`, which no processor of QEMU does without KVM, and another register for the
 # one that IBRS and STIBP are in, to see that it is right on every way into the
@@ -117,6 +130,20 @@ start-windows = []
 # Test builds only: asks for the password of a disk before the desktop starts, as
 # an encrypted one will.
 ask-alone = []
+# Test builds only: opens an encrypted volume of the system with the password that the file
+# with the options on the EFI partition says after `unlock=`, for the scenarios that are about
+# what comes after that.
+test-unlock = []
+# Test builds only: does not look at the board for random numbers when the system
+# starts, as if that had not been enough. A fast computer without a generator can be
+# like that, and goes on looking later.
+brief-look = []
+# Test builds only: paints every picture of the screen once more, all of it and from the
+# back to the front, and panics if a pixel is another one than on the screen.
+check-painting = []
 # Test builds only: copies what the command prompt and the file explorer show
 # to the serial port, so that the test scenarios can follow it.
 test-mirror = []
+# Test builds only: plays the I2C controllers and the touchpads on them that a table of
+# the test describes, for no emulator has either (see `src/drivers/i2c/played.rs`).
+played-i2c = ["duffos-kcore/played", "duffos-hid/samples"]

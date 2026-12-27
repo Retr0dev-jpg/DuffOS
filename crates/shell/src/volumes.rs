@@ -40,7 +40,8 @@ pub struct Volume {
 impl Volume {
     /// Whether it is of a kind that can be opened, or open already.
     pub(crate) fn can_be_opened(&self) -> bool {
-        self.path.is_some() || !self.is_system && matches!(self.content, Content::Fat32 | Content::Duff)
+        let is_known = matches!(self.content, Content::Fat32 | Content::Duff | Content::Encrypted);
+        self.path.is_some() || !self.is_system && is_known
     }
 }
 

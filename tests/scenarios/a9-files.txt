@@ -1,0 +1,55 @@
+# Step 9.24: files that stay open. A program does everything with them there is to do: the place
+# in a file, its length, the time of the last change, the numbers of what is open and those of
+# nothing, two handles for one open file, parts that are kept from others, threads with one
+# handle, and a copy of itself that uses the same file, guesses numbers and is ended in the middle
+# of a write. The same on the volume of the system and on two others, one with FAT32 and one with
+# DuffFS, which are read by somebody else in the end.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 200 fat32:CARD+duff:Data
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/faults.app files"
+wait-serial "faults: the place in a file: as it should be" 60
+wait-serial "faults: the length of a file: as it should be" 180
+wait-serial "faults: the numbers of open files: as it should be" 60
+wait-serial "faults: what is open stays where it is: as it should be" 60
+wait-serial "faults: two handles for one open file: as it should be" 60
+wait-serial "faults: two programs with one file: as it should be" 60
+wait-serial "faults: threads with one open file: as it should be" 120
+wait-serial "faults: a program ended while it writes: as it should be" 180
+wait-serial "faults: every file was as it should be, and I am still here." 20
+wait-serial "shell? /> " 20
+expect-serial "[ INFO ] Closed the 2 files that Faults (program {n}) had open"
+expect-serial "[ INFO ] Closed the file that Faults (program {n}) had open"
+
+line "disks -o CARD; disks -o Data"
+wait-serial "shell| Data is open" 60
+wait-serial "shell? /> " 60
+line "echo kept > /Volumes/CARD/kept.txt; echo kept > /Volumes/Data/kept.txt"
+wait-serial "shell? /> " 60
+line "/samples/faults.app files /Volumes/CARD"
+wait-serial "faults: every file was as it should be, and I am still here." 600
+wait-serial "shell? /> " 20
+line "/samples/faults.app files /Volumes/Data"
+wait-serial "faults: every file was as it should be, and I am still here." 600
+wait-serial "shell? /> " 20
+line "check CARD; check Data"
+wait-serial "shell| No errors were found" 60
+wait-serial "shell| No errors were found" 60
+wait-serial "shell? /> " 60
+line "ls /tmp | wc -l"
+wait-serial "shell| 0" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "NOT AS IT SHOULD BE"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/kept.txt" "kept"
+host-missing "/faults files"
+host-on target Data
+host-file "/kept.txt" "kept"
+host-missing "/faults files"

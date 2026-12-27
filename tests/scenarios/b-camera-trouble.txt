@@ -1,0 +1,101 @@
+# What Camera says when there is no picture, and that it goes on by itself when there can be one: no
+# camera, one that is pulled out, one that another program has, one whose pictures nobody can read, one that
+# sends rubbish, one that sends nothing, one that agrees to nothing, and one that loses packets. After
+# each of them comes a good one, and Camera shows that.
+option features test-mirror,crash-test,start-windows
+option usb-lab camera
+wait-serial "[  OK  ] Found a camera on USB port {n:port}: Lab Camera [1209:0020], full-speed" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+usb-lab unplug
+sleep 1000
+line "crash detached /System/Apps/camera.app"
+wait-serial "camera| no camera is connected" 30
+wait-idle
+shot b-camera-trouble-01-none
+reject-serial "camera sign"
+
+usb-lab plug
+wait-serial "camera| shows Lab Camera, 320 x 240" 30
+usb-lab unplug
+wait-aside "desktop| camera sign: gone" 20
+wait-serial "camera| Lab Camera was pulled out" 20
+wait-idle
+shot b-camera-trouble-02-gone
+# A menu that was open before the camera goes on lies over the end of the taskbar. The sign is seen all the same.
+key meta_l-up
+sleep 1000
+mouse-to 1000 750
+mouse-right-click
+wait-serial "desktop| menu at" 10
+usb-lab plug
+wait-aside "desktop| camera sign: The camera is on: Camera" 30
+wait-serial "camera| shows Lab Camera, 320 x 240" 30
+wait-pixel 1055 779 d6494a 10
+sleep 1000
+shot b-camera-trouble-10-under-a-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key meta_l-down
+sleep 1000
+
+# One picture in two seconds is slow, and nothing is wrong with it.
+usb-lab plug slow
+wait-serial "camera| shows Lab Camera, 160 x 120" 60
+sleep 7000
+reject-serial "camera| Lab Camera sends no picture"
+
+usb-lab plug h264
+wait-serial "camera| Lab Camera sends what cannot be read: H264" 30
+wait-idle
+shot b-camera-trouble-03-unreadable
+usb-lab plug rubbish
+wait-serial "camera| the pictures of Lab Camera arrive damaged" 60
+wait-idle
+shot b-camera-trouble-04-damaged
+usb-lab plug silent
+wait-serial "camera| Lab Camera sends no picture" 60
+wait-idle
+shot b-camera-trouble-05-silent
+# Tried again, it is switched off and on.
+key ret
+wait-usb "camera: off after 0 pictures" 20
+wait-usb "camera: on" 20
+usb-lab plug refuses
+wait-aside "desktop| camera sign: gone" 20
+wait-serial "camera| Lab Camera refuses" 30
+wait-idle
+shot b-camera-trouble-06-refuses
+usb-lab plug torn
+wait-serial "camera| shows Lab Camera, 320 x 240" 30
+wait-serial "camera| shows Lab Camera, 320 x 240, many of them damaged" 60
+sleep 1000
+shot b-camera-trouble-07-torn
+
+# Another program has it: this one gives it back and gets it again.
+key alt-f4
+wait-aside "desktop| camera sign: gone" 30
+wait-serial "desktop| focus 2" 20
+usb-lab plug
+wait-serial "[  OK  ] Found a camera on USB port {n:port}: Lab Camera" 30
+line "crash usb"
+wait-serial "Device {n:device}, interface 1: \"Lab Camera\" [1209:0020], " 20
+wait-serial "shell? /> " 20
+line "crash usb hold {n:device} 1"
+wait-aside "desktop| camera sign: The camera is on: Command Prompt" 20
+wait-serial "shell| It is this program's until it ends." 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/camera.app"
+wait-serial "camera| Lab Camera is in use by Command Prompt" 30
+wait-idle
+shot b-camera-trouble-08-in-use
+key alt-tab
+wait-aside "desktop| focus 2" 20
+key alt-f4
+wait-aside "desktop| camera sign: The camera is on: Camera" 20
+wait-serial "camera| shows Lab Camera, 320 x 240" 30
+sleep 1000
+shot b-camera-trouble-09-free
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

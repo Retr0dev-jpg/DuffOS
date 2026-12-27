@@ -1,0 +1,96 @@
+# Every page of the guide in Italian, on the smallest screen, in the dark, without an account.
+# The window speaks the language as soon as it is chosen, and the keyboard that goes with it is
+# proposed. The pictures are there to be looked at: every sentence is whole. The wish that
+# Install DuffOS leaves behind is written by hand here.
+option clock 2027-07-01 20:15:00
+option features test-mirror,small-screen
+wait-serial "icons| /Home/Desktop: 7 icons" 180
+screen 640 480
+reject-serial "welcome|"
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "reg set \"system/first start\" = everything"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "welcome| page 1 of 7, language: en of en it, keyboard on the languages" 180
+wait-idle
+key down
+wait-serial "welcome| page 1 of 7, language: it of en it, keyboard on the languages" 10
+wait-idle
+shot i7-first-start-it-1-language
+key ret
+wait-serial "welcome| page 2 of 7, keyboard: it, tried \"\", keyboard on the layouts" 10
+key tab
+wait-serial "keyboard on the field" 10
+# The key that has ; on an American keyboard.
+key semicolon
+wait-serial "welcome| page 2 of 7, keyboard: it, tried \"ò\", keyboard on the field" 10
+wait-idle
+shot i7-first-start-it-2-keyboard
+key ret
+wait-serial "welcome| page 3 of 7, place: automatic, clock 2027-07-01 20:" 10
+wait-idle
+shot i7-first-start-it-3-place
+repeat 23
+  key down
+end
+wait-serial "welcome| page 3 of 7, place: Rome, clock 2027-07-01 20:" 10
+# Nobody but the computer itself knows the time here, and the page says that it is this one.
+wait-idle
+shot i7-first-start-it-3-rome
+key ret
+wait-serial "[  OK  ] Changed registry (system/network/time zone = Rome; saved to /System/Registry/system.txt)" 10
+wait-serial "welcome| page 4 of 7, user: an account for \"\", picture 0, keyboard on the account" 10
+wait-idle
+shot i7-first-start-it-4-user
+# Without a name there is no account, and the keyboard goes to where it is missing.
+key ret
+wait-serial "welcome| says: Come ti chiami? Puoi anche continuare senza account." 10
+wait-serial "keyboard on the name" 10
+wait-idle
+shot i7-first-start-it-5-no-name
+key shift-tab
+wait-serial "keyboard on the account" 10
+key down
+wait-serial "welcome| page 4 of 7, user: no account, keyboard on the account" 10
+wait-idle
+shot i7-first-start-it-6-no-account
+key ret
+wait-serial "welcome| page 5 of 7, computer: duffos, keyboard on the name" 10
+type "casa mia"
+key ret
+wait-serial "welcome| says: Un computer non può chiamarsi così: solo lettere, cifre e, in mezzo, -." 10
+wait-idle
+shot i7-first-start-it-7-computer
+key ctrl-a
+type "casa"
+key ret
+wait-serial "[  OK  ] Changed registry (system/network/computer name = casa; saved to /System/Registry/system.txt)" 10
+wait-serial "welcome| page 6 of 7, look: dark, keyboard on the themes" 10
+wait-idle
+shot i7-first-start-it-8-look
+key ret
+wait-serial "welcome| page 7 of 7, ready: Italiano | Italiano | Roma, Parigi, Berlino, Madrid | senza account | casa | Scuro, keyboard on Next" 10
+wait-idle
+shot i7-first-start-it-9-ready
+key ret
+wait-serial "[  OK  ] Changed registry (system/first start removed; saved to /System/Registry/system.txt)" 10
+wait-serial "welcome| closed" 10
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot i7-first-start-it-10-desktop
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

@@ -2,10 +2,14 @@
 
 use alloc::vec::Vec;
 
+use zeroize::{Zeroize, Zeroizing};
+
 /// What is there of a packet is thrown away if nothing more of it has come in
 /// this time, in milliseconds. An adapter sends the pieces of a packet one
 /// right after the other.
 const PATIENCE_MS: u64 = 1000;
+/// Room for the longest packet, and for what comes behind it.
+const ROOM: usize = 2048;
 
 /// Where the length of a packet stands. The header ends with it, and it does not
 /// count the header.
@@ -31,6 +35,9 @@ impl Header {
 /// Puts packets together. USB carries them in portions of 16 or 64 bytes, and
 /// not every adapter ends a packet where a transfer ends, so only the length in
 /// a packet says where it ends.
+///
+/// What is typed on a keyboard passes here, and the key of a device when it is made. So what
+/// was handed on is written over.
 #[derive(Debug)]
 pub(crate) struct Pieces {
     header: Header,
@@ -45,7 +52,7 @@ impl Pieces {
     pub(crate) fn new(header: Header) -> Self {
         Self {
             header,
-            bytes: Vec::new(),
+            bytes: Vec::with_capacity(ROOM),
             taken: 0,
             at: 0,
         }
@@ -62,15 +69,19 @@ impl Pieces {
     }
 
     /// The next packet that is there whole.
-    pub(crate) fn next(&mut self) -> Option<Vec<u8>> {
+    pub(crate) fn next(&mut self) -> Option<Zeroizing<Vec<u8>>> {
         let rest = &self.bytes[self.taken..];
-        let packet = rest.get(..self.header.length(rest)?)?.to_vec();
+        let packet = Zeroizing::new(rest.get(..self.header.length(rest)?)?.to_vec());
         self.taken += packet.len();
+        if self.taken == self.bytes.len() {
+            self.clear();
+        }
         Some(packet)
     }
 
     pub(crate) fn clear(&mut self) {
-        self.bytes.clear();
+        // All of its room, also where nothing is any more.
+        self.bytes.zeroize();
         self.taken = 0;
     }
 }

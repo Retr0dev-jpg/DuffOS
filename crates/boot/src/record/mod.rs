@@ -542,6 +542,22 @@ impl Record {
         *self != before
     }
 
+    /// The start of `version` was ended while the disk was locked: nobody has typed the password,
+    /// so it says nothing about the version, good or bad. A new one is tried once more, and a
+    /// usual start is not counted. `true` if the record has changed and has to be written.
+    pub fn stopped_at_the_lock(&mut self, version: &str, safe: bool) -> bool {
+        let before = self.clone();
+        if safe {
+            return false;
+        }
+        if is(&self.tried, version) {
+            self.trying = self.tried.take();
+        } else if is(&self.current, version) {
+            self.unfinished = self.unfinished.saturating_sub(1);
+        }
+        *self != before
+    }
+
     // --- What the running system asks for ----------------------------------
 
     /// Has an update tried at the next start. Its kernel is already on the EFI

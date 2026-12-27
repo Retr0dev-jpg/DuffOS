@@ -41,11 +41,13 @@
 //! together with others that were started from the same file is in `shared.rs`, and the code that programs
 //! share in files of its own in `library.rs`. Its threads
 //! are in `thread.rs`, how they wait for each other in `futex.rs`, and its windows
-//! in `windows.rs`. What of its memory may go to the disk is looked for in `swapping.rs`.
+//! in `windows.rs`. What it has open is in `files.rs`, what it hands to another program through a pipe in
+//! `pipe.rs`, and how it waits for several things at a time in `poll.rs`. What of its memory may go to the disk is looked for in `swapping.rs`.
 //! What a program asks for while it runs is in [`syscall`]. Here is what they
 //! share: which programs there are, and whether any can be started.
 
 mod access;
+mod bluetooth;
 #[cfg(feature = "crash-test")]
 mod stress_test;
 #[cfg(feature = "crash-test")]
@@ -62,6 +64,8 @@ mod library;
 pub mod loader;
 mod net;
 mod picking;
+mod pipe;
+mod poll;
 mod process;
 mod rescue;
 mod selftest;
@@ -72,6 +76,7 @@ mod start;
 pub mod swapping;
 pub mod syscall;
 mod tasks;
+pub mod telling;
 mod thread;
 mod usb;
 mod windows;
@@ -100,7 +105,9 @@ pub use process::{Child, Ended, Process};
 pub use selftest::self_test;
 #[cfg(feature = "crash-test")]
 pub use selftest::test_program;
-pub use start::{StartError, start, start_placed, started};
+pub use pipe::counts as pipes;
+pub use start::{StartError, start_placed, started};
+use start::start;
 use thread::Thread;
 
 /// Programs that can run at the same time.

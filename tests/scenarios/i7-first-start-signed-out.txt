@@ -1,0 +1,51 @@
+# Anna signs out in the middle of the guide of the first start, which ends it. When she is back she
+# has her desktop, she can start the guide by hand and close it like any other program, and as
+# nothing was answered to its end the next start asks again.
+option features test-mirror
+option users Anna:Quark-7-Zebra
+option add-file tests/files/registry-first-start.txt /System/Registry/system.txt
+wait-serial "guard| sign in: Anna, field empty" 180
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "welcome| page 1 of 6, language: en of en it, keyboard on the languages" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Sign out" 10
+wait-serial "[  OK  ] Signed out Anna" 60
+wait-serial "guard| sign in: Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/welcome.app"
+wait-serial "welcome| page 1 of 6, language: en of en it, keyboard on the languages" 30
+wait-idle
+key esc
+wait-serial "welcome| closed" 10
+wait-serial "shell? /> " 20
+wait-idle
+key ctrl-shift-esc
+wait-serial "taskmgr| programs: Command Prompt (window {n}), Task Manager (window {n}), Desktop (no window); system: " 20
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Registry/system.txt" "first start = everything"

@@ -34,6 +34,7 @@ impl Usage {
 
     pub const DIGITIZER: Self = Self::new(page::DIGITIZER, 0x01);
     pub const PEN: Self = Self::new(page::DIGITIZER, 0x02);
+    pub const STYLUS: Self = Self::new(page::DIGITIZER, 0x20);
     pub const TOUCH_SCREEN: Self = Self::new(page::DIGITIZER, 0x04);
     pub const TOUCHPAD: Self = Self::new(page::DIGITIZER, 0x05);
     pub const FINGER: Self = Self::new(page::DIGITIZER, 0x22);

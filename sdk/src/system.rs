@@ -99,6 +99,12 @@ pub fn processors() -> (usize, usize) {
     }
 }
 
+/// How many touchpads the computer has that DuffOS knows what to do with. Zero on a system that is
+/// too old to know any.
+pub fn touchpads() -> usize {
+    state().map_or(0, |state| state.touchpads as usize)
+}
+
 /// How the memory of the computer is used, in bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MemoryUse {
@@ -470,6 +476,22 @@ pub mod test {
     /// locked when this returns.
     pub fn ask_the_user(which: u64) -> Result<bool, Error> {
         ask(test::GUARD_QUESTIONS, which, 0).map(|answer| answer != 0)
+    }
+
+    /// From now on it is as if the processors could be told what matters more to them.
+    pub fn pretend_speed() -> Result<(), Error> {
+        ask(test::PROCESSORS, test::PROCESSORS_PRETEND, 0).map(|_| ())
+    }
+
+    /// How often the timers of all processors have interrupted since the start.
+    pub fn timer_interrupts() -> Result<u64, Error> {
+        ask(test::PROCESSORS, test::PROCESSORS_TIMERS, 0)
+    }
+
+    /// What the time-stamp counter says, in milliseconds: they go on as fast as those of the
+    /// clock, whatever that does. [`Error::Busy`] while the speed of the counter is measured.
+    pub fn counter_ms() -> Result<u64, Error> {
+        ask(test::PROCESSORS, test::PROCESSORS_COUNTER, 0)
     }
 
     /// The computer restarts without a shutdown when so many changes have been made to the disk

@@ -208,10 +208,14 @@ impl Desktop {
         }
     }
 
-    /// The outline, if it belongs to the window with this number: it lies
+    /// Where the outline is, if it belongs to the window with this number: it lies
     /// below that window and above all others.
+    pub(super) fn outline_below(&self, window: u32) -> Option<Rect> {
+        self.snapping.outline.filter(|outline| outline.window == window).map(|outline| outline.frame)
+    }
+
     pub(super) fn paint_outline(&self, painter: &mut Painter<'_, '_>, window: u32) {
-        if let Some(Outline { frame, .. }) = self.snapping.outline.filter(|outline| outline.window == window) {
+        if let Some(frame) = self.outline_below(window) {
             painter.tint(frame, theme::ACCENT, OUTLINE_TINT);
             painter.stroke(frame, 0, theme::ACCENT_MARK);
             painter.stroke(frame.inset(1), 0, theme::ACCENT_MARK);

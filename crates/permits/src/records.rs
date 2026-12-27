@@ -101,13 +101,31 @@ fn place_of(key: &str) -> Option<(Whose, &str, &str)> {
 /// The programs about which something was said, by their names. `held` has the keys and the texts that the
 /// registry has below [`all_of`] the user and the computer.
 pub fn records(held: &[(String, String)]) -> Vec<Record> {
+    let mut records: Vec<Record> = each(held).collect();
+    records.sort_by_key(in_order);
+    records
+}
+
+/// By what they are put in order.
+fn in_order(record: &Record) -> (String, String) {
+    (record.name.to_lowercase(), record.place.clone())
+}
+
+/// The same one by one, as the registry has them. The kernel looks for one of them, and has no list of all for that:
+/// there can be as many as programs were ever asked about.
+fn each(held: &[(String, String)]) -> impl Iterator<Item = Record> {
     let mut places: Vec<&str> = Vec::new();
     for (_, place, _) in held.iter().filter_map(|(key, _)| place_of(key)) {
         if !places.iter().any(|known| known.eq_ignore_ascii_case(place)) {
             places.push(place);
         }
     }
-    let text = |whose: Whose, place: &str, what: &str| {
+    places.into_iter().map(|place| record_at(held, place)).filter(|record| record.own.is_some() || record.common.is_some())
+}
+
+/// What is said at this place, by both of them.
+fn record_at(held: &[(String, String)], place: &str) -> Record {
+    let text = |whose: Whose, what: &str| {
         let is_it = |key: &str| {
             place_of(key).is_some_and(|(other, at, value)| {
                 other == whose && at.eq_ignore_ascii_case(place) && value.eq_ignore_ascii_case(what)
@@ -115,31 +133,23 @@ pub fn records(held: &[(String, String)]) -> Vec<Record> {
         };
         held.iter().find(|(key, _)| is_it(key)).map(|(_, text)| text.as_str())
     };
-    let either = |place: &str, what: &str| {
-        text(Whose::User, place, what).or_else(|| text(Whose::Computer, place, what)).map(String::from)
-    };
-    let said = |whose: Whose, place: &str| {
-        let may = Asks::read(text(whose, place, MAY)?);
-        let about = text(whose, place, ASKS).map_or(Asks::ALL, Asks::read);
+    let either = |what: &str| text(Whose::User, what).or_else(|| text(Whose::Computer, what)).map(String::from);
+    let said = |whose: Whose| {
+        let may = Asks::read(text(whose, MAY)?);
+        let about = text(whose, ASKS).map_or(Asks::ALL, Asks::read);
         Some(Answered { about, may })
     };
-    let mut records: Vec<Record> = places
-        .into_iter()
-        .map(|place| Record {
-            place: String::from(place),
-            // One without a name is called like what is known of it.
-            name: either(place, NAME)
-                .or_else(|| either(place, FROM))
-                .unwrap_or_else(|| String::from(place.rsplit('/').next().unwrap_or(place))),
-            from: either(place, FROM),
-            id: either(place, ID),
-            own: said(Whose::User, place),
-            common: said(Whose::Computer, place),
-        })
-        .filter(|record| record.own.is_some() || record.common.is_some())
-        .collect();
-    records.sort_by_key(|record| (record.name.to_lowercase(), record.place.clone()));
-    records
+    Record {
+        place: String::from(place),
+        // One without a name is called like what is known of it.
+        name: either(NAME)
+            .or_else(|| either(FROM))
+            .unwrap_or_else(|| String::from(place.rsplit('/').next().unwrap_or(place))),
+        from: either(FROM),
+        id: either(ID),
+        own: said(Whose::User),
+        common: said(Whose::Computer),
+    }
 }
 
 /// What is to be written when the user, or an administrator, says something else about one permission of a
@@ -206,7 +216,7 @@ fn before<'a>(files: &[&str], place: &str, held: &'a [(String, String)]) -> impl
         let is_it = |from: &str| files.iter().any(|file| file.eq_ignore_ascii_case(from));
         !record.place.eq_ignore_ascii_case(&place) && record.from.as_deref().is_some_and(is_it)
     };
-    records(held).into_iter().filter(was_there)
+    each(held).filter(was_there)
 }
 
 /// The keys of what was said for everybody about the program that was in one of these `files` until now, unless
@@ -238,18 +248,18 @@ pub struct TakenOver {
 pub fn taken_over(files: &[&str], id: &str, place: &str, file: Option<&str>, held: &[(String, String)]) -> Option<TakenOver> {
     let of_user = |record: &Record| record.own.is_some();
     let is_it = |record: &Record| record.place.eq_ignore_ascii_case(place);
-    let mut others: Vec<Record> = records(held).into_iter().filter(of_user).collect();
-    if let Some(record) = others.iter().find(|record| is_it(record)) {
+    if let Some(record) = each(held).filter(of_user).find(is_it) {
         // One that was written down before an id was. The version after this one is to find it.
         let lacks_it = file.is_some() && record.id.is_none();
         let value = (format!("{}/{place}/{ID}", Whose::User.branch()), String::from(id));
         return lacks_it.then(|| TakenOver { values: Vec::from([value]), gone: Vec::new() });
     }
-    let here: Vec<Record> = before(files, place, held).filter(of_user).collect();
-    others.retain(|record| {
-        let has_id = record.id.as_deref().is_some_and(|known| known.eq_ignore_ascii_case(id));
-        has_id && !here.iter().any(|known| known.place == record.place)
-    });
+    let mut here: Vec<Record> = before(files, place, held).filter(of_user).collect();
+    here.sort_by_key(in_order);
+    let has_id = |record: &Record| record.id.as_deref().is_some_and(|known| known.eq_ignore_ascii_case(id));
+    let is_another = |record: &Record| has_id(record) && !here.iter().any(|known| known.place == record.place);
+    let mut others: Vec<Record> = each(held).filter(of_user).filter(is_another).collect();
+    others.sort_by_key(in_order);
     let said = here.iter().filter_map(|record| record.own);
     let refused = others.iter().filter_map(|record| record.own).map(Answered::only_refused);
     let name = &here.iter().chain(&others).next()?.name;

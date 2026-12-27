@@ -22,11 +22,12 @@
 //! | Zone | Where | Other programs | Programs of the system |
 //! |---|---|---|---|
 //! | Sealed | the random seed, the secret of the network | see that it is there | that, and delete it as administrator |
+//! | Keys | what the registry keeps of things nobody may know, such as the keys of paired devices | nothing | see that it is there, and delete it as administrator |
 //! | Secret | the list of the users and what is kept for them, the registry | nothing | as administrator |
 //! | System | the rest of `/System`, `/Apps` | read | read; change as administrator |
 //! | Bin | the user's Recycle Bin | read, with a permission | everything |
 //! | Home | the home folder of the user | with a permission | everything |
-//! | Other homes | everybody else's, and their bins; `/Recovered` | nothing | as administrator |
+//! | Other homes | everybody else's, their bins, and their backups on any volume; `/Recovered`, `/Recovered 2` | nothing | as administrator |
 //! | Open | `/`, `/docs`, `/samples`, `/readme.txt` | read | read; change as administrator |
 //! | Temporary | `/tmp` | everything | everything |
 //! | Volumes | `/Volumes` | with a permission | everything |
@@ -62,7 +63,7 @@ use duffos_lang::t;
 
 use crate::asks::{Asks, Rights, Word};
 use crate::grants::Grant;
-use crate::view::{BIN, HOME, HOMES, KEPT, KEPT_BIN, KEPT_REGISTRY, View, below, same};
+use crate::view::{BIN, HOME, HOMES, KEPT, KEPT_BIN, KEPT_REGISTRY, View, below, below_recovered, same};
 
 /// The file the random numbers of the next start are made from.
 pub const RANDOM_SEED: &str = "/System/random seed";
@@ -78,12 +79,16 @@ const SYSTEM: &str = "/System";
 const APPS: &str = "/Apps";
 /// The text of the registry.
 const REGISTRY: &str = "/System/Registry";
+/// The files there with the branch `secret`: the one that counts, and the one that is written
+/// beside it.
+const KEYS: [&str; 2] = ["secret.txt", "secret.new"];
+/// What the registry has about the devices that are connected by Bluetooth: the key of each.
+/// Whoever has it can listen to what is typed on a keyboard, or be that keyboard.
+const PAIRED_DEVICES: &str = "secret/bluetooth";
 /// What everybody may read.
 const OPEN: [&str; 3] = ["/docs", "/samples", "/readme.txt"];
 /// Where everybody may leave something for a while.
 const TEMPORARY: &str = "/tmp";
-/// Where the repair of a volume puts what has lost its folder: things of every user.
-const RECOVERED: &str = "/Recovered";
 /// Where the other volumes are.
 const VOLUMES: &str = "/Volumes";
 /// The commands that every prompt begins with, in the home folder of the user.
@@ -110,8 +115,16 @@ const TO_STAY: [&str; 12] = [
     HOME,
     TEMPORARY,
 ];
+/// The folder at the top of a volume with the backups of all computers, and the one for those of
+/// the users in that of a computer. They are called so in `duffos-backup`.
+const BACKUPS: &str = "DuffOS Backup";
+const BACKUPS_OF_USERS: &str = "Users";
 /// The program that prints.
 const PRINT: &str = "/System/Apps/print.app";
+/// The guide of the first start, and what it keeps for the whole computer: that it is still to
+/// be gone through.
+const WELCOME: &str = "/System/Apps/welcome.app";
+const FIRST_START: &str = "system/first start";
 /// What the registry has about the printers.
 const PRINTERS: &str = "system/printers";
 /// What that program is told to have it find out which printer is at an address.
@@ -123,6 +136,7 @@ const HELPERS: [&str; 2] = ["/System/Apps/message.app", PRINT];
 // Why something is refused. It stands behind the error the program shows, and
 // is translated there.
 const NO_PROGRAM: &str = t!("no program may read this file");
+const NO_PROGRAMS_KEY: &str = t!("no program may use this key");
 const STAYS: &str = t!("the system looks for this folder where it is: it keeps its name and its place");
 const SAYS_WHAT_STARTS: &str = t!("it says what is started: only programs of the system may change it");
 const ONLY_THE_SYSTEM: &str = t!("only programs of the system may change this folder");
@@ -154,6 +168,7 @@ pub enum Need {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Zone {
     Sealed,
+    Keys,
     Secret,
     System,
     Bin,
@@ -180,11 +195,16 @@ pub fn zone(view: &View, path: &str) -> Zone {
         // Somebody else's bin holds what he has deleted: his files.
         let is_a_bin = path::components(rest).nth(1).is_some_and(|name| same(name, KEPT_BIN));
         if is_a_bin { Zone::OtherHomes } else { Zone::Secret }
-    } else if is_in(REGISTRY) {
-        Zone::Secret
-    } else if view.has_accounts() && (is_in(HOMES) || is_in(HOME) || is_in(BIN) || is_in(RECOVERED)) {
+    } else if let Some(rest) = below(path, REGISTRY) {
+        // [`resolve`] looks at no name in here. So what can be another name of such a file
+        // counts as one: nobody needs short names in this folder.
+        let may_be = |name: &str| KEYS.iter().any(|file| path::leads_to(name, file) != LeadsTo::No);
+        if path::components(rest).next().is_some_and(may_be) { Zone::Keys } else { Zone::Secret }
+    } else if view.has_accounts()
+        && (is_in(HOMES) || is_in(HOME) || is_in(BIN) || below_recovered(path).is_some() || is_a_backup_of_others(view, path))
+    {
         // `/Home` and its bin are the folders of the first user, if they could not
-        // be moved to him.
+        // be moved to him. What a repair has found without a folder may be anybody's.
         Zone::OtherHomes
     } else if is_in(SYSTEM) || is_in(APPS) {
         Zone::System
@@ -221,6 +241,41 @@ fn has_to_stay(view: &View, path: &str) -> bool {
     TO_STAY.iter().any(|folder| is_at(path, folder)) || view.has_accounts() && is_of_users()
 }
 
+/// The names on the way to `path` behind the folder with the backups of a volume, if it is that
+/// folder or lies in it.
+fn below_backups(path: &str) -> Option<impl Iterator<Item = &str>> {
+    let mut names = path::components(path);
+    if below(path, VOLUMES).is_some() {
+        // `/Volumes`, and the name of the volume.
+        names.by_ref().take(2).for_each(drop);
+    }
+    same(names.next()?, BACKUPS).then_some(names)
+}
+
+/// Whether a file belongs to the backups of somebody else, or to those of the whole computer, in
+/// which there is something of everybody.
+///
+/// On FAT32 a file belongs to nobody, and what a volume says that can be carried from one computer
+/// to another does not count here either. So it goes by the names of the folders, for whoever comes
+/// through DuffOS: `DuffOS Backup/<computer>/Users/<user>` is that user's, and the folders above it
+/// are everybody's, so that each can make his own.
+fn is_a_backup_of_others(view: &View, path: &str) -> bool {
+    let Some(mut names) = below_backups(path) else { return false };
+    let (_computer, users, user) = (names.next(), names.next(), names.next());
+    let own = view.home().and_then(path::file_name);
+    match (users, user) {
+        (None, _) => false,
+        (Some(users), None) => !same(users, BACKUPS_OF_USERS),
+        (Some(users), Some(user)) => !same(users, BACKUPS_OF_USERS) || !own.is_some_and(|own| same(user, own)),
+    }
+}
+
+/// Whether `path` is a folder above the backups of several users: under another name of it they
+/// would be anybody's.
+fn holds_backups(path: &str) -> bool {
+    below_backups(path).is_some_and(|names| names.count() <= 2)
+}
+
 /// Whether `path` is the folder of everything, or of all other volumes.
 pub fn holds_volumes(path: &str) -> bool {
     [path::ROOT, VOLUMES].iter().any(|folder| below(path, folder) == Some(""))
@@ -251,7 +306,7 @@ pub fn resolve<E>(
         // Nobody is told by way of an error, or by the time it takes, what is
         // in there. The folders on the way to the user's own are not meant.
         let leads_home = [view.home(), view.bin()].into_iter().flatten().any(|own| below(own, &real).is_some());
-        ends |= !leads_home && matches!(zone(view, &real), Zone::Secret | Zone::OtherHomes);
+        ends |= !leads_home && matches!(zone(view, &real), Zone::Keys | Zone::Secret | Zone::OtherHomes);
         let may_be_short = path::leads_to(typed, "") == LeadsTo::AskTheVolume;
         let is_last = names.peek().is_none();
         let may_be_sealed = is_last && below(&real, SYSTEM) == Some("") && zone(view, &path) != Zone::Sealed;
@@ -361,6 +416,7 @@ fn by_permission(asker: &Asker<'_>, path: &str, files: Word) -> Verdict {
 /// was looked up ([`resolve`]). Whether the file is there is another question.
 pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
     let zone = zone(asker.view, path);
+    let is_only_seen = need == Need::See;
     let need = match (zone, need) {
         (Zone::Sealed, Need::See) => return Verdict::Yes,
         (Zone::Sealed, Need::Read | Need::Write) => return Verdict::No(NO_PROGRAM),
@@ -369,14 +425,18 @@ pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
     };
     if asker.rights.system {
         return match (zone, need) {
-            (Zone::Sealed | Zone::Secret | Zone::OtherHomes, _) => administrator(asker),
+            // Said to whoever may be in the folder.
+            (Zone::Keys, Need::Read | Need::Write) if !is_only_seen && administrator(asker) == Verdict::Yes => {
+                Verdict::No(NO_PROGRAM)
+            }
+            (Zone::Sealed | Zone::Keys | Zone::Secret | Zone::OtherHomes, _) => administrator(asker),
             (Zone::System | Zone::Open | Zone::Elsewhere, Need::Write | Need::Change) => administrator(asker),
             _ => Verdict::Yes,
         };
     }
     let granted = || asker.grants.iter().any(|grant| grant.covers(path, need));
     let has_accounts = asker.view.has_accounts();
-    let is_open_to_others = !matches!(zone, Zone::Sealed | Zone::Secret | Zone::System | Zone::Bin | Zone::OtherHomes);
+    let is_open_to_others = !matches!(zone, Zone::Sealed | Zone::Keys | Zone::Secret | Zone::System | Zone::Bin | Zone::OtherHomes);
     if is_open_to_others && need != Need::Read && says_what_starts(asker.view, path) {
         // Whatever the program was given: whoever hands it a folder does not think of this file in it.
         return Verdict::No(SAYS_WHAT_STARTS);
@@ -384,8 +444,8 @@ pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
     match (zone, need) {
         (Zone::Temporary, _) | (Zone::System | Zone::Open, Need::Read) => Verdict::Yes,
         (Zone::OtherHomes, _) => Verdict::No(ANOTHER_USER),
-        (Zone::Secret, Need::Read) => Verdict::No(ONLY_THE_SYSTEM_READS),
-        (Zone::Sealed | Zone::Secret | Zone::System, _) | (Zone::Bin, Need::Write | Need::Change) => {
+        (Zone::Keys | Zone::Secret, Need::Read) => Verdict::No(ONLY_THE_SYSTEM_READS),
+        (Zone::Sealed | Zone::Keys | Zone::Secret | Zone::System, _) | (Zone::Bin, Need::Write | Need::Change) => {
             Verdict::No(ONLY_THE_SYSTEM)
         }
         _ if granted() => Verdict::Yes,
@@ -403,7 +463,7 @@ pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
 /// takes an administrator to close it, and not any program that this one user has started.
 pub fn rights(asker: &Asker<'_>, path: &str) -> Verdict {
     match zone(asker.view, path) {
-        Zone::Sealed | Zone::Secret | Zone::System => Verdict::No(RIGHTS_OF_THE_SYSTEM),
+        Zone::Sealed | Zone::Keys | Zone::Secret | Zone::System => Verdict::No(RIGHTS_OF_THE_SYSTEM),
         Zone::Temporary if below(path, TEMPORARY) == Some("") => administrator(asker),
         _ => file(asker, path, Need::Change),
     }
@@ -437,13 +497,18 @@ pub fn remove<E>(
 
 /// Whether the program may take the file or folder at `from` to `to`, disk
 /// paths that were looked up.
+///
+/// The folders above the backups of the users are moved by an administrator only: under another
+/// name of the folder they would be anybody's.
 pub fn rename<E>(
     asker: &Asker<'_>,
     from: &str,
     to: &str,
     look: impl FnMut(&str) -> Result<Option<Metadata>, E>,
 ) -> Result<Verdict, E> {
-    let verdicts = [from, to].map(|path| file(asker, path, Need::Write));
+    let verdicts = [from, to].map(|path| {
+        if asker.view.has_accounts() && holds_backups(path) { administrator(asker) } else { file(asker, path, Need::Write) }
+    });
     // The user is not asked for something that is refused in the end.
     if let Some(refused) = verdicts.into_iter().find(|verdict| matches!(verdict, Verdict::No(_))) {
         return Ok(refused);
@@ -505,7 +570,7 @@ pub fn handed<'a>(program: &str, words: impl IntoIterator<Item = &'a str>) -> Ha
 /// do ([`Rights::under`]). Nor for one of the two helpers. Those are held to
 /// nothing, so the program can have them do no more than it may do itself.
 pub fn start(asker: &Asker<'_>, program: &str, handed: Handed<'_>) -> Verdict {
-    if matches!(zone(asker.view, program), Zone::Sealed | Zone::Secret | Zone::OtherHomes) {
+    if matches!(zone(asker.view, program), Zone::Sealed | Zone::Keys | Zone::Secret | Zone::OtherHomes) {
         return file(asker, program, Need::Read);
     }
     if !asker.rights.system && is_helper(program) {
@@ -530,11 +595,17 @@ pub fn start(asker: &Asker<'_>, program: &str, handed: Handed<'_>) -> Verdict {
 /// What a program of the system notes by itself, without a person who wants
 /// it, belongs into `user/`: `system/` is for the whole computer, and to change
 /// it takes an administrator.
+///
+/// The keys of paired devices are nobody's, not even an administrator's: what pairs a device
+/// and forgets it is a call of its own.
 pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdict {
     let mut names = key.split('/').map(str::trim);
     let first = names.next().unwrap_or_default();
     let is_branch = |branch: &str| first.eq_ignore_ascii_case(branch);
     if asker.rights.system {
+        if is_key_below(key, PAIRED_DEVICES) {
+            return Verdict::No(NO_PROGRAMS_KEY);
+        }
         let is_everybodys = is_branch("system") && matches!(need, Need::Write | Need::Change);
         return if is_everybodys { administrator(asker) } else { Verdict::Yes };
     }
@@ -544,16 +615,24 @@ pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdic
 }
 
 /// Whether the program of the system at `program`, a path as it is shown, keeps
-/// something at `key` that is for the whole computer without an administrator:
-/// the one that prints writes down who a printer is that was plugged in.
+/// something at `key` that is for the whole computer without an administrator.
 ///
-/// Whoever has plugged it in wants to print, and need not be asked: the printer
-/// says itself what is written, and not the person who sits there. Who adds,
-/// removes or chooses a printer in Settings is asked like for everything else.
+/// The one that prints writes down who a printer is that was plugged in. Whoever
+/// has plugged it in wants to print, and need not be asked: the printer says itself
+/// what is written, and not the person who sits there. Who adds, removes or chooses a
+/// printer in Settings is asked like for everything else.
+///
+/// The guide of the first start writes down that it was gone through. Nothing about
+/// the computer changes with it but that nobody is asked again.
 pub fn is_its_task(program: &str, key: &str) -> bool {
+    (is_key_below(key, PRINTERS) && below(program, PRINT) == Some(""))
+        || (is_key_below(key, FIRST_START) && below(program, WELCOME) == Some(""))
+}
+
+/// Whether `key` is this folder of the registry, or something in it.
+fn is_key_below(key: &str, folder: &str) -> bool {
     let mut names = key.split('/').map(str::trim);
-    let is_about_printers = PRINTERS.split('/').all(|name| names.next().is_some_and(|typed| typed.eq_ignore_ascii_case(name)));
-    is_about_printers && below(program, PRINT) == Some("")
+    folder.split('/').all(|name| names.next().is_some_and(|typed| typed.eq_ignore_ascii_case(name)))
 }
 
 #[cfg(test)]

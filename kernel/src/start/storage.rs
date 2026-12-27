@@ -7,9 +7,10 @@ use alloc::vec::Vec;
 
 use duffos_boot::origin::{Candidate, Doubt, Origin, Root, SeenDisk, Why, choose_root};
 use duffos_boot::settings::StartSettings;
-use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
+use duffos_fs::block::{BlockDevice, BlockError, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
+use duffos_fs::probe::{self, Content};
 use duffos_fs::{FsError, VolumeKind, upkeep};
 use duffos_guard::view::View;
 use duffos_kcore::nvme::MOST_NAMESPACES;
@@ -21,8 +22,9 @@ use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::disk::InUse;
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
+use crate::disklock::{self, Locked};
+use crate::fs::open::{self, Encryption, Opened};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
-use crate::fs::open::{self, Opened};
 use crate::logfile::LogFile;
 use crate::util::Mib;
 use crate::{crash, fs, users};
@@ -397,49 +399,103 @@ fn restore_partition_table(number: usize) -> bool {
     true
 }
 
-/// Opens the volume of the system. The sectors belong to it for as long as it is mounted. If it
-/// cannot be opened the log says why.
-fn open_root(number: usize, partition: &GptPartition, language: Language) -> Option<(Opened, InUse)> {
-    let (first, sectors) = (partition.first_lba, partition.sectors());
-    let device = disk::open(number).and_then(|disk| {
-        let in_use = disk.set_in_use(first, sectors)?;
-        if disk.is_write_protected() {
-            open::log_write_protection(open::ROOT);
+/// The volume of the system as one that somebody has to unlock, if it is encrypted. `found` is
+/// what was seen in its partition.
+///
+/// That something else begins there is not the last word on a partition of this type and with this
+/// name. An encrypted volume has a second copy of its key area at the end, which stays there if a
+/// program for disks, or another system, writes to the beginning. Whoever has started DuffOS from
+/// this disk is asked for the password then. Nothing is written before he has typed it, so whoever
+/// has formatted the partition on purpose has lost nothing if he does not. All others who look at a
+/// partition go by its beginning.
+fn lock_of(number: usize, partition: &GptPartition, found: Result<Content, BlockError>) -> Result<Option<Locked>, FsError> {
+    let read = || {
+        let disk = disk::open(number).ok_or(FsError::Disk(BlockError::Removed))?;
+        Locked::read(disk, partition.number, partition.first_lba, partition.sectors())
+    };
+    match found {
+        Ok(Content::Encrypted) => read().map(Some),
+        Ok(content) if content != Content::Duff && partition.type_guid == Guid::DUFFOS_DATA => {
+            Ok(read().ok().inspect(|_| {
+                log_warn!("Root file system — its partition begins with something else ({content}); the copy of the key area at its end is used");
+            }))
         }
-        Some((open::device(disk, first, sectors).ok()?, in_use))
+        _ => Ok(None),
+    }
+}
+
+/// Opens the volume of the system, which somebody has unlocked if it has an `encryption`. The
+/// sectors belong to it for as long as it is mounted. If it cannot be opened the log says why.
+fn open_root(
+    number: usize,
+    partition: &GptPartition,
+    encryption: Option<&Encryption>,
+    language: Language,
+) -> Option<(Opened, InUse)> {
+    let (first, sectors) = (partition.first_lba, partition.sectors());
+    let place = disk::open(number).and_then(|disk| {
+        let in_use = disk.set_in_use(first, sectors)?;
+        Some((disk, in_use))
     });
-    let Some((device, in_use)) = device else {
+    let Some((disk, in_use)) = place else {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return None;
     };
-    match root::open(device, partition.type_guid, first, language) {
+    if disk.is_write_protected() {
+        open::log_write_protection(open::ROOT);
+    }
+    let device = open::device(disk, first, sectors, encryption).map_err(FsError::from);
+    match device.and_then(|device| root::open(device, partition.type_guid, first, language)) {
         Ok(opened) => Some((opened, in_use)),
         Err(error) => {
-            log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
+            was_not_opened(number, partition, error, encryption.is_some());
             None
         }
     }
 }
 
+/// Has the log and the user hear why there is no volume of the system.
+fn was_not_opened(number: usize, partition: &GptPartition, error: FsError, was_unlocked: bool) {
+    log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
+    root::was_not_opened(error, was_unlocked);
+}
+
 /// Mounts the root file system, starts the file system service and with it the
-/// log on the disk, which is the result if it can be kept. `settings` are those that were
-/// known before there was a disk: a repair leaves a report in the language of the user, and so may
-/// a user who was being removed when the power went leave a folder.
+/// log on the disk, which is the result if it can be kept. `settings` are those that the start
+/// knows without the volume: the question for a password is in the language of the user, and so
+/// are the report that a repair leaves and the folder of a user who was being removed when the
+/// power went.
 pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
     let Some(RootPartition { disk: number, partition, from_backup }) = find_root_partition() else {
         log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
         return None;
     };
     let first = partition.first_lba;
+    let place = disk::open(number).ok_or(BlockError::Removed);
+    let place = place.and_then(|disk| Partition::new(disk, first, partition.sectors()));
+    let encryption = match lock_of(number, &partition, place.and_then(|mut place| probe::look(&mut place))) {
+        Ok(None) => None,
+        Ok(Some(locked)) => match disklock::unlock_root(locked, settings) {
+            Ok(encryption) => Some(encryption),
+            Err(why) => {
+                log_fail!("Root file system (disk {number}, partition {}) — {why}", partition.number);
+                return None;
+            }
+        },
+        Err(error) => {
+            was_not_opened(number, &partition, error, false);
+            return None;
+        }
+    };
     let is_protected = || disk::open(number).is_some_and(|disk| disk.is_write_protected());
     let was_known = is_protected();
-    let mut opened = open_root(number, &partition, settings.language);
+    let mut opened = open_root(number, &partition, encryption.as_ref(), settings.language);
     if !was_known && is_protected() {
         // The disk has said that only now, when something was to be put in order on it. That is done
         // in memory then.
         drop(opened.take());
         root::hear_anew();
-        opened = open_root(number, &partition, settings.language);
+        opened = open_root(number, &partition, encryption.as_ref(), settings.language);
     }
     let (opened, in_use) = opened?;
     // The table has led to a volume, so it is right. A disk that fails is not
@@ -501,7 +557,7 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         }
     }
     let log = LogFile::start(disk::open(number)?);
-    crash::start(disk::open(number)?, first);
+    crash::start(disk::open(number)?, first, encryption);
     log
 }
 

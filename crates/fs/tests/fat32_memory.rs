@@ -164,6 +164,23 @@ fn new_disk() -> Aside {
     disk
 }
 
+#[test]
+fn a_file_with_a_large_gap_takes_the_numbers_of_its_clusters_and_no_more() {
+    // As long as a file can be, but for some bytes: 131,072 clusters.
+    const SIZE: u64 = 4 * GIB - 100;
+    let mut volume = Fat32::mount(new_volume(8 * GIB, 32 * 1024, 0, 0), clock).unwrap();
+    volume.write("/file", b"begins", WriteMode::Replace).unwrap();
+    let (most, _) = measure("write behind a gap of 4 GiB", || volume.write_at("/file", SIZE, b"end").unwrap());
+    assert!(most < 2500, "{most} KiB for a gap");
+    let mut found = [1; 8];
+    assert_eq!(volume.read_at("/file", SIZE - 5, &mut found), Ok(8));
+    assert_eq!(&found, b"\0\0\0\0\0end");
+    assert_eq!(volume.write_at("/file", SIZE + 98, b"over"), Err(FsError::FileTooLarge));
+    let (most, _) = measure("make it shorter", || volume.set_len("/file", 40_000).unwrap());
+    assert!(most < 2500, "{most} KiB for a length");
+    volume.unmount().unwrap();
+}
+
 /// Changes what the FAT says about a cluster. The second FAT is told the same.
 fn link(disk: &mut Aside, cluster: u32, next: u32) {
     let mut boot = [0; 512];

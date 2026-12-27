@@ -14,7 +14,8 @@
 //! start its own programs. Some of them are not in the Menu: the
 //! Installer, Archive, Pictures and the PDF Viewer, which are started by opening
 //! a file; the Desktop, which the system starts itself and which draws the icons on the
-//! background; and Message, which other programs start when they have
+//! background; Welcome, which the system starts on a computer that DuffOS has just been
+//! installed on; and Message, which other programs start when they have
 //! something to ask. Every key adds a program behind them, and such a
 //! program is in the Menu. What a program is called and which picture stands
 //! for it is not stored here: the file of the program says so itself, in its
@@ -23,11 +24,17 @@
 //! A value that names no program stays in the registry as it is and is
 //! passed over; [`list`] says which values those were.
 
+use alloc::collections::TryReserveError;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
 use crate::{Value, key};
+
+/// The file with the licences of what others have written in the system and its programs. The
+/// build tool makes it, and it lies among the programs because they, with it, belong to the
+/// version that runs: an update brings its own, and going back takes that of the version before.
+pub const LICENCES: &str = "/System/Apps/licences.txt";
 
 /// The keys of the programs begin with this.
 pub const BRANCH: &str = "system/programs";
@@ -40,10 +47,12 @@ pub const EXPLORER: &str = "explorer";
 pub const PROMPT: &str = "prompt";
 pub const CALCULATOR: &str = "calc";
 pub const PLAYER: &str = "player";
+pub const CAMERA: &str = "camera";
 pub const SETTINGS: &str = "settings";
 pub const TASK_MANAGER: &str = "taskmgr";
 pub const REGISTRY_EDITOR: &str = "regedit";
 pub const DISKS: &str = "disks";
+pub const BACKUP: &str = "backup";
 pub const SETUP: &str = "setup";
 pub const UPDATE: &str = "update";
 pub const INSTALLER: &str = "installer";
@@ -53,6 +62,7 @@ pub const ARCHIVE: &str = "archive";
 pub const PICTURES: &str = "pictures";
 pub const PDF: &str = "pdf";
 pub const RECOVERY: &str = "recovery";
+pub const WELCOME: &str = "welcome";
 
 /// The picture of Programs and Updates, and that of the files it opens: something that
 /// comes down onto the disk.
@@ -83,7 +93,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 18] = [
+pub const SYSTEM: [OfTheSystem; 21] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -130,6 +140,15 @@ pub const SYSTEM: [OfTheSystem; 18] = [
         menu: true,
     },
     OfTheSystem {
+        id: CAMERA,
+        file: "/System/Apps/camera.app",
+        name: "Camera",
+        icon: "#C4572E block 4 4 56 56 12; #FFFFFF ring 32 27 14 5, disc 32 27 5, line 32 43 32 50 5, line 21 51 43 51 5",
+        single: true,
+        tool: false,
+        menu: true,
+    },
+    OfTheSystem {
         id: SETTINGS,
         file: "/System/Apps/settings.app",
         name: "Settings",
@@ -161,6 +180,15 @@ pub const SYSTEM: [OfTheSystem; 18] = [
         file: "/System/Apps/disks.app",
         name: "Disks",
         icon: "#5B7083 block 4 14 56 36 6; #2E8B6A block 10 20 22 13 2; #D98B1F block 34 20 8 13 2; #FFFFFF block 44 20 10 13 2, line 13 42 31 42 4, disc 49 42 3",
+        single: true,
+        tool: true,
+        menu: true,
+    },
+    OfTheSystem {
+        id: BACKUP,
+        file: "/System/Apps/backup.app",
+        name: "Backup",
+        icon: "#2E7D8C block 6 8 52 48 9; #FFFFFF disc 32 32 16; #2E7D8C disc 32 32 12; #FFFFFF line 32 24 32 33 4, line 32 33 39 37 4",
         single: true,
         tool: true,
         menu: true,
@@ -248,6 +276,15 @@ pub const SYSTEM: [OfTheSystem; 18] = [
         tool: true,
         menu: false,
     },
+    OfTheSystem {
+        id: WELCOME,
+        file: "/System/Apps/welcome.app",
+        name: "Welcome",
+        icon: "logo",
+        single: true,
+        tool: true,
+        menu: false,
+    },
 ];
 
 /// The program of the system with this id, if it is one.
@@ -313,7 +350,7 @@ fn id_of(key: &str) -> Option<String> {
 /// the values the registry holds under [`BRANCH`] with their whole keys.
 /// Of two keys for one id the first counts. Also returns the values that
 /// name no program.
-pub fn list(stored: impl IntoIterator<Item = (String, Value)>) -> (Vec<Known>, Vec<Unusable>) {
+pub fn list(stored: impl IntoIterator<Item = (String, Value)>) -> Result<(Vec<Known>, Vec<Unusable>), TryReserveError> {
     let mut known: Vec<Known> = SYSTEM
         .iter()
         .map(|program| Known {
@@ -328,15 +365,19 @@ pub fn list(stored: impl IntoIterator<Item = (String, Value)>) -> (Vec<Known>, V
             .filter(|file| file.starts_with('/') && file.len() > 1);
         match (id_of(&key), file) {
             (Some(id), Some(file)) if !known.iter().any(|program| program.id == id) => {
+                known.try_reserve(1)?;
                 known.push(Known {
                     id,
                     file: String::from(file),
                 })
             }
-            _ => unusable.push(Unusable { key, value }),
+            _ => {
+                unusable.try_reserve(1)?;
+                unusable.push(Unusable { key, value })
+            }
         }
     }
-    (known, unusable)
+    Ok((known, unusable))
 }
 
 #[cfg(test)]
@@ -352,7 +393,7 @@ mod tests {
 
     #[test]
     fn nothing_stored_gives_the_programs_of_the_system_in_the_order_of_the_menu() {
-        let (known, unusable) = list(vec![]);
+        let (known, unusable) = list(vec![]).unwrap();
         assert_eq!(
             ids(&known),
             [
@@ -361,10 +402,12 @@ mod tests {
                 "prompt",
                 "calc",
                 "player",
+                "camera",
                 "settings",
                 "taskmgr",
                 "regedit",
                 "disks",
+                "backup",
                 "setup",
                 "update",
                 "installer",
@@ -374,6 +417,7 @@ mod tests {
                 "pictures",
                 "pdf",
                 "recovery",
+                "welcome",
             ]
         );
         assert!(
@@ -388,7 +432,7 @@ mod tests {
             assert_eq!(of_the_system(program.id), Some(&program));
         }
         assert_eq!(of_the_system("clock"), None);
-        // The Menu lists eleven of them.
+        // The Menu lists thirteen of them.
         let listed: Vec<&str> = SYSTEM
             .iter()
             .filter(|program| program.menu)
@@ -397,8 +441,8 @@ mod tests {
         assert_eq!(
             listed,
             [
-                "notepad", "explorer", "prompt", "calc", "player", "settings", "taskmgr", "regedit", "disks",
-                "setup", "update"
+                "notepad", "explorer", "prompt", "calc", "player", "camera", "settings", "taskmgr", "regedit",
+                "disks", "backup", "setup", "update"
             ]
         );
     }
@@ -411,7 +455,7 @@ mod tests {
                 "system/programs/Peek".to_string(),
                 Value::from("/samples/peek.app"),
             ),
-        ]);
+        ]).unwrap();
         assert_eq!(
             ids(&known),
             [
@@ -420,10 +464,12 @@ mod tests {
                 "prompt",
                 "calc",
                 "player",
+                "camera",
                 "settings",
                 "taskmgr",
                 "regedit",
                 "disks",
+                "backup",
                 "setup",
                 "update",
                 "installer",
@@ -433,6 +479,7 @@ mod tests {
                 "pictures",
                 "pdf",
                 "recovery",
+                "welcome",
                 "clock",
                 "peek"
             ]
@@ -451,7 +498,7 @@ mod tests {
                 "system/programs/Notepad".to_string(),
                 Value::from("/Home/third.app"),
             ),
-        ]);
+        ]).unwrap();
         assert_eq!(
             ids(&known),
             [
@@ -460,10 +507,12 @@ mod tests {
                 "prompt",
                 "calc",
                 "player",
+                "camera",
                 "settings",
                 "taskmgr",
                 "regedit",
                 "disks",
+                "backup",
                 "setup",
                 "update",
                 "installer",
@@ -473,6 +522,7 @@ mod tests {
                 "pictures",
                 "pdf",
                 "recovery",
+                "welcome",
             ]
         );
         assert_eq!(known[0].file, "/System/Apps/notepad.app");
@@ -493,7 +543,7 @@ mod tests {
             ("system/programs/9lives".to_string(), Value::from("/a.app")),
             (key_of("fine"), Value::from("/a.app")),
             ("system/programs/FINE".to_string(), Value::from("/b.app")),
-        ]);
+        ]).unwrap();
         assert_eq!(
             ids(&known),
             [
@@ -502,10 +552,12 @@ mod tests {
                 "prompt",
                 "calc",
                 "player",
+                "camera",
                 "settings",
                 "taskmgr",
                 "regedit",
                 "disks",
+                "backup",
                 "setup",
                 "update",
                 "installer",
@@ -515,6 +567,7 @@ mod tests {
                 "pictures",
                 "pdf",
                 "recovery",
+                "welcome",
                 "fine"
             ]
         );

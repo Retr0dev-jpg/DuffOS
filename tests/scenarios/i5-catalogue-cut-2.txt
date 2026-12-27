@@ -5,7 +5,7 @@ option features test-mirror,start-windows
 option network lab
 option lab name updates.lab 10.77.0.1
 option lab time 2026-12-22 12:00:00
-option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/clock.duff
+option signed-package /samples/clock-2.2.0.duff test-maker lab:/duffos/clock.duff
 option lab catalogue /duffos 2026-12-20
 wait-serial "[ WARN ] Installer — a download had not ended; what it left behind was removed" 120
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 60
@@ -15,12 +15,12 @@ line "ls /System/Installer"
 wait-serial "shell? /> " 20
 reject-serial "shell| download"
 line "/System/Apps/update.app --programs"
-wait-serial "update| shows the programs: clock 2.0.0 (new); marked clock " 30
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock " 30
 key ret
-wait-serial "dialog| Install Clock 2.0.0?: " 10
+wait-serial "dialog| Install Clock 2.2.0?: " 10
 key ret
 wait-lab "asked for /duffos/clock.duff: 200, " 20
-wait-serial "[  OK  ] Installed Clock 2.0.0 in /Apps/Clock (from http://updates.lab/duffos/clock.duff), signed by Test maker" 60
+wait-serial "[  OK  ] Installed Clock 2.2.0 in /Apps/Clock (from http://updates.lab/duffos/clock.duff), signed by Test maker" 60
 key ret
 key alt-f4
 wait-aside "desktop| focus 2" 10

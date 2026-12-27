@@ -11,6 +11,10 @@ pub use duffos_kcore::rect::Rect;
 
 use crate::color::Blender;
 use crate::font::{self, CELL_H, CELL_W, TextStyle, Weight};
+use crate::glyphs::{Glyphs, Letter};
+
+/// Room for how dark a shadow is at each whole pixel of the way out of a corner and off.
+const MOST_SHADOW_ROWS: usize = 32;
 
 /// A mutable view of a pixel buffer.
 pub struct Canvas<'a> {
@@ -18,6 +22,8 @@ pub struct Canvas<'a> {
     width: usize,
     height: usize,
     stride: usize,
+    /// Where finished letters are kept.
+    glyphs: Option<&'a Glyphs>,
     _borrow: PhantomData<&'a mut [u32]>,
 }
 
@@ -34,6 +40,7 @@ impl<'a> Canvas<'a> {
             width,
             height,
             stride,
+            glyphs: None,
             _borrow: PhantomData,
         }
     }
@@ -45,14 +52,25 @@ impl<'a> Canvas<'a> {
     /// `pixels` must point to at least `stride * height` writable `u32`
     /// values that nothing else accesses for the lifetime `'a`, and
     /// `width <= stride` must hold.
-    pub unsafe fn from_raw(pixels: *mut u32, width: usize, height: usize, stride: usize) -> Self {
+    pub(crate) unsafe fn from_raw(pixels: *mut u32, width: usize, height: usize, stride: usize) -> Self {
         Self {
             pixels,
             width,
             height,
             stride,
+            glyphs: None,
             _borrow: PhantomData,
         }
+    }
+
+    /// The same canvas with a store of finished letters, which make drawing text quicker.
+    pub fn with_glyphs(self, glyphs: &'a Glyphs) -> Self {
+        Self { glyphs: Some(glyphs), ..self }
+    }
+
+    /// How many pixels it is wide and high.
+    pub fn size(&self) -> (usize, usize) {
+        (self.width, self.height)
     }
 
     /// The rectangle covering the whole canvas.
@@ -71,6 +89,7 @@ impl<'a> Canvas<'a> {
                 width: 0,
                 height: 0,
                 stride: self.stride,
+                glyphs: None,
                 _borrow: PhantomData,
             };
         }
@@ -87,6 +106,7 @@ impl<'a> Canvas<'a> {
             width: part.w as usize,
             height: part.h as usize,
             stride: self.stride,
+            glyphs: self.glyphs,
             _borrow: PhantomData,
         }
     }
@@ -223,33 +243,6 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Moves the contents of the canvas up by `rows` pixel rows and fills the
-    /// vacated area at the bottom with `fill`.
-    pub fn scroll_up(&mut self, rows: usize, fill: u32) {
-        if rows >= self.height {
-            self.clear(fill);
-            return;
-        }
-        for y in 0..self.height - rows {
-            // SAFETY: both rows lie inside the canvas and are distinct rows,
-            // so the `width`-pixel ranges do not overlap.
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    self.pixels.add((y + rows) * self.stride),
-                    self.pixels.add(y * self.stride),
-                    self.width,
-                );
-            }
-        }
-        let vacated = Rect::new(
-            0,
-            (self.height - rows) as i32,
-            self.width as i32,
-            rows as i32,
-        );
-        self.fill_rect(vacated, fill);
-    }
-
     // --- Smooth shapes ----------------------------------------------------
     //
     // Everything below mixes colours with what is already on the canvas, so
@@ -260,6 +253,14 @@ impl<'a> Canvas<'a> {
         self.bounds()
             .contains(x, y)
             .then(|| self.row(y as usize, x as usize, 1)[0])
+    }
+
+    /// The first pixel in which it differs from another picture of the same size, for tests.
+    pub fn first_difference(&self, other: &Canvas<'_>) -> Option<(i32, i32)> {
+        let row = |y: usize| (self.row(y, 0, self.width), other.row(y, 0, self.width));
+        let y = (0..self.height).find(|&y| row(y).0 != row(y).1)?;
+        let x = row(y).0.iter().zip(row(y).1).position(|(one, other)| one != other)?;
+        Some((x as i32, y as i32))
     }
 
     /// Lays a colour over one pixel with the given opacity.
@@ -279,9 +280,7 @@ impl<'a> Canvas<'a> {
         }
         let blender = Blender::current();
         for y in clipped.y..clipped.bottom() {
-            for pixel in self.row_mut(y as usize, clipped.x as usize, clipped.w as usize) {
-                *pixel = blender.blend(*pixel, color, alpha);
-            }
+            blender.blend_row(self.row_mut(y as usize, clipped.x as usize, clipped.w as usize), color, alpha);
         }
     }
 
@@ -449,33 +448,36 @@ impl<'a> Canvas<'a> {
         // Distances are counted in sixteenths of a pixel, from the
         // rectangle that is left when the rounded corners are cut away,
         // less the radius of the corners.
-        let reach = spread * 16;
+        let reach = (spread * 16) as u32;
         let radius = radius.clamp(0, rect.w.min(rect.h) / 2);
         let rect = rect.inset(radius);
+        let darkness = |distance: u32| {
+            let left = reach.saturating_sub(distance.saturating_sub(radius as u32 * 16));
+            (strength as u32 * left * left / (reach * reach)) as u8
+        };
+        // Straight above, below and beside the rectangle the distance is a whole number of
+        // pixels, and most of the shadow lies there.
+        let straight: [u8; MOST_SHADOW_ROWS] = core::array::from_fn(|pixels| darkness(pixels as u32 * 16));
+        let at = |dx: i32, dy: i32| match (dx, dy) {
+            (0, d) | (d, 0) => straight.get(d as usize).copied().unwrap_or_else(|| darkness(d as u32 * 16)),
+            _ => darkness(isqrt(((dx * dx + dy * dy) * 256) as u32)),
+        };
         for y in area.y..area.bottom() {
             let dy = (rect.y - y).max(y - (rect.bottom() - 1)).max(0);
-            let row_covered = y >= covered.y && y < covered.bottom();
-            let mut x = area.x - 1;
-            while x + 1 < area.right() {
-                x += 1;
-                if row_covered && x >= covered.x && x < covered.right() {
-                    // Straight to the other side of what throws the shadow.
-                    x = covered.right() - 1;
-                    continue;
+            // Straight to the other side of what throws the shadow.
+            let hidden = if y >= covered.y && y < covered.bottom() { covered.intersect(&area) } else { Rect::default() };
+            let sides = if hidden.w > 0 { [(area.x, hidden.x), (hidden.right(), area.right())] } else { [(area.x, area.right()), (0, 0)] };
+            for (from, to) in sides.into_iter().filter(|(from, to)| from < to) {
+                // In between the shadow is equally dark all along the row.
+                let (first, last) = (rect.x.clamp(from, to), rect.right().clamp(from, to));
+                for x in (from..first).chain(last..to) {
+                    let dx = (rect.x - x).max(x - (rect.right() - 1)).max(0);
+                    let pixel = &mut self.row_mut(y as usize, x as usize, 1)[0];
+                    *pixel = blender.blend(*pixel, 0, at(dx, dy));
                 }
-                let dx = (rect.x - x).max(x - (rect.right() - 1)).max(0);
-                let distance = match (dx, dy) {
-                    (0, d) | (d, 0) => d * 16,
-                    _ => isqrt(((dx * dx + dy * dy) * 256) as u32) as i32,
-                };
-                let distance = (distance - radius * 16).max(0);
-                if distance >= reach {
-                    continue;
+                if first < last {
+                    blender.blend_row(self.row_mut(y as usize, first as usize, (last - first) as usize), 0, at(0, dy));
                 }
-                let left = (reach - distance) as u32;
-                let alpha = strength as u32 * left * left / (reach as u32 * reach as u32);
-                let pixel = &mut self.row_mut(y as usize, x as usize, 1)[0];
-                *pixel = blender.blend(*pixel, 0, alpha as u8);
             }
         }
     }
@@ -497,7 +499,7 @@ impl<'a> Canvas<'a> {
                 break;
             }
             let cell = Rect::new(cursor, y, CELL_W as i32, CELL_H as i32).intersect(&self.bounds());
-            if ch != ' ' && !cell.is_empty() {
+            if ch != ' ' && !cell.is_empty() && !self.draw_finished(cell, ch, weight, color, &blender) {
                 let bitmap = font::rasterize_weight(ch, weight);
                 for py in cell.y..cell.bottom() {
                     let glyph_row = (py - y) as usize * CELL_W + (cell.x - cursor) as usize;
@@ -513,6 +515,32 @@ impl<'a> Canvas<'a> {
             cursor = cursor.saturating_add(CELL_W as i32);
         }
         cursor
+    }
+
+    /// Draws a letter with what the store of finished ones has of it: if there is a store, if the
+    /// whole `cell` lies on the canvas, and if one plain colour is all that is below. Returns
+    /// whether that was so.
+    fn draw_finished(&mut self, cell: Rect, ch: char, weight: Weight, color: u32, blender: &Blender) -> bool {
+        let Some(glyphs) = self.glyphs else {
+            return false;
+        };
+        if (cell.w, cell.h) != (CELL_W as i32, CELL_H as i32) {
+            return false;
+        }
+        let ground = self.row(cell.y as usize, cell.x as usize, 1)[0];
+        // The rows have a length that is known here, so that the compiler makes a few moves of
+        // each. Calling the function that copies memory takes longer than eight pixels do.
+        let is_plain = (cell.y..cell.bottom()).all(|y| {
+            let row = self.row(y as usize, cell.x as usize, CELL_W).as_chunks::<CELL_W>().0;
+            row.iter().all(|row| row.iter().fold(0, |other, pixel| other | (pixel ^ ground)) == 0)
+        });
+        is_plain
+            && glyphs.with(Letter { ch, weight, ink: color, ground }, blender, |finished| {
+                for (y, finished) in (cell.y..).zip(finished.as_chunks::<CELL_W>().0) {
+                    let row = self.row_mut(y as usize, cell.x as usize, CELL_W).as_chunks_mut::<CELL_W>().0;
+                    row.iter_mut().for_each(|row| *row = *finished);
+                }
+            })
     }
 
     /// Draws text like [`Self::draw_text_over`] in another height, one of
@@ -569,10 +597,17 @@ impl<'a> Canvas<'a> {
         if width == 0 {
             return;
         }
+        let shown = Rect::new(x, y, width as i32, (mask.len() / width) as i32).intersect(&self.bounds());
+        if shown.is_empty() {
+            return;
+        }
         let blender = Blender::current();
-        for (index, &coverage) in mask.iter().enumerate() {
-            let (column, row) = (index % width, index / width);
-            self.blend_pixel(x + column as i32, y + row as i32, color, coverage, &blender);
+        for row in shown.y..shown.bottom() {
+            let first = (row - y) as usize * width + (shown.x - x) as usize;
+            let pixels = self.row_mut(row as usize, shown.x as usize, shown.w as usize);
+            for (pixel, &coverage) in pixels.iter_mut().zip(&mask[first..]) {
+                *pixel = blender.blend(*pixel, color, coverage);
+            }
         }
     }
 }
@@ -689,4 +724,71 @@ pub fn isqrt(value: u32) -> u32 {
         bit >>= 2;
     }
     root
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use super::*;
+
+    const SIDE: i32 = 120;
+
+    /// How dark a shadow is at each pixel, from what it says about itself: as dark as `strength`
+    /// under the rectangle, and less with the square of the way out of it.
+    fn shadow_by_the_book(pixels: &mut [u32], rect: Rect, radius: i32, spread: i32, strength: u8, covered: Rect) {
+        let blender = Blender::current();
+        let radius = radius.clamp(0, rect.w.min(rect.h) / 2);
+        let core = rect.inset(radius);
+        for (at, pixel) in pixels.iter_mut().enumerate() {
+            let (x, y) = (at as i32 % SIDE, at as i32 / SIDE);
+            if covered.contains(x, y) || !rect.inset(-spread).contains(x, y) {
+                continue;
+            }
+            let dx = (core.x - x).max(x - (core.right() - 1)).max(0);
+            let dy = (core.y - y).max(y - (core.bottom() - 1)).max(0);
+            let distance = isqrt(((dx * dx + dy * dy) * 256) as u32) as i32;
+            let left = (spread * 16 - (distance - radius * 16).max(0)).max(0) as u32;
+            let alpha = u32::from(strength) * left * left / (spread * 16 * spread * 16) as u32;
+            *pixel = blender.blend(*pixel, 0, alpha as u8);
+        }
+    }
+
+    #[test]
+    fn a_shadow_is_as_dark_as_it_says_at_every_pixel() {
+        let ground = |at: i32| 0x00F0_E0D0 ^ (at as u32).wrapping_mul(0x9E37_79B9) & 0x003F_3F3F;
+        for (rect, radius) in [
+            (Rect::new(30, 40, 50, 30), 8),
+            (Rect::new(30, 40, 50, 30), 0),
+            (Rect::new(-20, 90, 70, 70), 8),
+            (Rect::new(50, 50, 3, 3), 8),
+            (Rect::new(-300, 10, 900, 40), 12),
+        ] {
+            for (spread, strength) in [(18, 46), (18, 255), (1, 200), (40, 90)] {
+                for covered in [rect.inset(radius.max(1)), Rect::default(), rect.translate(15, 15)] {
+                    let mut drawn: alloc::vec::Vec<u32> = (0..SIDE * SIDE).map(ground).collect();
+                    let mut expected = drawn.clone();
+                    let mut canvas = Canvas::from_slice(&mut drawn, SIDE as usize, SIDE as usize, SIDE as usize);
+                    canvas.draw_shadow(rect, radius, spread, strength, covered);
+                    shadow_by_the_book(&mut expected, rect, radius, spread, strength, covered);
+                    assert!(drawn == expected, "{rect:?} {radius} {spread} {strength} {covered:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_that_is_laid_over_is_cut_at_the_edges() {
+        let mask: [u8; 12] = [0, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 0];
+        for (y, x) in (-4..7).flat_map(|y| (-5..8).map(move |x| (y, x))) {
+            let mut pixels = vec![1u32; 48];
+            Canvas::from_slice(&mut pixels, 8, 6, 8).draw_mask(x, y, &mask, 4, 9);
+            for (at, pixel) in pixels.iter().enumerate() {
+                let (column, row) = (at as i32 % 8 - x, at as i32 / 8 - y);
+                let inside = (0..4).contains(&column) && (0..3).contains(&row);
+                let laid = inside && mask[(row * 4 + column) as usize] == 255;
+                assert_eq!(*pixel, if laid { 9 } else { 1 }, "{x} {y}, pixel {at}");
+            }
+        }
+    }
 }

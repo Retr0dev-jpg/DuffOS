@@ -1,9 +1,12 @@
 //! What is remembered of a device that was paired.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::fmt;
+use core::fmt::{self, Write};
+
+use zeroize::Zeroizing;
 
 use crate::address::Address;
 use crate::class::Class;
@@ -13,8 +16,29 @@ use crate::sdp::{MAX_DESCRIPTOR_BYTES, Record};
 /// The key that a device and this computer have in common. The two adapters have
 /// made it when they were paired, and each keeps it. Whoever has it is taken for
 /// the device, and can read what it sends.
-#[derive(Clone, PartialEq, Eq)]
-pub struct LinkKey(pub(crate) [u8; 16]);
+///
+/// It has a place of its own on the heap: where a key is moved to, only its address
+/// goes, so it is not left behind on a stack. When it is dropped, it is written over.
+#[derive(PartialEq, Eq)]
+pub struct LinkKey(Box<Zeroizing<[u8; 16]>>);
+
+impl LinkKey {
+    pub(crate) fn copy_of(bytes: &[u8; 16]) -> Self {
+        let mut key = Self(Box::new(Zeroizing::new([0; 16])));
+        key.0.copy_from_slice(bytes);
+        key
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+}
+
+impl Clone for LinkKey {
+    fn clone(&self) -> Self {
+        Self::copy_of(self.bytes())
+    }
+}
 
 /// Says nothing about the key, so that no log shows one.
 impl fmt::Debug for LinkKey {
@@ -94,16 +118,18 @@ impl Bond {
             has_boot_protocol,
             calls_back,
             has_virtual_cable,
+            lost_after,
         } = &self.record;
         let mut lines = Vec::from([
             format!("address {}", self.address),
             format!("class {:06x}", self.class.0 & 0xFF_FFFF),
-            format!("key {} {}", self.kind.word(), to_hex(&self.key.0)),
+            line(&["key", self.kind.word()], self.key.bytes()),
         ]);
         lines.extend(self.name.iter().map(|name| format!("name {name}")));
         let flags = [(has_boot_protocol, "boot-protocol"), (calls_back, "calls-back"), (has_virtual_cable, "virtual-cable")];
         lines.extend(flags.iter().filter(|(is_set, _)| **is_set).map(|(_, flag)| flag.to_string()));
-        lines.extend(descriptor.chunks(BYTES_IN_A_LINE).map(|bytes| format!("reports {}", to_hex(bytes))));
+        lines.extend(lost_after.iter().map(|slots| format!("lost-after {slots}")));
+        lines.extend(descriptor.chunks(BYTES_IN_A_LINE).map(|bytes| line(&["reports"], bytes)));
         lines
     }
 
@@ -122,12 +148,14 @@ impl Bond {
                     let (kind, bytes) = rest.split_once(' ')?;
                     let all = [KeyKind::Code, KeyKind::Unconfirmed, KeyKind::Confirmed];
                     let kind = all.into_iter().find(|known| known.word() == kind)?;
-                    key = Some((kind, LinkKey(from_hex(bytes)?.try_into().ok()?)));
+                    let bytes = Zeroizing::new(from_hex(bytes)?);
+                    key = Some((kind, LinkKey::copy_of(bytes.as_slice().try_into().ok()?)));
                 }
                 "name" => name = name::clean(rest.as_bytes()),
                 "boot-protocol" => record.has_boot_protocol = true,
                 "calls-back" => record.calls_back = true,
                 "virtual-cable" => record.has_virtual_cable = true,
+                "lost-after" => record.lost_after = Some(rest.parse().ok()?),
                 "reports" => record.descriptor.extend(from_hex(rest)?),
                 _ => {}
             }
@@ -144,13 +172,29 @@ impl Bond {
     }
 }
 
-fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+/// Words and behind them bytes in hexadecimal. There is room for all of it from the beginning:
+/// a text that grows is moved, and what was in it before stays where it was.
+fn line(words: &[&str], bytes: &[u8]) -> String {
+    let length: usize = words.iter().map(|word| word.len() + 1).sum();
+    let mut line = String::with_capacity(length + 2 * bytes.len());
+    for word in words {
+        line.push_str(word);
+        line.push(' ');
+    }
+    for byte in bytes {
+        // To write into a text does not fail.
+        let _ = write!(line, "{byte:02x}");
+    }
+    line
 }
 
 pub(crate) fn from_hex(text: &str) -> Option<Vec<u8>> {
     let digit = |byte: u8| char::from(byte).to_digit(16);
     let (pairs, rest) = text.as_bytes().as_chunks();
-    let bytes = pairs.iter().map(|&[high, low]| Some((digit(high)? << 4 | digit(low)?) as u8));
-    if rest.is_empty() { bytes.collect() } else { None }
+    // With room for all of it, as in `line`.
+    let mut bytes = Vec::with_capacity(pairs.len());
+    for &[high, low] in pairs {
+        bytes.push((digit(high)? << 4 | digit(low)?) as u8);
+    }
+    rest.is_empty().then_some(bytes)
 }

@@ -51,6 +51,8 @@ pub mod host;
 pub mod install;
 pub mod keys;
 pub mod needs;
+#[cfg(any(test, feature = "std"))]
+pub mod published;
 mod sha256;
 pub mod sign;
 mod sums;

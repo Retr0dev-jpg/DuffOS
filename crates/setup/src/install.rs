@@ -10,6 +10,7 @@ use core::fmt;
 use duffos_boot::entry::{self, EntryError, LoadOption, Variables};
 use duffos_boot::origin::HardDrive;
 use duffos_boot::record::Record;
+use duffos_boot::settings::StartSettings;
 use duffos_boot::update::{self, NoUpdate, oldest_reader};
 use duffos_boot::volume::{self, BOOT_MANAGER};
 use duffos_fs::block::{BlockDevice, BlockError, Partition};
@@ -18,17 +19,20 @@ use duffos_fs::gpt::{self, GptError, GptPartition, Guid, RestoreError, Table, Ta
 use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path, swap};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_pack::versions;
+use duffos_registry::first_start::{self, FirstStart};
 use duffos_registry::network::TIME_ZONE;
-use duffos_registry::system::{KEYBOARD_LAYOUT, LANGUAGE};
-use duffos_registry::{Registry, Value};
+use duffos_registry::system::{self, BACKUP_ID, KEYBOARD_LAYOUT, LANGUAGE, personal};
+use duffos_registry::{Registry, Value, clock, key};
 
 use crate::device::{Guarded, InOrder, MIB, Run, Untouched, clear_ends, zero};
 use crate::efi::{self, BootError, BootFiles, NoBootFiles, write_boot_files};
 use crate::ids::new_guid;
+use crate::lock::{self, Lock};
 use crate::look::{ROOT_NAME, look};
+use crate::people::{self, People};
 use crate::plan::{Mend, Place, Plan, Way};
 use crate::repaired::Repaired;
-use crate::source::{self, CopyError, NEW_HOME, REGISTRY, Source, Volume, Which};
+use crate::source::{self, CopyError, NEW_HOME, REGISTRY, Source, USER_REGISTRY, Volume, Which};
 use crate::volumes::{NewVolume, Volumes, make_fat32, open_fat32};
 
 /// What an installation needs of the system it runs on.
@@ -36,6 +40,8 @@ pub struct Tools<'a> {
     pub volumes: &'a mut dyn Volumes,
     /// Random numbers, which become the GUIDs of the partitions.
     pub random: &'a mut dyn FnMut() -> [u8; 16],
+    /// What the volume is encrypted with, if the plan says that it is to be.
+    pub lock: Option<&'a Lock>,
     /// The variables of the firmware, if there is a way to them.
     pub firmware: Option<&'a mut dyn Variables>,
     /// Hears how far each step is: how much is done, and how much there is.
@@ -175,6 +181,8 @@ pub enum Why {
     NotEntered(NoUpdate),
     /// There are no random numbers to make identifiers of.
     NoRandom,
+    /// The volume is to be encrypted, and nobody has said with what.
+    NoLock,
     /// The person has stopped it ([`Tools::stop`]).
     Stopped,
 }
@@ -222,6 +230,7 @@ impl Say for Why {
             Why::Boot(error) => say!(to, "The files that start DuffOS cannot be written: {error}.", error = error),
             Why::NotEntered(why) => say!(to, "The next start cannot be told to try the newer version: {why}.", why = why),
             Why::NoRandom => say!(to, "The system gave no random numbers, which the new partitions need."),
+            Why::NoLock => say!(to, "There is no key that the disk could be encrypted with."),
             Why::Stopped => say!(to, "The installation was stopped."),
         }
     }
@@ -358,7 +367,7 @@ struct Partitions {
 impl Work<'_, '_> {
     fn run(&mut self, disk: &mut Disk<'_>) -> Result<Done, Why> {
         // Everything that can go wrong without a word on the disk comes first.
-        let files = self.boot_files(disk)?;
+        let mut files = self.boot_files(disk)?;
         let newer = match &self.plan.brings {
             Some(version) => Some(BootFiles::read(self.source, version).map_err(Why::NoBootFiles)?),
             None => None,
@@ -367,13 +376,16 @@ impl Work<'_, '_> {
         let mut record = Record::new(&self.plan.version, partitions.root).ok_or(Why::Changed)?;
         record.set_wait(self.plan.wait());
         // An older version that cannot read the volume is never offered for going back.
-        if let Some(oldest) = oldest_reader(self.plan.kind, &self.plan.version) {
+        if let Some(oldest) = oldest_reader(self.plan.kind, self.plan.is_encrypted, &self.plan.version) {
             record.root_needs(oldest);
         }
 
         let copied = match self.plan.mend {
             None => {
                 let kept = self.kept_settings()?;
+                if self.plan.is_encrypted {
+                    files.settings = Some(start_settings(&kept));
+                }
                 self.go_on()?;
                 let files = self.make_root(disk, partitions.root, kept)?;
                 self.go_on()?;
@@ -421,12 +433,10 @@ impl Work<'_, '_> {
     /// what comes next, and what time it is.
     fn kept_settings(&mut self) -> Result<Registry, Why> {
         let mut found = Registry::new();
-        match efi::whole(self.source, REGISTRY) {
-            Ok(text) => {
-                found.load_branch(BRANCH, &String::from_utf8_lossy(&text));
-            }
-            Err(FsError::NotFound) => {}
-            Err(error) => return Err(Why::From(REGISTRY.into(), error)),
+        self.read_branch(REGISTRY, key::SYSTEM, &mut found)?;
+        if self.plan.people == People::One {
+            self.read_branch(USER_REGISTRY, key::USER, &mut found)?;
+            people::settle(&mut found);
         }
         if self.plan.along {
             return Ok(found);
@@ -439,6 +449,18 @@ impl Work<'_, '_> {
             }
         }
         Ok(kept)
+    }
+
+    /// Reads the text of a branch of the registry, if there is one.
+    fn read_branch(&mut self, file: &str, branch: &str, into: &mut Registry) -> Result<(), Why> {
+        match efi::whole(self.source, file) {
+            Ok(text) => {
+                into.load_branch(branch, &String::from_utf8_lossy(&text));
+            }
+            Err(FsError::NotFound) => {}
+            Err(error) => return Err(Why::From(file.into(), error)),
+        }
+        Ok(())
     }
 
     /// Reads the files that start the version, from the system that is copied
@@ -534,12 +556,20 @@ impl Work<'_, '_> {
 
         let run = plan.root.run();
         clear_ends(disk, run)?;
-        let new = NewVolume { kind: plan.kind, id: id.0, first_sector: run.first };
-        let Tools { volumes, say, stop, .. } = &mut *self.tools;
+        let front = if plan.is_encrypted { lock::FRONT } else { 0 };
+        let new = NewVolume { kind: plan.kind, id: id.0, first_sector: run.first + front };
+        let Tools { volumes, lock, say, stop, .. } = &mut *self.tools;
         let mut partition = Partition::new(&mut *disk, run.first, run.sectors)?;
+        let mut partition: Box<dyn BlockDevice + '_> = if plan.is_encrypted {
+            let lock = lock.ok_or(Why::NoLock)?;
+            lock.write(&mut partition)?;
+            Box::new(lock.over(partition)?)
+        } else {
+            Box::new(partition)
+        };
         // Making the volume is not given up half way: on a large disk it takes seconds.
         let mut is_over = false;
-        let made = volumes.make(&mut partition, &new, &mut |done, all| {
+        let made = volumes.make(&mut *partition, &new, &mut |done, all| {
             is_over = is_over || stop();
             say(Step::Prepare, done, all);
         });
@@ -731,7 +761,7 @@ impl Variables for Firmware<'_> {
 
 /// What a new system has that the one it was copied from does not: its own
 /// beginning. The version comes last, when everything else is on the disk.
-fn begin(root: &mut dyn FileSystem, plan: &Plan, settings: Registry) -> Result<(), Why> {
+fn begin(root: &mut dyn FileSystem, plan: &Plan, mut settings: Registry) -> Result<(), Why> {
     let to = |path: &str, error| Why::To(path.into(), error);
     if !plan.along {
         for folder in NEW_HOME {
@@ -742,38 +772,106 @@ fn begin(root: &mut dyn FileSystem, plan: &Plan, settings: Registry) -> Result<(
         Ok(()) | Err(FsError::AlreadyExists) => {}
         Err(error) => return Err(to(source::REGISTRY_FOLDER, error)),
     }
-    write_text(root, REGISTRY, &first_settings(settings, plan))?;
+    if plan.along && plan.people == People::One {
+        // The file is there already, with what has become a setting of the computer.
+        write_text(root, USER_REGISTRY, &branch_of(&settings, key::USER))?;
+    }
+    if plan.along {
+        // The key is one of the registry.
+        let _ = settings.remove(BACKUP_ID);
+        if plan.people == People::All {
+            forget_backups_of_users(root)?;
+        }
+    }
+    add_first_settings(&mut settings, plan);
+    write_text(root, REGISTRY, &branch_of(&settings, key::SYSTEM))?;
     write_version(root, &plan.version)
 }
 
-/// The registry of the new system: what it gets from the other one, and what the
-/// first start has to know.
-fn first_settings(mut registry: Registry, plan: &Plan) -> String {
-    let mut set = |key: &str, value: &str| {
-        // Both are written here and are fine; a test sees to that.
-        let _ = registry.set(key, Value::Text(value.into()));
+/// Takes from the settings of each user by what his backups are known.
+///
+/// The system that was copied may go on as well, on this computer or on the one that the disk
+/// came from. If both knew a disk with backups for their own, each would write into the backups of
+/// the other, and take the older ones of the other away. So the new one asks once whether they
+/// are its own, as any other computer does; what else is chosen for the backups stays.
+fn forget_backups_of_users(root: &mut dyn FileSystem) -> Result<(), Why> {
+    let from = |path: &str, error| Why::From(path.into(), error);
+    let users = match root.list(source::USERS) {
+        Ok(users) => users,
+        Err(FsError::NotFound) => return Ok(()),
+        Err(error) => return Err(from(source::USERS, error)),
     };
-    set(FIRST_START, "pending");
-    if plan.local_clock {
-        set(CLOCK, "local");
+    for user in users.into_iter().filter(|entry| entry.is_dir) {
+        let file = path::join(source::USERS, &path::join(&user.name, "Registry/user.txt"));
+        let text = match efi::whole(&mut Volume(&mut *root), &file) {
+            Ok(text) => text,
+            Err(FsError::NotFound) => continue,
+            Err(error) => return Err(from(&file, error)),
+        };
+        let mut settings = Registry::new();
+        settings.load_branch(key::USER, &String::from_utf8_lossy(&text));
+        let own = personal(BACKUP_ID).unwrap_or_default();
+        // A file with nothing of the kind stays as it is.
+        if matches!(settings.remove(&own), Ok(Some(_))) {
+            write_text(root, &file, &branch_of(&settings, key::USER))?;
+        }
     }
+    Ok(())
+}
+
+/// The text of a branch of the registry.
+fn branch_of(registry: &Registry, branch: &str) -> String {
     let mut text = String::new();
     // Writing to a `String` does not fail.
-    let _ = registry.write_branch(BRANCH, &mut text);
+    let _ = registry.write_branch(branch, &mut text);
     text
 }
 
-/// The part of the registry that belongs to the system.
-const BRANCH: &str = "system";
+/// What the registry of the new system has besides what it gets from the other one: what the
+/// first start has to know.
+fn add_first_settings(registry: &mut Registry, plan: &Plan) {
+    let set = |registry: &mut Registry, key: &str, value: &str| {
+        // Both are written here and are fine; a test sees to that.
+        let _ = registry.set(key, Value::Text(value.into()));
+    };
+    if plan.local_clock {
+        set(registry, clock::HARDWARE, clock::LOCAL);
+    }
+    let put_off = registry.get(first_start::KEY).ok().flatten().and_then(|entry| FirstStart::read(Some(&entry.value)));
+    match (first_start_of(plan), put_off) {
+        // He has put off everything there, not only this.
+        (Some(FirstStart::User), Some(FirstStart::Everything)) | (None, Some(_)) => {}
+        (Some(wish), _) => set(registry, first_start::KEY, wish.word()),
+        // What an Install DuffOS of before the guide has left there.
+        (None, None) => {
+            let _ = registry.remove(first_start::KEY);
+        }
+    }
+}
+
+/// What the new system has to ask the person who uses it. Whoever has set up the system that is
+/// copied, and takes his settings along, has answered that there; where he has put the answers
+/// off, the wish is among the settings and stays.
+fn first_start_of(plan: &Plan) -> Option<FirstStart> {
+    match plan.people {
+        _ if !plan.along => Some(FirstStart::Everything),
+        // Nobody has worked with it for long, and nobody was asked.
+        People::Nobody => Some(FirstStart::Everything),
+        People::One => Some(FirstStart::User),
+        People::Everybody | People::All => None,
+    }
+}
+
+/// What the start has to know before anybody has opened the volume: how to ask for the
+/// password, and which keys it is typed with.
+fn start_settings(kept: &Registry) -> StartSettings {
+    let (settings, _) = system::read(|key| kept.get(key).ok().flatten().map(|entry| entry.value.clone()));
+    StartSettings::of(&settings)
+}
+
 /// What a new system has from the one it is copied from, also if it is to begin
 /// without anybody's settings.
-const ALWAYS_KEPT: [&str; 3] = [LANGUAGE, KEYBOARD_LAYOUT, TIME_ZONE];
-/// Asks the first start to greet the person who uses the computer.
-const FIRST_START: &str = "system/first start";
-/// What time the clock of the computer has. Windows keeps the local time in it
-/// and other systems the one of Greenwich; if two of them do not agree, each
-/// start of one puts the clock wrong for the other.
-const CLOCK: &str = "system/clock/hardware";
+const ALWAYS_KEPT: [&str; 4] = [LANGUAGE, KEYBOARD_LAYOUT, TIME_ZONE, clock::AHEAD];
 
 fn write_version(root: &mut dyn FileSystem, version: &str) -> Result<(), Why> {
     root.sync().map_err(|error| Why::To("/".into(), error))?;

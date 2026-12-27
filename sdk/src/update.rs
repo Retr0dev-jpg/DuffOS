@@ -24,6 +24,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_abi::Error;
+pub use duffos_boot::doubt::Doubt;
 pub use duffos_boot::update::{NoUpdate, Plan, Versions};
 use duffos_fs::block::Partition;
 use duffos_fs::fat32::Fat32;

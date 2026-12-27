@@ -59,12 +59,13 @@ wait-aside "shell? /> " 20
 wait-serial "archive| /Home/letters.zip, /: 1 item" 20
 key home
 key ret
-wait-serial "archive| opened /Home/AppData/archive/letters/Quince.txt with /System/Apps/notepad.app" 30
-wait-serial "notepad| opened /Home/AppData/archive/letters/Quince.txt" 30
+wait-aside "archive| opened /Home/AppData/archive/opened/{n:window}/letters/Quince.txt with /System/Apps/notepad.app" 30
+wait-serial "notepad| opened /Home/AppData/archive/opened/{n:window}/letters/Quince.txt" 30
 wait-idle
 key alt-f4
 wait-serial "desktop| window {n} closed" 10
 key alt-f4
+wait-serial "archive| deleted /Home/AppData/archive/opened/{n:window}" 10
 wait-serial "desktop| window {n} closed" 10
 wait-idle
 line "/samples/faults.app notify"
@@ -151,6 +152,7 @@ wait-idle
 shot s5-two-lives-06-nothing-to-paste
 key ctrl-esc
 wait-serial "desktop| menu at" 10
+key down
 key down
 key down
 key down

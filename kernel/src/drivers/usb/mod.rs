@@ -8,6 +8,7 @@
 //! * [`hid`]: keyboards, mice, tablets and touch screens,
 //! * [`storage`]: disks and sticks (bulk-only transport, SCSI commands),
 //! * [`audio`]: headsets and loudspeakers,
+//! * [`bluetooth`]: adapters for Bluetooth,
 //! * [`programs`]: interfaces that no driver has taken, for the programs that know what to do
 //!   with them,
 //! * [`stream_test`]: for test builds, what plays sound and asks a network adapter.
@@ -23,8 +24,9 @@
 //! device up) runs in a task, between short visits to that lock.
 
 mod audio;
+pub mod bluetooth;
 mod class;
-mod hid;
+pub mod hid;
 mod hub;
 pub mod programs;
 mod storage;
@@ -37,7 +39,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write;
 use core::mem;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use crate::drivers::pci;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -104,15 +106,31 @@ fn poll<R>(f: impl FnOnce(&mut Vec<Host>) -> R) -> R {
 /// and a controller can break down without a word. And presses the keys that
 /// are held down.
 pub fn on_tick() {
+    /// The next tick that is for a look at all of them. There may be none exactly a second
+    /// after the last: the clock can rest.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     if !ACTIVE.load(Ordering::Relaxed) {
         return;
     }
-    let is_full_second = time::ticks().is_multiple_of(time::TICK_HZ);
+    let now = time::ticks();
+    let is_time = now >= NEXT.load(Ordering::Relaxed);
+    if is_time {
+        NEXT.store(now + time::TICK_HZ, Ordering::Relaxed);
+    }
     visit(
-        |host| (is_full_second || host.needs_a_look()) && (host.check_health() || host.process_events()),
+        |host| match host.needs_a_look() {
+            true => host.check_health() || host.process_events(),
+            false => is_time && (host.check_health() || host.process_late_events()),
+        },
         |_| (),
     );
     hid::repeat_keys();
+}
+
+/// Whether [`on_tick`] has to be called with every tick: a controller does not interrupt, or a
+/// key is held down.
+pub fn wants_the_tick() -> bool {
+    ACTIVE.load(Ordering::Relaxed) && (HOSTS.lock().iter().any(Host::needs_a_look) || hid::wants_the_tick())
 }
 
 /// Called when the controller with the number `index` interrupts. Returns
@@ -300,6 +318,7 @@ fn task_main() {
     while !is_stopping() {
         let mut records = topology::PORTS.lock();
         report_failed_controllers(&mut reported, &mut records);
+        look_at_silent_controllers();
         topology::scan(&mut records, false);
         topology::service(&mut records);
         drop(records);
@@ -332,8 +351,18 @@ fn report_failed_controllers(reported: &mut u32, records: &mut Vec<Record>) {
     }
 }
 
-/// Stops the drivers of the USB keyboards, mice and the like. Returns what they
-/// drove, and how many of each.
+/// Has the system tick look at those controllers whose interrupts do not arrive any more.
+fn look_at_silent_controllers() {
+    let silent: Vec<(u8, pci::Location)> = poll(|hosts| {
+        hosts.iter().filter(|host| host.has_fallen_silent()).map(|host| (host.index(), host.location())).collect()
+    });
+    for (host, location) in silent {
+        xhci::do_without_interrupts(host, location);
+    }
+}
+
+/// Stops the drivers of the USB keyboards, mice and the like. Returns their names,
+/// and how many devices each had.
 pub fn stop_input() -> Vec<(&'static str, usize)> {
     hid::stop_all()
 }

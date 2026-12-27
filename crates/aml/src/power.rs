@@ -175,6 +175,9 @@ pub enum Role {
     /// The embedded controller.
     Controller,
     Processor,
+    /// Nothing to do with the power: a touchpad, a keyboard or the like on an I2C bus. Whoever
+    /// goes through all devices once sees those as well.
+    Input,
     Other,
 }
 
@@ -192,6 +195,8 @@ pub enum Happened {
     BrighterKey,
     DarkerKey,
     BrightnessCycle,
+    /// A processor can rest in other ways than before.
+    RestsChanged,
     /// A device has come or gone, or wants to go.
     DeviceCheck,
     Nothing,
@@ -215,12 +220,13 @@ pub fn meaning(role: Role, value: u32) -> Happened {
         (Role::Backlight, 0x85) => Happened::BrightnessCycle,
         (Role::Backlight, 0x86) => Happened::BrighterKey,
         (Role::Backlight, 0x87) => Happened::DarkerKey,
+        (Role::Processor, 0x81) => Happened::RestsChanged,
         _ => Happened::Nothing,
     }
 }
 
 fn role_by_id(ids: &Ids) -> Role {
-    const KNOWN: [(&str, Role); 7] = [
+    const KNOWN: [(&str, Role); 9] = [
         ("PNP0C0C", Role::PowerButton),
         ("PNP0C0E", Role::SleepButton),
         ("PNP0C0D", Role::Lid),
@@ -228,6 +234,8 @@ fn role_by_id(ids: &Ids) -> Role {
         ("ACPI0003", Role::Adapter),
         ("PNP0C09", Role::Controller),
         ("ACPI0007", Role::Processor),
+        ("PNP0C50", Role::Input),
+        ("ACPI0C50", Role::Input),
     ];
     KNOWN.into_iter().find(|(id, _)| ids.has(id)).map_or(Role::Other, |(_, role)| role)
 }

@@ -326,9 +326,20 @@ impl Attached {
         self.is_of_use() || programs::have_a_use_for(&self.info, &self.taken)
     }
 
+    /// Whether it has a camera that a program can take.
+    fn has_a_camera(&self) -> bool {
+        self.others.iter().any(|code| code.class == layout::class::VIDEO) && programs::have_a_use_for(&self.info, &self.taken)
+    }
+
     /// Says in the log what was found.
     fn announce(&self) {
         let (label, speed, place) = (self.info.label(), self.info.speed.name(), self.info.place);
+        if self.has_a_camera() {
+            log_ok!("Found a camera on USB port {place}: {label}, {speed}");
+            if !self.is_of_use() {
+                return;
+            }
+        }
         if self.is_of_use() {
             log_ok!("Detected USB device on port {place}: {label}, {speed}, {}", self.functions_text());
         } else if self.others.iter().any(|code| code.kind() == Kind::Hub) {
@@ -439,6 +450,7 @@ fn describe(id: DeviceId, connection: &Connection, came_late: bool) -> Result<At
         place,
         hub,
         speed,
+        code: ClassCode { class: device.class, subclass: device.subclass, protocol: device.protocol },
         vendor: device.vendor_id,
         product: device.product_id,
         name,
@@ -602,7 +614,9 @@ fn take_in(place: Place, result: Result<Attached, AttachError>, records: &mut Ve
     let device = match result {
         Ok(mut device) => {
             device.announce();
-            programs::add(&device.info, &device.taken);
+            if programs::add(&device.info, &device.taken).is_err() {
+                log_warn!("USB device on port {place} — no program can use it: {}", UsbError::OutOfMemory);
+            }
             if !device.stays() {
                 // Nothing to drive: the slot goes back to the controller.
                 let _ = xhci::close_device(device.info.id);

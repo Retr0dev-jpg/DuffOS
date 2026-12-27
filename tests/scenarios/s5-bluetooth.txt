@@ -1,0 +1,107 @@
+# A computer with users and nothing to type on but a keyboard by Bluetooth. A pairing is the computer's and
+# not a user's, so the keyboard works before anybody has signed in, and while the screen is locked.
+# Bruno is no administrator: he can look for devices, and connect and disconnect them, and somebody
+# else has to allow it before one is paired or removed.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+option usb keyboard
+option usb-lab bluetooth
+option qemu -machine i8042=off
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+wait-log "[  OK  ] Started Bluetooth adapter on port " 20
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "crash detached /System/Apps/settings.app bluetooth"
+wait-aside "shell? /> " 20
+wait-serial "devices Lab Keyboard (Keyboard, Nearby) | Lab Mouse (Mouse, Nearby), marked Lab Keyboard, looking yes, keyboard on Pages; " 40
+key tab
+key tab
+wait-serial "keyboard on Devices; " 10
+
+# Nobody allows it, and then Anna does.
+key ret
+wait-serial "guard| administrator: Settings (Pair the Bluetooth device Lab Keyboard), Anna, field empty" 20
+wait-idle
+shot s5-bluetooth-1-administrator
+sleep 1500
+key esc
+wait-serial "settings| no administrator has allowed it" 20
+wait-idle
+key ret
+wait-serial "guard| administrator: Settings (Pair the Bluetooth device Lab Keyboard), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings has administrator rights (allowed by Anna: Pair the Bluetooth device Lab Keyboard)" 30
+wait-serial " on Lab Keyboard, and then Enter. [Cancel]" 30
+usb-lab type-the-number
+wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 30
+wait-serial "Lab Keyboard was paired." 20
+wait-idle
+usb-unplug keyboard
+wait-serial " was removed: QEMU USB Keyboard" 20
+
+# From here on there is no other keyboard. Bruno goes, and Anna comes: her password is typed on it.
+usb-lab key ctrl-esc
+wait-serial "desktop| menu at" 10
+usb-lab key up
+usb-lab key up
+usb-lab key up
+usb-lab key ret
+wait-serial "[  OK  ] Signed out Bruno" 30
+wait-serial "guard| sign in: Bruno" 20
+sleep 1500
+usb-lab key up
+wait-serial "guard| sign in: Anna, field empty" 10
+usb-lab type "Quark-7-Zebra\n"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+
+# Locked, and unlocked with it. It has fallen asleep meanwhile, and the first letter wakes it.
+usb-lab key meta_l-l
+wait-serial "[ INFO ] Locked the screen" 20
+wait-serial "guard| locked: Anna, field empty" 20
+usb-lab sleep keyboard
+wait-serial "is not connected any more: it has ended the connection" 20
+sleep 1500
+usb-lab type "Quark-7-Zebra\n"
+wait-serial "[ INFO ] Unlocked the screen" 60
+wait-idle
+
+# The next start: it is there before anybody has signed in, with the first key that is pressed.
+usb-lab key ctrl-esc
+wait-serial "desktop| menu at" 10
+wait-idle
+shot s5-bluetooth-2-unlocked
+usb-lab key up
+usb-lab key up
+usb-lab key ret
+wait-serial "[ INFO ] Restart requested; shutting down" 20
+wait-serial "[  OK  ] Stopped Bluetooth (1 device was connected)" 60
+wait-serial "[ INFO ] There is no keyboard yet; one that was paired by Bluetooth may come" 120
+wait-serial "guard| sign in: Anna, field empty" 60
+wait-idle
+sleep 1500
+shot s5-bluetooth-3-sign-in
+usb-lab type "Quark-7-Zebra\n"
+wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+reject-serial "Quark"
+# That there is no PS/2 controller is a line of this kind too, and right here.
+reject-serial "[FAILED] USB"
+reject-serial "kernel panic"
+quit

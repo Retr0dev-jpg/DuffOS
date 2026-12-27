@@ -6,6 +6,10 @@
 //!   [`Store::check`] says what of all of them is still good, [`Store::remove`]
 //!   and [`Store::thin`] take old ones away.
 //!
+//! * [`Choice`] and [`Scope`]: what somebody has chosen about it, as the registry has it:
+//!   what is backed up, where to, and how often.
+//! * [`extras`]: the settings and the programs, which go into a backup as text.
+//!
 //! Both volumes are a [`FileSystem`](duffos_fs::FileSystem), so it does not matter
 //! which file system is on them.
 //!
@@ -83,7 +87,9 @@
 
 extern crate alloc;
 
+mod choice;
 mod error;
+pub mod extras;
 mod keep;
 mod lines;
 mod pieces;
@@ -95,6 +101,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+pub use choice::{Choice, Every, Identity, Obstacle, Scope, Today, clock};
 pub use error::BackupError;
 pub use keep::keep;
 pub use lines::{Kind, Thing};
@@ -103,4 +110,4 @@ pub use plan::{Plan, What, plan};
 pub use restore::{Answer, Place, Restored, Taken, Wanted};
 pub use run::Done;
 pub use snapshot::{Name, Snapshot};
-pub use store::{Checked, CheckedSnapshot, FOLDER, Progress, Removed, Step, Store, folder_name};
+pub use store::{Checked, CheckedSnapshot, FOLDER, Progress, Removed, Step, Store, folder_name, is_of_a_store};

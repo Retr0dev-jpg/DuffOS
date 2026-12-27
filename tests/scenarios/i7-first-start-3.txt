@@ -1,0 +1,63 @@
+# The guided first start, part 3 of 4: the power has failed after Anna's account was made. She
+# is asked for her password first, then the guide goes on where there is something left to ask:
+# an account is not made a second time. "Start" ends it for good.
+option media target
+option target-disk 600
+option keep-image
+option keep-firmware
+option clock 2027-01-15 12:20:00
+option features test-mirror
+wait-serial "guard| sign in: Anna, field empty" 180
+reject-serial "welcome|"
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "[ INFO ] DuffOS was installed on this computer, and has something to ask: the guide opens before the desktop does" 20
+wait-serial "welcome| page 1 of 6, language: en of en it, keyboard on the languages" 20
+wait-idle
+key ret
+wait-serial "welcome| page 2 of 6, keyboard: uk, " 10
+key ret
+wait-serial "welcome| page 3 of 6, place: Rome, clock 2027-01-15 12:" 10
+key ret
+wait-serial "welcome| page 4 of 6, computer: anna-duffos, keyboard on the name" 10
+wait-idle
+shot i7-first-start-12-computer
+# Not a name for a computer.
+type "my computer"
+key ret
+wait-serial "welcome| says: A computer cannot be called that: only letters and digits, and - between them." 10
+wait-idle
+shot i7-first-start-13-no-name
+key ctrl-a
+type "blue-box"
+key ret
+# This time nobody has typed a password in the guide.
+wait-serial "guard| administrator: Welcome (Call this computer blue-box), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Changed registry (system/network/computer name = blue-box; saved to /System/Registry/system.txt)" 20
+wait-serial "welcome| page 5 of 6, look: light, keyboard on the themes" 10
+key right
+wait-serial "welcome| page 5 of 6, look: dark, keyboard on the themes" 10
+wait-idle
+shot i7-first-start-14-dark
+key ret
+wait-serial "welcome| page 6 of 6, ready: English | UK | Rome, Paris, Berlin, Madrid | Anna | blue-box | Dark, keyboard on Next" 10
+wait-idle
+shot i7-first-start-15-ready
+key ret
+wait-serial "[  OK  ] Changed registry (system/first start removed; saved to /System/Registry/system.txt)" 10
+wait-serial "welcome| closed" 10
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot i7-first-start-16-desktop
+wait-log "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 60
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

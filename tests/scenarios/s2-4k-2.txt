@@ -29,7 +29,7 @@ line "cat a"
 wait-serial "shell| line 0001: the quick brown fox jumps over the lazy dog" 30
 wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog\nshell? /tmp> " 60
 line "/Apps/Clock/clock.app"
-wait-serial "clock| Clock 2.0.0 shows hours and minutes, and counts 24 of them" 30
+wait-serial "clock| Clock 2.2.0 shows hours and minutes, and counts 24 of them" 30
 wait-idle
 shot s2-4k-2-clock
 key esc

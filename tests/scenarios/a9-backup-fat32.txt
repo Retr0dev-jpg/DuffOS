@@ -1,0 +1,129 @@
+# The first backup, from the Menu and with the keys only: a disk with FAT32 is chosen, all of
+# the home folder goes there, and after a change a second one takes little room. Then an older
+# version of a file is put back over the newer one, which is asked about. Afterwards gzip and
+# sha256sum of this computer put the files together again and compare them.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+key ctrl-esc
+wait-serial "| Registry Editor | Disks | Backup | Install DuffOS | Programs and Updates | Restart | Shut down" 10
+key up
+key up
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Backup" 10
+wait-serial "backup| main: Disk: Not chosen yet / How often: Every day / Folders: All of my home folder / Nothing has been backed up yet / Choose the disk that the backups go to." 60
+wait-idle
+shot a9-backup-fat32-01-nothing
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+wait-idle
+shot a9-backup-fat32-02-disks
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 [(Check...) | (Restore...) | Back up now]" 10
+wait-idle
+shot a9-backup-fat32-03-chosen
+key shift-tab
+key ret
+wait-serial "[ INFO ] Backing up {n} files, {n} KB" 60
+wait-serial "[  OK  ] Backed up {n} files in {n} ms: 0 were known, " 120
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+wait-idle
+shot a9-backup-fat32-04-done
+
+# A change, and a second backup.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "echo Milk and bread > '/Home/Documents/Shopping list.txt'"
+wait-serial "shell? /> " 10
+key alt-tab
+wait-serial "desktop| focus 3 Backup" 10
+key tab
+key tab
+key tab
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 2 [Check... | Restore... | Back up now]" 30
+
+# The older one is looked at like a folder, down to the list, which goes where it was.
+key down
+wait-serial "backup| marked: 2026-12-21 09.0" 10
+key ret
+wait-serial "backup| shows /: Home | Settings | Installed programs" 30
+wait-idle
+shot a9-backup-fat32-05-inside
+key ret
+wait-serial "backup| shows /Home: AppData | Desktop | Documents | Pictures" 10
+key down
+key down
+key ret
+wait-serial "backup| shows /Home/Documents: Shopping list.txt | Welcome.txt" 10
+wait-idle
+shot a9-backup-fat32-06-documents
+key ret
+wait-serial "dialog| Restore Shopping list.txt?: The file as it was on 21 December 2026, 09:0" 10
+wait-idle
+shot a9-backup-fat32-07-where
+key ret
+wait-serial "dialog| Shopping list.txt: There is a file with this name in " 20
+wait-idle
+shot a9-backup-fat32-08-there-already
+# The one that is there is newer: the keyboard is on "Keep both", and "Replace" is further left.
+key left
+key left
+key ret
+wait-serial "[  OK  ] Restored 1 files and 0 folders: 0 were there already, 0 were left as they are, 0 are damaged in the backup, 0 could not be written" 30
+wait-serial "backup| says: Restored: 1 file." 10
+wait-idle
+shot a9-backup-fat32-09-restored
+
+# Once more it is the same file, and nobody is asked. Then all of the folder goes somewhere else.
+key ret
+wait-serial "dialog| Restore Shopping list.txt?: " 10
+key ret
+wait-serial "backup| says: Restored: 0 files. As they were in the backup already: 1 file." 20
+key backspace
+wait-serial "backup| shows /Home: AppData | Desktop | Documents | Pictures" 10
+wait-serial "backup| marked: Documents" 5
+key tab
+key tab
+key tab
+key ret
+wait-serial "dialog| Restore Documents?: The folder with everything in it, as it was on 21 December 2026, 09:0" 10
+key right
+key ret
+wait-serial "picker| Choose a folder in /Home: " 10
+key down
+key down
+wait-idle
+shot a9-backup-fat32-10-folder
+key ret
+wait-serial "picker| Choose a folder in /Home/Desktop: " 10
+key tab
+key ret
+wait-serial "picker| chose /Home/Desktop" 10
+wait-serial "backup| says: Restored: 2 files." 20
+key alt-f4
+wait-serial "backup| closed" 10
+wait-idle
+line "cat '/Home/Documents/Shopping list.txt'; ls /Home/Desktop/Documents"
+wait-serial "shell? /> " 10
+# What came back is in the next backup, and the pieces of it are there already.
+line "/System/Apps/backup.app --now"
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-verify target "STICK"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents" "/Home/Documents" "/Home/Documents" "/Home/Desktop/Documents" "/Home/Pictures" "/Home/Pictures"

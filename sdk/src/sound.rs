@@ -24,13 +24,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::sound as abi;
-use duffos_abi::{Error, FOREVER, SoundRecord, StreamState, call, from_bytes};
+use duffos_abi::{Error, FOREVER, SoundRecord, StreamState, call, from_bytes, poll};
 use duffos_audio::convert::Layout;
 pub use duffos_audio::convert::Sample;
 pub use duffos_audio::mix::Gain;
 use duffos_audio::resample::Resampler;
 pub use duffos_audio::{Frame, RATE, SILENCE, device, level, tone};
 
+use crate::poll::Awaited;
 use crate::sys;
 
 /// How long the last third of a second can take to be heard, in milliseconds, before
@@ -189,6 +190,13 @@ fn send(number: u64, mut frames: &[Frame]) -> Result<(), Error> {
     Ok(())
 }
 
+/// It can be written to when there is room for a good part of what it holds.
+impl Awaited for Output {
+    fn place(&self) -> (u32, u32) {
+        (poll::SOUND, self.number as u32)
+    }
+}
+
 impl Drop for Output {
     fn drop(&mut self) {
         // It can only fail if there is no such stream any more.
@@ -220,6 +228,9 @@ pub struct Source {
     pub is_headphones: bool,
     /// This device is a socket, and says that nothing is in it.
     pub is_empty: bool,
+    /// Nothing is heard from this device: the user has turned the sound off, or down to
+    /// nothing.
+    pub is_silent: bool,
     pub is_paused: bool,
     /// How loud a sound is, 0 to 100, below what the user has set for everything.
     pub level: u8,
@@ -256,6 +267,7 @@ fn source(record: SoundRecord) -> Option<Source> {
         is_in_use: record.flags & abi::IN_USE != 0,
         is_headphones: record.flags & abi::HEADPHONES != 0,
         is_empty: record.flags & abi::EMPTY != 0,
+        is_silent: record.flags & abi::SILENT != 0,
         is_paused: record.flags & abi::PAUSED != 0,
         level: record.level.min(100) as u8,
     })
@@ -292,7 +304,9 @@ mod tests {
         record.flags = abi::IN_USE;
         let speaker = source(record).unwrap();
         assert_eq!((speaker.kind, speaker.name.as_str(), speaker.is_in_use), (Kind::Plays, "Speaker of Intel HD Audio", true));
-        assert_eq!((speaker.is_headphones, speaker.is_empty), (false, false));
+        assert_eq!((speaker.is_headphones, speaker.is_empty, speaker.is_silent), (false, false, false));
+        record.flags = abi::IN_USE | abi::SILENT;
+        assert!(source(record).is_some_and(|speaker| speaker.is_in_use && speaker.is_silent));
         record.flags = abi::HEADPHONES | abi::EMPTY;
         let headphones = source(record).unwrap();
         assert_eq!((headphones.is_in_use, headphones.is_headphones, headphones.is_empty), (false, true, true));

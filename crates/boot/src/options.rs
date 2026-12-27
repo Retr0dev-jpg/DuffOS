@@ -20,6 +20,8 @@ use crate::path;
 
 /// The word that load options begin with if they are for DuffOS.
 const FIRST_WORD: &str = "duffos";
+/// What a test build is told with a number behind it: see [`free_memory_in_file`].
+pub const FREE_MEMORY: &str = "free-memory=";
 /// More bytes than any word has that means something. The longest one is `root=`
 /// with a GUID.
 const WORD_BYTES: usize = 48;
@@ -81,6 +83,20 @@ pub fn trial_in_load_options(bytes: &[u8], mut take: impl FnMut(&str)) {
             take(version);
         }
     });
+}
+
+/// How many KiB of the free memory a start is to take, if the file says so that a person has
+/// written: [`FREE_MEMORY`] and the number. It is for a test build, which is to show what happens
+/// where there is no more; no other kernel asks for it. Like [`Wish`] for a kernel without a heap,
+/// which is started after this is known.
+pub fn free_memory_in_file(bytes: &[u8]) -> Option<u64> {
+    let mut kib = None;
+    words_of_file(bytes, |word| {
+        if let Some(number) = word.strip_prefix(FREE_MEMORY) {
+            kib = number.parse().ok();
+        }
+    });
+    kib
 }
 
 /// What the kernel is told.
@@ -434,5 +450,16 @@ mod tests {
         // There is no boot manager because a file says so, and nothing to go
         // back to.
         assert_eq!(Options::from_file(b"manager by=0.7.0 trial=0.7.0 refused=0.8.0").text(), "duffos");
+    }
+
+    #[test]
+    fn a_test_build_learns_how_much_memory_it_has() {
+        assert_eq!(free_memory_in_file(b"free-memory=4096\r\n"), Some(4096));
+        assert_eq!(free_memory_in_file(b"safe Free-Memory=12 check"), Some(12));
+        for nothing in ["", "safe", "free-memory", "free-memory=", "free-memory=4M", "free-memory=-4", "memory=4", "safe\nfree-memory=4"] {
+            assert_eq!(free_memory_in_file(nothing.as_bytes()), None, "{nothing:?}");
+        }
+        // For everybody else it is a word like any that is not known.
+        assert_eq!(Options::from_file(b"free-memory=4096 safe").text(), "duffos safe");
     }
 }

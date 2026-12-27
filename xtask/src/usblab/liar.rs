@@ -21,6 +21,7 @@
 //! | `association` | 255 interfaces belong together, and one of them is there |
 //! | `no-configuration` | it has nothing that could be selected |
 //! | `many-configurations` | it has 255, with nothing in any that is of use |
+//! | `lights-ignored` | a keyboard that says nothing, not even no, when it is told its lights |
 //! | `second-configuration` | the keyboard is in the second one (no lie, but rare) |
 //! | `report-cut` | its report descriptor ends in the middle |
 //! | `report-beyond` | it says that the report descriptor has 4000 bytes, and sends all it has |
@@ -28,8 +29,12 @@
 //! | `report-refused` | it says that it has a report descriptor, and refuses it |
 //! | `report-nonsense` | its report descriptor is a row of the byte FF |
 //! | `report-huge` | a report has 65535 numbers of 32 bits |
+//! | `pad-endless` | a touchpad that says it is 43 kilometres long, and as wide |
 //! | `mouse-report-refused` | a mouse with the boot protocol that refuses its report descriptor |
 //! | `mouse-protocol-refused` | a mouse that refuses every protocol, the one for the boot too |
+//! | `mouse-keeps-its-reports` | a mouse that refuses every protocol as well, and sends the reports that it describes (no lie) |
+//! | `keyboard-keeps-its-reports` | the same for a keyboard, which types a letter |
+//! | `mouse-without-numbers` | such a mouse, whose reports have no number in front although it describes one |
 //! | `odd-reports` | a keyboard whose reports are too short, too long, or have every key in them; the last one is good, and turns the volume up |
 //!
 //! Most of them play the keyboard of [`super::keyboard`], or the one with the
@@ -56,6 +61,8 @@ struct Story {
     report: Option<Vec<u8>>,
     /// Whether it takes the request for a protocol.
     has_protocols: bool,
+    /// Whether it leaves the request that sets its lights without an answer.
+    ignores_lights: bool,
     reports: Vec<Vec<u8>>,
 }
 
@@ -67,6 +74,7 @@ impl Story {
             configurations,
             report: None,
             has_protocols: true,
+            ignores_lights: false,
             reports: Vec::new(),
         }
     }
@@ -114,6 +122,23 @@ fn mouse() -> Story {
     Story { reports: vec![vec![1, 0, 0], vec![0, 0, 0]], ..Story::with(&boot_mouse(0, REPORTS)) }
 }
 
+/// A device with one interface for the boot protocol, a keyboard (1) or a mouse (2), that refuses to be told
+/// of any protocol and has this report descriptor.
+fn without_protocols(protocol: u8, report: &[u8], reports: Vec<Vec<u8>>) -> Story {
+    let body = [interface(0, 1, protocol, 1), hid(report.len() as u16), endpoint(REPORTS, INTERRUPT, 32, 10)].concat();
+    Story { report: Some(report.to_vec()), has_protocols: false, reports, ..Story::with(&body) }
+}
+
+/// A mouse of two buttons whose reports have the number 1.
+#[rustfmt::skip]
+const NUMBERED_MOUSE: &[u8] = &[
+    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x01, 0x09, 0x01, 0xA1, 0x00,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x02, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02, 0x81, 0x02,
+    0x75, 0x06, 0x95, 0x01, 0x81, 0x03,
+    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x02, 0x81, 0x06,
+    0xC0, 0xC0,
+];
+
 /// A liar, by its name in a script.
 type Lie = (&'static str, fn() -> Story);
 
@@ -155,6 +180,7 @@ const LIES: &[Lie] = &[
     ("association", || Story::with(&[vec![8, 0x0B, 1, 255, CLASS_HID, 1, 1, 0], boot_keyboard(0, REPORTS)].concat())),
     ("no-configuration", || Story::of(Vec::new())),
     ("many-configurations", || Story::of(vec![configuration(1, 1, &of_the_maker()); 255])),
+    ("lights-ignored", || Story { ignores_lights: true, ..Story::with(&boot_keyboard(0, REPORTS)) }),
     ("second-configuration", || {
         Story::of(vec![configuration(1, 1, &of_the_maker()), configuration(7, 1, &boot_keyboard(0, REPORTS))])
     }),
@@ -176,8 +202,31 @@ const LIES: &[Lie] = &[
         ];
         Story::described(huge.to_vec(), huge.len())
     }),
+    ("pad-endless", || {
+        // One finger: whether it touches, and where. From one end of the numbers of 32 bits to
+        // the other, in hundredths of a millimetre.
+        #[rustfmt::skip]
+        let endless = [
+            0x05, 0x0D, 0x09, 0x05, 0xA1, 0x01, 0x09, 0x22, 0xA1, 0x02, 0x09, 0x42, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+            0x05, 0x01, 0x26, 0xFF, 0x0F, 0x37, 0x00, 0x00, 0x00, 0x80, 0x47, 0xFF, 0xFF, 0xFF, 0x7F, 0x55, 0x0D, 0x65, 0x11,
+            0x75, 0x10, 0x95, 0x02, 0x09, 0x30, 0x09, 0x31, 0x81, 0x02, 0xC0, 0xC0,
+        ];
+        // The finger touches for a moment, in the corner and then in the middle.
+        let reports = vec![vec![1, 0, 0, 0, 0], vec![1, 0xFF, 0x07, 0xFF, 0x07], vec![0; 5]];
+        Story { reports, ..Story::described(endless.to_vec(), endless.len()) }
+    }),
     ("mouse-report-refused", mouse),
     ("mouse-protocol-refused", || Story { has_protocols: false, ..mouse() }),
+    ("mouse-keeps-its-reports", || without_protocols(2, NUMBERED_MOUSE, vec![vec![1, 0, 20, 0], vec![1, 1, 0, 0], vec![1, 0, 0, 0]])),
+    ("keyboard-keeps-its-reports", || {
+        // The number, the modifier keys, and a bit for each of the others: X, and then Enter.
+        let nothing = [&[1][..], &[0; 21]].concat();
+        let (mut x, mut enter) = (nothing.clone(), nothing.clone());
+        x[2 + 0x1B / 8] = 1 << (0x1B % 8);
+        enter[2 + 0x28 / 8] = 1 << (0x28 % 8);
+        without_protocols(1, keyboard::REPORTS, vec![x, nothing.clone(), enter, nothing])
+    }),
+    ("mouse-without-numbers", || without_protocols(2, NUMBERED_MOUSE, vec![vec![1, 5, 5]; 25])),
     ("odd-reports", || {
         let nothing = [&[1][..], &[0; 21]].concat();
         Story {
@@ -203,6 +252,7 @@ const LIES: &[Lie] = &[
 pub struct Liar {
     descriptors: Descriptors,
     has_protocols: bool,
+    ignores_lights: bool,
     reports: Timetable<Vec<u8>>,
 }
 
@@ -218,6 +268,7 @@ impl Liar {
                 report: None,
             },
             has_protocols: false,
+            ignores_lights: false,
             reports: Timetable::new(),
         }
     }
@@ -238,6 +289,7 @@ impl Device for Liar {
         self.descriptors.configurations = story.configurations;
         self.descriptors.report = story.report;
         self.has_protocols = story.has_protocols;
+        self.ignores_lights = story.ignores_lights;
         self.reports.clear();
         story.reports.into_iter().for_each(|report| self.reports.push(REPORT_MS, report));
         Ok(())
@@ -245,8 +297,12 @@ impl Device for Liar {
 
     fn reset(&mut self) {}
 
-    fn control(&mut self, setup: Setup, _: &[u8], _: &mut Vec<String>) -> Answer {
+    fn control(&mut self, setup: Setup, _: &[u8], said: &mut Vec<String>) -> Answer {
         match setup.what() {
+            (0x21, 0x09) if self.ignores_lights => {
+                said.push("is told its lights, and says nothing".into());
+                Answer::Nothing
+            }
             // SET_REPORT and SET_IDLE.
             (0x21, 0x09 | 0x0A) => Answer::DONE,
             // SET_PROTOCOL.
@@ -317,6 +373,23 @@ mod tests {
     }
 
     #[test]
+    fn only_one_keyboard_says_nothing_about_its_lights() {
+        let lights = Setup { request_type: 0x21, request: 0x09, value: 0x0200, index: 0, length: 1 };
+        let mut said = Vec::new();
+        assert_eq!(plugged("length-beyond").control(lights, &[2], &mut said), Answer::DONE);
+        assert!(said.is_empty());
+        assert_eq!(plugged("lights-ignored").control(lights, &[2], &mut said), Answer::Nothing);
+        assert_eq!(said, ["is told its lights, and says nothing"]);
+    }
+
+    #[test]
+    fn the_endless_pad_is_as_long_as_a_number_can_be() {
+        let descriptor = duffos_hid::parse(&plugged("pad-endless").descriptors.report.unwrap()).unwrap();
+        let [duffos_hid::Role::Touchpad(pad)] = &duffos_hid::roles(&descriptor)[..] else { panic!("it is something else") };
+        assert_eq!((pad.contacts.len(), pad.size()), (1, Some((u32::MAX, u32::MAX))));
+    }
+
+    #[test]
     fn a_liar_forgets_the_lie_before() {
         let mut liar = plugged("odd-reports");
         assert!(!liar.is_at_rest());
@@ -336,6 +409,22 @@ mod tests {
             plugged(lie).control(setup, &[], &mut Vec::new())
         };
         assert_eq!(set_protocol("mouse-report-refused"), Answer::DONE);
-        assert_eq!(set_protocol("mouse-protocol-refused"), Answer::Stall);
+        for name in ["mouse-protocol-refused", "mouse-keeps-its-reports", "keyboard-keeps-its-reports", "mouse-without-numbers"] {
+            assert_eq!(set_protocol(name), Answer::Stall);
+        }
+    }
+
+    /// What DuffOS makes of the reports of those that refuse to be told which to send.
+    #[test]
+    fn a_device_without_protocols_shows_what_it_is() {
+        let shown = |lie: &str| {
+            let descriptor = duffos_hid::parse(&plugged(lie).descriptors.report.unwrap()).unwrap();
+            let mut promise = duffos_hid::Promise::new(&descriptor).unwrap();
+            let (_, story) = LIES.iter().find(|(name, _)| *name == lie).unwrap();
+            story().reports.iter().map(|report| promise.look(report)).find_map(|shown| shown)
+        };
+        assert_eq!(shown("mouse-keeps-its-reports"), Some(true));
+        assert_eq!(shown("keyboard-keeps-its-reports"), Some(true));
+        assert_eq!(shown("mouse-without-numbers"), Some(false));
     }
 }

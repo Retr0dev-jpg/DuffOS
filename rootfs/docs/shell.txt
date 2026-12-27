@@ -37,8 +37,9 @@ Commands:
   curl [-I] [-C] [-o <file>] <address>
                        fetch what a web address names (-o: into a file)
   power [/brightness <0 to 100>]
-                       show the battery, the brightness and the
-                       temperature; set the brightness of the screen
+                       show the battery, the brightness, the
+                       temperature and how fast the processor is to be;
+                       set the brightness of the screen
   uninstall [-f] [-d] <program>...
                        take programs off the system that you have
                        installed, after a question that says which others
@@ -159,9 +160,32 @@ Several commands in one line:
   the wrong way, 126 and 127 that there was no program to start, and 130
   that Ctrl+C was pressed. A program chooses its own numbers.
 
-  The commands of a line with "|" run one after the other, and what one
-  writes is kept in memory for the next. A program can stand in front of
-  a "|", but it cannot read what comes out of one yet.
+  In a line with "|", all programs run at the same time, and one that
+  writes a lot waits until the next has read some of it. The commands of
+  the shell (all that "help" lists) run one after the other, and what one
+  writes for the next is kept in memory. Both can stand in one line, in
+  any order. The line ends like the last of them:
+
+  curl http://files.lab/list.txt | sort | /samples/hello.app
+
+Programs in the background:
+
+  curl -o film.mp4 http://files.lab/film.mp4 &
+                              does not wait for it: [1] 14 is its number
+                              in the list, and that of the program
+  jobs                        list them
+  fg %1                       wait for it after all; Ctrl+C ends it then
+  wait                        wait for all of them, or for one: wait %1
+  kill %1                     end it
+
+  What they write appears above the line that you are typing, and before
+  the next prompt you are told which of them are over. They read nothing
+  of what you type. Only programs can run there (and "curl", "zip" and
+  "unzip", which have a program do the work), but no commands of the
+  shell: what one of those changed would be a surprise for the next. They
+  go on when the prompt is closed, but what they write is lost then, if
+  it does not go to a file. Ctrl+C ends only what is in front. There is
+  no Ctrl+Z.
 
 The language:
 
@@ -246,7 +270,10 @@ Decisions and loops:
                                variable has no value; -x: show every
                                command; -f: look up no names of files;
                                + in place of - switches it off
-  export <name>                hand a variable on to scripts
+  export <name>                hand a variable on to scripts and programs
+  env -u A B=2 <command>       run a command without A and with B (-i: with
+                               B alone); without a command: list what
+                               scripts and programs get
   eval <word>...               run the words as commands
   trap <commands> EXIT         run these at the end, whatever happens
 
@@ -268,10 +295,15 @@ Scripts:
   program of the system can: a prompt, or Notepad.
 
   /System/Apps/prompt.app hello.sh Anna   in a window of its own
-  /System/Apps/prompt.app -c "ls; pwd"    the same with commands
+  /System/Apps/prompt.app -c "ls; pwd"    commands, and no window
 
-  The language is that of "sh" on other systems. Not there yet: "&" for
-  the background. Not there: lists as variables, and "local".
+  With -c it has a window only if nobody reads what it writes, or gives it
+  something to read. This prompt does, and so does a program that starts
+  it for that: it is like "sh -c" then. It ends with the number of the
+  last command.
+
+  The language is that of "sh" on other systems. Not there: lists as
+  variables, and "local".
 
   Everything has an end that says so: a variable holds 1 MiB, what stands
   between the commands of a "|" 16 MiB, a script is no longer than 1 MiB,
@@ -287,20 +319,39 @@ Programs:
   hello.app numbers.txt               in the folder it is in; a program
                                       starts in the folder of the prompt
   /samples/hello.app > out.txt        what it writes can go to a file
+  /samples/hello.app < in.txt         and what it reads come from one
+  LANG=it /samples/hello.app          a variable for this program only;
+                                      "export" is for all that come
 
   /System/Apps/archive.app -x /Home/photos.zip /Home/Pictures
                                       unpack an archive; see archive.txt
+
+  A program that you have installed is started by its short name in any
+  folder, unless a command is called the same. It is the name that the
+  package begins with, and that "uninstall" takes as well:
+
+  clock                               start it
+  which clock                         where it is: /Apps/Clock/clock.app
+
+  A program that has no window of its own, but writes lines and reads
+  what you type, can be in the Menu too. There it opens a prompt in which
+  it runs, and which stays when it is over.
+
+  A program that wants to read something waits for a line that you type,
+  as you type one for the prompt; the arrow keys bring back those that
+  you have typed for it before. Ctrl+D says that no more comes. What you
+  type while a program works and asks for nothing is for the prompt.
 
   Ctrl+C ends a program that runs. A program that does something it is
   not allowed to is ended by the system, and the prompt says why.
 
   The system knows the programs of the Menu: Notepad, File Explorer,
-  Command Prompt, Calculator, Player, Settings, Task Manager, Registry
-  Editor, Disks, Install DuffOS and Programs and Updates. It knows
-  Recovery, Installer, Archive, Pictures and PDF Viewer too, which are
-  not in the Menu. It knows another program once the registry names its
-  file under "system/programs/", with a name of your choice (small
-  letters, digits and "-"):
+  Command Prompt, Calculator, Player, Camera, Settings, Task Manager,
+  Registry Editor, Disks, Backup, Install DuffOS and Programs and
+  Updates. It knows Recovery, Welcome, Installer, Archive, Pictures and
+  PDF Viewer too, which are not in the Menu. It knows another program
+  once the registry names its file under "system/programs/", with a name
+  of your choice (small letters, digits and "-"):
 
   reg set system/programs/peek = /samples/peek.app
 
@@ -385,6 +436,10 @@ Disks and volumes:
 
   A stick that is pulled out without "eject" may miss what was written to
   it in the last seconds; "sync /Volumes/STICK" waits until it has all.
+
+  While a program has a file open, that file cannot be deleted, renamed or
+  replaced, nor can the folders it is in, and its disk is not closed. The
+  answer names the program: close that, and try again.
 
   Nothing on a stick is ever started by itself. Whoever does not want it to
   be opened either switches that off in Settings, "System", or here:

@@ -69,10 +69,12 @@ key up
 key up
 key up
 key up
+key up
 key ret
 wait-serial "desktop| menu chose Editor del Registro" 10
 wait-serial "Started registry editor (window 4)" 10
 wait-serial "regedit| system: 1 value; chosen system/language = it (Text); keyboard on Folders" 20
+key down
 key down
 key down
 key down

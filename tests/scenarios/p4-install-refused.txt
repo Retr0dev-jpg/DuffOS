@@ -76,7 +76,7 @@ wait-serial "shell? /> " 10
 
 # The File Explorer does not hand over a file that is no package, and
 # does not open a package that is named something else.
-line "cat /samples/clock-2.0.0.duff > /tmp/clock.txt"
+line "cat /samples/clock-2.2.0.duff > /tmp/clock.txt"
 wait-serial "shell? /> " 20
 mouse-to 425 357
 mouse-click
@@ -130,10 +130,10 @@ wait-serial "shell? /> " 10
 # not ask once more.
 line "cp /System/Apps/installer.app /tmp/setup.app"
 wait-serial "shell? /> " 20
-line "/tmp/setup.app /samples/clock-2.0.0.duff"
-wait-serial "installer| asks: Install Clock 2.0.0?" 20
+line "/tmp/setup.app /samples/clock-2.2.0.duff"
+wait-serial "installer| asks: Install Clock 2.2.0?" 20
 key ret
-wait-serial "installer| failed /samples/clock-2.0.0.duff: " 20
+wait-serial "installer| failed /samples/clock-2.2.0.duff: " 20
 wait-serial "installer| says: Clock could not be installed: " 10
 wait-idle
 shot p4-refused-05-copy
@@ -146,9 +146,9 @@ wait-serial "shell? /> " 10
 line "/samples/faults.app fill /tmp/filler.bin 64"
 wait-serial "KiB); 64 KiB of the volume are free" 120
 wait-serial "shell? /> " 30
-line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
-wait-serial "installer| refused /samples/clock-2.0.0.duff: it needs {n} KB on the volume, and 64 KB are free" 20
-wait-serial "installer| says: clock-2.0.0.duff cannot be installed: it needs {n} KB on the volume, and 64 KB are free. Nothing was changed. [Close]" 10
+line "/System/Apps/installer.app /samples/clock-2.2.0.duff"
+wait-serial "installer| refused /samples/clock-2.2.0.duff: it needs {n} KB on the volume, and 64 KB are free" 20
+wait-serial "installer| says: clock-2.2.0.duff cannot be installed: it needs {n} KB on the volume, and 64 KB are free. Nothing was changed. [Close]" 10
 wait-idle
 shot p4-refused-04-room
 key ret
@@ -168,11 +168,11 @@ wait-serial "shell? /> " 10
 # With the room back, the same package is installed.
 line "rm /tmp/filler.bin"
 wait-serial "shell? /> " 30
-line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
-wait-serial "installer| asks: Install Clock 2.0.0? It is not signed: nothing says who made it. [Install | Cancel]" 20
+line "/System/Apps/installer.app /samples/clock-2.2.0.duff"
+wait-serial "installer| asks: Install Clock 2.2.0? It is not signed: nothing says who made it. [Install | Cancel]" 20
 key ret
-wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
-wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+wait-serial "installer| installed clock 2.2.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.2.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
 key ret
 wait-aside "desktop| focus 2" 10
 wait-serial "shell? /> " 10
@@ -185,4 +185,4 @@ host-ls "/Apps"
 host-ls "/Home"
 host-file "/Home/Desktop/Clock.link" "program = clock"
 host-missing "/Home/planted.txt"
-host-file "/System/Registry/system.txt" "installed/clock/version = 2.0.0"
+host-file "/System/Registry/system.txt" "installed/clock/version = 2.2.0"

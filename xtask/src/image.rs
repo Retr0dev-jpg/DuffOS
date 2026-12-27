@@ -49,9 +49,11 @@ use duffos_fs::{VolumeKind, swap};
 use duffos_fs::fat32::efi_partition_bytes;
 use duffos_pack::{SUMS_FILE, Sums, versions};
 use duffos_setup::{CERTIFICATE_FILE, KERNEL_FILE, MANAGER_FILE, version_file};
+use duffos_registry::programs::LICENCES;
 use duffos_guard::users::Users;
 use duffos_guard::view::View;
 
+use crate::disks::encrypted;
 use crate::disks::files::{self, Files};
 use crate::languages::LanguageFile;
 use crate::programs::Program;
@@ -78,6 +80,9 @@ pub struct MadeFor {
     pub file_system: VolumeKind,
     /// The size of the partition for memory that is moved to the disk; none if it is zero.
     pub swap_mib: u32,
+    /// That volume is about to be encrypted ([`crate::disks::encrypt`]): it leaves the first MiB
+    /// of its partition free.
+    pub is_encrypted: bool,
 }
 
 impl MadeFor {
@@ -86,6 +91,7 @@ impl MadeFor {
         sector_bytes: USUAL_SECTOR_BYTES,
         file_system: VolumeKind::Duff,
         swap_mib: 0,
+        is_encrypted: false,
     };
 
     /// A live medium. Its files are in memory: there is nothing that DuffFS could save.
@@ -93,6 +99,7 @@ impl MadeFor {
         sector_bytes: USUAL_SECTOR_BYTES,
         file_system: VolumeKind::Fat32,
         swap_mib: 0,
+        is_encrypted: false,
     };
 }
 
@@ -156,15 +163,18 @@ impl Layout {
 /// So much can be added to an image without its being larger for that: one update of the
 /// system, and small things.
 const ADDED_BYTES: u64 = 32 * MIB * SECTOR;
-/// Size of the data partition of the live image. It is held in memory, so it
-/// is only as large as FAT32 needs it to be, with some room for files.
-pub const LIVE_DATA_SECTORS: u64 = 40 * MIB;
+/// Size of the data partition of the live image. It lies between two limits.
+/// Below a twentieth of free room the user is told that the disk is nearly
+/// full, and that must not be what a live system begins with (`m8-iso-room`).
+/// But it is held in memory: with 48 MiB a computer with 128 has none left for
+/// the icons of the desktop (`m8-iso-memory-128m`).
+pub const LIVE_DATA_SECTORS: u64 = 44 * MIB;
 /// Total size of the live image: the partition, and a mebibyte for each copy
 /// of the partition table.
 pub const LIVE_IMAGE_SECTORS: u64 = MIB + LIVE_DATA_SECTORS + MIB;
 /// Size of the boot volume of a live medium, which holds the kernel and the
 /// live image.
-pub const LIVE_BOOT_SECTORS: u64 = 52 * MIB;
+pub const LIVE_BOOT_SECTORS: u64 = 56 * MIB;
 
 /// Number of GPT partition entries and their size, as used by every common tool.
 const GPT_ENTRY_COUNT: u64 = 128;
@@ -412,6 +422,8 @@ pub struct Contents<'a> {
     pub programs: &'a [Program],
     /// The texts of the languages other than English.
     pub languages: &'a [LanguageFile],
+    /// What the volume has as [`LICENCES`]: the licences of what others have written in all this.
+    pub licences: &'a str,
     /// What an installation of this system needs. Without it nothing can be
     /// installed from the volume.
     pub boot_files: Option<&'a BootFiles>,
@@ -441,8 +453,8 @@ impl Added {
 
 impl Contents<'_> {
     /// What of all that belongs to the version, at the place where a volume keeps it for a
-    /// version that does not run: the files it is started with, the programs, the libraries,
-    /// the texts and the fonts.
+    /// version that does not run: the files it is started with, the programs with their licences,
+    /// the libraries, the texts and the fonts.
     pub fn of_the_version(&self) -> Result<Vec<(String, Vec<u8>)>> {
         let boot_files = self.boot_files.ok_or("without boot files there is no version")?;
         let mut files = boot_files.files()?;
@@ -458,6 +470,7 @@ impl Contents<'_> {
         for (path, text) in self.languages {
             files.extend(kept(path).map(|path| (path, text.clone().into_bytes())));
         }
+        files.extend(kept(LICENCES).map(|path| (path, self.licences.into())));
         files.extend(fonts::files().filter_map(|(path, contents)| Some((kept(&path)?, contents))));
         for folder in versions::FOLDERS {
             // The licence of the fonts is one of the files that nobody makes.
@@ -522,6 +535,7 @@ fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor, is_live
         for (path, text) in contents.languages {
             volume.put(path, text.as_bytes())?;
         }
+        volume.put(LICENCES, contents.licences.as_bytes())?;
         for program in contents.programs {
             copy_file(&program.file, &program.volume_path, volume)?;
         }
@@ -592,7 +606,12 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
     let layout = Layout::of(made_for.sector_bytes)?.with_room_for(contents.added.bytes()?);
     let sector_bytes = made_for.sector_bytes;
     let esp = boot_volume(kernel_efi, contents, layout.esp_sectors, sector_bytes, &[])?;
-    let data = data_volume(contents, layout.data_sectors, made_for, false)?;
+    let data = if made_for.is_encrypted {
+        let volume = data_volume(contents, encrypted::sectors_in(layout.data_sectors)?, made_for, false)?;
+        encrypted::around(volume, layout.data_sectors)
+    } else {
+        data_volume(contents, layout.data_sectors, made_for, false)?
+    };
     let swap_sectors = u64::from(made_for.swap_mib) * MIB;
     let swap = swap::header(swap_sectors);
     let mut partitions = vec![
@@ -609,8 +628,8 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
         (
             Partition {
                 type_guid: match made_for.file_system {
-                    VolumeKind::Fat32 => TYPE_BASIC_DATA,
-                    VolumeKind::Duff => TYPE_DUFFOS_DATA,
+                    VolumeKind::Fat32 if !made_for.is_encrypted => TYPE_BASIC_DATA,
+                    _ => TYPE_DUFFOS_DATA,
                 },
                 unique_guid: DATA_GUID,
                 first_lba: layout.data_start(),
@@ -703,7 +722,7 @@ mod tests {
         for file_system in [VolumeKind::Fat32, VolumeKind::Duff] {
             let volume_with = |files: &[AddedFile]| {
                 let added = &Added { files: files.to_vec(), users: Users::default() };
-                let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added };
+                let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], licences: "MIT\n", boot_files: None, added };
                 data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL }, false)
             };
             // Into folders that are not there, in place of a file, and in place
@@ -749,7 +768,7 @@ mod tests {
         for words in ["Anna:secret", "Bruno::standard"] {
             accounts::add(&mut added.users, words).unwrap();
         }
-        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &added };
+        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], licences: "MIT\n", boot_files: None, added: &added };
         for file_system in [VolumeKind::Fat32, VolumeKind::Duff] {
             let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL }, false).unwrap();
             files::look_at(volume, |volume| {
@@ -780,7 +799,7 @@ mod tests {
     #[test]
     fn a_live_medium_has_the_icon_that_installs_and_nobody_gets_it_from_there() {
         let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
-        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &Added::default() };
+        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], licences: "MIT\n", boot_files: None, added: &Added::default() };
         for is_live in [true, false] {
             let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor::LIVE, is_live).unwrap();
             let icons = files::look_at(volume, |volume| volume.list(standard::FOLDER)).unwrap();

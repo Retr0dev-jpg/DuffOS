@@ -1,0 +1,72 @@
+# Anna signs out while her encrypted stick is being checked, and the stick is slow. Signing out does not
+# wait for the end of the check, which takes its minutes: the check closes the volume when it is
+# through. Nobody can get at it before that, and afterwards it is locked.
+option file-system duff
+option users Anna:Quark-7-Zebra Bruno::standard
+option disk-bus sata
+option target-disk 48 duff:SAFE:Raven-9-Stairs usb
+option features test-mirror
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 90
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+# Each folder is a request more of the check, which is to last until Bruno has a prompt.
+line "disks -o SAFE; for n in 1 2 3 4 5 6 7 8 9; do cp -r /Volumes/SAFE/Letters /Volumes/SAFE/$n; done; sync"
+wait-serial "guard| volume: SAFE, field empty" 40
+type "Raven-9-Stairs"
+sleep 1500
+key ret
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 40
+wait-serial "shell? /> " 60
+# One request in a second.
+monitor "block_set_io_throttle target 0 0 0 1 0 0"
+line "check SAFE"
+wait-serial "[ INFO ] Checking /Volumes/SAFE" 20
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key up
+key up
+key ret
+wait-serial "[ INFO ] /Volumes/SAFE is still being checked; it is closed after that" 60
+wait-serial "[  OK  ] Signed out Anna (" 60
+reject-serial "Closed /Volumes/SAFE"
+wait-serial "guard| sign in: Anna, field empty" 40
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 20
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "cat /Volumes/SAFE/Letters/anna.txt"
+wait-serial "shell| cat: /Volumes/SAFE/Letters/anna.txt: it is in use" 30
+wait-serial "shell? /> " 20
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+wait-serial "[  OK  ] Closed /Volumes/SAFE (volume marked clean)" 60
+line "clear; disks; cat /Volumes/SAFE/Letters/anna.txt"
+wait-serial "(locked)" 40
+wait-serial "shell| cat: /Volumes/SAFE/Letters/anna.txt: " 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Dear Anna"
+reject-serial "still open"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

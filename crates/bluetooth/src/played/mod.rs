@@ -14,6 +14,23 @@ use alloc::vec::Vec;
 
 use far::Habits;
 
+/// What a small keyboard says of its reports: number 1 has six keys and the
+/// lights, number 3 keys for the volume.
+pub const KEYS: &[u8] = &[
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08,
+    0x81, 0x02, 0x95, 0x01, 0x75, 0x08, 0x81, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x03, 0x95, 0x03, 0x75, 0x01, 0x91, 0x02, 0x95, 0x01,
+    0x75, 0x05, 0x91, 0x01, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x25, 0x65, 0x95, 0x06, 0x75, 0x08, 0x81, 0x00, 0xC0, 0x05, 0x0C, 0x09,
+    0x01, 0xA1, 0x01, 0x85, 0x03, 0x09, 0xE9, 0x09, 0xEA, 0x09, 0xE2, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x03, 0x81, 0x02, 0x95,
+    0x05, 0x81, 0x01, 0xC0,
+];
+/// What a mouse says of them: number 2 has five buttons, the way as numbers of
+/// 16 bits, and a wheel.
+pub const POINTER: &[u8] = &[
+    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x02, 0x09, 0x01, 0xA1, 0x00, 0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01,
+    0x75, 0x01, 0x95, 0x05, 0x81, 0x02, 0x75, 0x03, 0x95, 0x01, 0x81, 0x01, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x16, 0x01, 0x80, 0x26,
+    0xFF, 0x7F, 0x75, 0x10, 0x95, 0x02, 0x81, 0x06, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, 0xC0, 0xC0,
+];
+
 /// What a device has to pair with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Way {
@@ -38,8 +55,9 @@ pub enum Fault {
     Leaves { after: usize },
     /// It says nothing more after so many frames, and the connection stays.
     FallsSilent { after: usize },
-    /// It changes a byte, a length or the order of what it says, now and then.
-    Garbles { seed: u64 },
+    /// It changes a byte, a length or the order of what it says, each of them once in so many
+    /// times.
+    Garbles { seed: u64, one_in: usize },
 }
 
 /// A device around the adapter.
@@ -66,6 +84,9 @@ pub struct Device {
     pub key_bytes: u8,
     pub habits: Habits,
     pub fault: Option<Fault>,
+    /// What it tells everybody over Bluetooth Low Energy, by itself and when it is
+    /// asked for more: pieces with a length and a type.
+    pub low_energy: Option<[Vec<u8>; 2]>,
 }
 
 impl Device {
@@ -91,6 +112,23 @@ impl Device {
                 ..Habits::default()
             },
             fault: None,
+            low_energy: None,
+        }
+    }
+
+    /// One that only speaks Bluetooth Low Energy. `looks` is the number of what it
+    /// says that it looks like.
+    pub fn low_energy(last: u8, looks: u16, name: &str) -> Self {
+        let [low, high] = looks.to_le_bytes();
+        // Its flags say that everybody may find it and that it knows nothing else;
+        // the service is the one of input devices.
+        let itself = [0x02, 0x01, 0x06, 0x03, 0x19, low, high, 0x03, 0x03, 0x12, 0x18].to_vec();
+        let more = [&[name.len() as u8 + 1, 0x09][..], name.as_bytes()].concat();
+        Self {
+            is_visible: false,
+            answers: false,
+            low_energy: Some([itself, more]),
+            ..Self::new(last, 0, name)
         }
     }
 }
@@ -107,7 +145,7 @@ pub enum Said {
 pub struct Dice(pub u64);
 
 impl Dice {
-    pub fn next(&mut self) -> u64 {
+    pub fn roll(&mut self) -> u64 {
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;
         self.0 ^= self.0 >> 27;
@@ -116,6 +154,6 @@ impl Dice {
 
     /// Below `end`, which is not zero.
     pub fn below(&mut self, end: usize) -> usize {
-        self.next() as usize % end
+        self.roll() as usize % end
     }
 }

@@ -34,6 +34,9 @@ pub struct Delay {
 }
 
 impl Delay {
+    /// Nobody has typed a wrong one.
+    pub const NONE: Self = Self { wrong: 0, until_ms: 0 };
+
     /// For somebody who had typed so many wrong ones when the computer was
     /// switched off. The wait begins now.
     pub fn kept(wrong: u32, now_ms: u64) -> Self {

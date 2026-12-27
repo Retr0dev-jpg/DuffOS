@@ -1,0 +1,37 @@
+# A stick is chosen for the backups, and the first one is made at the prompt. In the next
+# scenarios days have passed since.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK usb later
+option clock 2026-12-01 09:00:00
+wait-serial "shell? /> " 180
+# Nobody has chosen a disk, so there is nothing that could be due.
+line "/System/Apps/backup.app --now"
+wait-serial "backup: No disk for the backups was chosen yet. That is done in the window of Backup." 20
+wait-serial "shell? /> " 10
+usb-plug target
+wait-serial "as /Volumes/STICK (" 30
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key alt-f4
+wait-serial "backup| closed" 10
+wait-idle
+line "/System/Apps/backup.app --now"
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app --list"
+wait-serial "shell| 2026-12-01 09.0" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

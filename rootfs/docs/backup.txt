@@ -1,0 +1,111 @@
+Backup
+======
+
+Backup keeps copies of your files on another disk, and puts them back. A
+stick will do, as well as a second disk in the computer. Each backup is
+complete by itself, and the next one takes only the room of what has
+changed since. It is in the Menu.
+
+To begin with, choose the disk behind "Disk" and press "Back up now". The
+disk the system runs from can be chosen as well: that helps when a file
+was deleted by mistake, and not when the disk breaks.
+
+What is backed up
+
+  All of your home folder, or the folders you choose behind "Folders".
+  Your settings and the list of the programs you have installed are always
+  with them. The bin, the caches of programs and the system itself never
+  are: DuffOS brings its own files along when it is installed. Passwords
+  and keys are not in a backup either, nor what you have allowed programs
+  that are not of the system: they ask again.
+
+When
+
+  "How often" says it: every day, every week, every month, or only when you
+  start it. A backup that is due begins by itself when you sign in, or as
+  soon as its disk is plugged in, and works in what the other programs
+  leave of the computer. A notice says what has come of it. If the disk is
+  not there, you are told once, and it is made when the disk comes. A disk
+  that stays in the computer is opened for it, also one with folders that
+  you have chosen. If you close the disk while the window is open, F5 opens
+  it again.
+
+  Every backup of the last seven days is kept, the last one of each week
+  for eight weeks, and of the time before that the last one of each month.
+  The others are removed by themselves.
+
+Restoring
+
+  Open a backup in the list with Enter or two clicks. It is looked at like
+  a folder. "Restore..." puts the marked file or folder back where it was,
+  or into another folder; "Restore everything..." does it with all files,
+  and with the settings if you want them too. A file that is there with
+  other contents is never replaced without a question. What is put back
+  has the time of now as that of its last change.
+
+  Where the files of DuffOS have rights (see explorer.txt), those are in
+  the backup too, also on a disk with FAT32, and a file gets them back,
+  also one that is there with the same contents. It belongs to the user
+  whose folder it is put into, whoever does it.
+
+  Below its folders a backup has "Settings", which can be put back alone,
+  and "Installed programs", which shows what was there.
+
+"Check..." reads every backup from its beginning to its end and says what
+is damaged. The next backup copies anew what is still there on the
+computer; it offers to make it at once.
+
+If the power goes, or the stick is taken out in the middle, the older
+backups are as they were, and the next one goes on from there. For a disk
+that only DuffOS has to read, the format DuffFS is the better choice (see
+disks.txt): FAT32 can lose the end of a folder in a power cut.
+
+A backup itself is not encrypted. Whoever has the disk can read it with any
+computer: the files are in "DuffOS Backup", in pieces, and the lists in
+"snapshots" say which piece belongs to which file. A piece that gets smaller
+by a twentieth or more is packed with gzip, and its name ends with ".gz";
+the others are as they were. On a disk that is encrypted (see disks.txt)
+nobody reads them without its password. While that disk is locked F5 asks
+for the password, and so does choosing it anew; a backup that is due is made
+as soon as it is open.
+
+With accounts
+
+  Everybody backs up and restores his own files. Nobody gets at the backups
+  of somebody else through DuffOS, but on a stick that is not encrypted
+  anybody can read them on another computer.
+  "The files of all users", behind "Whose", is for an administrator: all
+  home folders and the settings of the computer. Such a backup is made when
+  it is started, and not by itself.
+
+Another computer
+
+  Backups that DuffOS does not know as those of this computer are not used
+  without a question, also where the computer has the same name. That goes
+  for a DuffOS that was installed anew, or copied to another disk with your
+  settings: "Back up now" asks once whether the backups there are its own.
+
+In the Command Prompt
+
+  /System/Apps/backup.app --now                  makes a backup
+  /System/Apps/backup.app --list                 lists the backups
+  /System/Apps/backup.app --check                reads all of them
+  /System/Apps/backup.app --restore BACKUP PATH  puts a file or a folder
+                                                 back where it was
+  /System/Apps/backup.app --restore BACKUP PATH FOLDER
+                                                 puts it into this folder
+
+  BACKUP is a name from the list, or "last". A file that is there already
+  stays as it is. What is backed up and where to is chosen in the window.
+
+Keys
+
+  Tab                 whose, the disk, how often, the folders, the list, the
+                      buttons
+  Up, Down            the one before, the next one
+  Enter               shows what is in the marked backup, or opens a folder
+  Backspace, Alt+Up   one folder up
+  Delete              delete the marked backup
+  Shift+F10           the menu, as the right mouse button opens it
+  F5                  look at the disk again, and open it if it is closed
+  Escape              back

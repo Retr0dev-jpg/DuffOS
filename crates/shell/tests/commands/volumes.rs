@@ -4,7 +4,7 @@ use super::common::{ TestEnv, writes};
 use duffos_fs::block::BlockError;
 use duffos_fs::probe::Content;
 use duffos_fs::{FileSystem, FsError, Metadata, WriteMode, words};
-use duffos_shell::{Env, ProgramRead, Shell, Volume};
+use duffos_shell::{Awaited, Env, ProgramEnd, Shell, Start, Started, Volume, Woken};
 
 const STICK: &str = "/Volumes/STICK";
 
@@ -22,6 +22,8 @@ struct Two {
     is_write_protected: bool,
     /// The stick is pulled out before the next check of it is over.
     is_pulled_out: bool,
+    /// The file on the stick that Notepad has open.
+    held: Option<&'static str>,
     /// What was asked for.
     calls: Vec<String>,
 }
@@ -38,6 +40,7 @@ impl Two {
             is_damaged: false,
             is_write_protected: false,
             is_pulled_out: false,
+            held: None,
             calls: Vec::new(),
         }
     }
@@ -49,6 +52,11 @@ impl Two {
             Some(inside) => Ok((&mut self.stick, inside)),
             None => Ok((&mut self.root, path)),
         }
+    }
+
+    /// Fails if the file that is open would go with what is at `path`.
+    fn may_go(&self, path: &str) -> Result<(), FsError> {
+        if self.held.is_some_and(|held| held.starts_with(path)) { Err(FsError::InUse) } else { Ok(()) }
     }
 
     fn run(&mut self, shell: &mut Shell, line: &str) -> String {
@@ -116,7 +124,11 @@ impl Env for Two {
         let (volume, path) = self.at(path)?;
         Env::create_dir(volume, path)
     }
+    fn who_is_using_it(&mut self) -> Option<String> {
+        self.held.map(|_| "Notepad".into())
+    }
     fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        self.may_go(path)?;
         let (volume, path) = self.at(path)?;
         Env::remove(volume, path)
     }
@@ -124,6 +136,7 @@ impl Env for Two {
         if from.starts_with(STICK) != to.starts_with(STICK) {
             return Err(FsError::OtherVolume);
         }
+        self.may_go(from).and_then(|()| self.may_go(to))?;
         let to = self.at(to)?.1;
         let (volume, from) = self.at(from)?;
         Env::replace(volume, from, to)
@@ -132,6 +145,7 @@ impl Env for Two {
         if from.starts_with(STICK) != to.starts_with(STICK) {
             return Err(FsError::OtherVolume);
         }
+        self.may_go(from).and_then(|()| self.may_go(to))?;
         let to = self.at(to)?.1;
         let (volume, from) = self.at(from)?;
         Env::rename(volume, from, to)
@@ -189,11 +203,15 @@ impl Env for Two {
         if id == 0 {
             return Err(FsError::NotAllowed(words::RUNS_FROM_IT));
         }
+        self.may_go(STICK)?;
         (self.is_open, self.is_gone) = (false, true);
         Ok(())
     }
     fn check_volume(&mut self, id: u32, repair: bool) -> Result<(), FsError> {
         self.calls.push(format!("check {id} {repair}"));
+        if repair {
+            self.may_go(STICK)?;
+        }
         self.checking = 3;
         self.report = Some(format!("a line about {id}\n"));
         Ok(())
@@ -205,15 +223,17 @@ impl Env for Two {
         }
         self.report.clone().ok_or(FsError::NotFound)
     }
-    fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
-        let (volume, path) = self.at(path).map_err(|error| error.to_string())?;
-        volume.start_program(path, arguments, folder)
+    fn start(&mut self, start: &Start<'_>) -> Result<Started, String> {
+        let (volume, path) = self.at(start.path).map_err(|error| error.to_string())?;
+        let (input, output, errors) = (start.input.clone(), start.output.clone(), start.errors.clone());
+        volume.start(&Start { path, input, output, errors, ..*start })
     }
-    fn read_program(&mut self, buffer: &mut [u8]) -> ProgramRead {
-        if self.stick.running.is_some() { self.stick.read_program(buffer) } else { self.root.read_program(buffer) }
+    // Only programs on the stick are started here.
+    fn how_it_ended(&mut self, program: u32) -> Option<ProgramEnd> {
+        self.stick.how_it_ended(program)
     }
-    fn end_program(&mut self) {
-        self.root.end_program();
+    fn wait(&mut self, things: &mut [Awaited], waits: bool) -> Woken {
+        self.stick.wait(things, waits)
     }
     fn registry_list(&mut self, _: &str) -> Result<Vec<(String, String)>, String> {
         Ok(Vec::new())
@@ -272,6 +292,28 @@ fn a_volume_is_ejected_by_its_name_or_its_folder() {
     assert_eq!(two.run(&mut shell, "eject STICK"), "eject: STICK: there is no such volume\n");
     assert_eq!(two.run(&mut shell, "eject /"), "eject: /: not allowed (the system runs from it)\n");
     assert_eq!(two.run(&mut shell, "eject"), "eject: missing name of a volume (usage: eject <name>...)\n");
+}
+
+#[test]
+fn whoever_is_in_the_way_is_named() {
+    let (mut two, mut shell) = (Two::new(), Shell::new());
+    two.is_open = true;
+    two.quiet(&mut shell, "mkdir /Volumes/STICK/Letters; echo a > /Volumes/STICK/Letters/a; echo b > /Volumes/STICK/b");
+    two.held = Some("/Volumes/STICK/Letters/a");
+    for (line, says) in [
+        ("rm /Volumes/STICK/Letters/a", "rm: /Volumes/STICK/Letters/a: Notepad is using it\n"),
+        ("mv /Volumes/STICK/Letters /Volumes/STICK/Mail", "mv: /Volumes/STICK/Letters: Notepad is using it\n"),
+        ("mv /Volumes/STICK/b /Volumes/STICK/Letters/a", "mv: /Volumes/STICK/Letters/a: Notepad is using it\n"),
+        ("eject STICK", "eject: STICK: Notepad is using it\n"),
+        ("check --repair STICK", "check: STICK: Notepad is using it\n"),
+        // What has nothing to do with it goes on, and says what it always did.
+        ("rm /Volumes/STICK/c", "rm: /Volumes/STICK/c: no such file or folder\n"),
+        ("rm /Volumes/STICK/b", ""),
+    ] {
+        assert_eq!(two.run(&mut shell, line), says, "{line}");
+    }
+    two.held = None;
+    assert_eq!(two.run(&mut shell, "eject STICK"), "STICK can be taken out now.\n");
 }
 
 #[test]

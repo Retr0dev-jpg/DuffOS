@@ -1,0 +1,47 @@
+# Every picture of the question for the password of an encrypted disk on the smallest screen, in
+# Italian, which has the longer words: the question, a wrong password, the wait, the recovery
+# key, a key that is wrong. Nothing is cut off, and nothing lies on something else. At the end the
+# computer is switched off from there, and the disk was never open.
+option encrypt Quark-7-Zebra HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E
+option start-settings "keyboard layout = it" "language = it"
+option features test-mirror,small-screen,start-windows
+keyboard it
+wait-serial "guard| disk: DuffOS, field empty" 120
+screen 640 480
+wait-idle
+shot s5-disk-lock-640x480-1-asked
+key ret
+wait-serial "guard| disk: DuffOS, field empty; \"Scrivi prima la password.\"" 10
+type "Quark"
+wait-idle
+shot s5-disk-lock-640x480-2-typed
+key ret
+wait-serial "guard| disk: DuffOS, field empty; \"La password non è giusta.\"" 60
+line "Zebra"
+wait-serial "wrong password (2 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty" 10
+line "Quark-7"
+wait-serial "wrong password (3 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty" 10
+line "Zebra-7"
+wait-serial "guard| disk: DuffOS, field empty, {n} s to wait; \"La password non è giusta.\"" 60
+wait-idle
+shot s5-disk-lock-640x480-3-wait
+wait-serial "guard| disk: DuffOS, field empty; \"La password non è giusta.\"" 60
+key tab
+key tab
+key tab
+key ret
+wait-serial "guard| recovery key, field empty" 10
+wait-idle
+shot s5-disk-lock-640x480-4-key
+key shift-tab
+wait-idle
+shot s5-disk-lock-640x480-5-shut-down
+key ret
+wait-serial "[ INFO ] Power-off requested; shutting down" 10
+wait-exit 60
+reject-serial "Opened encrypted partition"
+reject-serial "Mounted"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

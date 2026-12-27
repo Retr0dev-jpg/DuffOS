@@ -41,6 +41,10 @@ fn elevate(who: Vec<PanelUser>) -> Question {
     Question::Elevate { program, reason, who, own: true, holds: true }
 }
 
+fn volume(by_key: bool) -> Question {
+    Question::Volume { name: "STICK".into(), by_key }
+}
+
 /// A question that has been on the screen for a while.
 fn asked(question: Question) -> Panel {
     let mut panel = Panel::new(question, SCREEN, 0);
@@ -388,7 +392,7 @@ fn a_question_is_refused_by_escape_and_a_full_panel_never() {
     for question in [
         Question::Unlock { user: anna() },
         Question::Unlock { user: person(1, "Anna", false) },
-        Question::Disk { label: "DuffOS".into() },
+        Question::Disk { label: "DuffOS".into(), bluetooth_waits: false },
         Question::RecoveryKey,
         Question::users_damaged(),
     ] {
@@ -449,7 +453,7 @@ fn everybody_waits_for_himself() {
     assert_eq!(click(&mut panel, Part::Button(Button::ShutDown)), Step::Answered(Answer::ShutDown));
     assert_eq!(click(&mut panel, Part::Person(1)), password(2, ""));
     // For a disk it is the same.
-    let mut panel = asked(Question::Disk { label: String::new() });
+    let mut panel = asked(Question::Disk { label: String::new(), bluetooth_waits: false });
     panel.wait(0, LATER + 4000);
     assert_eq!(enter(&mut panel, "x"), Step::Nothing);
     assert_eq!(click(&mut panel, Part::Button(Button::RecoveryKey)), Step::Answered(Answer::UseRecoveryKey));
@@ -532,7 +536,69 @@ fn a_recovery_key_is_shown_as_it_is_written_down() {
     assert_eq!(enter(&mut panel, "7h2kq m4x9t"), password(0, "7h2kq m4x9t"));
     panel.wrong(0);
     assert_eq!(panel.state(), "recovery key, field empty; \"That is not the recovery key.\"");
-    assert_eq!(click(&mut panel, Part::Button(Button::Password)), Step::Answered(Answer::No));
+    assert_eq!(click(&mut panel, Part::Button(Button::Password)), Step::Answered(Answer::UsePassword));
+}
+
+#[test]
+fn a_volume_is_opened_or_left_alone() {
+    let mut panel = asked(volume(false));
+    assert_eq!(panel.state(), "volume: STICK, field empty");
+    // It is no panel of its own: whoever does not want this has his windows behind it.
+    assert_eq!((panel.question().is_full(), press(&mut panel, Key::Escape)), (false, Step::Answered(Answer::No)));
+    assert_eq!(click(&mut panel, Part::Button(Button::Cancel)), Step::Answered(Answer::No));
+    assert_eq!(enter(&mut panel, "secret"), password(0, "secret"));
+    panel.wrong(LATER + 2000);
+    assert_eq!(panel.state(), "volume: STICK, field empty, 2 s to wait; \"That is not the password.\"");
+    assert_eq!(click(&mut panel, Part::Button(Button::RecoveryKey)), Step::Answered(Answer::UseRecoveryKey));
+
+    let mut panel = asked(volume(true));
+    assert!(panel.layout().iter().any(|item| item.what == What::Typed));
+    assert_eq!(press(&mut panel, Key::Enter), Step::Redraw);
+    assert_eq!(panel.state(), "volume: STICK, recovery key, field empty; \"Type the recovery key first.\"");
+    assert_eq!(enter(&mut panel, "7h2kq m4x9t"), password(0, "7h2kq m4x9t"));
+    assert_eq!(click(&mut panel, Part::Button(Button::Password)), Step::Answered(Answer::UsePassword));
+}
+
+/// What opens the disk is changed over the desktop, by somebody who knows what opens it now.
+#[test]
+fn what_opens_a_disk_is_changed_with_what_opens_it_now() {
+    let mut panel = new_password(Whose::Disk, true);
+    assert_eq!(panel.state(), "new password: the disk, field empty, field empty, field empty");
+    // The sentences are longer than a line.
+    let says = |panel: &Panel, words: &str| texts(panel).join(" ").contains(words);
+    assert!(says(&panel, "The disk asks for it whenever the computer is switched on."));
+    assert!(says(&panel, "Present password, or the recovery key"));
+    // Of a user the same field is only about his password.
+    let of_anna = new_password(Whose::User("Anna".into()), true);
+    assert!(says(&of_anna, "Present password") && !says(&of_anna, "recovery key"));
+    type_in(&mut panel, "7h2kq m4x9t");
+    press(&mut panel, Key::Tab);
+    type_in(&mut panel, "secret x");
+    press(&mut panel, Key::Tab);
+    assert_eq!(enter(&mut panel, "secret x"), answer(Some("7h2kq m4x9t"), "secret x"));
+
+    let mut panel = asked(Question::NewRecoveryKey);
+    assert_eq!(panel.state(), "new recovery key, field empty");
+    assert!(!panel.question().is_full());
+    assert!(says(&panel, "From then on the recovery key there was opens the disk no more."));
+    assert_eq!(enter(&mut panel, "secret"), password(0, "secret"));
+    panel.wrong(LATER + 2000);
+    assert_eq!(panel.state(), "new recovery key, field empty, 2 s to wait; \"That is not the password.\"");
+    // Whoever has to wait can leave it, and then nothing is changed.
+    assert_eq!(press(&mut panel, Key::Escape), Step::Answered(Answer::No));
+    assert_eq!(click(&mut panel, Part::Button(Button::Cancel)), Step::Answered(Answer::No));
+}
+
+/// The names of the buttons are longest in Italian. All of them are inside the panel, and none
+/// is over another one.
+#[test]
+fn three_buttons_have_room_beside_each_other() {
+    use duffos_gfx::controls::button_rects;
+    let panel = asked(volume(false));
+    let room = panel.area().w - 40;
+    for labels in [["Sblocca", "Usa la chiave di recupero", "Annulla"], ["Sblocca", "Usa la password", "Annulla"]] {
+        assert!(button_rects(&labels, room, 0)[0].x >= 0, "{labels:?}");
+    }
 }
 
 #[test]
@@ -668,7 +734,7 @@ fn a_key_that_is_held_answers_nothing() {
 #[test]
 fn whatever_happens_there_is_an_order_in_it() {
     let users = |count: usize| (0..count).map(|index| person(index as u16 + 1, "Anna", index % 3 != 1)).collect::<Vec<_>>();
-    let questions = |chance: &mut Chance| match chance.below(9) {
+    let questions = |chance: &mut Chance| match chance.below(12) {
         0 => Question::SignIn { users: users(1 + chance.below(16)), chosen: chance.below(20) },
         1 => Question::Unlock { user: users(2).remove(chance.below(2)) },
         2 => Question::Elevate {
@@ -681,8 +747,11 @@ fn whatever_happens_there_is_an_order_in_it() {
         3 => elevate(users(2).split_off(chance.below(2)).into_iter().take(1).collect()),
         4 => permission(),
         5 => Question::NewPassword { whose: Whose::User("Anna".into()), old: chance.below(2) == 0 },
-        6 => Question::Disk { label: "DuffOS".into() },
+        6 => Question::Disk { label: "DuffOS".into(), bluetooth_waits: chance.below(2) == 0 },
         7 => Question::RecoveryKey,
+        8 => volume(chance.below(2) == 0),
+        9 => Question::NewRecoveryKey,
+        10 => Question::NewPassword { whose: Whose::Disk, old: chance.below(2) == 0 },
         _ => Question::users_damaged(),
     };
     const KEYS: [Key; 14] = [
@@ -738,10 +807,11 @@ fn whatever_happens_there_is_an_order_in_it() {
                 }
                 Answer::NewPassword { old, .. } => can_answer && old.is_some() == (panel.fields.len() == 3),
                 Answer::Yes => matches!(panel.question, Question::Permission { .. }),
-                Answer::No => !panel.question.is_full() || has(Button::Password),
+                Answer::No => !panel.question.is_full(),
                 Answer::Restart => has(Button::Restart),
                 Answer::ShutDown => has(Button::ShutDown),
                 Answer::UseRecoveryKey => has(Button::RecoveryKey),
+                Answer::UsePassword => has(Button::Password),
                 Answer::OtherUser => has(Button::ChangeUser),
             }, "{answer:?} to {:?}", panel.question);
         }
@@ -768,9 +838,21 @@ fn what_came_of_an_answer_is_told() {
     assert!(panel.state().ends_with("\"Anna has unsaved work in Notepad. Only Anna can unlock.\""));
 }
 
+/// Whoever has only a keyboard by Bluetooth types, and nothing comes: he is told why, and nobody else is
+/// bothered with it.
+#[test]
+fn the_disk_says_which_keyboard_works() {
+    for bluetooth_waits in [true, false] {
+        let panel = asked(Question::Disk { label: "DuffOS".into(), bluetooth_waits });
+        let words = texts(&panel).join(" ");
+        assert_eq!(words.contains("A Bluetooth keyboard does not work here yet."), bluetooth_waits, "{words}");
+        assert_eq!(panel.state(), "disk: DuffOS, field empty");
+    }
+}
+
 #[test]
 fn another_question_takes_the_place_of_the_one_before() {
-    let mut panel = asked(Question::Disk { label: "DuffOS".into() });
+    let mut panel = asked(Question::Disk { label: "DuffOS".into(), bluetooth_waits: false });
     panel.set_layout("IT");
     panel.set_time("14:05");
     panel.wait(0, LATER + 5000);

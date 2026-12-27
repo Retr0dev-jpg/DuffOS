@@ -23,20 +23,31 @@
 //! there takes a task, and lists that several others work with. A system that runs
 //! from such a disk says at the start that no report will be saved, and says it once
 //! more on the panic screen.
+//!
+//! If the volume is encrypted, so is the report: it holds the last lines of the log, with
+//! the names of files and programs, and nobody is to read those who cannot read the rest.
+//! So the note has the address of the cipher as well, and what is written goes through
+//! that. It lies in memory that something may have written into, like everything else. But
+//! the sectors of the file say that they are its own only if they were decrypted in the
+//! right way: with a cipher that is damaged none does, and nothing is written.
 
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
+use duffos_crypt::{Encrypted, UNIT, UNITS_WITHOUT_HEAP, Xts};
 use duffos_desk::notices::Kind;
+use duffos_fs::block::BlockDevice;
 use duffos_fs::crc::Crc32;
-use duffos_fs::disk::{Disk, Place};
+use duffos_fs::disk::Place;
 use duffos_fs::report::{self, Found, NotWritten, Report, Room, Writer};
 use duffos_fs::Timestamp;
 use duffos_lang::tr;
 
 use crate::drivers::disk::{DiskRef, OutOfReach};
+use crate::fs::open::Encryption;
 use crate::gui::desktop::{self, Notification};
 use crate::klog::{self, log_info, log_ok, log_warn};
 use crate::sync::HardwareCell;
@@ -58,8 +69,12 @@ const BUSY_MS: u64 = 250;
 /// last one is the checksum of the others.
 static NOTE: [AtomicU64; WORDS + 1] = [const { AtomicU64::new(0) }; WORDS + 1];
 /// The address of the [`DiskRef`], which is never given back; the first sector; the
-/// key of the file in two halves; and when the system was started.
-const WORDS: usize = 5;
+/// key of the file in two halves; when the system was started; and if the volume is
+/// encrypted the address of the [`Xts`], which is given back at the end ([`stop`]), with the
+/// first sector that is encrypted and their number. Otherwise these are zeros.
+const WORDS: usize = 8;
+/// Which of them is the address of the cipher.
+const CIPHER: usize = 5;
 
 /// One of the following.
 static STATE: AtomicU8 = AtomicU8::new(TOO_EARLY);
@@ -72,6 +87,8 @@ const STOPPED: u8 = 5;
 
 /// Memory for [`Writer`].
 static ROOM: HardwareCell<Room> = HardwareCell::new(Room::new());
+/// Memory for [`Encrypted`].
+static UNITS: HardwareCell<[[u8; UNIT]; UNITS_WITHOUT_HEAP]> = HardwareCell::new([[0; UNIT]; UNITS_WITHOUT_HEAP]);
 
 /// Whether the last start has left a report behind: one of the following.
 static LAST_START: AtomicU8 = AtomicU8::new(ENDED_WELL);
@@ -119,9 +136,22 @@ impl fmt::Display for NotSaved {
 /// Where a report goes, once it is known that the note is what it was.
 struct Target {
     disk: &'static DiskRef,
+    /// What the report goes through, if the volume is encrypted.
+    encryption: Option<Through>,
+    /// The first sector is counted from the start of the disk, or from the first one that is
+    /// encrypted.
     place: report::Place,
     /// `None` if the computer has no clock that knows it.
     started: Option<Timestamp>,
+}
+
+/// The cipher of the volume, and the sectors on the disk that it is for: the first one and
+/// their number.
+#[derive(Clone, Copy)]
+struct Through {
+    cipher: &'static Xts,
+    first: u64,
+    sectors: u64,
 }
 
 fn checksum(words: &[u64; WORDS]) -> u64 {
@@ -168,7 +198,7 @@ impl Target {
         if NOTE[WORDS].load(Ordering::Relaxed) != checksum(&words) {
             return Err(NotSaved::Damaged);
         }
-        let [disk, first, key, more_key, started] = words;
+        let [disk, first, key, more_key, started, cipher, first_encrypted, sectors] = words;
         let mut place = report::Place { first, key: report::Key::default() };
         place.key[..8].copy_from_slice(&key.to_le_bytes());
         place.key[8..].copy_from_slice(&more_key.to_le_bytes());
@@ -176,6 +206,13 @@ impl Target {
             // SAFETY: the checksum is that of numbers which `start` has written, and it
             // has taken this one from a reference that is good for ever.
             disk: unsafe { &*(disk as *const DiskRef) },
+            encryption: (cipher != 0).then(|| Through {
+                // SAFETY: as above; this one is good until `stop` gives it back, which has
+                // changed `STATE` before.
+                cipher: unsafe { &*(cipher as *const Xts) },
+                first: first_encrypted,
+                sectors,
+            }),
             place,
             started: as_time(started),
         })
@@ -190,15 +227,19 @@ impl Target {
             half(key),
             half(more_key),
             self.started.map_or(0, as_number),
+            self.encryption.map_or(0, |through| &raw const *through.cipher as u64),
+            self.encryption.map_or(0, |through| through.first),
+            self.encryption.map_or(0, |through| through.sectors),
         ]);
     }
 }
 
 /// Looks whether the last start has left a report behind, and gets ready for the next
-/// one. `disk` is the one with the root volume, which begins at its sector `first`.
+/// one. `disk` is the one with the root volume, which begins at its sector `first` and may be
+/// encrypted.
 ///
 /// Mostly there is nothing to write: the file is there and empty.
-pub fn start(disk: DiskRef, first: u64) {
+pub fn start(disk: DiskRef, first: u64, encryption: Option<Encryption>) {
     if *disk.place() == Place::Memory {
         STATE.store(IN_MEMORY, Ordering::Release);
         log_info!("The report of a panic will not be saved: / is in memory only");
@@ -272,18 +313,32 @@ pub fn start(disk: DiskRef, first: u64) {
         }
     };
     let started = fs::clock();
+    let encryption = encryption.map(|encryption| Through {
+        // SAFETY: a reference that was just made of an `Arc` is good until that is given back,
+        // which `stop` does.
+        cipher: unsafe { &*Arc::into_raw(encryption.cipher) },
+        first: first + encryption.first,
+        sectors: encryption.sectors,
+    });
+    // Where the sectors are counted from that the file system knows.
+    let begin = encryption.map_or(first, |through| through.first);
     let target = Target {
         disk: Box::leak(Box::new(disk)),
-        place: report::Place { first: first + place.first, ..place },
+        encryption,
+        place: match encryption {
+            Some(_) => place,
+            None => report::Place { first: begin + place.first, ..place },
+        },
         started: (started != Timestamp::EPOCH).then_some(started),
     };
     target.note();
     STATE.store(NOTED, Ordering::Release);
     log_ok!(
-        "Made room on the disk for the report of a panic ({RAW}, {} KiB from sector {} of disk {})",
+        "Made room on the disk for the report of a panic ({RAW}, {} KiB from sector {} of disk {}{})",
         report::BYTES / 1024,
-        target.place.first,
-        target.disk.number()
+        begin + place.first,
+        target.disk.number(),
+        if encryption.is_some() { ", encrypted" } else { "" }
     );
 }
 
@@ -315,10 +370,21 @@ pub fn tell_of_the_report() {
     });
 }
 
-/// From here on no report is saved: the disks are about to be stopped.
+/// From here on no report is saved: the disks are about to be stopped. If the volume is
+/// encrypted, the cipher that the report would have gone through is given back.
 pub fn stop() {
-    if STATE.compare_exchange(NOTED, STOPPED, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
-        log_ok!("Stopped keeping room for the report of a panic");
+    let words: [u64; WORDS] = core::array::from_fn(|index| NOTE[index].load(Ordering::Relaxed));
+    let is_whole = NOTE[WORDS].load(Ordering::Relaxed) == checksum(&words);
+    if STATE.compare_exchange(NOTED, STOPPED, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return;
+    }
+    log_ok!("Stopped keeping room for the report of a panic");
+    if is_whole && words[CIPHER] != 0 {
+        // SAFETY: the checksum says that `start` has written this number, and it is that of an
+        // `Arc` it has kept. Only the one who changes the state gives it back, and nobody
+        // looks for it from then on: a panic halts the other processors first, so it finds the
+        // state as it is now.
+        drop(unsafe { Arc::from_raw(words[CIPHER] as *const Xts) });
     }
 }
 
@@ -330,15 +396,15 @@ pub fn has_room() -> bool {
 
 /// Writes text to the report. Why that does not work any more the [`Writer`] says at
 /// the end.
-struct Pen<'a>(Writer<'a, &'a mut dyn Disk>);
+struct Pen<'a, D: BlockDevice>(Writer<'a, D>);
 
-impl Write for Pen<'_> {
+impl<D: BlockDevice> Write for Pen<'_, D> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         self.0.add(text).map_err(|_| fmt::Error)
     }
 }
 
-impl Pen<'_> {
+impl<D: BlockDevice> Pen<'_, D> {
     /// Everything there is to say about a panic: `shown` is what is on the screen.
     fn write_all(&mut self, started: Option<Timestamp>, shown: &str) -> fmt::Result {
         writeln!(self, "DuffOS {VERSION} stopped with an error.")?;
@@ -366,15 +432,25 @@ pub fn save(shown: &str) -> Result<(), NotSaved> {
         return Err(NotSaved::NotAlone);
     }
     let target = Target::find()?;
-    // SAFETY: there is one panic, and it saves its report once.
-    let room = unsafe { &mut *ROOM.get() };
-    let written = target.disk.after_panic(|disk| {
-        let mut pen = Pen(Writer::begin(disk, target.place, room)?);
-        // What went wrong comes out at the end.
-        let _ = pen.write_all(target.started, shown);
-        pen.0.finish()
+    let written = target.disk.after_panic(|disk| match target.encryption {
+        None => write_to(disk, &target, shown),
+        Some(Through { cipher, first, sectors }) => {
+            // SAFETY: there is one panic, and it saves its report once.
+            let units = unsafe { &mut *UNITS.get() };
+            write_to(Encrypted::without_heap(disk, cipher, (first, sectors), units)?, &target, shown)
+        }
     });
     written.map_err(NotSaved::Disk)?.map_err(NotSaved::Report)
+}
+
+/// Writes the report to its place on `device`: the disk, or the encrypted part of it.
+fn write_to(device: impl BlockDevice, target: &Target, shown: &str) -> Result<(), NotWritten> {
+    // SAFETY: there is one panic, and it saves its report once.
+    let room = unsafe { &mut *ROOM.get() };
+    let mut pen = Pen(Writer::begin(device, target.place, room)?);
+    // What went wrong comes out at the end.
+    let _ = pen.write_all(target.started, shown);
+    pen.0.finish()
 }
 
 /// Test builds only: what a mistake in the kernel could do to the note, and a disk

@@ -44,6 +44,10 @@ shot s5-admin-02-left-as-it-was
 key shift-tab
 wait-serial "keyboard on Pages" 10
 key end
+wait-serial "settings| Bluetooth: " 20
+key up
+wait-serial "settings| Encryption: none, keyboard on Pages" 10
+key up
 wait-serial "marked Bruno, locks after 10, keyboard on Pages" 20
 key tab
 key home
@@ -97,6 +101,10 @@ wait-serial "settings| Display: screen size automatic" 20
 key shift-tab
 wait-serial "keyboard on Pages" 10
 key end
+wait-serial "settings| Bluetooth: " 20
+key up
+wait-serial "settings| Encryption: none, keyboard on Pages" 10
+key up
 wait-serial "marked Bruno, locks after 10, keyboard on Pages" 20
 key tab
 key tab
@@ -176,9 +184,9 @@ wait-serial "explorer| /samples: " 20
 type "clock-2"
 wait-serial "search \"clock-2\"" 10
 key down
-wait-serial "selected clock-2.0.0.duff" 10
+wait-serial "selected clock-2.2.0.duff" 10
 key shift-down
-wait-serial "selected 2 things (clock-2.0.0.duff, clock-2.1.0.duff)" 10
+wait-serial "selected 2 things (clock-2.2.0.duff, clock-2.3.0.duff)" 10
 key ctrl-c
 key delete
 wait-serial "guard| administrator: File Explorer (Delete 2 things), Anna, field empty" 20
@@ -201,11 +209,11 @@ wait-serial "guard| administrator: File Explorer (Copy 2 things to /docs), Anna,
 sleep 1500
 line "Quark-7-Zebra"
 wait-serial "[ INFO ] File Explorer has administrator rights (allowed by Anna: Copy 2 things to /docs)" 30
-wait-serial "explorer| pasted clock-2.0.0.duff, clock-2.1.0.duff into /docs" 60
+wait-serial "explorer| pasted clock-2.2.0.duff, clock-2.3.0.duff into /docs" 60
 wait-idle
 key delete
-wait-serial "explorer| binned /docs/clock-2.0.0.duff" 20
-wait-serial "explorer| binned /docs/clock-2.1.0.duff" 20
+wait-serial "explorer| binned /docs/clock-2.2.0.duff" 20
+wait-serial "explorer| binned /docs/clock-2.3.0.duff" 20
 key alt-f4
 wait-idle
 
@@ -260,42 +268,42 @@ key alt-f4
 wait-idle
 
 # A program for everybody. The question of the Installer stands there again if nobody allows it.
-line "crash detached /System/Apps/installer.app /samples/clock-2.1.0.duff"
+line "crash detached /System/Apps/installer.app /samples/clock-2.3.0.duff"
 wait-aside "shell? /> " 20
-wait-serial "installer| asks: Install Clock 2.1.0?" 30
+wait-serial "installer| asks: Install Clock 2.3.0?" 30
 wait-idle
 key ret
-wait-serial "guard| administrator: Installer (Install Clock 2.1.0), Anna, field empty" 20
+wait-serial "guard| administrator: Installer (Install Clock 2.3.0), Anna, field empty" 20
 wait-idle
 shot s5-admin-13-installer
 sleep 1500
 key esc
 wait-serial "installer| no administrator has allowed it" 20
-wait-serial "installer| asks: Install Clock 2.1.0?" 20
+wait-serial "installer| asks: Install Clock 2.3.0?" 20
 wait-idle
 key ret
-wait-serial "guard| administrator: Installer (Install Clock 2.1.0), Anna, field empty" 20
+wait-serial "guard| administrator: Installer (Install Clock 2.3.0), Anna, field empty" 20
 sleep 1500
 line "Quark-7-Zebra"
-wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 60
-wait-log "[  OK  ] Installed Clock 2.1.0 in /Apps/Clock (by Bruno)" 20
-wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. [Close]" 20
+wait-serial "installer| installed clock 2.3.0 in /Apps/Clock" 60
+wait-log "[  OK  ] Installed Clock 2.3.0 in /Apps/Clock (by Bruno)" 20
+wait-serial "installer| says: Clock 2.3.0 is installed. It is in the Menu and on the desktop now. [Close]" 20
 key ret
 wait-serial "desktop| focus 1 Command Prompt" 20
 wait-idle
 line "crash detached /System/Apps/settings.app apps"
 wait-aside "shell? /> " 20
-wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock" 20
+wait-serial "settings| Apps: 1 installed (Clock 2.3.0 in /Apps/Clock" 20
 key tab
 key delete
-wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system?" 20
+wait-serial "dialog| Uninstall: Take Clock 2.3.0 off the system?" 20
 key ret
-wait-serial "guard| administrator: Settings (Uninstall Clock 2.1.0), Anna, field empty" 20
+wait-serial "guard| administrator: Settings (Uninstall Clock 2.3.0), Anna, field empty" 20
 wait-idle
 shot s5-admin-14-uninstall
 sleep 1500
 line "Quark-7-Zebra"
-wait-serial "settings| uninstalled clock 2.1.0" 60
+wait-serial "settings| uninstalled clock 2.3.0" 60
 wait-idle
 key alt-f4
 wait-idle

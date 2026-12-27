@@ -1,0 +1,206 @@
+# What becomes of an alarm when the clock of the computer does not go evenly. The alarm is for
+# half past two, every day. In the night in which summer time begins there is no half past two:
+# it rings at three. The clock is set on by months: the alarm is told as one that did not ring.
+# In the night in which summer time ends half past two comes twice: it rings the first time only.
+# When somebody sets the clock back it rings once more: he may only have tried it.
+# Then the computer is shut down with Clock open, which asks nobody anything, and is on again on
+# the next morning: Clock says when it is opened what was due meanwhile. The window that is
+# closed while the alarm is on asks whether that is meant.
+option features test-mirror,crash-test,start-windows
+option clock 2027-03-28 00:10:00
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "reg set system/network/time zone = Berlin"
+wait-log "[  OK  ] Changed registry (system/clock/ahead = +01:00; saved to /System/Registry/system.txt)" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.3.0.duff"
+wait-serial "installer| asks: Install Clock 2.3.0?" 30
+key ret
+wait-serial "installer| says: Clock 2.3.0 is installed. " 60
+key ret
+wait-serial "shell? /> " 20
+line "reg set apps/clock/alarms = [02:30 1111111 5 on Night]"
+wait-serial "shell? /> " 20
+line "crash detached /Apps/Clock/clock.app Alarms"
+wait-serial "clock| page Alarms; alarms: 02:30 Night (Every day, on); keyboard on Pages" 30
+key alt-tab
+wait-aside "desktop| focus 2" 10
+
+# Summer time begins: 01:59, and then 03:00.
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: from the network yes, it is 2027-03-28 00:" 30
+key tab
+wait-serial "keyboard on FromNetwork" 10
+key spc
+wait-serial "settings| Date and time: from the network no, the fields say 2027-03-28 00:" 10
+key tab
+key tab
+key tab
+key tab
+wait-serial "keyboard on Hour" 10
+type "01"
+key tab
+wait-serial "keyboard on Minute" 10
+type "59"
+wait-serial "the fields say 2027-03-28 01:59, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-03-28 01:59:00; it was 2027-03-28 00:" 10
+reject-serial "clock| rings: "
+wait-serial "clock| rings: alarm 02:30 Night; the window comes to the front" 100
+wait-log "[ INFO ] The clocks have changed in Rome: they are +02:00 from universal time now, +01:00 before" 20
+wait-log "desktop| notice from Clock: Alarm 02:30. Night" 10
+wait-aside "clock| takes keys for an answer now" 10
+wait-idle
+shot p6-clock-time-1-begins
+key ret
+wait-serial "clock| dismissed alarm 02:30 Night" 10
+
+# Set on by seven months, to a minute before the alarm. The last one it went past is told.
+key alt-tab
+wait-aside "desktop| focus 5" 10
+key alt-f4
+wait-serial "Stopped settings (window 5)" 20
+wait-aside "desktop| focus 4 Clock" 10
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: from the network no, the fields say 2027-03-28 03:0" 30
+key tab
+key tab
+wait-serial "keyboard on Day" 10
+type "31"
+key tab
+wait-serial "keyboard on Month" 10
+type "10"
+key tab
+key tab
+wait-serial "keyboard on Hour" 10
+type "02"
+key tab
+type "29"
+wait-serial "the fields say 2027-10-31 02:29, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-10-31 02:29:00; it was 2027-03-28 03:0" 10
+wait-aside "clock| did not ring: 2027-10-30 02:30 Night" 20
+wait-aside "desktop| notice from Clock: An alarm did not ring. Sat 02:30 Night. The clock of the computer went past that time." 10
+wait-idle
+shot p6-clock-time-2-went-past
+wait-serial "clock| rings: alarm 02:30 Night; the window comes to the front" 100
+wait-aside "clock| takes keys for an answer now" 10
+key ret
+wait-serial "clock| dismissed alarm 02:30 Night" 10
+
+# Summer time ends: 02:59, and then 02:00 once more. It is half past two for the second time.
+key alt-tab
+wait-aside "desktop| focus 6" 10
+wait-serial "the fields say 2027-10-31 02:3" 20
+type "59"
+wait-serial "the fields say 2027-10-31 02:59, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-10-31 02:59:00; it was 2027-10-31 02:3" 10
+wait-log "[ INFO ] The clocks have changed in Rome: they are +01:00 from universal time now, +02:00 before" 100
+wait-log "desktop| clock shows 31 Oct 2027 02:00" 20
+key alt-f4
+wait-serial "Stopped settings (window 6)" 20
+wait-aside "desktop| focus 4 Clock" 10
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: from the network no, the fields say 2027-10-31 02:0" 30
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+wait-serial "keyboard on Minute" 10
+type "29"
+wait-serial "the fields say 2027-10-31 02:29, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-10-31 02:29:00; it was 2027-10-31 02:0" 10
+wait-serial "clock| shows 02:30 on Sunday, 31 October 2027" 100
+wait-serial "clock| shows 02:31 on Sunday, 31 October 2027" 100
+# Set on by hand, and back again: that is no end of summer time, and the alarm rings.
+key shift-tab
+wait-serial "keyboard on Hour" 10
+key tab
+wait-serial "keyboard on Minute" 10
+type "50"
+wait-serial "the fields say 2027-10-31 02:50, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-10-31 02:50:00; it was 2027-10-31 02:3" 10
+key shift-tab
+wait-serial "keyboard on Hour" 10
+key tab
+wait-serial "keyboard on Minute" 10
+type "29"
+wait-serial "the fields say 2027-10-31 02:29, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-10-31 02:29:00; it was 2027-10-31 02:5" 10
+wait-serial "clock| rings: alarm 02:30 Night; the window comes to the front" 100
+wait-aside "clock| takes keys for an answer now" 10
+key ret
+wait-serial "clock| dismissed alarm 02:30 Night" 10
+key alt-tab
+wait-aside "desktop| focus 7" 10
+key alt-f4
+wait-serial "Stopped settings (window 7)" 20
+wait-aside "desktop| focus 4 Clock" 10
+# Another page is only shown while nothing rings.
+key ctrl-1
+wait-serial "clock| page Clock; 24 hours, seconds yes, dial no; keyboard on Pages" 10
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "reboot"
+wait-serial "Stopped clock (window 4)" 60
+reject-serial "asks whether to close"
+wait-serial "is starting" 90
+wait-serial "shell? /> " 120
+wait-serial "explorer| /Home: " 60
+
+# The next morning.
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: from the network no, the fields say 2027-10-31 02:" 30
+key tab
+key tab
+wait-serial "keyboard on Day" 10
+type "01"
+key tab
+wait-serial "keyboard on Month" 10
+type "11"
+key tab
+key tab
+wait-serial "keyboard on Hour" 10
+type "08"
+key tab
+type "15"
+wait-serial "the fields say 2027-11-01 08:15, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-11-01 08:15:00; it was 2027-10-31 02:" 10
+key alt-f4
+wait-serial "Stopped settings (window 3)" 20
+wait-aside "desktop| focus 2" 10
+line "crash detached /Apps/Clock/clock.app"
+wait-serial "clock| did not ring: 2027-11-01 02:30 Night" 30
+wait-aside "desktop| notice from Clock: An alarm did not ring. Mon 02:30 Night. Clock was not open then." 10
+wait-serial "clock| page Clock; " 10
+wait-idle
+shot p6-clock-time-3-was-closed
+
+# Closed while the alarm is on.
+key alt-f4
+wait-serial "clock| page Clock; asks whether to close; keyboard on KeepOpen" 10
+wait-idle
+shot p6-clock-time-4-close
+key ret
+wait-serial "clock| page Clock; 24 hours, seconds yes, dial no; keyboard on Pages" 10
+key alt-f4
+wait-serial "clock| page Clock; asks whether to close; keyboard on KeepOpen" 10
+key shift-tab
+wait-serial "keyboard on CloseNow" 10
+key ret
+wait-serial "Stopped clock (window 4)" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
+host-file "/System/Registry/apps/clock.txt" "seen = 2027-11-01 08:1"

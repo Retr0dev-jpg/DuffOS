@@ -2,12 +2,12 @@
 
 use duffos_hid::{KeyChange, KeyReader, Motion, PointerReader, Role};
 
-use super::{KEYBOARD, KEYS, POINTER};
+use super::KEYBOARD;
 use crate::address::Address;
 use crate::bond::{Bond, KeyKind, LinkKey};
 use crate::class::{Class, Kind};
 use crate::hidp::{self, Protocol, Word};
-use crate::played::Dice;
+use crate::played::{Dice, KEYS, POINTER};
 use crate::played::far::record as write;
 use crate::sdp::{MAX_DESCRIPTOR_BYTES, Question, Record, Step};
 
@@ -17,6 +17,7 @@ fn record() -> Record {
         has_boot_protocol: true,
         calls_back: true,
         has_virtual_cable: false,
+        lost_after: Some(0x0C80),
     }
 }
 
@@ -123,7 +124,7 @@ fn damaged_records_do_no_harm() {
             }
             let at = dice.below(records.len());
             match dice.below(5) {
-                0 => records[at] = dice.next() as u8,
+                0 => records[at] = dice.roll() as u8,
                 1 => records[at] ^= 1 << dice.below(8),
                 2 => records.truncate(at + 1),
                 3 => drop(records.remove(at)),
@@ -183,16 +184,29 @@ fn plain_reports_are_read() {
     keys.report(&[1, 0, 0, 1, 1, 1, 1, 1, 1], &mut |change| changes.push(change));
     let expected = [(0xE1, true), (0x04, true), (0x05, true), (0xE1, false), (0x04, false)];
     assert_eq!(changes, expected.map(|(usage, pressed)| KeyChange { usage, pressed }));
+    // A device may put more behind them, up to 46 bytes in all, but none may be missing (Human
+    // Interface Device Profile, 3.2 and 3.3.2).
+    changes.clear();
+    keys.report(&[1, 0, 0, 0, 0, 0, 0, 0], &mut |change| changes.push(change));
+    assert_eq!(changes, []);
+    keys.report(&[&[1, 0, 0, 0x06, 0, 0, 0, 0, 0][..], &[0x55; 37]].concat(), &mut |change| changes.push(change));
+    assert_eq!(changes, [(0x05, false), (0x06, true)].map(|(usage, pressed)| KeyChange { usage, pressed }));
     let mut mouse = PointerReader::new(mouse);
-    let change = mouse.report(&[2, 0b101, 3, 0xFE]).unwrap();
-    assert_eq!((change.motion, change.buttons), (Motion::Relative { dx: 3, dy: -2 }, 0b101));
+    for longer in [0, 42] {
+        let change = mouse.report(&[&[2, 0b101, 3, 0xFE][..], &vec![0x55; longer]].concat()).unwrap();
+        assert_eq!((change.motion, change.buttons), (Motion::Relative { dx: 3, dy: -2 }, 0b101));
+    }
     assert_eq!(mouse.report(&[1, 0b101, 3, 0xFE]), None);
+    assert_eq!(mouse.report(&[2, 0b101, 3]), None);
 }
 
 #[test]
 fn words_and_reports() {
-    assert_eq!(hidp::read_word(&[0x00]), Some(Word::Done(true)));
-    assert_eq!(hidp::read_word(&[0x03]), Some(Word::Done(false)));
+    assert_eq!(hidp::read_word(&[0x00]), Some(Word::Done));
+    assert_eq!(hidp::read_word(&[0x01]), Some(Word::NotReady));
+    for refusal in 0x02..=0x0F {
+        assert_eq!(hidp::read_word(&[refusal]), Some(Word::Refused));
+    }
     assert_eq!(hidp::read_word(&[0x15]), Some(Word::Unplugged));
     assert_eq!(hidp::read_word(&[0x13]), None);
     assert_eq!(hidp::read_word(&[]), None);
@@ -206,9 +220,9 @@ fn words_and_reports() {
 fn bond() -> Bond {
     Bond {
         address: Address::from_bytes([1, 0, 0, 0x5D, 0x88, 0x34]),
-        name: Some("Tastatur von Jürgen".into()),
+        name: Some("Tastatur für Anna".into()),
         class: Class(KEYBOARD),
-        key: LinkKey(core::array::from_fn(|index| index as u8 * 17)),
+        key: LinkKey::copy_of(&core::array::from_fn(|index| index as u8 * 17)),
         kind: KeyKind::Confirmed,
         record: record(),
     }
@@ -221,13 +235,14 @@ fn from_lines(lines: &[String]) -> Option<Bond> {
 #[test]
 fn a_device_is_kept_as_text() {
     let lines = bond().to_lines();
-    assert_eq!(lines[..6], [
+    assert_eq!(lines[..7], [
         "address 34:88:5D:00:00:01",
         "class 002540",
         "key confirmed 00112233445566778899aabbccddeeff",
-        "name Tastatur von Jürgen",
+        "name Tastatur für Anna",
         "boot-protocol",
         "calls-back",
+        "lost-after 3200",
     ]);
     assert_eq!(from_lines(&lines), Some(bond()));
     // Without all that can be missing, and with as much as there can be.
@@ -241,6 +256,7 @@ fn a_device_is_kept_as_text() {
     most.kind = KeyKind::Unconfirmed;
     most.record.descriptor = vec![0xA5; MAX_DESCRIPTOR_BYTES];
     most.record.has_virtual_cable = true;
+    most.record.lost_after = Some(u16::MAX);
     let lines = most.to_lines();
     assert!(lines.len() <= 50 && lines.iter().all(|line| line.len() <= 256));
     assert_eq!(from_lines(&lines), Some(most));
@@ -270,6 +286,9 @@ fn damaged_text_is_no_device() {
         "key confirmed 00112233445566778899aabbccddeeff00",
         "key good 00112233445566778899aabbccddeeff",
         "key",
+        "lost-after",
+        "lost-after 65536",
+        "lost-after -1",
         "reports 5",
         "reports +5",
         "reports ä",

@@ -15,14 +15,18 @@ mod acpi;
 mod apps;
 mod arch;
 mod audio;
+mod bluetooth;
 mod boot;
 mod bootfile;
 mod clipboard;
 mod crash;
+mod disklock;
 mod display;
 mod drivers;
+mod economy;
 mod esp;
 mod firmware;
+mod first_start;
 mod fs;
 mod gui;
 mod input;
@@ -47,6 +51,7 @@ mod start;
 mod sync;
 mod task;
 mod time;
+mod touchpad;
 mod user;
 mod users;
 mod util;
@@ -118,13 +123,15 @@ fn kernel_main() -> ! {
     // the desktop, which shows how the network stands.
     net::start();
     audio::start();
-    let power_devices = start::acpi::find_devices();
+    let mut power_devices = start::acpi::find_devices();
     // First who uses the computer: his are the colours, and the language. That is known before
     // anything is made that has words in it, and before the USB task, which tells the user of a
     // stick that is plugged in from then on.
     let question = users::session::begin();
     lang::start();
-    start::desktop::start_input();
+    // An adapter may have been found when the disk asked for its password.
+    bluetooth::start();
+    start::desktop::start_input(core::mem::take(&mut power_devices.inputs));
     let desktop_task = start::desktop::start_desktop(question);
     start::memory::start_keeper();
     if desktop_task.is_none() {
@@ -134,6 +141,7 @@ fn kernel_main() -> ! {
         log_warn!("Desktop — not available; the computer has to be switched off or reset by hand");
     }
     start::acpi::start_events(power_devices);
+    economy::start();
     serial::flush();
     look_after_the_system(desktop_task, &mut log_file)
 }
@@ -148,10 +156,11 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         gui::desktop::guard::reap();
         users::session::serve();
         // The registry may name other programs for the Menu than before.
-        apps::refresh();
+        let programs = apps::refresh();
         gui::fonts::read_wanted();
         lang::refresh();
         gui::desktop::keep_answer();
+        economy::look();
         settings::keep_layout();
         let sound = settings::keep_sound(false);
         // A program that the user wants ended and that does not end by
@@ -160,6 +169,8 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         // Before a shutdown that was asked for: it has to be known that the desktop came.
         let proof = proof::tick();
         let start_settings = bootfile::tick();
+        let clocks = net::zone::tick();
+        let numbers = random::tick();
         if let Some(action) = power::requested() {
             // Only comes back if the user called the shutdown off.
             power::shut_down(action, desktop_task, log_file);
@@ -169,7 +180,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let log = log_file.as_mut().and_then(LogFile::tick);
         let firmware = firmware::tick();
         let ending = ending.then_some(apps::END_POLL_MS);
-        let next = [ending, sound, volume, log, firmware, proof, start_settings].into_iter().flatten().min();
+        let next = [programs, ending, sound, volume, log, firmware, proof, start_settings, clocks, numbers].into_iter().flatten().min();
         match next {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),

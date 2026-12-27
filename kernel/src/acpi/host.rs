@@ -191,6 +191,12 @@ impl KernelHost {
         }
     }
 
+    /// Whether a driver may have the registers at `address` for itself, which only the tables tell
+    /// of.
+    pub(super) fn may_use(&self, address: u64, bytes: u64) -> bool {
+        self.reach().memory(address, bytes, true)
+    }
+
     /// A register of 8 bits that the tables tell of; `None` if it belongs to the kernel,
     /// or there is no way to it.
     pub(super) fn register(&self, register: &GenericAddress) -> Option<Reached> {

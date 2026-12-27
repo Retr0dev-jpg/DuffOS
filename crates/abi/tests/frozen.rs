@@ -196,12 +196,14 @@ fn no_number_has_two_meanings_and_no_name_two_numbers() {
 /// How the names of numbers begin that a program puts into the same place, so
 /// that each of them has to differ from the others. A name belongs to the
 /// longest one it begins with.
-const FAMILIES: [&str; 35] = [
+const FAMILIES: [&str; 45] = [
     "START_", "WRITE_", "SPAWN_", "ended::", "window::", "window::CLOSE_", "window::OPEN_", "event::", "clipboard::",
     "task::", "log::", "power::", "net::state::", "net::CLOCK_", "test::", "test::PANIC_", "test::REPORT_PLACE_",
-    "test::FIRMWARE_", "test::GATE_", "notify::", "disk::", "disk::BUS_", "boot::", "boot::SECURE_BOOT_", "boot::NEXT_",
-    "energy::", "energy::BATTERY_", "energy::CHARGE_", "power_control::", "pick::",
-    "usb::", "usb::SPEED_",
+    "test::FIRMWARE_", "test::GATE_", "test::PROCESSORS_", "notify::", "disk::", "disk::BUS_", "boot::",
+    "boot::SECURE_BOOT_", "boot::NEXT_",
+    "energy::", "energy::BATTERY_", "energy::CHARGE_", "energy::SPEED_", "power_control::", "pick::", "start::",
+    "usb::", "usb::SPEED_", "usb::PACKET_",
+    "bluetooth::", "bluetooth::ADAPTER_", "bluetooth::PAIRING_", "bluetooth::KIND_", "bluetooth::DEVICE_", "bluetooth::WHY_",
     "library::tls::", "library::tls::TRUST_", "library::tls::TROUBLE_",
 ];
 

@@ -632,14 +632,18 @@ pub fn set_contents(slot: &mut [u8], first_cluster: u32, size: u32) {
 
 /// Updates the fields of a short entry that change when a file is written.
 pub fn update_short(slot: &mut [u8], first_cluster: u32, size: u32, time: Timestamp) {
-    let (date, clock, _) = encode_time(time);
+    let (date, _, _) = encode_time(time);
     slot[11] |= ATTR_ARCHIVE;
     slot[18..20].copy_from_slice(&date.to_le_bytes());
-    slot[20..22].copy_from_slice(&((first_cluster >> 16) as u16).to_le_bytes());
+    set_modified(slot, time);
+    set_contents(slot, first_cluster, size);
+}
+
+/// Sets the time of the last change in a short entry.
+pub fn set_modified(slot: &mut [u8], time: Timestamp) {
+    let (date, clock, _) = encode_time(time);
     slot[22..24].copy_from_slice(&clock.to_le_bytes());
     slot[24..26].copy_from_slice(&date.to_le_bytes());
-    slot[26..28].copy_from_slice(&(first_cluster as u16).to_le_bytes());
-    slot[28..32].copy_from_slice(&size.to_le_bytes());
 }
 
 #[cfg(test)]

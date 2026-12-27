@@ -1,0 +1,109 @@
+# The page "Mouse and touchpad" on the smallest screen, in Italian, light and dark: there is
+# no room for all of it, so it scrolls by whole blocks, after the keyboard, with the wheel, with
+# two fingers and with its bar. Without a touchpad all of it fits. No text may be cut off.
+option features test-mirror,start-windows,small-screen
+option usb-lab touchpad
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480, 2 windows)" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app \"mouse and touchpad\""
+wait-serial "Started settings (window 3, opening" 20
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing yes, keyboard on Pages" 20
+wait-idle
+shot b-touchpad-it-1
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+wait-serial "from block {n} on, keyboard on IgnoreWhileTyping" 10
+wait-idle
+shot b-touchpad-it-2-end
+key spc
+wait-serial "ignored while typing no, from block {n} on, keyboard on IgnoreWhileTyping" 10
+key tab
+key tab
+wait-serial "ignored while typing no, keyboard on MouseSpeed" 10
+
+# The pointer is in the middle of the page. Over a slider it scrolls as everywhere: nobody turns
+# the wheel to change a speed.
+sleep 500
+usb-lab touch 40,45 to 40,30 and 60,45 to 60,30 in 500
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing no, from block 2 on, keyboard on MouseSpeed" 10
+# The last steps of the fingers may still be on their way.
+wait-idle
+mouse-wheel 1
+wait-serial "from block 1 on, keyboard on MouseSpeed" 10
+mouse-wheel 1
+wait-serial "ignored while typing no, keyboard on MouseSpeed" 10
+mouse-to 619 180
+mouse-drag-to 619 390
+wait-serial "from block 2 on, keyboard on MouseSpeed" 10
+# A slider is moved with the mouse, here from the middle to the end.
+mouse-to 400 160
+mouse-drag-to 540 170
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 9, " 10
+mouse-to 320 240
+mouse-wheel 1
+mouse-wheel 1
+wait-serial "ignored while typing no, keyboard on TouchpadSpeed" 10
+key shift-tab
+key shift-tab
+key left
+key left
+wait-serial "settings| Mouse and touchpad: speed 3, " 10
+wait-idle
+shot b-touchpad-it-3-slower
+
+# Dark, and in English, where the words are not as long.
+key alt-f4
+wait-aside "[  OK  ] Stopped settings (window 3)" 10
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app \"mouse and touchpad\""
+wait-serial "settings| Mouse and touchpad: speed 3, left-handed no, pad speed 9, tap yes, natural yes, ignored while typing no, keyboard on Pages" 20
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "from block 2 on, keyboard on TapToClick" 10
+wait-idle
+shot b-touchpad-it-4-dark
+key alt-f4
+wait-aside "[  OK  ] Stopped settings (window {n})" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = en"
+wait-log "[  OK  ] Changed the language of the desktop (English)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app \"mouse and touchpad\""
+wait-serial "ignored while typing no, keyboard on Pages" 20
+key tab
+key tab
+key spc
+wait-serial "speed 3, left-handed yes, pad speed 9, " 10
+wait-idle
+shot b-touchpad-it-5-english-dark
+
+# Without a touchpad there is not much left of the page.
+usb-lab unplug
+wait-serial "settings| Mouse and touchpad: speed 3, left-handed yes, no touchpad, keyboard on LeftHanded" 10
+wait-idle
+shot b-touchpad-it-6-english-none
+key alt-f4
+wait-aside "[  OK  ] Stopped settings (window {n})" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = light"
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app \"mouse and touchpad\""
+wait-serial "settings| Mouse and touchpad: speed 3, left-handed yes, no touchpad, keyboard on Pages" 20
+wait-idle
+shot b-touchpad-it-7-none
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

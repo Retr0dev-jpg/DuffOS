@@ -22,6 +22,7 @@ use crate::FsError;
 use crate::block::BlockDevice;
 use crate::memory::{self, filled};
 use crate::name::{names_equal, validate};
+use crate::path::RECOVERED;
 
 /// Before every so many blocks of nodes it is looked whether there is room for what is
 /// noted of all that are in them, and as how much of it that counts for each.
@@ -29,8 +30,6 @@ const NOTED_TOGETHER: u32 = 512;
 const MOST_NOTED_BYTES: usize = 64;
 /// What a name takes that something without one gets, and a second time to find it by.
 const MOST_NAME_KEPT: usize = 128;
-/// The folder in the root folder for what has lost its own.
-const RECOVERED: &str = "Recovered";
 
 /// A set of blocks of the volume, with the bits as they are in the block map.
 #[derive(Default)]

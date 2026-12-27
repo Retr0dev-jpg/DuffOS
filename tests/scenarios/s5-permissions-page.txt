@@ -38,9 +38,10 @@ key ret
 wait-aside "guard| closed" 20
 wait-serial "faults: I may read /Home/Documents/Welcome.txt" 30
 
-# The page, from the Menu, while that one runs.
+# The page, from the Menu, while that one runs. Peek is in it too, above Settings.
 key ctrl-esc
 wait-serial "desktop| menu at" 10
+key down
 key down
 key down
 key down
@@ -53,6 +54,10 @@ wait-serial "desktop| menu chose Settings" 10
 wait-aside "desktop| focus {n:settings} Settings" 30
 wait-serial "settings| Display:" 30
 key end
+wait-serial "settings| Bluetooth" 10
+key up
+wait-serial "settings| Encryption" 10
+key up
 wait-serial "settings| Users" 10
 key up
 wait-serial "settings| Permissions: programs: Peek (files-read), Faults (files, network, network-listen, programs); marked Peek, keyboard on Pages" 20

@@ -1,7 +1,8 @@
 //! Pictures in files: PNG, JPEG, BMP and GIF.
 //!
 //! [`probe`] says what a file is and how large the picture in it, [`decode`]
-//! reads the picture, and [`Animation`] the pictures of a GIF that moves.
+//! reads the picture, and [`Animation`] the pictures of a GIF that moves. [`to_png`]
+//! writes one.
 //!
 //! ```
 //! use duffos_picture::{Format, Size, decode, probe};
@@ -48,6 +49,7 @@ mod play;
 mod png;
 mod turn;
 mod watch;
+mod write;
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -57,6 +59,7 @@ use duffos_lang::t;
 pub use gif::Animation;
 pub use play::Play;
 use watch::Watch;
+pub use write::to_png;
 
 /// A picture, row by row from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]

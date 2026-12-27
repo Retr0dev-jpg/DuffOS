@@ -41,6 +41,8 @@ pub mod class {
     pub const HUB: u8 = 0x09;
     /// The other half of what is [`COMMUNICATION`].
     pub const COMMUNICATION_DATA: u8 = 0x0A;
+    /// Cameras, and boxes that make a picture for the computer out of that of another device.
+    pub const VIDEO: u8 = 0x0E;
     /// Bluetooth, and some network adapters.
     pub const WIRELESS: u8 = 0xE0;
     /// What has no class of its own.
@@ -450,7 +452,7 @@ impl ClassCode {
             (Kind::Other, class::PRINTER) => "printer",
             (Kind::Other, class::MASS_STORAGE) => "mass storage of an unsupported kind",
             (Kind::Other, 0x0B) => "smart card reader",
-            (Kind::Other, 0x0E) => "video",
+            (Kind::Other, class::VIDEO) => "video",
             (Kind::Other, class::WIRELESS) => "wireless controller",
             (Kind::Other, 0xFF) => "vendor-specific function",
             (Kind::Other, _) => "function without a driver",

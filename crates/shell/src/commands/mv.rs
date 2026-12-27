@@ -14,7 +14,7 @@ use super::cp::{Through, Wish, may_replace, read_wish, tell};
 use super::rm::{RemoveError, has_no_name, must_stay};
 use super::{Command, More, ended};
 use crate::Shell;
-use crate::options::{Told, failed};
+use crate::options::{Told, failed, refused};
 use crate::output::Output;
 
 pub(super) const MV: Command = Command {
@@ -85,7 +85,7 @@ fn move_one(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output
             // What is in the way is not what was to be moved, nor is it the name.
             let there = way.there.is_some() || error == FsError::InvalidName;
             let subject = if there { way.to_shown.as_str() } else { shown };
-            failed(output, subject, &error)
+            refused(output, subject, error)
         })?,
     }
     wish.done(&way);

@@ -36,7 +36,7 @@ fn mark(ticked: bool) -> char {
     if ticked { 'x' } else { ' ' }
 }
 
-/// A panel that tells or asks the user something, with one to three
+/// A panel that tells or asks the user something, with one to four
 /// buttons to answer with, a text field if the answer is a text, and
 /// boxes to tick if there is something to say yes or no to besides. A text
 /// that is longer than the window is high is scrolled.
@@ -143,8 +143,14 @@ impl Dialog {
 
     /// For what cannot be undone: the last button, the one that changes nothing,
     /// stands out and has the keyboard, so that Enter alone does no harm.
-    pub fn careful(mut self) -> Self {
-        self.main = self.buttons.len().saturating_sub(1);
+    pub fn careful(self) -> Self {
+        let last = self.buttons.len().saturating_sub(1);
+        self.beginning_with(last)
+    }
+
+    /// The button with this number stands out and has the keyboard, and not the first one.
+    pub fn beginning_with(mut self, button: usize) -> Self {
+        self.main = button.min(self.buttons.len().saturating_sub(1));
         self.focus = self.main;
         self
     }
@@ -171,6 +177,13 @@ impl Dialog {
         let mut field = TextField::new("").masked(true);
         field.set_focused(true);
         self.field = Some(field);
+        self
+    }
+
+    /// In a prompt that is [masked](Self::masked): what is typed shows, for a secret that
+    /// somebody reads off a piece of paper.
+    pub fn readable(mut self) -> Self {
+        self.field = self.field.map(TextField::readable);
         self
     }
 
@@ -375,9 +388,9 @@ impl Dialog {
                 return Handled::Done;
             }
             Key::Enter => {
-                // On the text field and on a box, Enter is the first
-                // button.
-                self.chosen = if self.focus >= self.buttons.len() { 0 } else { self.focus };
+                // On the text field and on a box, Enter is the button that
+                // stands out.
+                self.chosen = if self.focus >= self.buttons.len() { self.main } else { self.focus };
                 return Handled::Done;
             }
             Key::Tab => self.step_focus(!key.modifiers.shift),
@@ -411,7 +424,9 @@ impl Dialog {
 
 impl Panel for Dialog {
     fn place(&mut self, client: Rect) {
-        let width = (client.w - 2 * PANEL_MARGIN).clamp(200, DIALOG_WIDTH);
+        // The buttons end at the right, so the first one says how much room they take.
+        let buttons = button_rects(&self.labels(), 0, 0).first().map_or(0, |first| 2 * PANEL_INSET - first.x);
+        let width = (client.w - 2 * PANEL_MARGIN).clamp(200, DIALOG_WIDTH.max(buttons));
         let mut height = PANEL_INSET + CELL_H as i32 + 10;
         if self.bar.is_some() {
             height += 8 + BAR;

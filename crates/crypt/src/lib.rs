@@ -15,11 +15,14 @@
 //! or what was there before in the place of something, and nobody notices it
 //! here: a disk has no room for a sum beside each sector, and a sum somewhere
 //! else would need a second write that a power cut can separate from the first.
-//! A file system with sums of its own finds it out for what it has sums of.
+//! A file system with sums of its own finds rubbish out for what it has sums
+//! of, and not what was there before: the sum of that fits.
 //!
 //! The same text at the same place is encrypted to the same bytes. So whoever
 //! sees the disk twice knows where something was changed in between, and
-//! nothing of what it was.
+//! nothing of what it was. And what was never written is not encrypted: on a
+//! disk that was new it can be seen which places were ever used, and from that
+//! about how many files there have been.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -29,7 +32,7 @@ extern crate alloc;
 mod device;
 mod xts;
 
-pub use device::{Encrypted, UNITS_AT_ONCE};
+pub use device::{Encrypted, UNITS_AT_ONCE, UNITS_WITHOUT_HEAP};
 pub use xts::Xts;
 
 /// Bytes that are encrypted as one piece, a *unit*: every block of 16 bytes in

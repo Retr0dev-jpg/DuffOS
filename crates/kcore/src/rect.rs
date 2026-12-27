@@ -48,6 +48,26 @@ impl Rect {
         Rect::new(x, y, (right - x).max(0), (bottom - y).max(0))
     }
 
+    /// How many pixels it covers.
+    pub fn pixels(&self) -> u64 {
+        self.w.max(0) as u64 * self.h.max(0) as u64
+    }
+
+    /// What of it lies outside of `hole`: above it, below it, at its left and at its right. The
+    /// four do not overlap, and those that would have no pixel are empty.
+    pub fn around(&self, hole: &Rect) -> [Rect; 4] {
+        let hole = self.intersect(hole);
+        if hole.is_empty() {
+            return [*self, Rect::default(), Rect::default(), Rect::default()];
+        }
+        [
+            Rect::new(self.x, self.y, self.w, hole.y - self.y),
+            Rect::new(self.x, hole.bottom(), self.w, self.bottom() - hole.bottom()),
+            Rect::new(self.x, hole.y, hole.x - self.x, hole.h),
+            Rect::new(hole.right(), hole.y, self.right() - hole.right(), hole.h),
+        ]
+    }
+
     /// The smallest rectangle containing both rectangles.
     pub fn union(&self, other: &Rect) -> Rect {
         if self.is_empty() {
@@ -101,6 +121,23 @@ mod tests {
         assert_eq!(some.union(&Rect::default()), some);
         assert_eq!(Rect::default().union(&some), some);
         assert_eq!(some.intersect(&Rect::new(4, 0, 100, 5)), Rect::new(4, 4, 4, 1));
+    }
+
+    #[test]
+    fn what_lies_around_a_hole_is_all_but_the_hole() {
+        let all = Rect::new(2, 1, 12, 9);
+        for (y, x) in (-2..12).flat_map(|y| (-2..16).map(move |x| (y, x))) {
+            for (w, h) in [(0, 3), (1, 1), (5, 2), (30, 4), (30, 30)] {
+                let hole = Rect::new(x, y, w, h);
+                let parts = all.around(&hole);
+                for (py, px) in (0..12).flat_map(|py| (0..16).map(move |px| (py, px))) {
+                    let times = parts.iter().filter(|part| part.contains(px, py)).count();
+                    assert_eq!(times, usize::from(all.contains(px, py) && !hole.contains(px, py)), "{px} {py} {hole:?}");
+                }
+                let pixels: u64 = parts.iter().map(Rect::pixels).sum();
+                assert_eq!(pixels, all.pixels() - all.intersect(&hole).pixels());
+            }
+        }
     }
 
     #[test]

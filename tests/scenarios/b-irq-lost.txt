@@ -13,6 +13,7 @@ wait-serial "[  OK  ] Started network adapter (64 receive and 64 transmit descri
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 20
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
+wait-log "; the clock ticks on: the network adapter has to be looked at)" 20
 
 line "ping -n 4 10.77.0.1"
 wait-serial "shell| Sent 4, answered 4, lost 0 (0%)." 30

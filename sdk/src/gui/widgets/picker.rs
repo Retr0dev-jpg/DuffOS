@@ -27,7 +27,7 @@ use crate::gui::theme;
 use crate::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use crate::pick::{self, Wanted};
 use crate::volumes::{self, Asked, Volume};
-use crate::{env, files as fs, process, test_line, time};
+use crate::{Error, env, files as fs, process, test_line, time};
 
 /// Height of a line of the list of a file picker.
 const PICK_ROW: i32 = 24;
@@ -243,9 +243,11 @@ impl FilePicker {
         // On one that is damaged there may still be what is looked for.
         if let Some(path) = disk.path.as_deref().filter(|_| disk.progress.is_none()) {
             self.enter(path);
-        } else if disk.can_be_opened() && !disk.needs_password() {
+        } else if disk.can_be_opened() {
             let id = disk.id;
-            let mut asked = Asked::send(move || volumes::open(id).map_err(fs::error), || {});
+            // An encrypted one stays locked if nobody types the password the system asks for.
+            let why = |error| if error == Error::Cancelled { FsError::Locked } else { fs::error(error) };
+            let mut asked = Asked::send(move || volumes::open(id).map_err(why), || {});
             match asked.answer(AT_ONCE_MS) {
                 Some(opened) => self.opened(&disk, opened),
                 None => {
@@ -264,6 +266,7 @@ impl FilePicker {
         match opened {
             // It is called by its name there, which nobody else can have.
             Ok(()) => self.enter(&path::join(&path::join(path::ROOT, path::VOLUMES), &disk.name)),
+            Err(FsError::Locked) => {}
             Err(error) => {
                 self.remark = tf!("{disk} could not be opened. {why}", disk = disk.title(), why = explain(error));
             }
@@ -507,6 +510,8 @@ impl FilePicker {
                 self.go_up();
                 Handled::Changed
             }
+            // A folder that cannot be shown is none to choose.
+            PickButton::Accept if self.folders && !self.at_the_top() && self.problem.is_some() => Handled::Ignored,
             PickButton::Accept if self.folders && !self.at_the_top() => self.choose(self.folder_meant()),
             PickButton::Accept => self.accept(),
             PickButton::Cancel => {

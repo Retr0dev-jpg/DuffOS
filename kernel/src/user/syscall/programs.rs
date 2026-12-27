@@ -1,17 +1,20 @@
 //! Calls 32 to 47: the programs a program starts, reads from, waits for and
 //! ends.
 
+use alloc::string::String;
 use alloc::sync::Arc;
 use core::fmt::Write;
 
-use duffos_abi::{Error, ExitInfo, call, ended};
+use duffos_abi::{Error, ExitInfo, StartRecord, Text, call, ended, is_environment, start as abi};
 use duffos_lang::shown;
 
 use super::Outcome;
+use super::files::folder_in;
 use crate::apps::WindowError;
 use crate::arch::cpu;
-use crate::user::access::{bytes_in, check, copy_out, length, path_in};
 use crate::rights;
+use crate::user::access::{bytes_in, check, copy_out, length, path_in, record_in};
+use crate::user::files::{self, Given};
 use crate::user::{self, Child, Ended, Process, loader};
 use crate::util::FixedString;
 
@@ -47,15 +50,86 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
     if flags & !(SPAWN_CAPTURE | SPAWN_DETACHED) != 0 || flags == SPAWN_CAPTURE | SPAWN_DETACHED {
         return Err(Error::BadArgument);
     }
+    let environment = process.environment.clone();
+    let start = Start {
+        path: Text { address: path, length: path_len },
+        arguments: Text { address: arguments, length: arguments_len },
+        // The new program starts in the folder this one is in.
+        folder: process.folder(),
+        given: Given { handles: [const { None }; 3], environment },
+        capture: flags & SPAWN_CAPTURE != 0,
+        is_let_go: flags & SPAWN_DETACHED != 0,
+    };
     // Nothing from an earlier call is to be taken for the reason of this one.
     process.set_detail(format_args!(""));
-    let path = path_in(process, path, path_len)?;
-    let arguments = bytes_in(process, arguments, arguments_len, loader::MAX_ARGUMENT_BYTES)?;
+    begin(process, &start)
+}
+
+/// Starts a program as a [`StartRecord`] says.
+pub(super) fn start(process: &Arc<Process>, record: u64, record_len: u64) -> Result<u64, Error> {
+    process.set_detail(format_args!(""));
+    let record: StartRecord = record_in(process, record, record_len)?;
+    let has = |flag: u32| record.flags & flag != 0;
+    let all = abi::CAPTURE | abi::DETACHED | abi::OWN_ENVIRONMENT;
+    let has_environment = record.environment != Text::default();
+    if record.flags & !all != 0
+        || has(abi::CAPTURE) && has(abi::DETACHED)
+        || has_environment && !has(abi::OWN_ENVIRONMENT)
+    {
+        return Err(Error::BadArgument);
+    }
+    let environment = if has(abi::OWN_ENVIRONMENT) {
+        let Text { address, length } = record.environment;
+        let environment = bytes_in(process, address, length, abi::MAX_ENVIRONMENT_BYTES)?;
+        if !is_environment(&environment) {
+            return Err(Error::BadArgument);
+        }
+        Some(Arc::new(environment))
+    } else {
+        process.environment.clone()
+    };
+    let folder = match record.folder {
+        Text { length: 0, .. } => process.folder(),
+        Text { address, length } => folder_in(process, address, length)?,
+    };
+    // What this program has open it may give away: the other one can do with it what this one can,
+    // and nothing else.
+    let mut handles = [const { None }; 3];
+    for ((place, open), number) in (0..).zip(&mut handles).zip(record.handles) {
+        *open = files::give(process, number, place)?;
+    }
+    let start = Start {
+        path: record.path,
+        arguments: record.arguments,
+        folder,
+        given: Given { handles, environment },
+        capture: has(abi::CAPTURE),
+        is_let_go: has(abi::DETACHED),
+    };
+    begin(process, &start)
+}
+
+/// What a program has said of another one that it wants to start.
+struct Start {
+    path: Text,
+    arguments: Text,
+    folder: String,
+    given: Given,
+    capture: bool,
+    is_let_go: bool,
+}
+
+/// Starts a program, if `process` may.
+fn begin(process: &Process, start: &Start) -> Result<u64, Error> {
+    let path = path_in(process, start.path.address, start.path.length)?;
+    let Text { address, length } = start.arguments;
+    let arguments = bytes_in(process, address, length, loader::MAX_ARGUMENT_BYTES)?;
     // Under whatever name it was asked for, it is the program it is.
     let path = rights::with_files(process, |judge| judge.start(&path, &arguments))?;
     let _turn = process.turn_at_long_data()?;
-    if flags & SPAWN_DETACHED != 0 {
-        return match user::start(&path, &arguments, false, &process.folder()) {
+    let begin = || user::start(&path, &arguments, start.capture, &start.folder, &start.given);
+    if start.is_let_go {
+        return match begin() {
             // Letting go of the hold on it is all it takes.
             Ok(child) => Ok(child.id() as u64),
             // A program with one window at most, which is open: it was
@@ -64,9 +138,7 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
             Err(error) => Err(refused(process, &error)),
         };
     }
-    // The new program starts in the folder this one is in.
-    let capture = flags & SPAWN_CAPTURE != 0;
-    hold(process, || user::start(&path, &arguments, capture, &process.folder()))
+    hold(process, begin)
 }
 
 /// Starts a program that `process` holds from then on, until it has waited for its end. Answers the number of
@@ -101,7 +173,7 @@ pub(in crate::user) fn hold(process: &Process, start: impl FnOnce() -> Result<Ch
 
 /// The program with the number `id`, if this program started it and has
 /// not let go of it.
-fn child_of(process: &Process, id: u64) -> Result<Arc<Process>, Error> {
+pub(in crate::user) fn child_of(process: &Process, id: u64) -> Result<Arc<Process>, Error> {
     let children = process.children.lock();
     let child = children.held.iter().find(|child| child.id() as u64 == id).ok_or(Error::NoSuchProgram)?;
     cpu::speculation_barrier();

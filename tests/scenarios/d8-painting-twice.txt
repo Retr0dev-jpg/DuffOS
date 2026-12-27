@@ -1,0 +1,198 @@
+# Every picture of the screen is painted twice in this one: with as little work as it
+# needs, and all of it from the back to the front (feature check-painting). The kernel
+# compares the two, and a pixel that differs ends in a panic. So all that lies over
+# something else comes up here once, with the pointer on it and beside it: an outline,
+# windows in a half, in a quarter and on all of the screen, notices, menus, pictures of
+# windows, what is carried, the lists, the signs and the panels of the system.
+option features test-mirror,crash-test,start-windows,check-painting
+option sound hda-line
+wait-serial "shell? /> " 240
+wait-log "explorer| /Home: 3 items" 60
+wait-log "icons| /Home/Desktop: 7 icons" 60
+wait-idle 60
+
+# Text, and lines that move up.
+line "ls /System/Apps"
+wait-serial "shell? /> " 60
+
+# An outline, a half, all of the screen and a quarter, with the shadow of the other window.
+mouse-to 800 298
+mouse-down
+mouse-to 0 400
+wait-serial "desktop| outline at 0 0 640 756 left" 20
+mouse-to 640 0
+wait-serial "desktop| outline at 0 0 1280 756 maximized" 20
+mouse-to 0 400
+wait-serial "desktop| outline at 0 0 640 756 left" 20
+mouse-up
+wait-serial "desktop| window 2 frame 0 0 640 756 left" 20
+key alt-tab
+wait-serial "desktop| focus 1" 20
+key meta_l-up
+wait-serial "desktop| window 1 frame 0 0 1280 756 maximized" 20
+key meta_l-down
+wait-serial "desktop| window 1 frame 24 24 722 504" 20
+key meta_l-right
+key meta_l-down
+wait-serial "desktop| window 1 frame 640 378 640 378 bottom right" 20
+wait-idle
+
+# The buttons in a title light up under the pointer, and it changes its shape at the edges.
+mouse-to 520 16
+mouse-to 560 16
+mouse-to 620 16
+mouse-to 636 300
+mouse-to 300 300
+
+# Three notices, one above the other. The pointer is on one of them, and puts it away.
+key alt-tab
+wait-serial "desktop| focus 2" 20
+line "/samples/faults.app notify"
+wait-serial "shell| faults: what was too much was refused, and nothing else." 120
+wait-log "desktop| notices on the screen: 3 at 834 552 430 188 | 4 at 834 434 430 108 | 5 at 834 296 430 128" 20
+mouse-to 1247 445
+mouse-click
+wait-serial "desktop| notice 4: put away" 20
+
+# The list of all of them comes over what is left, and the pictures of windows over that.
+key meta_l-n
+wait-serial "desktop| history at " 20
+key down
+key esc
+wait-serial "desktop| history closed" 20
+mouse-to 211 779
+wait-idle
+mouse-to 640 300
+
+# The list of programs, a menu of a window and one beside it.
+key ctrl-esc
+wait-serial "desktop| menu at " 20
+key down
+key down
+key down
+key esc
+wait-serial "desktop| menu closed" 20
+mouse-to 760 500
+mouse-right-click
+wait-serial "desktop| menu at " 20
+key down
+key down
+mouse-to 800 540
+mouse-to 830 600
+key esc
+wait-serial "desktop| menu closed" 20
+key alt-tab
+wait-serial "desktop| focus 2" 20
+
+# The menu of the desktop, and one that opens out of it. The pointer goes into that one,
+# out of it at the right, round below both and back into the first: the mark that it has
+# left behind goes then, where the pointer is nowhere near.
+key ctrl-alt-d
+wait-serial "desktop| desktop: 2 windows put away" 20
+mouse-to 300 200
+mouse-right-click
+wait-serial "desktop| menu at 300 200: View | " 20
+key down
+key right
+wait-serial "desktop| menu of View at " 20
+mouse-to 320 219
+mouse-to 600 219
+mouse-to 860 219
+mouse-to 860 600
+mouse-to 260 600
+mouse-to 260 219
+mouse-to 330 219
+wait-idle
+key esc
+wait-serial "desktop| menu of View closed" 20
+key esc
+wait-serial "desktop| menu closed" 20
+key ctrl-alt-d
+wait-serial "desktop| desktop: 2 windows come back" 20
+
+# An icon is carried over the desktop, the taskbar and both windows, and stays.
+mouse-to 1216 324
+mouse-down
+mouse-to 1024 200
+wait-serial "desktop| carrying from the desktop: Notepad" 20
+mouse-to 900 779
+mouse-to 760 560
+mouse-to 300 400
+wait-serial "desktop| carried over window 2: " 20
+key esc
+wait-serial "desktop| the carrying was called off: " 20
+mouse-up
+
+# Two windows of one program, and their pictures over the taskbar.
+key ctrl-esc
+wait-serial "desktop| menu at " 20
+key down
+key down
+key ret
+wait-serial "desktop| menu chose File Explorer" 20
+wait-log "desktop| taskbar: File Explorer x2 | Command Prompt" 60
+wait-idle
+mouse-to 211 779
+wait-serial "desktop| preview of File Explorer: " 20
+mouse-to 211 660
+mouse-to 420 660
+wait-idle
+mouse-to 900 300
+wait-serial "desktop| preview closed" 20
+key alt-f4
+wait-serial "desktop| taskbar: File Explorer | Command Prompt" 60
+wait-serial "desktop| focus 2" 20
+
+# What the sign of the sound says, its panel, and the small one that the keys bring up.
+mouse-to 1062 779
+wait-serial "desktop| sound sign says: " 20
+mouse-wheel 1
+wait-serial "desktop| sound sign says: " 20
+mouse-click
+wait-serial "desktop| sound panel at " 20
+mouse-to 1060 700
+mouse-to 926 654
+key left
+wait-serial "desktop| sound panel: 60 %" 20
+key esc
+wait-serial "desktop| sound panel closed" 20
+key volumedown
+wait-serial "desktop| sound panel at " 20
+wait-serial "desktop| sound panel closed" 20
+
+# A question over the darkened screen, and a panel that is all there is. What the pointer
+# does and what is typed changes the panel, and a notice comes meanwhile.
+line "crash guard permission"
+wait-serial "guard| permission: knock (" 60
+mouse-to 500 400
+mouse-to 640 480
+mouse-to 760 480
+sleep 1500
+key tab
+key esc
+wait-serial "guard| the answer is no" 20
+wait-serial "shell? /> " 20
+line "crash guard in 8 lock"
+wait-serial "shell? /> " 20
+line "sleep 12; /samples/faults.app notify"
+wait-serial "guard| locked: Anna, field empty" 60
+wait-serial "shell| faults: " 60
+mouse-to 900 640
+mouse-to 640 420
+line "Quark-7-Zebra"
+wait-serial "guard| closed" 60
+wait-idle
+
+# Other colours for everything.
+line "reg set system/appearance/theme = dark"
+wait-log "[  OK  ] Changed registry (system/appearance/theme = dark; " 20
+wait-log "window| 2 is told of change 1 in how things are to look: dark" 20
+wait-idle
+shot d8-painting-twice-1-dark
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key ret
+wait-exit 120
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

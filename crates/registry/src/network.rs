@@ -20,7 +20,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use duffos_net::addr::{self, Ipv4, Manual, ManualError};
-use duffos_net::time::Zone;
+use duffos_net::clock::TimeZone;
 
 use crate::Value;
 use crate::system::Unusable;
@@ -40,7 +40,8 @@ pub const COMPUTER_NAME: &str = "system/network/computer name";
 pub const TIME_FROM_NETWORK: &str = "system/network/time from the network";
 /// The server that is asked for the time: a name or an address.
 pub const TIME_SERVER: &str = "system/network/time server";
-/// What the clock shows ahead of UTC: `automatic`, or `+01:00`.
+/// The zone of the clock: `automatic`, a place such as `Rome`, whose summer time
+/// counts then, or what the clock shows ahead of UTC all year round, `+01:00`.
 pub const TIME_ZONE: &str = "system/network/time zone";
 
 /// Every key of the network, for those who watch them.
@@ -88,9 +89,8 @@ pub struct Network {
     /// The server to ask for the time; `None` for the one the DHCP server
     /// names, or [`DEFAULT_TIME_SERVER`].
     pub time_server: Option<String>,
-    /// What the clock shows ahead of UTC; `None` to take it from the clock
-    /// of the computer.
-    pub zone: Option<Zone>,
+    /// The zone of the clock.
+    pub zone: TimeZone,
 }
 
 impl Default for Network {
@@ -100,7 +100,7 @@ impl Default for Network {
             computer_name: String::from(addr::DEFAULT_COMPUTER_NAME),
             time_from_network: true,
             time_server: None,
-            zone: None,
+            zone: TimeZone::Automatic,
         }
     }
 }
@@ -243,14 +243,9 @@ pub fn read(mut lookup: impl FnMut(&str) -> Option<Value>) -> (Network, Vec<Unus
     }
     if let Some(value) = lookup(TIME_ZONE) {
         // `0` and `+2` are read as numbers.
-        let zone = match text_of(&value) {
-            Some(text) if text.eq_ignore_ascii_case(AUTOMATIC) => Some(None),
-            Some(text) => Zone::parse(&text).map(Some),
-            None => None,
-        };
-        match zone {
+        match text_of(&value).and_then(|text| TimeZone::parse(&text)) {
             Some(zone) => network.zone = zone,
-            None => pass_over(TIME_ZONE, value, "a zone such as +01:00, or automatic"),
+            None => pass_over(TIME_ZONE, value, "a place such as Rome, a zone such as +01:00, or automatic"),
         }
     }
     (network, unusable)
@@ -288,11 +283,9 @@ pub fn time_value(on: bool) -> (&'static str, Value) {
     (TIME_FROM_NETWORK, Value::YesNo(on))
 }
 
-/// The value to write for the zone of the clock; `None` takes it from the
-/// clock of the computer.
-pub fn zone_value(zone: Option<Zone>) -> (&'static str, Value) {
-    let zone = zone.map_or(Value::from(AUTOMATIC), |zone| Value::Text(zone.to_string()));
-    (TIME_ZONE, zone)
+/// The value to write for the zone of the clock.
+pub fn zone_value(zone: TimeZone) -> (&'static str, Value) {
+    (TIME_ZONE, Value::Text(zone.to_string()))
 }
 
 /// The values that hold while nothing is stored at their keys: what the
@@ -318,6 +311,8 @@ pub fn describe(unusable: &Unusable) -> String {
 mod tests {
     use alloc::collections::BTreeMap;
 
+    use duffos_net::time::Zone;
+
     use super::*;
 
     fn stored(values: &[(&str, &str)]) -> BTreeMap<String, Value> {
@@ -340,7 +335,7 @@ mod tests {
         assert_eq!(network.computer_name, "duffos");
         assert!(network.time_from_network);
         assert_eq!(network.time_server, None);
-        assert_eq!(network.zone, None);
+        assert_eq!(network.zone, TimeZone::Automatic);
         assert!(unusable.is_empty());
     }
 
@@ -393,7 +388,7 @@ mod tests {
                 computer_name: String::from("Study-PC"),
                 time_from_network: false,
                 time_server: Some(String::from("time.example.org")),
-                zone: Some(Zone(345)),
+                zone: TimeZone::Fixed(Zone(345)),
             }
         );
     }
@@ -491,12 +486,12 @@ mod tests {
         ]);
         assert!(unusable.is_empty(), "{unusable:?}");
         assert_eq!(network.computer_name, "2001");
-        assert_eq!(network.zone, Some(Zone(120)));
+        assert_eq!(network.zone, TimeZone::Fixed(Zone(120)));
         assert_eq!(network.time_server.as_deref(), Some("10.77.0.1"));
         let (network, unusable) =
             read_from(&[(TIME_ZONE, "automatic"), (TIME_SERVER, "automatic")]);
         assert!(unusable.is_empty());
-        assert_eq!((network.zone, network.time_server), (None, None));
+        assert_eq!((network.zone, network.time_server), (TimeZone::Automatic, None));
         // An address that no time server can have.
         let (_, unusable) = read_from(&[(TIME_SERVER, "0.0.0.0")]);
         assert_eq!(unusable.len(), 1);
@@ -533,7 +528,10 @@ mod tests {
         );
         assert_eq!(name_value("my computer"), None);
         assert_eq!(time_value(false), (TIME_FROM_NETWORK, Value::YesNo(false)));
-        assert_eq!(zone_value(Some(Zone(-210))), (TIME_ZONE, Value::from("-03:30")));
-        assert_eq!(zone_value(None), (TIME_ZONE, Value::from(AUTOMATIC)));
+        assert_eq!(zone_value(TimeZone::Fixed(Zone(-210))), (TIME_ZONE, Value::from("-03:30")));
+        assert_eq!(zone_value(TimeZone::Automatic), (TIME_ZONE, Value::from(AUTOMATIC)));
+        let (network, unusable) = read_from(&[(TIME_ZONE, "New York")]);
+        assert!(unusable.is_empty(), "{unusable:?}");
+        assert_eq!(zone_value(network.zone), (TIME_ZONE, Value::from("New York")));
     }
 }

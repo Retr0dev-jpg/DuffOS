@@ -265,20 +265,96 @@ impl Blender {
         match alpha {
             0 => below,
             255 => above,
-            _ if self.bytewise => {
-                // Opacity on a scale of 0 to 256, so that the division is a shift.
-                let alpha = alpha as u32 + (alpha as u32 >> 7);
-                let rest = 256 - alpha;
-                const LOW: u32 = 0x00FF_00FF;
-                let even = ((below & LOW) * rest + (above & LOW) * alpha) >> 8;
-                let odd = ((below >> 8) & LOW) * rest + ((above >> 8) & LOW) * alpha;
-                (even & LOW) | (odd & !LOW)
-            }
+            _ if self.bytewise => Share::of(above, alpha).over(below),
             _ => self.layout.encode(
                 self.layout
                     .decode(below)
                     .blend(self.layout.decode(above), alpha),
             ),
+        }
+    }
+
+    /// Lays one colour with one opacity over a row of pixels.
+    pub fn blend_row(&self, row: &mut [u32], above: u32, alpha: u8) {
+        if self.bytewise && !matches!(alpha, 0 | 255) {
+            let share = Share::of(above, alpha);
+            row.iter_mut().for_each(|pixel| *pixel = share.over(*pixel));
+        } else {
+            row.iter_mut().for_each(|pixel| *pixel = self.blend(*pixel, above, alpha));
+        }
+    }
+}
+
+/// What a colour with some opacity brings to every pixel it is laid over, where each channel is
+/// a whole byte: worked out once, two channels at a time.
+#[derive(Clone, Copy)]
+struct Share {
+    /// The channels in the first and the third byte of a pixel, and those in the other two.
+    even: u32,
+    odd: u32,
+    /// How much is left of what is below, of 256.
+    rest: u32,
+}
+
+/// The first and the third byte of a pixel.
+const EVEN: u32 = 0x00FF_00FF;
+
+impl Share {
+    #[inline]
+    fn of(above: u32, alpha: u8) -> Self {
+        // Opacity on a scale of 0 to 256, so that the division is a shift.
+        let alpha = u32::from(alpha) + (u32::from(alpha) >> 7);
+        Self {
+            even: (above & EVEN).wrapping_mul(alpha),
+            odd: ((above >> 8) & EVEN).wrapping_mul(alpha),
+            rest: 256 - alpha,
+        }
+    }
+
+    /// The two parts of a channel are 255 times 256 together at most, which is 16 bits. So
+    /// nothing here goes beyond what a number holds, and it need not be looked at for every
+    /// pixel.
+    #[inline]
+    fn over(self, below: u32) -> u32 {
+        let even = (below & EVEN).wrapping_mul(self.rest).wrapping_add(self.even) >> 8;
+        let odd = ((below >> 8) & EVEN).wrapping_mul(self.rest).wrapping_add(self.odd);
+        (even & EVEN) | (odd & !EVEN)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_is_laid_over_like_each_of_its_pixels() {
+        let ten_bits = PixelLayout { red_shift: 20, red_bits: 10, green_shift: 10, green_bits: 10, blue_shift: 0, blue_bits: 10 };
+        for layout in [PixelLayout::BGR, PixelLayout::RGB, ten_bits] {
+            let blender = Blender { layout, bytewise: layout.is_bytewise() };
+            let below: [u32; 64] = core::array::from_fn(|at| (at as u32).wrapping_mul(0x9E37_79B9));
+            for alpha in 0..=255 {
+                for above in [0, u32::MAX, 0x1234_5678, 0x00FF_00FF, 0xFF00_FF00] {
+                    let mut row = below;
+                    blender.blend_row(&mut row, above, alpha);
+                    assert_eq!(row, below.map(|below| blender.blend(below, above, alpha)), "{layout:?} {alpha}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_mixed_lies_between_the_two() {
+        let blender = Blender { layout: PixelLayout::BGR, bytewise: true };
+        assert_eq!(blender.blend(0xFFFF_FFFF, 0, 128), 0x7E7E_7E7E);
+        assert_eq!(blender.blend(0x0010_2030, 0x0010_2030, 77), 0x0010_2030);
+        for alpha in 0..=255 {
+            // The way it was written until it was worked out once for a whole row.
+            let (below, above): (u32, u32) = (0xFFFE_0180, 0x00FF_FF7F);
+            let share = u32::from(alpha) + (u32::from(alpha) >> 7);
+            let even = ((below & EVEN) * (256 - share) + (above & EVEN) * share) >> 8;
+            let odd = ((below >> 8) & EVEN) * (256 - share) + ((above >> 8) & EVEN) * share;
+            let mixed = if alpha == 0 { below } else if alpha == 255 { above } else { (even & EVEN) | (odd & !EVEN) };
+            assert_eq!(blender.blend(below, above, alpha), mixed);
         }
     }
 }

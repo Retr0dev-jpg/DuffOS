@@ -2,6 +2,9 @@
 //! ([`crate::start`]) and all others ([`crate::volumes`]) have in common. What was done
 //! stands in the log.
 //!
+//! Either of the two can be encrypted: then the [`Device`] it is on decrypts what is read and
+//! encrypts what is written, and neither knows of it.
+//!
 //! **FAT32** has a mark that says it is in use. If the power went, the whole volume is
 //! checked, and what a power cut leaves is cleaned up. What to do if more than that is wrong
 //! says whoever opens it. **DuffFS** has a journal: opening it completes what was under way,
@@ -10,27 +13,93 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 
-use duffos_fs::block::{BlockError, Partition};
+use duffos_crypt::{Encrypted, Xts};
+use duffos_fs::block::{BlockDevice, BlockError, Partition};
 use duffos_fs::duff::{Duff, Paths};
 use duffos_fs::fat32::{CheckReport, Fat32, Repair, Rescue};
 use duffos_fs::findings::Findings;
 use duffos_fs::shelter::Sheltered;
-use duffos_fs::{FsError, path};
-use duffos_guard::view::is_of_a_user;
+use duffos_fs::{FileSystem, FsError, path};
+use duffos_guard::view::{FOLDERS_OF_USERS, is_of_a_user};
 
 use super::AnyVolume;
 use crate::drivers::disk::DiskRef;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 
-/// Where a volume is: a part of a disk. If that is write-protected, what opening the volume
-/// puts in order is so in memory alone.
-pub type Device = Sheltered<Partition<DiskRef>>;
+/// Where a volume is. If its disk is write-protected, what opening the volume puts in order is so
+/// in memory alone.
+pub type Device = Sheltered<Place>;
 
-/// The part of a disk that begins at the sector `first`, for a volume.
-pub fn device(disk: DiskRef, first: u64, sectors: u64) -> Result<Device, BlockError> {
+/// The part of a disk that begins at the sector `first`, for a volume that is encrypted like that,
+/// if it is.
+pub fn device(disk: DiskRef, first: u64, sectors: u64, encryption: Option<&Encryption>) -> Result<Device, BlockError> {
     let is_write_protected = disk.is_write_protected();
-    Ok(Sheltered::new(Partition::new(disk, first, sectors)?, is_write_protected))
+    let part = Partition::new(disk, first, sectors)?;
+    let place = match encryption {
+        None => Place::Plain(part),
+        Some(Encryption { cipher, first, sectors }) => {
+            Place::Encrypted(Encrypted::with_cipher(part, cipher.clone(), (*first, *sectors))?)
+        }
+    };
+    Ok(Sheltered::new(place, is_write_protected))
+}
+
+/// What is under the file system: a part of a disk.
+pub enum Place {
+    Plain(Partition<DiskRef>),
+    /// What it holds is encrypted, and here is the key. That is wiped when this goes.
+    Encrypted(Encrypted<Partition<DiskRef>>),
+}
+
+/// How a volume is encrypted: the cipher between the file system and the disk, and which sectors it
+/// is for, counted from the beginning of the partition. The key is there as long as anybody has one
+/// of these: whoever may have to open the volume once more, and the report of a panic, which is
+/// written past the file system and must not be written past this.
+#[derive(Clone)]
+pub struct Encryption {
+    pub cipher: Arc<Xts>,
+    /// The first sector of what is encrypted, and how many there are.
+    pub first: u64,
+    pub sectors: u64,
+}
+
+impl BlockDevice for Place {
+    fn sector_count(&self) -> u64 {
+        match self {
+            Place::Plain(part) => part.sector_count(),
+            Place::Encrypted(volume) => volume.sector_count(),
+        }
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        match self {
+            Place::Plain(part) => part.native_sector_bytes(),
+            Place::Encrypted(volume) => volume.native_sector_bytes(),
+        }
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        match self {
+            Place::Plain(part) => part.read(lba, buffer),
+            Place::Encrypted(volume) => volume.read(lba, buffer),
+        }
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        match self {
+            Place::Plain(part) => part.write(lba, data),
+            Place::Encrypted(volume) => volume.write(lba, data),
+        }
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        match self {
+            Place::Plain(part) => part.flush(),
+            Place::Encrypted(volume) => volume.flush(),
+        }
+    }
 }
 
 /// So many of the paths that a repair is about are in the log, of each kind.
@@ -160,8 +229,14 @@ fn log_fat32_check(report: &CheckReport, called: Called<'_>) {
     );
 }
 
-/// Says in the log what the repair of a FAT32 volume has done.
-pub fn log_fat32_repair(repair: &Repair, called: Called<'_>) {
+/// Whether there are, or were, accounts on the computer whose volume this is.
+pub fn has_users(volume: &mut (impl FileSystem + ?Sized)) -> bool {
+    FOLDERS_OF_USERS.iter().any(|folder| volume.metadata(folder).is_ok())
+}
+
+/// Says in the log what the repair of a FAT32 volume has done. If the volume [`has_users`]
+/// their files are not named.
+pub fn log_fat32_repair(repair: &Repair, called: Called<'_>, has_users: bool) {
     log_ok!(
         "Repaired {} ({} files, {} folders; {} shortened, {} lost, {} copied, {} moved to {}, {} renamed)",
         called.inside,
@@ -174,11 +249,11 @@ pub fn log_fat32_repair(repair: &Repair, called: Called<'_>) {
         repair.folder.as_deref().unwrap_or("/Recovered"),
         repair.renamed.count
     );
-    log_paths(&repair.shortened, SHORTENED);
-    log_paths(&repair.lost, LOST);
-    log_paths(&repair.copied, "had a part in common with another file; one of the two is damaged");
-    log_paths(&repair.recovered, RECOVERED);
-    log_paths(&repair.renamed, RENAMED);
+    log_paths(&repair.shortened, SHORTENED, has_users);
+    log_paths(&repair.lost, LOST, has_users);
+    log_paths(&repair.copied, "had a part in common with another file; one of the two is damaged", has_users);
+    log_paths(&repair.recovered, RECOVERED, has_users);
+    log_paths(&repair.renamed, RENAMED, has_users);
 }
 
 /// What the report of a repair is called, in the folder with what was lost. The name is the
@@ -239,8 +314,9 @@ pub fn log_superblock(called: Called<'_>) {
     log_warn!("{} — one of its two superblocks was damaged; it was written again from the other one", called.first);
 }
 
-/// Says in the log what a check has found and a repair has done.
-pub fn log_findings(findings: &Findings, called: Called<'_>) {
+/// Says in the log what a check has found and a repair has done. If the volume [`has_users`]
+/// their files are not named.
+pub fn log_findings(findings: &Findings, called: Called<'_>, has_users: bool) {
     let report = match findings {
         Findings::Fat32(report) => {
             if let Some(rescue) = &report.rescue {
@@ -253,7 +329,7 @@ pub fn log_findings(findings: &Findings, called: Called<'_>) {
                 report_rescue(rescue, called);
             }
             return match repair {
-                Ok(repair) if *is_repaired => log_fat32_repair(repair, called),
+                Ok(repair) if *is_repaired => log_fat32_repair(repair, called, has_users),
                 Ok(repair) => log_warn!(
                     "{} check — it is damaged ({damage}); a repair would shorten {} files, lose something in {} folders, copy {}, move {} things to {} and rename {}",
                     called.first,
@@ -291,18 +367,18 @@ pub fn log_findings(findings: &Findings, called: Called<'_>) {
         report.recovered.count,
         report.renamed.count
     );
-    log_paths(&report.shortened, SHORTENED);
-    log_paths(&report.lost, LOST);
-    log_paths(&report.recovered, RECOVERED);
-    log_paths(&report.renamed, RENAMED);
+    log_paths(&report.shortened, SHORTENED, has_users);
+    log_paths(&report.lost, LOST, has_users);
+    log_paths(&report.recovered, RECOVERED, has_users);
+    log_paths(&report.renamed, RENAMED, has_users);
 }
 
 /// Names in the log what a repair has done something to.
-fn log_paths(paths: &Paths, what: &str) {
+fn log_paths(paths: &Paths, what: &str, has_users: bool) {
     let named = paths.first.len().min(MOST_PATHS);
     for path in &paths.first[..named] {
         // Everybody can read the log.
-        let path = if is_of_a_user(path) { "a file of a user" } else { path.as_str() };
+        let path = if is_of_a_user(path, has_users) { "a file of a user" } else { path.as_str() };
         log_warn!("Repaired: {path} {what}");
     }
     // Of some it is not known what they were called.

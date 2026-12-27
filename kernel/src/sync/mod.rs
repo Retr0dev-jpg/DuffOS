@@ -42,10 +42,13 @@
 //!   partition are free (`swap-slots`) is looked up for a moment, and no disk is waited for with that.
 //! * The processors as a whole (`processors`): who starts or halts them, or has
 //!   each of them do something, holds nothing else, since others may want it
-//!   before they come to that.
+//!   before they come to that. But for one lock that nobody wants for anything else: who
+//!   finds out how they can rest (`processor-rests`) asks the firmware (`acpi`) and then
+//!   tells each of them.
 //! * What is stored, from what it means to where it lies: the writing of the
 //!   registry (`registry-file`) before what is in it (`registry`), and before
-//!   that, too, the telling of what has changed in it (`settings-told`); a file
+//!   that, too, the telling of what has changed in it (`settings-told`, and `clock-settings`
+//!   for the zone of the clock); a file
 //!   system (`root-volume`) before a disk (`disk`), and the memory of a program
 //!   before that too. The same goes for the volumes beside that one (`volume`), of which
 //!   nobody has two at once, nor one together with the root; whoever finds out what is
@@ -54,10 +57,19 @@
 //!   disk comes before the controller that it shares with others (`nvme`). Whoever asks the
 //!   firmware for something (`firmware`) writes that to a file first, and who asks for
 //!   something at the next start (`next-start`) writes to a disk or asks the firmware.
+//! * Files that are open: whoever reads through a handle keeps the place it is at
+//!   (`file-position`) until he has moved it on. Meanwhile he uses the volume, and then the memory
+//!   of the program. Which files are open (`open-files`) is looked up with a volume in the hand
+//!   and with nothing after it. The handles of a program (`program-handles`) are looked at with
+//!   nothing else.
 //! * The users: who looks at a password (`users-check`) counts the wrong ones, which changes the
 //!   list of them (`users-change`). With that held files are moved and settings change hands, so
-//!   it comes before the registry and the volume. Who is signed in (`users`) is looked up for a
+//!   it comes before the registry and the volume. Before it comes the turn at the folders of the
+//!   users (`users-files`), which lasts as long as the files of somebody who goes are deleted: in
+//!   that time others may change the list. Who is signed in (`users`) is looked up for a
 //!   moment, with any of these held.
+//! * What opens the encrypted disk (`disk-lock`): whoever changes it counts the wrong passwords
+//!   (`disk-tries`) and writes to the disk with that held.
 //! * The tables of the firmware (`acpi`) before everything their programs reach:
 //!   the configuration of the PCI devices (`pci-config`), the clock
 //!   (`cmos-ports`), the events of the embedded controller (`acpi-events`), the
@@ -72,10 +84,13 @@
 //!   clears the table of the volumes (`volume-table`) as well, and waits for no volume.
 //!   A headset that is plugged in is handed to the task that mixes (`sound-devices`), which
 //!   is started for it if there is none (`sound-task`). That task holds neither while it asks
-//!   the device for something.
+//!   the device for something. An adapter for Bluetooth goes to its task the same way
+//!   (`bluetooth-task`, `bluetooth-adapters`).
 //! * Among the spin locks: a driver, what it keeps about keyboards and mice, the
 //!   queue it hands their input to, the scheduler (`usb`, `usb-input`,
-//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). The threads of
+//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well, and so does what is
+//!   connected by Bluetooth, `paired-input`). What an adapter for Bluetooth says is put away
+//!   (`bluetooth-mail`) with `usb` held. The threads of
 //!   a program (`program-threads`) before the scheduler, too: as long as nobody
 //!   changes them, the level of each is given to the right task. Its windows
 //!   (`program-windows`) come in between: one of them may be in front. Who gets which interrupt,
@@ -153,22 +168,31 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 29] = [
+const RULES: [&[&str]; 41] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
     &["program-memory", "window-surface", "swap", "disk", "nvme"],
     &["program-memory", "swap-slots"],
     &["registry-file", "registry"],
     &["settings-told", "registry"],
+    &["clock-settings", "registry"],
     &["registry-file", "root-volume", "disk", "nvme"],
     &["volume-look", "volume", "volume-table"],
     &["volume-look", "volume", "disk"],
+    &["file-position", "root-volume", "open-files"],
+    &["file-position", "volume", "open-files"],
+    &["file-position", "program-memory"],
     &["next-start", "firmware", "root-volume"],
     &["next-start", "disks"],
     &["next-start", "disk"],
     &["users-check", "users-change", "registry-file", "users"],
+    &["users-files", "users-change"],
     &["users-change", "settings-told"],
     &["users-change", "root-volume"],
+    &["disk-lock", "disk-tries"],
+    &["disk-lock", "disk"],
+    &["processor-rests", "acpi"],
+    &["processor-rests", "processors"],
     &["acpi", "pci-config"],
     &["acpi", "cmos-ports"],
     &["acpi", "acpi-events"],
@@ -176,9 +200,12 @@ const RULES: [&[&str]; 29] = [
     &["usb-ports", "volume-table"],
     &["usb-ports", "disk", "usb-line", "usb-control", "usb-commands", "usb"],
     &["usb-ports", "sound-task", "sound-devices"],
+    &["usb-ports", "bluetooth-task", "bluetooth-adapters"],
     &["usb-ports", "usb-interfaces"],
     &["usb-setup", "usb-control"],
     &["usb", "usb-input", "input-queue", "scheduler"],
+    &["usb", "bluetooth-mail"],
+    &["paired-input", "input-queue"],
     &["ps2", "input-queue"],
     &["program-threads", "program-windows", "scheduler"],
     &["interrupts", "io-apic"],

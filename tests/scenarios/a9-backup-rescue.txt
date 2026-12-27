@@ -1,0 +1,48 @@
+# The disk of the system is damaged, and nothing can be changed on it until the next start: that
+# is when somebody wants his files on another one. Neither the place where one Backup tells the
+# other that it is at work nor what is chosen can be written, and the backup is made all the same.
+# Nobody can say which names were in the damaged part, so the backup does not pass for a whole
+# one, and none of the older ones is deleted. The block with the names in /Home/Documents
+# (sector 91648) is filled with zeros before the machine starts.
+option file-system duff
+option features test-mirror,start-windows
+option zero-sector 91648
+option target-disk 200 fat32:STICK
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "echo Still here > /Home/Pictures/a.txt; ls /Home/Documents"
+wait-log "[ WARN ] Root file system — it is damaged (folder): nothing can be changed on it until the next start, which repairs it" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: (DUFFOS (Damaged: can only be read)) | STICK (Not opened)" 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+wait-serial "backup| says: That holds until the computer is started again. It could not be written down: " 10
+wait-idle
+shot a9-backup-rescue-1-chosen
+key shift-tab
+key ret
+wait-serial "[ WARN ] Backed up {n} files in " 120
+wait-serial "dialog| Backed up, but files can be missing: " 30
+wait-idle
+shot a9-backup-rescue-2-done
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-idle
+key alt-f4
+wait-serial "backup| closed" 10
+wait-idle
+line "/System/Apps/backup.app --restore last /Home/Pictures/a.txt /Volumes/STICK; cat /Volumes/STICK/a.txt"
+wait-serial "shell| Still here" 30
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

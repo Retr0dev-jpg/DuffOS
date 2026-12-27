@@ -1,0 +1,43 @@
+# DuffOS is installed on an encrypted disk, part 1 of 2, and the boot manager starts it: that one,
+# the kernel and the boot record are not encrypted. Whoever is asked for the password can restart
+# the computer instead, and that is no start that has gone wrong. Then the password is typed, and the
+# start counts as good.
+option media target
+option target-disk 600 setup
+option encrypt Quark-7-Zebra
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial "Starting DuffOS {n} (duffos manager root=" 20
+wait-serial "guard| disk: DuffOS, field empty" 120
+# Shut down, and before it Restart.
+key shift-tab
+key shift-tab
+wait-idle
+shot s5-disk-lock-manager-1-restart
+key ret
+wait-serial "[ INFO ] Restart requested; shutting down" 20
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial "Starting DuffOS {n} (duffos manager root=" 20
+wait-serial "guard| disk: DuffOS, field empty" 120
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 10
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "echo The raven has flown over the fence. > Home/raven.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "Showing the choices"
+reject-serial "The boot record"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-table target "2 partitions"
+host-file "/Home/raven.txt" "The raven has flown over the fence."
+host-absent "The raven has flown"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "unfinished = 0"
+host-file "/EFI/DUFFOS/start.txt" "entry = done"

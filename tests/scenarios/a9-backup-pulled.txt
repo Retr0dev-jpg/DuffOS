@@ -1,0 +1,73 @@
+# The stick is pulled out while a backup is made. That is said, the older backup is as it was,
+# and when the stick is back the next one goes on from there. Then the stick is not in the
+# computer, and what has to do with it cannot be done.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK usb later
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+usb-plug target
+wait-serial "as /Volumes/STICK (" 30
+line "/System/Apps/backup.app"
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key shift-tab
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+key alt-tab
+wait-serial "desktop| focus 2" 10
+# Something that takes a while: all programs of the system.
+line "cp -r /System/Apps /Home/Documents/Many; sync"
+wait-serial "shell? /> " 120
+key alt-tab
+wait-serial "desktop| focus 3 Backup" 10
+key tab
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Backing up {n} files, {n} KB" 60
+sleep 3000
+shot a9-backup-pulled-01-working
+usb-unplug target
+wait-aside "backup| backups: 0 [(Check...) | (Restore...) | (Back up now)] The disk STICK is not here." 60
+wait-serial "dialog| The backup was not finished: The disk with the backups was taken out before the work was done. The next backup goes on from there." 60
+wait-idle
+shot a9-backup-pulled-02-gone
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-idle
+shot a9-backup-pulled-03-missing
+usb-plug target
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now] " 40
+wait-idle
+key shift-tab
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 2 [Check... | Restore... | Back up now]" 30
+key tab
+key ret
+wait-serial "dialog| Check the backups?: Every backup is read from its beginning to its end. " 10
+key ret
+wait-serial "[  OK  ] Checked 2 backups, {n} pieces: 0 pieces are damaged, and 0 files with them" 120
+wait-serial "dialog| The backups are good: Every file of all 2 backups can be restored." 10
+wait-idle
+shot a9-backup-pulled-04-good
+key ret
+key alt-f4
+wait-serial "backup| closed" 10
+wait-idle
+line "eject STICK; shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-verify target "STICK"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents" "/Home/Documents" "/Home/Pictures" "/Home/Pictures"

@@ -60,6 +60,13 @@ pub mod net {
     /// in safe mode. Who does not know this one takes it for a computer without an
     /// adapter.
     pub const STATE_SAFE_MODE: u32 = 4;
+    /// A state of a [`crate::NetInfo`]: the computer has the adapter the record names, and it is not
+    /// used. `speed` says why: 1 there is no driver for it, 2 its registers are not where one looks for
+    /// them, 3 or cannot be mapped, 4 it sleeps and does not wake, 5 it does not answer in memory or use the
+    /// bus, 6 it does not come out of its reset, 7 it has no address, 8 there is no memory for its rings, 9 it
+    /// does not use them, 10 nobody could be made to look after it. Who does not know this state takes it for
+    /// a computer without an adapter.
+    pub const STATE_ADAPTER_UNUSED: u32 = 5;
 
     /// The clock of a [`crate::NetInfo`]: the time from the network is
     /// switched off, no server has answered yet, or it is set.
@@ -80,11 +87,11 @@ pub struct NetInfo {
     /// Frames that could not be taken or sent.
     pub dropped: u64,
     /// How far the network has come: 0 no adapter, 1 no cable, 2 no
-    /// address, 3 connected, or [`net::STATE_SAFE_MODE`].
+    /// address, 3 connected, [`net::STATE_SAFE_MODE`] or [`net::STATE_ADAPTER_UNUSED`].
     pub state: u32,
     /// Who gave the address: 0 nobody, 1 a DHCP server, 2 the user.
     pub source: u32,
-    /// Megabits a second.
+    /// Megabits a second. In the state [`net::STATE_ADAPTER_UNUSED`] why it is not used.
     pub speed: u32,
     /// How long the address was given for, and how much of that is left,
     /// in seconds; zero where that does not apply.

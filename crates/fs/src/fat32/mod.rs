@@ -2,8 +2,9 @@
 //!
 //! Supports what DuffOS needs: listing folders, reading files, creating,
 //! replacing and appending to files, creating folders and removing files and
-//! empty folders, all with long file names; files that lie in one piece, and
-//! changing bytes where they are; and making a new volume ([`format`]).
+//! empty folders, all with long file names; writing at any place of a file and
+//! giving it another length; files that lie in one piece, and changing bytes
+//! where they are; and making a new volume ([`format`]).
 //!
 //! # Consistency
 //!
@@ -16,8 +17,10 @@
 //! * new clusters are recorded in the FAT on disk, as a chain nothing refers
 //!   to, before a folder entry or an existing chain is pointed at them;
 //! * a folder entry is cleared on disk before the clusters it names are
-//!   freed;
-//! * a file's size is updated last, after its data and its chain.
+//!   freed, and the chain of a file that gets shorter is ended there before
+//!   what followed is freed;
+//! * a file's size is updated last, after its data and its chain, and first
+//!   where it gets smaller.
 //!
 //! The volume is marked dirty before the first change and marked clean again
 //! by [`FileSystem::settle`] and [`FileSystem::unmount`], so an interrupted
@@ -558,6 +561,16 @@ impl<D: BlockDevice> Fat32<D> {
         self.noted(extents)
     }
 
+    /// Writes over bytes of a file that are all there.
+    fn write_inside(&mut self, entry: &DirEntry, offset: u64, data: &[u8]) -> Result<(), FsError> {
+        let mut done = 0;
+        for (disk, length) in self.file_extents(entry, offset, data.len())? {
+            self.write_bytes(disk, &data[done..done + length])?;
+            done += length;
+        }
+        Ok(())
+    }
+
     /// Allocates a cluster and appends it to the chain ending at `previous`.
     /// The chains that are remembered stay what they are, because a free cluster
     /// is in none of them.
@@ -735,6 +748,11 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Follows a normalized absolute path.
     fn resolve(&mut self, normalized: &str) -> Result<Node, FsError> {
+        self.follow(normalized, |_| {})
+    }
+
+    /// The same, and shows `on_the_way` each entry that the path goes through.
+    fn follow(&mut self, normalized: &str, mut on_the_way: impl FnMut(&DirEntry)) -> Result<Node, FsError> {
         let mut node = Node::Root;
         let mut passed = Vec::new();
         for component in path::components(normalized) {
@@ -750,6 +768,7 @@ impl<D: BlockDevice> Fat32<D> {
             passed.push(cluster);
             let directory = self.load_dir(cluster)?;
             let entry = directory.find(component).ok_or(FsError::NotFound)?;
+            on_the_way(entry);
             node = Node::Entry(entry.clone());
         }
         Ok(node)
@@ -761,6 +780,17 @@ impl<D: BlockDevice> Fat32<D> {
             Node::Entry(entry) if !entry.is_dir() => Ok(entry),
             _ => Err(FsError::IsAFolder),
         }
+    }
+
+    /// The entry of a file that is to be changed, and the folder it is in.
+    fn locate_file(&mut self, path: &str) -> Result<(Directory, DirEntry), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        if normalized == path::ROOT {
+            return Err(FsError::IsAFolder);
+        }
+        let (directory, _, entry) = self.locate(&normalized)?;
+        let entry = entry.ok_or(FsError::NotFound)?;
+        if entry.is_dir() { Err(FsError::IsAFolder) } else { Ok((directory, entry)) }
     }
 
     /// The first cluster of the folder at a normalized absolute path.
@@ -1020,13 +1050,13 @@ impl<D: BlockDevice> Fat32<D> {
         }
     }
 
-    /// Appends `data` to a file that currently has `size` bytes in the chain
-    /// starting at `first_cluster` (zero if it has none). Returns the first
+    /// Appends `gap` zeros and then `data` to a file that currently has `size` bytes in the
+    /// chain starting at `first_cluster` (zero if it has none). Returns the first
     /// cluster and size afterwards, and the error that stopped the write
     /// early, if any. The returned cluster and size always describe a chain
     /// that is recorded in the FAT on disk, so the caller may store them in
     /// the file's folder entry.
-    fn append(&mut self, first_cluster: u32, size: u32, data: &[u8]) -> (u32, u32, Option<FsError>) {
+    fn append(&mut self, first_cluster: u32, size: u32, gap: u64, data: &[u8]) -> (u32, u32, Option<FsError>) {
         let cluster_bytes = self.geometry.cluster_bytes() as u64;
         let mut chain = match first_cluster {
             0 => Vec::new(),
@@ -1039,15 +1069,17 @@ impl<D: BlockDevice> Fat32<D> {
         if (old_len as u64) < (size as u64).div_ceil(cluster_bytes) {
             return (first_cluster, size, Some(FsError::Corrupt("file is shorter than its size")));
         }
-        let room = u32::MAX as u64 - size as u64;
-        let (data, mut failure) = if data.len() as u64 > room {
-            (&data[..room as usize], Some(FsError::FileTooLarge))
-        } else {
-            (data, None)
+        let zeros = match zeros(gap.min(ZERO_BYTES as u64) as usize) {
+            Ok(zeros) => zeros,
+            Err(error) => return (first_cluster, size, Some(error)),
         };
+        let (mut more, mut failure) = (gap.saturating_add(data.len() as u64), None);
+        if more > (u32::MAX - size) as u64 {
+            (more, failure) = ((u32::MAX - size) as u64, Some(FsError::FileTooLarge));
+        }
 
         // New clusters first form a chain of their own that nothing refers to.
-        let needed = (size as u64 + data.len() as u64).div_ceil(cluster_bytes) as usize;
+        let needed = (size as u64 + more).div_ceil(cluster_bytes) as usize;
         if let Err(error) = chain.try_reserve(needed.saturating_sub(old_len)) {
             return (first_cluster, size, Some(error.into()));
         }
@@ -1062,16 +1094,24 @@ impl<D: BlockDevice> Fat32<D> {
             }
         }
         let capacity = chain.len() as u64 * cluster_bytes;
-        let writable = (capacity.saturating_sub(size as u64)).min(data.len() as u64) as usize;
+        let writable = capacity.saturating_sub(size as u64).min(more) as usize;
         let mut written = 0;
         match self.extents(&chain, size as u64, writable) {
             Ok(extents) => {
-                for (disk, length) in extents {
-                    if let Err(error) = self.write_bytes(disk, &data[written..written + length]) {
-                        failure = Some(error);
-                        break;
+                'extents: for (mut disk, mut length) in extents {
+                    while length > 0 {
+                        let piece = match (written as u64).checked_sub(gap) {
+                            Some(at) => &data[at as usize..at as usize + length],
+                            None => &zeros[..length.min(zeros.len()).min((gap - written as u64) as usize)],
+                        };
+                        if let Err(error) = self.write_bytes(disk, piece) {
+                            failure = Some(error);
+                            break 'extents;
+                        }
+                        written += piece.len();
+                        disk += piece.len() as u64;
+                        length -= piece.len();
                     }
-                    written += length;
                 }
             }
             Err(error) => failure = Some(error),
@@ -1109,6 +1149,81 @@ impl<D: BlockDevice> Fat32<D> {
                 (first_cluster, kept as u32, Some(error))
             }
         }
+    }
+}
+
+/// Files that get another length.
+impl<D: BlockDevice> Fat32<D> {
+    /// Refuses to give a file another length that may have two names: the entry with the
+    /// other one would not get it.
+    fn has_one_name(&self, entry: &DirEntry) -> Result<(), FsError> {
+        if self.in_doubt.contains_key(&entry.first_cluster) {
+            return Err(FsError::Corrupt("a failure of the disk left the file with two names"));
+        }
+        Ok(())
+    }
+
+    /// Writes `gap` zeros and then `data` behind the end of a file. Returns its first
+    /// cluster; its entry is as it was, and the caller changes it when all of this has
+    /// reached the disk.
+    ///
+    /// If there is no room for all of it nothing is written, and if the disk fails what
+    /// was written is given back.
+    fn grow(&mut self, entry: &DirEntry, gap: u64, data: &[u8]) -> Result<u32, FsError> {
+        let cluster_bytes = self.geometry.cluster_bytes() as u64;
+        let size = entry.size as u64;
+        let more = (size + gap + data.len() as u64).div_ceil(cluster_bytes) - size.div_ceil(cluster_bytes);
+        if more > self.free_cluster_count()? as u64 {
+            return Err(FsError::NoSpace);
+        }
+        let (first, _, failure) = self.append(entry.first_cluster, entry.size, gap, data);
+        let Some(error) = failure else {
+            return Ok(first);
+        };
+        self.give_up(entry, first);
+        Err(error)
+    }
+
+    /// Gives back what was written behind the end of a file whose entry knows nothing of it.
+    /// Should that fail as well, the next check does it; what went wrong before is what
+    /// matters.
+    fn give_up(&mut self, entry: &DirEntry, first: u32) {
+        if entry.first_cluster != 0 {
+            let _ = self.cut_chain(entry.first_cluster, entry.size);
+        } else if first != 0 {
+            let _ = self.free_chain(first);
+        }
+        let _ = self.finish();
+    }
+
+    /// Ends the chain of a file with the cluster that its byte `size` would be the end of,
+    /// and frees what follows. The end has to be on the disk first: a chain must not lead to
+    /// clusters that are free.
+    fn cut_chain(&mut self, first: u32, size: u32) -> Result<(), FsError> {
+        let needed = (size as usize).div_ceil(self.geometry.cluster_bytes()).max(1);
+        let chain = self.take_chain_to_extend(first)?;
+        let Some(&excess) = chain.get(needed) else {
+            self.keep_chain(first, chain);
+            return Ok(());
+        };
+        self.fat.mark_end(&mut self.device, chain[needed - 1])?;
+        self.fat.flush(&mut self.device)?;
+        self.free_chain(excess).map(drop)
+    }
+
+    /// Writes the entry of a file whose contents were changed, if that is another one now:
+    /// the time has two seconds here, and a program may write many times in them.
+    fn store_entry(
+        &mut self,
+        directory: &mut Directory,
+        slot: usize,
+        first_cluster: u32,
+        size: u32,
+    ) -> Result<(), FsError> {
+        let mut before = [0u8; SLOT_SIZE];
+        before.copy_from_slice(directory.slot(slot));
+        dir::update_short(directory.slot_mut(slot), first_cluster, size, (self.clock)());
+        if directory.slot(slot) == before { Ok(()) } else { self.store_dir(directory, slot..slot + 1) }
     }
 }
 
@@ -1171,10 +1286,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         let (mut directory, file_name, existing) = self.locate(&normalized)?;
         match &existing {
             Some(entry) if entry.is_dir() => return Err(FsError::IsAFolder),
-            Some(entry) if mode == WriteMode::Append && self.in_doubt.contains_key(&entry.first_cluster) => {
-                // The entry with the other name would not get the new size.
-                return Err(FsError::Corrupt("a failure of the disk left the file with two names"));
-            }
+            Some(entry) if mode == WriteMode::Append => self.has_one_name(entry)?,
             Some(_) => {}
             None => name::validate(file_name)?,
         }
@@ -1201,7 +1313,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         let stored_cluster = first_cluster;
         let mut failure = None;
         if !data.is_empty() {
-            (first_cluster, size, failure) = self.append(first_cluster, size, data);
+            (first_cluster, size, failure) = self.append(first_cluster, size, 0, data);
         }
         if size == 0 && stored_cluster == 0 && first_cluster != 0 {
             // The disk failed before a single byte got through. A file
@@ -1501,12 +1613,93 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         }
         // The volume is not marked as changed: whatever moment this is cut
         // off at, there is nothing for a check to find.
-        let mut done = 0;
-        for (disk, length) in self.file_extents(&entry, offset, data.len())? {
-            self.write_bytes(disk, &data[done..done + length])?;
-            done += length;
+        self.write_inside(&entry, offset, data)
+    }
+
+    /// What is behind the old end is there as a whole or not at all, and a gap is filled
+    /// with zeros. Of what is changed in front of it a power cut leaves the old bytes or
+    /// the new ones in each sector, as with [`FileSystem::overwrite`].
+    fn write_near(&mut self, path: &str, offset: u64, data: &[u8], most_gap: u64) -> Result<(), FsError> {
+        let (mut directory, entry) = self.locate_file(path)?;
+        if data.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let size = entry.size as u64;
+        let end = offset.checked_add(data.len() as u64).filter(|end| *end <= u32::MAX as u64);
+        let end = end.ok_or(FsError::FileTooLarge)?;
+        if offset.saturating_sub(size) > most_gap {
+            return Err(FsError::BeyondEnd);
+        }
+        if end > size {
+            self.has_one_name(&entry)?;
+        }
+        self.mark_dirty()?;
+
+        let (inside, behind) = data.split_at(size.saturating_sub(offset).min(data.len() as u64) as usize);
+        let first = if behind.is_empty() {
+            entry.first_cluster
+        } else {
+            self.grow(&entry, offset.saturating_sub(size), behind)?
+        };
+        if !inside.is_empty() {
+            // As in `read_at`.
+            barrier();
+            let written = self.write_inside(&entry, offset, inside);
+            if written.is_err() && !behind.is_empty() {
+                self.give_up(&entry, first);
+            }
+            written?;
+        }
+        // The FAT goes first, the entry last.
+        self.finish()?;
+        self.store_entry(&mut directory, entry.short_slot, first, size.max(end) as u32)
+    }
+
+    /// A power cut leaves the old length or the new one. If the file gets longer and there
+    /// is not enough room, nothing has happened.
+    fn set_len(&mut self, path: &str, size: u64) -> Result<(), FsError> {
+        let (mut directory, entry) = self.locate_file(path)?;
+        let size = u32::try_from(size).map_err(|_| FsError::FileTooLarge)?;
+        if size == entry.size {
+            return Ok(());
+        }
+        let slot = entry.short_slot;
+        if size == 0 {
+            self.mark_dirty()?;
+            self.store_entry(&mut directory, slot, 0, 0)?;
+            self.let_go(entry.first_cluster)?;
+            return self.finish();
+        }
+        self.has_one_name(&entry)?;
+        self.mark_dirty()?;
+        if size > entry.size {
+            let first = self.grow(&entry, (size - entry.size) as u64, &[])?;
+            self.finish()?;
+            return self.store_entry(&mut directory, slot, first, size);
+        }
+        // With the entry as it is to be, the chain is longer than it has to be for a moment,
+        // which the check knows how to end.
+        self.store_entry(&mut directory, slot, entry.first_cluster, size)?;
+        self.cut_chain(entry.first_cluster, size)?;
+        self.finish()
+    }
+
+    fn real_name(&mut self, path: &str) -> Result<String, FsError> {
+        let mut real = String::new();
+        self.follow(&path::normalize(path::ROOT, path), |entry| {
+            real.push(path::SEPARATOR);
+            real.push_str(&entry.name);
+        })?;
+        Ok(if real.is_empty() { path::ROOT.into() } else { real })
+    }
+
+    fn set_modified(&mut self, path: &str, time: Timestamp) -> Result<(), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        let (mut directory, _, entry) = self.locate(&normalized)?;
+        let slot = entry.ok_or(FsError::NotFound)?.short_slot;
+        self.mark_dirty()?;
+        dir::set_modified(directory.slot_mut(slot), time);
+        self.store_dir(&directory, slot..slot + 1)
     }
 
     fn create_contiguous(&mut self, path: &str, bytes: u32) -> Result<(), FsError> {

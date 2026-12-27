@@ -1,0 +1,52 @@
+# DuffOS runs from an encrypted stick whose switch against writing is on, and which says so only
+# when something is written to it. That is so in the middle of the start: both headers of its volume
+# are damaged, so the volume is repaired before it is used, and the first write is refused. It
+# is opened once more then, and repaired in memory alone. The password is asked for once: what it
+# has unlocked stays unlocked. And nobody types a new one that could not be kept.
+option features test-mirror,crash-test,start-windows
+option file-system duff
+option disk-bus usb
+option disk-locked silently
+option encrypt Quark-7-Zebra
+# The volume begins a MiB behind the first sector of its partition (83968). These are its second and
+# its third block.
+option zero-sector 86024
+option zero-sector 86032
+wait-serial "[ INFO ] The disk is encrypted; waiting for its password" 120
+wait-serial "guard| disk: DuffOS, field empty" 20
+reject-serial "write-protected"
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
+wait-serial "[ INFO ] USB disk on port {n}: device reports write protected (sense 7/27/07)" 60
+wait-serial "[FAILED] Root file system check — disk error (device is write-protected); it was not repaired" 20
+wait-serial "[ INFO ] Root file system — its disk is write-protected: it can be read, and what has to be put in order on it is so in memory alone" 60
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 60
+wait-serial "[ INFO ] The report of a panic will not be saved: nothing can be changed on /" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "desktop| notice: The disk is write-protected. Your files can be read, but nothing can be saved on it." 10
+line "cat samples/hello.txt; echo new > /new.txt; disks"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell| echo: /new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "/ (write-protected)" 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/settings.app encryption"
+wait-serial "settings| Encryption: on, passwords 1, recovery key no, keyboard on Pages" 30
+key tab
+wait-serial "settings| Encryption: on, passwords 1, recovery key no, keyboard on Password" 10
+key ret
+wait-serial "dialog| Password of the disk: Nothing was changed: the volume can only be read (its disk is write-protected). [OK]" 20
+wait-idle
+shot s1-root-encrypted-silently
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-f4
+wait-idle
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (nothing was changed on it)" 60
+wait-serial "[  OK  ] Forgot the key of the disk" 20
+wait-exit 60
+reject-serial "guard| new password"
+reject-serial "Quark-7-Zebra"
+reject-serial "kernel panic"
+host-unlock "Quark-7-Zebra"

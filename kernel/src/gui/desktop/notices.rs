@@ -236,8 +236,9 @@ pub fn keep_answer() {
     }
 }
 
-/// The lines of the log about the start.
+/// Makes room for the notices, and writes the lines of the log about the start.
 pub fn log_start() {
+    TOLD.lock().notices.make_room();
     log_ok!("Started notifications ({KEPT} are kept)");
     if !settings::get().show_notices {
         log_info!("The user does not want to be disturbed: notifications are only in the list above the clock");

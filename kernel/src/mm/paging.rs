@@ -72,6 +72,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duffos_lang::{Say, Speaker, say};
 
+use super::aside;
 use super::image::KernelImage;
 use super::memmap::{PAGE_SIZE, PhysicalMemoryMap, Region, RegionKind};
 use super::phys;
@@ -856,6 +857,7 @@ impl FrameList {
             // SAFETY: the frame was just allocated and is identity mapped.
             unsafe { (frame as *mut u64).write(list.first) };
             list.first = frame;
+            aside::took_one();
         }
         Some(list)
     }

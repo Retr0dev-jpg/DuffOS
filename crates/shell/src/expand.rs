@@ -390,8 +390,7 @@ impl Run<'_> {
             Name::Count => shell.arguments.words.len().to_string(),
             Name::Status => shell.status.to_string(),
             Name::Program => self.env.program_number().to_string(),
-            // There is none yet.
-            Name::Background => return None,
+            Name::Background => shell.last_started?.to_string(),
             Name::Switches => shell.switches.letters(),
         })
     }
@@ -399,12 +398,9 @@ impl Run<'_> {
     /// What commands write, without the ends of the lines at the end.
     fn output_of(&mut self, commands: &Node, io: &Io) -> Result<String, Leave> {
         let (out, kept) = Target::kept(&self.state.kept, &self.shell.memory);
-        let io = Io {
-            out,
-            fed: false,
-            ..io.clone()
-        };
+        let io = Io { out, ..io.clone() };
         self.apart(commands, &io, false)?;
+        self.wait_for_all_of(&kept)?;
         self.state.substituted = true;
         if io.out.failed() {
             // What is not whole is nothing to go on with, and it was told.

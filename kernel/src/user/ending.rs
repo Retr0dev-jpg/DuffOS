@@ -10,8 +10,9 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use duffos_kcore::tasks::TaskSet;
 
 use super::fault::{self, Exception, Fault};
+use super::telling::About;
 use super::thread::{self, JOIN_TIMEOUT_MS, Thread};
-use super::{BY_TASK, Child, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net, shortage, usb};
+use super::{BY_TASK, Child, Ended, PROCESSES, Process, STOPPING, current_thread, disks, files, net, shortage, usb};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
 use crate::audio;
@@ -93,43 +94,54 @@ pub(super) fn finish(thread: Arc<Thread>, how: Leaves) -> ! {
 fn wind_up(process: &Process, ended: Ended) {
     // The programs it started go on without it; what they write is thrown
     // away from here on. If it did not end by itself, those whose writing
-    // it was reading are ended too: it was the one to end them.
+    // it was reading, or has sent somewhere, are ended too: it was the one to end them.
     // Nobody needs a panel any more that was to say what the user chooses for it.
     let children = core::mem::take(&mut *process.children.lock()).held;
-    let is_read = |child: &&Child| child.process.output.is_some() && !matches!(ended, Ended::Exited(_));
+    let is_read = |child: &&Child| child.process.is_read && !matches!(ended, Ended::Exited(_));
     let goes_too = |child: &&Child| (is_read(child) || child.process.picks_for.is_some()) && child.ended().is_none();
     for child in children.iter().filter(goes_too) {
-        log_info!(
-            "Ending {} (program {}), because the program that started it {}",
-            child.process.name,
-            child.process.id,
-            if is_read(&child) { "was ended" } else { "has ended" }
-        );
+        child.process.tells(About::Programs, || {
+            log_info!(
+                "Ending {} (program {}), because the program that started it {}",
+                child.process.name,
+                child.process.id,
+                if is_read(&child) { "was ended" } else { "has ended" }
+            );
+        });
         child.kill();
     }
     drop(children);
     // What it had open on the network is closed, however it ended.
     let sockets = net::closed(process);
     if sockets > 0 {
-        log_info!(
-            "Closed {} that {} (program {}) had open on the network",
-            if sockets == 1 { String::from("the socket") } else { format!("the {sockets} sockets") },
-            process.name,
-            process.id
-        );
+        process.tells(About::Programs, || {
+            log_info!(
+                "Closed {} that {} (program {}) had open on the network",
+                if sockets == 1 { String::from("the socket") } else { format!("the {sockets} sockets") },
+                process.name,
+                process.id
+            );
+        });
     }
+    files::closed(process);
     let streams = audio::close_all(process, matches!(ended, Ended::Exited(_)));
     if streams > 0 {
-        log_info!(
-            "Closed {} of sound that {} (program {}) had open",
-            if streams == 1 { String::from("the stream") } else { format!("the {streams} streams") },
-            process.name,
-            process.id
-        );
+        process.tells(About::Programs, || {
+            log_info!(
+                "Closed {} of sound that {} (program {}) had open",
+                if streams == 1 { String::from("the stream") } else { format!("the {streams} streams") },
+                process.name,
+                process.id
+            );
+        });
     }
     // The parts of disks it could write to are free for others.
     disks::closed(process);
     usb::closed(process);
+    // What it has written is all that it has said.
+    if let Some(output) = &process.output {
+        output.abandon();
+    }
     ENDED.fetch_add(1, Ordering::Relaxed);
     *process.ended.lock() = Some(ended);
 }
@@ -161,18 +173,22 @@ pub(super) fn lose(process: &Process, lost: Lost) {
     match lost {
         Lost::Unreadable => {
             if process.end(Ended::Faulted(Fault::LostMemory)) && !process.quiet {
-                log_warn!("Ended {} (program {}) — {}", process.name, process.id, Fault::LostMemory);
+                process.tells(About::Programs, || {
+                    log_warn!("Ended {} (program {}) — {}", process.name, process.id, Fault::LostMemory);
+                });
             }
         }
         Lost::NoRoom => {
             // Two of its threads can come here at the same time.
             if !process.for_memory.swap(true, Ordering::AcqRel) {
                 keeper::note_ended();
-                log_warn!(
-                    "Memory — there is none left to bring a page of {} (program {}) back from the disk; ending it",
-                    process.name,
-                    process.id
-                );
+                process.tells(About::Programs, || {
+                    log_warn!(
+                        "Memory — there is none left to bring a page of {} (program {}) back from the disk; ending it",
+                        process.name,
+                        process.id
+                    );
+                });
             }
         }
     }
@@ -220,10 +236,10 @@ pub fn fault(frame: &InterruptFrame) {
     let reason = Fault::Exception(Exception::new(frame, address, full, in_the_file));
     // Another thread can have ended the program in the meantime. Then that is how it ends.
     if process.end(Ended::Faulted(reason)) && !process.quiet {
-        match thread.number {
+        process.tells(About::Programs, || match thread.number {
             thread::FIRST => log_warn!("Ended {} (program {}) — {reason}", process.name, process.id),
             number => log_warn!("Ended {} (program {}, thread {number}) — {reason}", process.name, process.id),
-        }
+        });
     }
     finish(thread, Leaves::WithAll(Ended::Faulted(reason)))
 }
@@ -272,7 +288,8 @@ pub fn reap() {
         if !process.quiet {
             let given_back = frames as u64 * PAGE_SIZE / 1024;
             let threads = if threads > 1 { format!(", {threads} threads") } else { String::new() };
-            match how {
+            process.standing.tell_all_refusals(&process);
+            process.tells(About::Programs, || match how {
                 Ended::Exited(code) => log_ok!(
                     "Stopped {} (program {}{threads}; it ended with code {code}; {given_back} KiB given back)",
                     process.name,
@@ -288,7 +305,7 @@ pub fn reap() {
                     process.name,
                     process.id
                 ),
-            }
+            });
             // One with a window has a title, which the program manager knows.
             if process.window_id().is_none() {
                 shortage::tell(&process, &process.name);

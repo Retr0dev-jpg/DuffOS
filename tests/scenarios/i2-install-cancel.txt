@@ -16,6 +16,8 @@ key ret
 wait-serial "setup| after: " 20
 key tab
 key tab
+# Past the box for an encrypted disk.
+key tab
 key tab
 key ret
 wait-serial "setup| step: Copying the files" 60
@@ -46,6 +48,8 @@ wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 20
 key ret
 wait-serial "setup| after: " 20
 key tab
+key tab
+# Past the box for an encrypted disk.
 key tab
 key tab
 key ret

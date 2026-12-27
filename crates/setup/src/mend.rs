@@ -42,6 +42,8 @@ pub struct Running<'a> {
     /// The partition with its volume, and the file system of that.
     pub root: Guid,
     pub kind: VolumeKind,
+    /// Whether that volume is encrypted.
+    pub is_encrypted: bool,
     /// Whether the firmware starts nothing but what is signed (Secure Boot).
     pub signed_only: bool,
 }
@@ -230,7 +232,7 @@ fn mend_files(
         None => Record::made_anew(running.version, running.root, &kernels).ok_or(BootError::File(FsError::InvalidName))?,
     };
     record.set_root(running.root);
-    if let Some(oldest) = oldest_reader(running.kind, running.version) {
+    if let Some(oldest) = oldest_reader(running.kind, running.is_encrypted, running.version) {
         record.root_needs(oldest);
     }
 

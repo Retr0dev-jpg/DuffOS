@@ -5,8 +5,9 @@
 use alloc::sync::Arc;
 
 use duffos_abi::{DateTime, Error, SystemState, call, library as abi, random as limits};
+use duffos_secrets::Zeroizing;
 
-use super::Outcome;
+use super::{Outcome, programs};
 use crate::arch::percpu;
 use crate::drivers::rtc;
 use crate::mm::memmap::PAGE_SIZE;
@@ -15,7 +16,7 @@ use crate::net::clock::{self, SetError};
 use crate::user::Process;
 use crate::user::access::{check, copy_in, copy_out, length, record_out, text_in, unused};
 use crate::user::{level, library, tasks};
-use crate::{acpi, random, rights};
+use crate::{acpi, random, rights, touchpad};
 
 /// How long a program waits for random numbers, if there is not enough yet to
 /// make them from.
@@ -34,6 +35,8 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         }),
         call::CLOCK_SET => unused(&a[1..]).and_then(|()| set_clock(process, a[0])),
         call::LIBRARY_OPEN => unused(&a[3..]).and_then(|()| open_library(process, a[0], a[1], a[2])),
+        call::PROGRAM_START => unused(&a[2..]).and_then(|()| programs::start(process, a[0], a[1])),
+        call::PROGRAM_ENVIRONMENT => unused(&a[2..]).and_then(|()| environment_out(process, a[0], a[1])),
         _ => Err(Error::BadCall),
     };
     result.into()
@@ -49,8 +52,8 @@ fn random_numbers(process: &Process, address: u64, bytes: u64) -> Result<u64, Er
         return Err(if process.is_killed() { Error::Interrupted } else { Error::TimedOut });
     }
     // A piece at a time, so that interrupts are not kept waiting for all of
-    // it.
-    let mut piece = [0; 256];
+    // it. It may become a key, so nothing of it stays behind here.
+    let mut piece = Zeroizing::new([0; 256]);
     let mut done = 0;
     while done < bytes {
         let count = (bytes - done).min(piece.len());
@@ -70,6 +73,16 @@ fn open_library(process: &Process, name: u64, name_len: u64, interface: u64) -> 
     // Nothing from an earlier call is to be taken for the reason of this one.
     process.set_detail(format_args!(""));
     library::open(process, &name, u32::try_from(interface).map_err(|_| Error::WrongVersion)?)
+}
+
+/// Hands the program the environment that it was started with, if its buffer holds all of it. Answers how long
+/// that is.
+fn environment_out(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let environment = process.environment.as_ref().map_or(&[][..], |environment| environment.as_slice());
+    if environment.len() as u64 <= buffer_len {
+        copy_out(process, buffer, environment)?;
+    }
+    Ok(environment.len() as u64)
 }
 
 /// What the system does its work with.
@@ -93,6 +106,8 @@ fn state() -> SystemState {
         swap_free: swap.free,
         swapped_out: swap.moved_out,
         swapped_in: swap.moved_in,
+        touchpads: touchpad::count(),
+        reserved_behind: 0,
     }
 }
 

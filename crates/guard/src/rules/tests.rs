@@ -12,11 +12,12 @@ mod volumes;
 
 /// What the volume of a computer with two users has on it. Each file says in
 /// itself where it is.
-const WITH_USERS: [&str; 30] = [
+const WITH_USERS: [&str; 31] = [
     "/System/random seed",
     "/System/network secret",
     "/System/kernel log.txt",
     "/System/Registry/system.txt",
+    "/System/Registry/secret.txt",
     "/System/Registry/apps/clock.txt",
     "/System/Apps/notepad.app",
     "/System/Apps/message.app",
@@ -83,6 +84,7 @@ fn letter(verdict: Verdict) -> char {
         Verdict::No(ANOTHER_USER) => 'U',
         Verdict::No(STAYS) => 'H',
         Verdict::No(SAYS_WHAT_STARTS) => 'F',
+        Verdict::No(ONLY_THE_SYSTEM_DOES) => 'D',
         Verdict::No(why) if why == Word::Files.refusal() => 'W',
         Verdict::No(why) if why == Word::FilesRead.refusal() => 'L',
         Verdict::No(why) => panic!("{why}"),
@@ -144,7 +146,12 @@ fn what_a_program_may_do_for_a_user() {
         PPA PPY PPS PPS PPS PPS PPS  /System/network secret
         AAA YYY RSS RSS RSS RSS RSS  /System/Registry
         AAA YYY RSS RSS RSS RSS RSS  /System/Registry/system.txt
-        AAA YYY RSS RSS RSS RSS RSS  /System/Registry/secret.txt
+        AAA PPY RSS RSS RSS RSS RSS  /System/Registry/secret.txt
+        AAA PPY RSS RSS RSS RSS RSS  /System/REGIST~1/Secret.TXT
+        AAA PPY RSS RSS RSS RSS RSS  /System/Registry/secret.new
+        AAA PPY RSS RSS RSS RSS RSS  /System/Registry/SECRET~1.NEW
+        AAA YYY RSS RSS RSS RSS RSS  /System/Registry/secrets.txt
+        AAA YYY RSS RSS RSS RSS RSS  /System/Registry/apps/secret.txt
         AAA YYY RSS RSS RSS RSS RSS  /System/Users
         AAA YYY RSS RSS RSS RSS RSS  /System/Users/users.txt
         AAA YYY RSS RSS RSS RSS RSS  /System/Users/1
@@ -174,11 +181,29 @@ fn what_a_program_may_do_for_a_user() {
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/a.txt
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/System/random seed
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/Users/bruno/x
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk/Users
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk/Users/anna
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/duffos backup/desk/users/ANNA/objects/3f
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/Users/bruno
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/duffos backup/desk/users/Bruno/snapshots/x.txt
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/Users/anna2
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/objects
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/snapshots/x.txt
+        AAA YYY UUU UUU UUU UUU UUU  /DuffOS Backup/desk/snapshots/x.txt
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/Old/DuffOS Backup/desk/objects
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/DuffOS Backup/desk/objects
         YAA YYY YAA YAA LAA LAA ?AA  /Other folder/file.txt
         YAA YYY YAA YAA LAA LAA ?AA  /new.txt
         YAA YYY YAA YAA LAA LAA ?AA  /Systems/x
         AAA YYY UUU UUU UUU UUU UUU  /Recovered
         AAA YYY UUU UUU UUU UUU UUU  /Recovered/folder 17/letter.txt
+        AAA YYY UUU UUU UUU UUU UUU  /Recovered 2
+        AAA YYY UUU UUU UUU UUU UUU  /RECOVERED 13/report.txt
+        YAA YYY YAA YAA LAA LAA ?AA  /Recovered letters/a.txt
+        YAA YYY YAA YAA LAA LAA ?AA  /Recovered 2 b/a.txt
+        YAA YYY YAA YAA LAA LAA ?AA  /2/a.txt
     ";
     check(&mut volume(&WITH_USERS), &View::of_user(1, "anna"), table);
 }
@@ -205,6 +230,7 @@ fn what_a_program_may_do_without_accounts() {
         YYY YYY YYY YWW YYY LWW ???  /Home/Documents/letter.txt
         PPY PPY PPS PPS PPS PPS PPS  /System/random seed
         YYY YYY RSS RSS RSS RSS RSS  /System/Registry/system.txt
+        PPY PPY RSS RSS RSS RSS RSS  /System/Registry/secret.txt
         YYY YYY RSS RSS RSS RSS RSS  /System/Users/users.txt
         YYY YYY YSS YSS LSS LSS ?SS  /System/Recycle/old.txt
         YYY YYY YSS YSS YSS YSS YSS  /System/Apps/notepad.app
@@ -215,8 +241,11 @@ fn what_a_program_may_do_without_accounts() {
         YYY YYY YYY YWW LWW LWW ???  /Users
         YYY YYY YYY YWW LWW LWW ???  /Users/x.txt
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/a.txt
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk/objects/3f
+        YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/DuffOS Backup/desk/Users/anna/objects/3f
         YYY YYY YYY YWW LWW LWW ???  /new.txt
         YYY YYY YYY YWW LWW LWW ???  /Recovered/folder 17/letter.txt
+        YYY YYY YYY YWW LWW LWW ???  /Recovered 2/report.txt
     ";
     check(&mut volume(&files), &View::without_accounts(), table);
 }
@@ -231,6 +260,7 @@ fn what_a_program_may_do_for_nobody() {
         AAA YYY UUU UUU UUU UUU UUU  /System/Recycle/x
         AAA YYY UUU UUU UUU UUU UUU  /Users/anna/notes.txt
         AAA YYY UUU UUU UUU UUU UUU  /System/Users/1/Recycle/old.txt
+        AAA YYY UUU UUU UUU UUU UUU  /Volumes/STICK/DuffOS Backup/desk/Users/anna
         AAA YYY RSS RSS RSS RSS RSS  /System/Users/users.txt
         YAA YYY YSS YSS YSS YSS YSS  /System/Apps/notepad.app
         YYY YYY YYY YYY YYY YYY YYY  /tmp/x.txt
@@ -524,9 +554,10 @@ mod before {
 
 /// On a computer without accounts everything is as it was: for the programs of
 /// the system, and for one the user has allowed what programs could do before.
-/// With two differences that are meant: such a program does not read the registry
-/// any more, nor who the users are. And the folders that the start looks for stay
-/// where they are.
+/// With three differences that are meant: such a program does not read the registry
+/// any more, nor who the users are. Nobody reads what can be the file with the secrets of the
+/// registry, by its name or by one that FAT32 may have made up for it. And the folders that the
+/// start looks for stay where they are.
 #[test]
 fn without_accounts_the_rules_are_what_they_were() {
     const FILES: [&str; 14] = [
@@ -563,7 +594,11 @@ fn without_accounts_the_rules_are_what_they_were() {
             let real = disk.each_ref().map(|path| resolve(&view, path, |path| testing::look(&mut volume, path)).unwrap());
             let [from, to] = &real;
             for need in [Need::See, Need::Read, Need::Write, Need::Change] {
-                let is_closed = !system && zone(&view, from) == Zone::Secret && matches!(need, Need::See | Need::Read);
+                let is_closed = match zone(&view, from) {
+                    Zone::Secret => !system && matches!(need, Need::See | Need::Read),
+                    Zone::Keys => !system && need == Need::See || matches!(need, Need::Read | Need::Write),
+                    _ => false,
+                };
                 let may = file(&asker, from, need) == Verdict::Yes;
                 assert_eq!(may, !is_closed && before::may(&mut volume, system, &disk[0], need), "{system} {need:?} {typed:?}");
                 yes += usize::from(may);
@@ -572,7 +607,8 @@ fn without_accounts_the_rules_are_what_they_were() {
             }
             let may = rename(&asker, from, to, |path| testing::look(&mut volume, path)).unwrap() == Verdict::Yes;
             let stays = STAYING.iter().any(|folder| from.eq_ignore_ascii_case(folder));
-            assert_eq!(may, !stays && before::may_move(&mut volume, system, &disk[0], &disk[1]), "{system} {typed:?}");
+            let is_closed = stays || real.iter().any(|path| zone(&view, path) == Zone::Keys);
+            assert_eq!(may, !is_closed && before::may_move(&mut volume, system, &disk[0], &disk[1]), "{system} {typed:?}");
             moves += usize::from(may);
             stayed += usize::from(stays);
         }
@@ -589,10 +625,11 @@ fn nobody_closes_what_is_there_for_all() {
     let anna = View::of_user(1, "anna");
     for who in ASKERS {
         let asker = asker(who, &anna, &[]);
-        for path in ["/System", "/system/apps/Notepad.app", "/Apps/clock", RANDOM_SEED, REGISTRY, "/System/Users/2/Registry"] {
+        let keys = path::join(REGISTRY, KEYS[0]);
+        for path in ["/System", "/system/apps/Notepad.app", "/Apps/clock", RANDOM_SEED, REGISTRY, &keys, "/System/Users/2/Registry"] {
             assert_eq!(rights(&asker, path), Verdict::No(RIGHTS_OF_THE_SYSTEM), "{who} {path}");
         }
-        for path in ["/tmp/x.txt", "/tmp/a/b", "/Users/anna", "/Users/anna/notes.txt", "/Users/bruno/x", "/docs", "/x", "/Recovered/x"] {
+        for path in ["/tmp/x.txt", "/tmp/a/b", "/Users/anna", "/Users/anna/notes.txt", "/Users/bruno/x", "/docs", "/x", "/Recovered/x", "/Recovered 2/x"] {
             assert_eq!(rights(&asker, path), file(&asker, path, Need::Change), "{who} {path}");
         }
     }
@@ -623,8 +660,17 @@ fn both_ends_of_a_move_count() {
         ("/Users/bruno/a", home, "AYUUUUU"),
         ("/System/random seed", temporary, "PPPPPPP"),
         (temporary, "/System/network secret", "PPPPPPP"),
+        ("/System/Registry/secret.txt", temporary, "APSSSSS"),
+        (temporary, "/System/Registry/secret.txt", "APSSSSS"),
+        ("/System/Registry", "/old", "AHSSSSS"),
         ("/System", "/old", "AHSSSSS"),
         (home, "/Volumes/STICK/a", "YYYWWW?"),
+        // The folders above the backups of the users stay what they are called.
+        ("/Volumes/STICK/DuffOS Backup", "/Volumes/STICK/a", "AYDDDDD"),
+        ("/Volumes/STICK/duffos backup/desk", "/Volumes/STICK/a", "AYDDDDD"),
+        ("/Volumes/STICK/a", "/Volumes/STICK/DuffOS Backup/desk/Users", "AYDWWWD"),
+        ("/Volumes/STICK/DuffOS Backup/desk/Users/bruno", "/Volumes/STICK/a", "AYUUUUU"),
+        ("/Volumes/STICK/DuffOS Backup/desk/Users/anna", "/Volumes/STICK/a", "YYYWWW?"),
     ] {
         let found: String = ASKERS.iter().map(|who| may(who, from, to)).collect();
         assert_eq!(found, letters, "{from} to {to}");
@@ -819,6 +865,18 @@ fn a_printer_that_was_plugged_in_is_kept_without_a_question() {
 }
 
 #[test]
+fn the_guide_of_the_first_start_ends_without_a_question() {
+    let welcome = "/System/Apps/welcome.app";
+    assert!(is_its_task(welcome, "system/first start") && is_its_task("/system/apps/WELCOME.APP", "System/First Start"));
+    for other in ["/System/Apps/print.app", "/System/Apps/settings.app", "/Apps/welcome.app", "/System/Apps/welcome.app/x", ""] {
+        assert!(!is_its_task(other, "system/first start"), "{other}");
+    }
+    for key in ["system", "system/first", "system/first starts", "system/printers", "user/first start", ""] {
+        assert!(!is_its_task(welcome, key), "{key}");
+    }
+}
+
+#[test]
 fn a_program_has_the_keys_of_its_own() {
     let anna = View::of_user(1, "anna");
     // system administrator files none: to read, to write.
@@ -833,7 +891,10 @@ fn a_program_has_the_keys_of_its_own() {
         ("System/name", "YNYYYNYN"),
         ("types/txt", "YYYYYNYN"),
         ("user/security/lock after", "YYYYNNNN"),
-        ("secret/bluetooth", "YYYYNNNN"),
+        ("secret/test/key", "YYYYNNNN"),
+        ("secret/bluetooth", "NNNNNNNN"),
+        ("Secret/BLUETOOTH/001A7DDA7113/34885D000001", "NNNNNNNN"),
+        ("secret/bluetooths", "YYYYNNNN"),
         ("knock", "YYYYNNNN"),
         ("", "YYYYNNNN"),
     ] {

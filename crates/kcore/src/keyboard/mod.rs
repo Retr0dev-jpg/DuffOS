@@ -73,6 +73,18 @@ pub struct KeyEvent {
 }
 
 impl KeyEvent {
+    /// Whether somebody writes with it, or goes through what is written: not a key that is held
+    /// for another one or for the mouse, and none that is there for a command.
+    pub fn is_typing(&self) -> bool {
+        let is_for_text = match self.key {
+            Key::Character(_) | Key::Enter | Key::Backspace | Key::Tab | Key::Insert | Key::Delete => true,
+            Key::Home | Key::End | Key::PageUp | Key::PageDown | Key::Up | Key::Down | Key::Left | Key::Right => true,
+            Key::Escape | Key::Function(_) | Key::PrintScreen | Key::Pause | Key::System => false,
+            Key::Shift | Key::Ctrl | Key::Alt | Key::CapsLock | Key::NumLock | Key::ScrollLock => false,
+        };
+        self.pressed && is_for_text && !self.modifiers.ctrl && !self.modifiers.alt
+    }
+
     /// Whether this is a press of the given letter together with Ctrl.
     pub fn is_ctrl(&self, letter: char) -> bool {
         self.pressed && self.modifiers.ctrl && !self.modifiers.alt && self.key == Key::Character(letter)
@@ -160,6 +172,8 @@ fn meaning(usage: u8) -> Meaning {
         0x55 => Key::Character('*'),
         0x56 => Key::Character('-'),
         0x57 => Key::Character('+'),
+        // The number pads of some makers have this one beside the others.
+        0x67 => Key::Character('='),
         0x59 => return Keypad(Some(Key::End), '1'),
         0x5A => return Keypad(Some(Key::Down), '2'),
         0x5B => return Keypad(Some(Key::PageDown), '3'),
@@ -185,6 +199,9 @@ fn meaning(usage: u8) -> Meaning {
 /// The key beside the zero of the number pad, whose character is another one in
 /// other countries.
 const DECIMAL: u8 = 0x63;
+/// The number pad of Brazil and that of some makers has a second one, with the sign that the
+/// first does not have.
+const OTHER_DECIMAL: u8 = 0x85;
 /// The first of the eight modifier keys. They stand in the order Ctrl, Shift,
 /// Alt and system key, those on the left first.
 const FIRST_MODIFIER: u8 = 0xE0;
@@ -425,6 +442,10 @@ impl Keyboard {
                 navigation.map_or(Events::NONE, |key| self.other_key(key, pressed))
             }
             Meaning::Text if usage == SPACE => self.text(Key::Character(' '), pressed, ' '),
+            Meaning::Text if usage == OTHER_DECIMAL => {
+                let character = if self.layout().decimal == ',' { '.' } else { ',' };
+                self.text(Key::Character(character), pressed, character)
+            }
             Meaning::Text => self.layout_key(usage, pressed),
         }
     }
@@ -672,6 +693,19 @@ mod tests {
     }
 
     #[test]
+    fn what_is_typing() {
+        let types = |codes: &[u8]| feed_all(&mut Keyboard::new(), codes).iter().any(KeyEvent::is_typing);
+        // A letter, also a large one, a space, Enter, Backspace and an arrow.
+        for codes in [&[0x1E][..], &[0x2A, 0x1E], &[0x39], &[0x1C], &[0x0E], &[0xE0, 0x48]] {
+            assert!(types(codes), "{codes:X?}");
+        }
+        // Ctrl and Shift alone, letting go of a letter, Ctrl+C, Alt+F4, F5 and Caps Lock.
+        for codes in [&[0x1D][..], &[0x2A], &[0x9E], &[0x1D, 0x2E, 0xAE], &[0x38, 0x3E], &[0x3F], &[0x3A]] {
+            assert!(!types(codes), "{codes:X?}");
+        }
+    }
+
+    #[test]
     fn navigation_keys() {
         let mut keyboard = Keyboard::new();
         let keys: Vec<Key> = feed_all(
@@ -792,6 +826,32 @@ mod tests {
         }
     }
 
+    /// Table 10.1 of the HID Usage Tables 1.5: what stands on each key of an American keyboard, in the order
+    /// of the usages from 0x04 on.
+    #[test]
+    fn an_american_keyboard_types_what_the_usage_tables_say() {
+        let mut keyboard = layout_named("us");
+        let keys: Vec<u8> = (0x04..=0x27).chain(0x2C..=0x38).collect();
+        let small = r"abcdefghijklmnopqrstuvwxyz1234567890 -=[]\\;'`,./";
+        let large = r#"ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*() _+{}||:"~<>?"#;
+        assert_eq!(typed_by_usage(&mut keyboard, &keys), small);
+        assert_eq!(typed_with(&mut keyboard, &[0xE5], &keys), large);
+        // F1 to F12, and the number pad from its slash on, with Num Lock.
+        for (usage, number) in (0x3A..=0x45).zip(1..) {
+            assert_eq!(one(keyboard.key_by_usage(usage, true)).key, Key::Function(number));
+        }
+        assert_eq!(typed_by_usage(&mut keyboard, &(0x54..=0x57).chain(0x59..=0x63).collect::<Vec<_>>()), "/*-+1234567890.");
+        // The key beside the left Shift that this keyboard does not have, and Enter on the number pad.
+        assert_eq!(typed_by_usage(&mut keyboard, &[0x64]), "\\");
+        assert_eq!(one(keyboard.key_by_usage(0x58, true)).key, Key::Enter);
+        // In the footnotes: what the two keys that only others have are in other countries.
+        for (id, usage, characters) in [("uk", 0x32, "#~"), ("uk", 0x64, "\\|"), ("it", 0x64, "<>"), ("de", 0x64, "<>"), ("fr", 0x64, "<>"), ("es", 0x64, "<>")] {
+            let mut keyboard = layout_named(id);
+            let typed = [typed_by_usage(&mut keyboard, &[usage]), typed_with(&mut keyboard, &[0xE1], &[usage])].concat();
+            assert_eq!(typed, characters, "{id}");
+        }
+    }
+
     #[test]
     fn usages_of_keys_without_characters() {
         let mut keyboard = Keyboard::new();
@@ -909,6 +969,9 @@ mod tests {
         // The number pad has the sign for decimals that the country has.
         assert_eq!(typed_by_usage(&mut keyboard, &[0x59, DECIMAL, 0x5D]), "1,5");
         assert_eq!(typed_by_usage(&mut Keyboard::new(), &[0x59, DECIMAL, 0x5D]), "1.5");
+        // Some have both signs there, and one to see what comes of it.
+        assert_eq!(typed_by_usage(&mut keyboard, &[0x59, OTHER_DECIMAL, 0x5D, 0x67]), "1.5=");
+        assert_eq!(typed_by_usage(&mut Keyboard::new(), &[0x59, OTHER_DECIMAL, 0x5D, 0x67]), "1,5=");
     }
 
     #[test]

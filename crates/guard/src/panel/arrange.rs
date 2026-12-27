@@ -15,6 +15,9 @@ use super::{Button, Panel, Part, Question, SHORT, Whose};
 
 /// Width of the panel, where the screen is wide enough for it.
 const WIDTH: i32 = 440;
+/// Width of the one with three buttons in a row, whose names are long in some
+/// languages.
+const WIDE: i32 = 480;
 /// Blank space between the edge of the panel and what is in it, and between
 /// the panel and the edge of the screen.
 const INSET: i32 = 20;
@@ -119,6 +122,11 @@ pub(super) fn in_groups(typed: &str) -> Zeroizing<String> {
         shown.push(ch.to_ascii_uppercase());
     }
     shown
+}
+
+/// What is to be typed where the recovery key is asked for.
+fn what_a_key_is() -> &'static str {
+    tr("Type the 40 letters and digits you have written down. Blanks and small letters make no difference.")
 }
 
 /// What stands below each other in the panel, as it is put together. The
@@ -270,6 +278,17 @@ impl Panel {
         rows.y = rows.y.max(from + LINES_TO_SAY as i32 * LINE);
     }
 
+    /// The field for the recovery key, what was typed of it so far, and what there is to say.
+    fn recovery_key(&self, rows: &mut Rows) {
+        rows.gap();
+        rows.field(0);
+        rows.y += GAP / 2;
+        rows.put(0, rows.width, LINE, What::Typed);
+        rows.y += LINE;
+        self.said(rows);
+        rows.gap();
+    }
+
     /// How many users stand in a row.
     fn in_a_row(&self) -> usize {
         let count = self.question.people().len();
@@ -279,7 +298,8 @@ impl Panel {
 
     fn width(&self) -> i32 {
         let people = if self.question.people().len() > 1 { self.in_a_row() as i32 * PERSON.0 } else { 0 };
-        WIDTH.max(people + 2 * INSET).min(self.screen.w - 2 * MARGIN)
+        let least = if matches!(self.question, Question::Volume { .. }) { WIDE } else { WIDTH };
+        least.max(people + 2 * INSET).min(self.screen.w - 2 * MARGIN)
     }
 
     /// Puts together what the question needs. If that is too much for the
@@ -356,8 +376,18 @@ impl Panel {
                     Whose::User(user) => tf!("New password for {user}", user = tidy(user, MAX_NAME)),
                     Whose::Disk => String::from(tr("Password for the disk")),
                 };
-                rows.heading(Icon::Key, &heading, &[]);
-                let labels = [tr("Present password"), tr("New password"), tr("The new password once more")];
+                let present = match whose {
+                    Whose::User(_) => tr("Present password"),
+                    Whose::Disk => tr("Present password, or the recovery key"),
+                };
+                match whose {
+                    Whose::User(_) => rows.heading(Icon::Key, &heading, &[]),
+                    Whose::Disk => {
+                        let text = tr("The disk asks for it whenever the computer is switched on.");
+                        rows.heading(Icon::Key, &heading, &[(text, Tone::Muted)]);
+                    }
+                }
+                let labels = [present, tr("New password"), tr("The new password once more")];
                 for (index, label) in labels.into_iter().skip(usize::from(!old)).enumerate() {
                     rows.gap();
                     rows.text(label, Tone::Plain, 0);
@@ -367,25 +397,43 @@ impl Panel {
                 rows.gap();
                 rows.buttons(&[Button::Ok, Button::Cancel]);
             }
-            Question::Disk { label } => {
-                rows.heading(Icon::Lock, tr("This disk is encrypted"), &[(&tidy(label, MAX_NAME), Tone::Muted)]);
+            Question::Disk { label, bluetooth_waits } => {
+                let label = tidy(label, MAX_NAME);
+                let which = tr("A Bluetooth keyboard does not work here yet. Any other one does.");
+                let lines = [(label.as_str(), Tone::Muted), (which, Tone::Muted)];
+                rows.heading(Icon::Lock, tr("This disk is encrypted"), &lines[..1 + usize::from(*bluetooth_waits)]);
                 self.password(&mut rows);
                 rows.gap();
                 rows.buttons(&[Button::Unlock, Button::RecoveryKey]);
             }
             Question::RecoveryKey => {
-                let text = tr(
-                    "Type the 40 letters and digits you have written down. Blanks and small letters make no difference.",
-                );
-                rows.heading(Icon::Key, tr("Recovery key"), &[(text, Tone::Muted)]);
+                rows.heading(Icon::Key, tr("Recovery key"), &[(what_a_key_is(), Tone::Muted)]);
+                self.recovery_key(&mut rows);
+                rows.buttons(&[Button::Unlock, Button::Password]);
+            }
+            Question::Volume { name, by_key } => {
+                let heading = tf!("{name} is encrypted", name = tidy(name, MAX_NAME));
+                if *by_key {
+                    rows.heading(Icon::Key, &heading, &[(what_a_key_is(), Tone::Muted)]);
+                    self.recovery_key(&mut rows);
+                    rows.buttons(&[Button::Unlock, Button::Password, Button::Cancel]);
+                } else {
+                    let text = tr("Its password opens it, until it is ejected or you sign out.");
+                    rows.heading(Icon::Lock, &heading, &[(text, Tone::Muted)]);
+                    self.password(&mut rows);
+                    rows.gap();
+                    rows.buttons(&[Button::Unlock, Button::RecoveryKey, Button::Cancel]);
+                }
+            }
+            Question::NewRecoveryKey => {
+                let text = tr("From then on the recovery key there was opens the disk no more.");
+                rows.heading(Icon::Key, tr("New recovery key"), &[(text, Tone::Muted)]);
                 rows.gap();
+                rows.text(tr("Password of the disk, or the present recovery key"), Tone::Plain, 0);
                 rows.field(0);
-                rows.y += GAP / 2;
-                rows.put(0, rows.width, LINE, What::Typed);
-                rows.y += LINE;
                 self.said(&mut rows);
                 rows.gap();
-                rows.buttons(&[Button::Unlock, Button::Password]);
+                rows.buttons(&[Button::Ok, Button::Cancel]);
             }
             Question::Notice { heading, text } => {
                 rows.heading(Icon::Warning, heading, &[(text, Tone::Plain)]);

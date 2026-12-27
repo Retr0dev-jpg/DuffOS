@@ -20,7 +20,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::net::Ipv4Addr;
 
-use duffos_abi::{Error, NeighbourRecord, SocketRecord, net as abi};
+use duffos_abi::{Error, NeighbourRecord, SocketRecord, net as abi, poll};
 use duffos_net::Ipv4;
 use smoltcp::iface::{SocketHandle, SocketSet};
 use smoltcp::phy::ChecksumCapabilities;
@@ -31,6 +31,7 @@ use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
 use super::names::v4_of;
 use super::{Net, WAITERS, kick, kick_soon, micros, millis, with};
 use crate::arch::cpu;
+use crate::sync::WaitList;
 use crate::{random, room, task};
 
 /// How many sockets all programs together can have.
@@ -130,6 +131,14 @@ pub(super) struct Table {
     next_id: u32,
     next_port: u16,
     next_ident: u16,
+    /// What the sockets of the programs were like at the last look, as one number.
+    seen: u64,
+}
+
+/// Whether every datagram there can be has room among those that wait to go out. The stack wants that room
+/// in one piece, and there are two of them: behind what waits, and in front of it.
+fn takes_a_datagram(socket: &udp::Socket) -> bool {
+    socket.can_send() && socket.payload_send_capacity() - socket.send_queue() >= 2 * abi::MAX_DATAGRAM
 }
 
 fn tcp_socket() -> Result<tcp::Socket<'static>, Error> {
@@ -193,6 +202,7 @@ impl Table {
             // remember a connection from before.
             next_port: FIRST_PORT + random::below((u16::MAX - FIRST_PORT) as u64) as u16,
             next_ident: random::u64() as u16,
+            seen: 0,
         }
     }
 
@@ -260,6 +270,29 @@ impl Net {
     /// Whether anything can be sent.
     fn connected(&self) -> bool {
         self.link.up && self.lease.is_some()
+    }
+
+    /// Whether something about the sockets of the programs that somebody could wait for is not as it
+    /// was at the last look. The stack says of what it has done itself that something has changed, but
+    /// not all: a connection can be cut from here, or be given up while nothing can be sent. And who
+    /// waits for room for a datagram has not to wait any more when the cable is pulled out.
+    pub(super) fn sockets_changed(&mut self) -> bool {
+        let now = self.table.entries.iter().fold(u64::from(self.connected()), |sum, entry| {
+            let (state, reads, writes) = match entry.kind {
+                Kind::Tcp => {
+                    let socket = self.sockets.get::<tcp::Socket>(entry.handle);
+                    (socket.state() as u64, socket.can_recv(), socket.can_send())
+                }
+                Kind::Udp => {
+                    let socket = self.sockets.get::<udp::Socket>(entry.handle);
+                    (0, socket.can_recv(), takes_a_datagram(socket))
+                }
+            };
+            let one = u64::from(entry.id) << 8 | state << 2 | u64::from(reads) << 1 | u64::from(writes);
+            // An odd number: what differs before the multiplication differs behind it.
+            (sum.rotate_left(5) ^ one).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        });
+        core::mem::replace(&mut self.table.seen, now) != now
     }
 
     /// Lets go of the sockets that have said what they had to say.
@@ -498,6 +531,21 @@ pub fn listen(program: u32, id: u32, port: u16) -> Result<(), Error> {
     .ok_or(Error::NoNetwork)?
 }
 
+/// The machine that has connected to a socket that listens on `port`, if one has.
+fn who_has_come(socket: &mut tcp::Socket<'static>, port: u16) -> Option<IpEndpoint> {
+    match (socket.state(), socket.remote_endpoint()) {
+        (tcp::State::Listen | tcp::State::SynReceived, _) => None,
+        (tcp::State::Closed, _) | (_, None) => {
+            // Somebody came and was gone before anybody looked: the
+            // socket waits for the next one.
+            socket.abort();
+            let _ = socket.listen(port);
+            None
+        }
+        (_, remote) => remote,
+    }
+}
+
 /// Waits until a machine has connected to a listening socket. Answers its
 /// address and port.
 pub fn accept(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) -> Result<(Ipv4, u16), Error> {
@@ -507,23 +555,61 @@ pub fn accept(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) -
             return Err(Error::BadArgument);
         }
         let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
-        match (socket.state(), socket.remote_endpoint()) {
-            (tcp::State::Listen | tcp::State::SynReceived, _) => Ok(None),
-            (tcp::State::Closed, _) | (_, None) => {
-                // Somebody came and was gone before anybody looked: the
-                // socket waits for the next one.
-                socket.abort();
-                let _ = socket.listen(entry.port);
-                Ok(None)
-            }
-            (_, Some(remote)) => {
-                socket.set_timeout(Some(TCP_PATIENCE));
-                entry.listening = false;
-                entry.was_connected = true;
-                Ok(Some(end_of(remote)))
-            }
-        }
+        let Some(remote) = who_has_come(socket, entry.port) else {
+            return Ok(None);
+        };
+        socket.set_timeout(Some(TCP_PATIENCE));
+        entry.listening = false;
+        entry.was_connected = true;
+        Ok(Some(end_of(remote)))
     })
+}
+
+/// Those who are woken when something may have happened to a socket.
+pub fn waiting() -> &'static WaitList {
+    &WAITERS
+}
+
+/// What of [`poll`] is so for a socket of a program that waits for several things. Whoever would
+/// be told of an error has not to wait for that either.
+pub fn found(program: u32, id: u32, wanted: u32) -> u32 {
+    let found = with(|net| {
+        let connected = net.connected();
+        let entry = net.table.entry(program, id).ok()?;
+        let (reads, writes, is_over) = match entry.kind {
+            // Whoever sends before a machine has come is told that nobody is there.
+            Kind::Tcp if entry.listening && wanted & poll::WRITE != 0 => return None,
+            Kind::Tcp if entry.listening => {
+                let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
+                (who_has_come(socket, entry.port).is_some(), false, false)
+            }
+            Kind::Tcp => {
+                let socket = net.sockets.get::<tcp::Socket>(entry.handle);
+                match socket.state() {
+                    tcp::State::SynSent | tcp::State::SynReceived => (false, false, false),
+                    _ if !entry.was_connected => return None,
+                    _ => {
+                        // Once the other side has nothing more to say, whoever reads is at the end. It
+                        // may still wait for an answer: it is over only when nothing can be sent either.
+                        let is_over = !socket.may_send();
+                        (socket.can_recv() || !socket.may_recv(), socket.can_send() || is_over, is_over)
+                    }
+                }
+            }
+            // Without a port nothing can come.
+            Kind::Udp if entry.port == 0 && wanted & poll::READ != 0 => return None,
+            Kind::Udp => {
+                let socket = net.sockets.get::<udp::Socket>(entry.handle);
+                (socket.can_recv(), takes_a_datagram(socket) || !connected, false)
+            }
+        };
+        let bit = |is_so: bool, bit: u32| if is_so { bit } else { 0 };
+        Some(bit(reads, poll::READ) | bit(writes, poll::WRITE) | bit(is_over, poll::ENDED))
+    });
+    match found.flatten() {
+        Some(found) if wanted & poll::ASKED == 0 => found,
+        _ => poll::FAILED,
+    }
 }
 
 /// Sends. A connection takes as many of the bytes as it has room for, at

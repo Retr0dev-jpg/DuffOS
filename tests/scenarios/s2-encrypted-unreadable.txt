@@ -1,0 +1,27 @@
+# The disk cannot read the first sector of the encrypted volume of the system any more. Nothing says
+# there that the volume is encrypted, but the copy of the key area at its end does: whoever starts
+# the computer is asked for the password as ever, and everything is there.
+option file-system duff
+option users Anna:Quark-7-Zebra
+option encrypt Quark-7-Zebra
+option disk-fault read 83968
+option features test-mirror,start-windows
+wait-serial "[ WARN ] Disk 0 — could not read" 120
+wait-serial "guard| disk: DuffOS, field empty" 60
+wait-idle
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
+wait-serial "[  OK  ] Repaired key area of \"DuffOS\" on disk 0 (its two copies were not the same)" 20
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
+wait-serial "shell? /> " 120
+line "echo The raven has flown over the fence. > /Home/raven.txt; cat /samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Users/anna/raven.txt" "The raven has flown over the fence."
+host-absent "The raven has flown"

@@ -1,0 +1,22 @@
+# What the power cut has left: the first backup is whole. The next one takes what was copied
+# already, and afterwards everything is as it should be.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK
+option clock 2026-12-21 10:00:00
+option keep-image
+wait-serial "shell? /> " 180
+line "/System/Apps/backup.app --check"
+wait-serial "[  OK  ] Checked 1 backups, {n} pieces: 0 pieces are damaged, and 0 files with them" 60
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app --now"
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app --check"
+wait-serial "[  OK  ] Checked 2 backups, {n} pieces: 0 pieces are damaged, and 0 files with them" 120
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents" "/Home/Documents" "/Home/Pictures" "/Home/Pictures"

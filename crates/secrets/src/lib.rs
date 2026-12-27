@@ -38,6 +38,7 @@ pub mod signing;
 mod wrapping;
 
 pub use secret::Secret;
+pub use zeroize::Zeroizing;
 
 #[cfg(test)]
 mod tests;

@@ -6,10 +6,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE};
-use duffos_fs::{FileSystem, FsError, WriteMode};
+use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
 
 use super::cut::Rng;
 use super::cut::model::{Node, Tree};
+use super::cut::place::put_at;
 
 /// The path of a tree entry in the spelling that is stored on the volume.
 pub fn stored_path(tree: &Tree, key: &str) -> String {
@@ -91,7 +92,33 @@ pub fn driver_operation(volume: &mut impl FileSystem, model: &mut Tree, rng: &mu
     };
     let existing = model.get(&key).map(|(_, node)| node.clone());
 
-    match rng.below(100) {
+    match rng.below(120) {
+        // Bytes at any place, and another length.
+        100.. => {
+            let length = match &existing {
+                Some(Node::File(contents)) => contents.len(),
+                _ => 0,
+            };
+            // Up to so much behind the end of it.
+            let gap = *rng.pick(&[0, 300, 5000, 70_000]);
+            let at = rng.below(length + 1 + gap);
+            let is_writing = rng.chance(60);
+            let data = if is_writing { random_data(rng) } else { Vec::new() };
+            let result = if is_writing { volume.write_at(&path, at as u64, &data) } else { volume.set_len(&path, at as u64) };
+            match existing {
+                None => assert_eq!(result, Err(FsError::NotFound), "{path}"),
+                Some(Node::Folder) => assert_eq!(result, Err(FsError::IsAFolder), "{path}"),
+                Some(Node::File(mut contents)) => {
+                    result.unwrap();
+                    if is_writing {
+                        put_at(&mut contents, at, &data);
+                    } else {
+                        contents.resize(at, 0);
+                    }
+                    model.get_mut(&key).unwrap().1 = Node::File(contents);
+                }
+            }
+        }
         0..=49 => {
             let mode = if rng.chance(60) { WriteMode::Replace } else { WriteMode::Append };
             let data = random_data(rng);
@@ -244,6 +271,22 @@ pub fn refused_operations(volume: &mut impl FileSystem) {
     let too_long = "x".repeat(256);
     assert_eq!(volume.write(&format!("/{too_long}"), b"x", replace), Err(FsError::NameTooLong));
     assert_eq!(volume.create_dir(&format!("/{too_long}")), Err(FsError::NameTooLong));
+
+    for (path, error) in [
+        ("/", FsError::IsAFolder),
+        ("/docs", FsError::IsAFolder),
+        ("/missing", FsError::NotFound),
+        ("/missing/file", FsError::NotFound),
+        ("/file.txt/file", FsError::NotAFolder),
+    ] {
+        assert_eq!(volume.write_at(path, 0, b"x"), Err(error), "{path}");
+        assert_eq!(volume.set_len(path, 3), Err(error), "{path}");
+    }
+    for (path, error) in
+        [("/", FsError::RootFolder), ("/missing", FsError::NotFound), ("/file.txt/x", FsError::NotAFolder)]
+    {
+        assert_eq!(volume.set_modified(path, Timestamp::EPOCH), Err(error), "{path}");
+    }
 
     assert_eq!(volume.create_dir("/"), Err(FsError::AlreadyExists));
     assert_eq!(volume.create_dir("/docs"), Err(FsError::AlreadyExists));

@@ -220,11 +220,13 @@ fn how_a_device_wants_to_use_a_channel() {
     let modes = [0x04, 9, 3, 63, 3, 0xD0, 0x07, 0xE0, 0x2E, 0xF2, 0x03];
     assert_eq!(ask(&modes), [1, 0, 0x04, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(ask(&[0x04, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0]), [0, 0]);
-    // What nobody knows, and what ends too soon.
-    assert_eq!(ask(&[0x19, 1, 7, 0x1A, 0, 0x01, 2, 0x30, 0x00]), [3, 0, 0x19, 1, 7]);
-    let longest = [&[0x19, 32][..], &[7; 32]].concat();
+    // What nobody knows: all of it is named, as far as the shortest frame has room for it.
+    assert_eq!(ask(&[0x19, 1, 7, 0x1A, 0, 0x01, 2, 0x30, 0x00, 0x1B, 1, 8]), [3, 0, 0x19, 1, 7, 0x1A, 0, 0x1B, 1, 8]);
+    let longest = [&[0x19, 36][..], &[7; 36]].concat();
     assert_eq!(ask(&longest), [&[3, 0], &longest[..]].concat());
-    assert_eq!(ask(&[&[0x19, 33][..], &[7; 33]].concat()), [2, 0]);
+    assert_eq!(ask(&[&longest[..], &[0x1A, 0]].concat()), [&[3, 0], &longest[..]].concat());
+    assert_eq!(ask(&[&[0x19, 37][..], &[7; 37], &[0x1A, 0]].concat()), [2, 0]);
+    // What ends too soon.
     assert_eq!(ask(&[0x01, 2, 0x30]), [2, 0]);
     assert_eq!(ask(&[0x01, 1, 0x30]), [2, 0]);
     assert_eq!(ask(&[0x01]), [2, 0]);
@@ -326,7 +328,7 @@ fn signals_without_sense() {
             };
             if dice.below(30) == 0 {
                 let at = dice.below(signal.len());
-                signal[at] = dice.next() as u8;
+                signal[at] = dice.roll() as u8;
             }
             for what in channels.frame(1, signal) {
                 match what {

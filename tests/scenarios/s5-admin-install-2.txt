@@ -1,0 +1,53 @@
+# The disk that Bruno has installed DuffOS on is started. His settings and files came along, his
+# account did not: the guide of the first start asks who uses the computer, and nothing else.
+# The button that closes its window means "Later". The second time he goes on without an
+# account, and is not asked a third time.
+option media target
+option target-disk 600
+option keep-image
+option keep-firmware
+option features test-mirror,crash-test
+wait-serial "[  OK  ] Started desktop (1280x800, 1 window)" 180
+wait-log "welcome| page 1 of 2, user: an account for \"\", picture 0, keyboard on the account" 30
+wait-idle
+shot s5-admin-install-03-first-start
+mouse-to 939 158
+mouse-click
+wait-serial "welcome| closed" 10
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Restart" 10
+# The guide may be there before the desktop says that it is, or after.
+wait-aside "welcome| page 1 of 2, user: an account for \"\", picture 0, keyboard on the account" 180
+wait-serial "[  OK  ] Started desktop (1280x800, 1 window)" 30
+key down
+wait-serial "welcome| page 1 of 2, user: no account, keyboard on the account" 10
+key ret
+wait-serial "welcome| page 2 of 2, ready: English | US | " 10
+wait-idle
+shot s5-admin-install-04-ready
+key ret
+wait-serial "[  OK  ] Changed registry (system/first start removed; saved to /System/Registry/system.txt)" 10
+wait-serial "welcome| closed" 10
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key ret
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 180
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-file "/Home/Documents/letter.txt" "bruno was here"

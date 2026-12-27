@@ -28,10 +28,11 @@ const ON_THE_OTHER: [&str; 9] = [
 
 /// For each place: what the programs of [`PROGRAMS`] may do there, `R` to read and `C` to change
 /// as well. The first line that fits counts.
-const PLACES: [(&str, [&str; 6]); 22] = [
+const PLACES: [(&str, [&str; 6]); 23] = [
     // The program: system, administrator, files, files-read, documents, none
     ("/System/random seed", ["", "", "", "", "", ""]),
     ("/System/network secret", ["", "", "", "", "", ""]),
+    ("/System/Registry/secret.txt", ["", "", "", "", "", ""]),
     ("/System/Registry", ["", "RC", "", "", "", ""]),
     ("/System/Users/1/Recycle", ["RC", "RC", "R", "R", "", ""]),
     ("/System/Users", ["", "RC", "", "", "", ""]),
@@ -63,9 +64,12 @@ fn may(program: usize, path: &str, need: Need) -> bool {
     match need {
         // That they are there is no secret.
         Need::See if ["/System/random seed", "/System/network secret"].contains(place) => true,
+        Need::See if place == &"/System/Registry/secret.txt" => PROGRAMS[program] == "administrator",
         Need::See | Need::Read => may[program].contains('R'),
         // Nothing gets out of a file that is deleted, so an administrator may.
-        Need::Change if ["/System/random seed", "/System/network secret"].contains(place) => PROGRAMS[program] == "administrator",
+        Need::Change if ["/System/random seed", "/System/network secret", "/System/Registry/secret.txt"].contains(place) => {
+            PROGRAMS[program] == "administrator"
+        }
         Need::Write | Need::Change => may[program].contains('C'),
     }
 }

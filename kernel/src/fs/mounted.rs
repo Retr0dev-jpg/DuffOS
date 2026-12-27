@@ -21,6 +21,9 @@ pub struct Mounted {
     pub volume: Box<AnyVolume>,
     /// Keeps the sectors of the volume from being used by anybody else.
     in_use: InUse,
+    /// How it is encrypted, if it may have to be opened once more without anybody saying its
+    /// password again.
+    pub encryption: Option<open::Encryption>,
     /// Whether the disk had said that it is write-protected when the volume was opened: then
     /// nothing that the file system writes gets there ([`open::Device`]).
     pub is_sheltered: bool,
@@ -62,6 +65,7 @@ impl Mounted {
         Self {
             volume,
             in_use,
+            encryption: None,
             is_sheltered,
             path: path.into(),
             upkeep,

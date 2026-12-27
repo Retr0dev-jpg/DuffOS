@@ -22,15 +22,16 @@ wait-serial "shell? /> " 20
 # From one to the next, all the way round.
 line "cp -r /docs /Volumes/LARGE; mv /Volumes/LARGE/docs /Volumes/Data; cp -r /Volumes/Data/docs /Volumes/All; sync"
 wait-serial "shell? /> " 90
-line "ls /Volumes/LARGE/docs; ls /Volumes/Data/docs | wc -l; cat /Volumes/All/docs/shell.txt | head -n 1"
+line "ls /docs | wc -l; ls /Volumes/LARGE/docs; ls /Volumes/Data/docs | wc -l; cat /Volumes/All/docs/shell.txt | head -n 1"
+wait-serial "shell| {n:texts}" 20
 wait-serial "shell| ls: /Volumes/LARGE/docs: no such file or folder" 20
-wait-serial "shell| 13" 20
+wait-serial "shell| {n:texts}" 20
 wait-serial "shell| Command Prompt" 20
 wait-serial "shell? /> " 20
 line "check LARGE; check Data; check All"
 wait-serial "shell| No errors were found (files: 2, folders: 1)." 60
-wait-serial "shell| No errors were found (files: 15, folders: 2)." 60
-wait-serial "shell| No errors were found (files: 15, folders: 2)." 60
+wait-serial "shell| No errors were found (files: {n:files}, folders: 2)." 60
+wait-serial "shell| No errors were found (files: {n:files}, folders: 2)." 60
 wait-serial "shell? /> " 20
 # The shutdown closes what is open, before the root.
 line "shutdown"

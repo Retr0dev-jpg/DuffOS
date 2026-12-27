@@ -412,6 +412,7 @@ dependencies = [
  "duffos-lang",
  "duffos-net",
  "duffos-pack",
+ "duffos-registry",
 ]
 
 [[package]]
@@ -419,6 +420,7 @@ name = "duffos-bluetooth"
 version = "0.6.0"
 dependencies = [
  "duffos-hid",
+ "zeroize",
 ]
 
 [[package]]
@@ -495,11 +497,13 @@ name = "duffos-disks"
 version = "0.6.0"
 dependencies = [
  "duffos-boot",
+ "duffos-crypt",
  "duffos-duff-reader",
  "duffos-fs",
  "duffos-lang",
  "duffos-pack",
  "duffos-registry",
+ "duffos-secrets",
  "duffos-setup",
  "fatfs",
 ]
@@ -549,6 +553,7 @@ name = "duffos-gfx"
 version = "0.6.0"
 dependencies = [
  "duffos-abi",
+ "duffos-guard",
  "duffos-kcore",
  "duffos-lang",
  "duffos-text",
@@ -580,6 +585,9 @@ version = "0.6.0"
 [[package]]
 name = "duffos-kcore"
 version = "0.6.0"
+dependencies = [
+ "duffos-hid",
+]
 
 [[package]]
 name = "duffos-kernel"
@@ -588,6 +596,7 @@ dependencies = [
  "duffos-abi",
  "duffos-aml",
  "duffos-audio",
+ "duffos-bluetooth",
  "duffos-boot",
  "duffos-bootui",
  "duffos-crypt",
@@ -607,10 +616,15 @@ dependencies = [
  "duffos-secrets",
  "smoltcp",
  "uefi",
+ "zeroize",
 ]
 
 [[package]]
 name = "duffos-lang"
+version = "0.6.0"
+
+[[package]]
+name = "duffos-licences"
 version = "0.6.0"
 
 [[package]]
@@ -657,6 +671,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-fs",
  "duffos-lang",
+ "miniz_oxide",
  "weezl",
  "zune-core",
  "zune-jpeg",
@@ -707,6 +722,7 @@ dependencies = [
  "duffos-kcore",
  "duffos-lang",
  "duffos-net",
+ "zeroize",
 ]
 
 [[package]]
@@ -729,6 +745,7 @@ dependencies = [
  "duffos-power",
  "duffos-print",
  "duffos-registry",
+ "duffos-secrets",
  "duffos-text",
  "duffos-tls",
  "libm",
@@ -751,11 +768,14 @@ name = "duffos-setup"
 version = "0.6.0"
 dependencies = [
  "duffos-boot",
+ "duffos-crypt",
  "duffos-duff-reader",
  "duffos-fs",
+ "duffos-guard",
  "duffos-lang",
  "duffos-pack",
  "duffos-registry",
+ "duffos-secrets",
  "fatfs",
 ]
 
@@ -807,6 +827,14 @@ dependencies = [
  "sha2",
  "webpki-roots",
  "x25519-dalek",
+]
+
+[[package]]
+name = "duffos-uvc"
+version = "0.6.0"
+dependencies = [
+ "duffos-kcore",
+ "duffos-picture",
 ]
 
 [[package]]
@@ -1894,8 +1922,10 @@ name = "xtask"
 version = "0.6.0"
 dependencies = [
  "duffos-audio",
+ "duffos-bluetooth",
  "duffos-boot",
  "duffos-catalogue",
+ "duffos-crypt",
  "duffos-desk",
  "duffos-duff-reader",
  "duffos-exe",
@@ -1906,6 +1936,7 @@ dependencies = [
  "duffos-hid",
  "duffos-kcore",
  "duffos-lang",
+ "duffos-licences",
  "duffos-net",
  "duffos-pack",
  "duffos-print",
@@ -1913,6 +1944,7 @@ dependencies = [
  "duffos-secrets",
  "duffos-setup",
  "duffos-tls",
+ "duffos-uvc",
  "fatfs",
  "noto-sans-mono-bitmap",
  "rsa",

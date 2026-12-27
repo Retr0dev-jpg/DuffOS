@@ -23,7 +23,7 @@ use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 use crate::acpi::{self, ec, events, interpreter, registers};
 use crate::apps::Purpose;
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
-use crate::drivers::{disk, ps2, serial, usb};
+use crate::drivers::{disk, i2c, ps2, serial, usb};
 use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -31,7 +31,9 @@ use crate::logfile::LogFile;
 use crate::mm::{keeper, swap, tlb};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, bootfile, crash, firmware, fs, input, irq, klog, next_start, proof, registry, sync, user, volumes};
+use crate::{
+    apps, bootfile, crash, disklock, economy, firmware, fs, input, irq, klog, next_start, proof, registry, sync, user, volumes,
+};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -196,6 +198,34 @@ pub fn is_requested() -> bool {
     requested().is_some()
 }
 
+fn log_request(action: Action) {
+    log_info!(
+        "{} requested; shutting down",
+        match action {
+            Action::PowerOff => "Power-off",
+            Action::Reboot => "Restart",
+        }
+    );
+}
+
+/// Shuts the system down while it asks for the password of the disk, and turns the computer off
+/// or restarts it. There is no volume yet, no program and no desktop: only what was started for
+/// the question, and what was there before.
+pub fn shut_down_at_the_lock(action: Action) -> ! {
+    log_request(action);
+    proof::stop_at_the_lock();
+    stop_input();
+    stop_storage(action);
+    stop_usb();
+    stop_processors();
+    stop_interrupts();
+    serial::flush();
+    match action {
+        Action::PowerOff => power_off(None),
+        Action::Reboot => reboot(),
+    }
+}
+
 /// Shuts the system down and turns the computer off or restarts it.
 /// `desktop_task` is the task of the desktop, if it runs, and `log_file` the
 /// log on the disk, if there is one.
@@ -205,13 +235,7 @@ pub fn is_requested() -> bool {
 /// function returns; otherwise it does not. One that cannot wait
 /// ([`request_now`]) asks nobody, and takes the place of the one that could.
 pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Option<LogFile>) {
-    log_info!(
-        "{} requested; shutting down",
-        match action {
-            Action::PowerOff => "Power-off",
-            Action::Reboot => "Restart",
-        }
-    );
+    log_request(action);
     if !apps::close_unsaved(Purpose::Shutdown, &|| urgent().is_some()) {
         REQUEST.store(REQUEST_NONE, Ordering::SeqCst);
         if urgent().is_none() {
@@ -242,6 +266,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
     crate::audio::stop();
     // While there is a volume to leave a seed on.
     crate::random::stop();
+    crate::bluetooth::stop();
     stop_input();
     // The last lines the file gets: after it the volume goes.
     if let Some(log_file) = log_file.take() {
@@ -258,6 +283,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
     stop_controller();
     stop_keeper();
     stop_processors();
+    economy::log_stop();
     stop_interrupts();
     serial::flush();
     match action {
@@ -297,6 +323,15 @@ fn stop_programs(desktop_task: Option<TaskId>) {
             log_ok!(
                 "Stopped sharing the code of programs ({starts} of them found {kilobytes} KiB of theirs in memory)"
             );
+            match user::pipes() {
+                (0, made) => log_ok!(
+                    "Stopped pipes of programs ({made} {} made since boot)",
+                    if made == 1 { "was" } else { "were" }
+                ),
+                (open, made) => {
+                    log_fail!("Stopping pipes of programs — nobody has them any more, but {open} of {made} are still there")
+                }
+            }
         } else {
             log_fail!("Stopping user space — {left} of {ended} programs did not end; their memory stays as it is");
         }
@@ -352,12 +387,21 @@ fn stop_input() {
     } else {
         log_ok!("Stopped input subsystem ({dropped} events were lost to a full queue while it ran)");
     }
-    for (kind, count) in usb::stop_input() {
-        match count {
-            1 => log_ok!("Stopped USB {kind} driver"),
-            _ => log_ok!("Stopped USB {kind} driver ({count} devices)"),
+    let mut drivers = usb::stop_input();
+    // A touchpad has the same driver on every bus.
+    for (driver, count) in i2c::stop_input() {
+        match drivers.iter_mut().find(|(known, _)| *known == driver) {
+            Some((_, known)) => *known += count,
+            None => drivers.push((driver, count)),
         }
     }
+    for (driver, count) in drivers {
+        match count {
+            1 => log_ok!("Stopped {driver}"),
+            _ => log_ok!("Stopped {driver} ({count} devices)"),
+        }
+    }
+    i2c::stop();
     let Some(stopped) = ps2::stop() else {
         return;
     };
@@ -414,6 +458,7 @@ fn stop_storage(action: Action) {
     }
 
     crash::stop();
+    disklock::log_stop();
     let power_off = action == Action::PowerOff;
     let mut disks = 0;
     let stopped = disk::stop_all(power_off, BUSY_TIMEOUT_MS, |number, name, failures, result| {

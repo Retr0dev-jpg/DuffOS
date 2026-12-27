@@ -46,6 +46,10 @@ pub mod sound {
     pub const HEADPHONES: u32 = 1 << 3;
     /// It is a socket, and says that nothing is in it; a flag of [`crate::SoundRecord`].
     pub const EMPTY: u32 = 1 << 4;
+    /// Nothing is heard from it: the user has turned the sound off, or down to nothing. For
+    /// a program that has to be heard and shows something instead. A flag of
+    /// [`crate::SoundRecord`], for a device that plays.
+    pub const SILENT: u32 = 1 << 5;
 
     /// What a [`crate::SoundRecord`] is about: something that plays.
     pub const OUTPUT: u32 = 1;
@@ -90,7 +94,8 @@ unsafe impl Plain for StreamState {}
 pub struct SoundRecord {
     /// [`sound::OUTPUT`], [`sound::INPUT`] or [`sound::STREAM`].
     pub kind: u32,
-    /// [`sound::IN_USE`], [`sound::PAUSED`], [`sound::HEADPHONES`], [`sound::EMPTY`].
+    /// [`sound::IN_USE`], [`sound::PAUSED`], [`sound::HEADPHONES`], [`sound::EMPTY`],
+    /// [`sound::SILENT`].
     pub flags: u32,
     /// The program that has the stream open; zero for a device.
     pub program: u32,

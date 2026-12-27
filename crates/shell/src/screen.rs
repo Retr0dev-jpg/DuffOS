@@ -175,6 +175,37 @@ impl Screen {
         self.scroll = 0;
     }
 
+    /// Ends the typing without a line: what stands there is gone, and output goes on where it was.
+    pub fn drop_input(&mut self) {
+        self.input.clear();
+        self.cursor = 0;
+        self.input_shown = false;
+        self.scroll = 0;
+    }
+
+    /// Takes back the line that output goes to, as far as it is there, and the
+    /// line being typed behind it: something else comes in their place.
+    pub fn take_line(&mut self) -> String {
+        self.drop_input();
+        let mut line = Vec::new();
+        loop {
+            // Neither is ever empty; see the field documentation.
+            let mut row = self.lines.pop_back().unwrap_or_default();
+            row.append(&mut line);
+            line = row;
+            if self.continued.pop_back() != Some(true) || self.lines.is_empty() {
+                break;
+            }
+        }
+        self.start_row(false);
+        // What was selected there is not there any more.
+        let last = self.lines.len() - 1;
+        if self.selection.is_some_and(|(anchor, head)| anchor.max(head).row >= last) {
+            self.selection = None;
+        }
+        line.into_iter().collect()
+    }
+
     /// Number of characters on the last row of output and, if it is shown,
     /// the line being typed.
     fn tail_length(&self) -> usize {
@@ -497,6 +528,34 @@ mod tests {
         screen.set_input("", 0);
         assert_eq!(shown(&screen), "out|/> echo hi|hi|/>");
         assert_eq!(screen.cursor(), Some((3, 3)));
+    }
+
+    #[test]
+    fn output_comes_in_place_of_the_prompt() {
+        let mut screen = Screen::new(6, 5);
+        for (prompt, shape) in [("/> ", "a|new|/> ls||"), ("/Home/abc> ", "a|new|/Home/|abc> l|s"), ("", "a|new|ls||"), ("123456", "a|new|123456|ls|")] {
+            screen.clear();
+            screen.write("a\n");
+            screen.write(prompt);
+            screen.set_input("ls", 2);
+            screen.select(Position { row: 0, column: 0 }, Position { row: 0, column: 1 });
+            assert_eq!(screen.take_line(), prompt);
+            assert_eq!(shown(&screen), "a||||");
+            assert_eq!(screen.selected_text().as_deref(), Some("a"));
+            screen.write("new\n");
+            screen.write(prompt);
+            screen.set_input("ls", 2);
+            assert_eq!(shown(&screen), shape);
+            screen.select_all();
+            assert_eq!(screen.take_line(), prompt);
+            assert_eq!(screen.selected_text(), None);
+        }
+        // So much of it as there still is.
+        let mut screen = Screen::new(2, 3);
+        screen.write(&"x".repeat(5000));
+        assert_eq!(screen.take_line().len(), 2 * MAX_ROWS);
+        assert_eq!(screen.take_line(), "");
+        assert_eq!(shown(&screen), "||");
     }
 
     #[test]

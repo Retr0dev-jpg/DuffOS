@@ -1,0 +1,50 @@
+# The page with the plan has five boxes where an administrator installs over a whole disk: in
+# Italian, on the smallest screen, there is room for them and for the plan above them.
+option target-disk 700
+option features test-mirror,small-screen
+option users Anna:Quark-7-Zebra Bruno:Blue-9-Lemon:standard
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+wait-serial "guard| sign in: Anna, field empty" 180
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/setup.app"
+wait-serial "guard| administrator: " 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "setup| disks: " 60
+wait-idle
+key ret
+wait-serial "setup| chosen: the whole disk" 20
+wait-idle
+key ret
+wait-serial "setup| plan: Gli account non vengono copiati: il nuovo DuffOS chiede al primo avvio chi lo usa." 20
+wait-serial "setup| after: " 10
+wait-idle
+shot s5-install-everybody-it-1-own
+key end
+wait-idle
+shot s5-install-everybody-it-2-end
+key tab
+key tab
+key spc
+wait-serial "setup| box (x) And the accounts of all users, with their files" 10
+wait-serial "setup| after: " 10
+wait-idle
+shot s5-install-everybody-it-3-all
+key esc
+wait-serial "setup| closed" 10
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

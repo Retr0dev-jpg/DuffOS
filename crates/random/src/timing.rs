@@ -161,6 +161,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn two_even_clocks_tell_nothing_however_long_they_are_looked_at() {
+        // A port that takes the same time at each answer, read with a counter that makes a step
+        // every so often: the steps between two answers are one more or one fewer, in an order that
+        // may not come again for thousands of answers. It could be told all the same. The
+        // system goes on looking until there is enough, so not one of these stamps may count.
+        for step in [1, 2, 22, 26, 36] {
+            for ratio in 0..200_u64 {
+                // The time of an answer, in thousandths of what the counter counts.
+                let answer = 400_000 + ratio * 7_919;
+                let row = |row: u64| (0..256).map(move |index| (row * 104_729 + index * answer) / 1000 / step * step);
+                let telling = |stamps: &mut dyn Iterator<Item = u64>| {
+                    let mut timing = Timing::new();
+                    stamps.filter(|stamp| timing.look(*stamp)).count()
+                };
+                let count: usize = (0..20).map(|index| telling(&mut row(index))).sum();
+                assert_eq!(count, 0, "an answer takes {answer}, a step is {step}");
+            }
+        }
+    }
+
+    #[test]
     fn a_pattern_with_a_disturbance_tells_little() {
         // The timer interrupts a loop that always takes the same time.
         let disturbed = |length: u64| {

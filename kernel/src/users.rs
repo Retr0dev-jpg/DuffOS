@@ -341,6 +341,19 @@ pub enum Checked {
     Unknown(String),
 }
 
+/// Whether this, which has opened the disk, is the password of the user with this number as well.
+/// Nobody has typed it for him, so it is no wrong one if it is not. If it is, the wrong ones there
+/// were before it are over, as when he types it here.
+fn is_password_of(number: u16, typed: &Secret) -> bool {
+    let user = STATE.lock().users.as_ref().and_then(|users| users.get(number)).cloned();
+    let kept = user.as_ref().and_then(|user| user.password.hash());
+    let is_his = kept.is_some_and(|kept| password::check(typed, kept).unwrap_or(false));
+    if is_his && STATE.lock().delays.iter().any(|(whose, delay)| *whose == number && delay.count() != 0) {
+        count_wrong(number, Delay::default());
+    }
+    is_his
+}
+
 /// Whether `typed` is the password of the user with this number. A wrong one is counted, also
 /// on the disk, before anybody is told: whoever switches the computer off then has to wait
 /// all the same.

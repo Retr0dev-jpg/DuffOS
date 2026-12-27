@@ -55,8 +55,9 @@ line "cd /Volumes/STICK; cat hello.txt; cat ../Data/Letters/anna.txt"
 wait-serial "shell| Hello from STICK." 20
 wait-serial "shell| Dear Anna, this one is from Bruno." 20
 wait-serial "shell? /Volumes/STICK> " 20
-line "cp -r Letters /tmp; mkdir New; cp /docs/*.txt New; ls New | wc -l"
-wait-serial "shell| 13" 60
+line "ls /docs | wc -l; cp -r Letters /tmp; mkdir New; cp /docs/*.txt New; ls New | wc -l"
+wait-serial "shell| {n:texts}" 20
+wait-serial "shell| {n:texts}" 60
 wait-serial "shell? /Volumes/STICK> " 20
 line "find /Volumes -name anna.txt | sort; grep -l Anna /Volumes/*/Letters/*"
 wait-serial "shell| /Volumes/Data/Letters/anna.txt\nshell| /Volumes/STICK/Letters/anna.txt" 20
@@ -65,7 +66,7 @@ wait-serial "shell? /Volumes/STICK> " 20
 # From one volume to another, and within one.
 line "mv -v New /Volumes/Data; mv hello.txt goodbye.txt; ls ../Data/New | wc -l; ls"
 wait-serial "shell| New -> /Volumes/Data/New" 60
-wait-serial "shell| 13" 20
+wait-serial "shell| {n:texts}" 20
 wait-serial "  goodbye.txt" 20
 wait-serial "shell? /Volumes/STICK> " 20
 line "mv /tmp/Letters /Volumes/STICK/Back; ls /tmp/Letters; ls Back"
@@ -73,14 +74,14 @@ wait-serial "shell| ls: /tmp/Letters: no such file or folder" 60
 wait-serial "  anna.txt" 20
 wait-serial "shell? /Volumes/STICK> " 20
 # A program is started from there, and a package installed.
-line "cp /samples/hello.app /samples/clock-2.0.0.duff /Volumes/Data; cd /Volumes/Data; ./hello.app; sync ."
+line "cp /samples/hello.app /samples/clock-2.2.0.duff /Volumes/Data; cd /Volumes/Data; ./hello.app; sync ."
 wait-serial "shell| Hello from " 60
 wait-serial "shell? /Volumes/Data> " 60
-line "/System/Apps/installer.app clock-2.0.0.duff"
-wait-serial "installer| asks: Install Clock 2.0.0? It is not signed: nothing says who made it. [Install | Cancel]" 30
+line "/System/Apps/installer.app clock-2.2.0.duff"
+wait-serial "installer| asks: Install Clock 2.2.0? It is not signed: nothing says who made it. [Install | Cancel]" 30
 key ret
-wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 60
-wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+wait-serial "installer| installed clock 2.2.0 in /Apps/Clock" 60
+wait-serial "installer| says: Clock 2.2.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
 key ret
 wait-serial "shell? /Volumes/Data> " 20
 

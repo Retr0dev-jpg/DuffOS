@@ -971,12 +971,8 @@ mod tests {
             let expected: &[&str] = if unsure { &["7.3"] } else if what.contains("superblock") { &["8, 1"] } else { &[] };
             assert_eq!(sections, expected, "{what}");
 
-            let driver = Duff::mount(disk, crate::clock);
-            // This one the driver does not mount at all.
-            assert_eq!(driver.is_err(), block == 0, "{what}");
-            if let Ok(mut driver) = driver {
-                assert_eq!(difference(&states[records].1, &crate::seen_by_driver(&mut driver)), None, "{what}");
-            }
+            let mut driver = Duff::mount(disk, crate::clock).unwrap();
+            assert_eq!(difference(&states[records].1, &crate::seen_by_driver(&mut driver)), None, "{what}");
         }
     }
 

@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 
 use duffos_abi::{BatteryInfo, Error, PowerInfo, call, power_control};
-pub use duffos_power::{Battery, Charge, Contents, Degrees, LOW_PERCENT, Level, MadeBy, Span, Status};
+pub use duffos_power::{Battery, Charge, Contents, Degrees, LOW_PERCENT, Level, MadeBy, Span, Speed, Status};
 
 use crate::sys;
 

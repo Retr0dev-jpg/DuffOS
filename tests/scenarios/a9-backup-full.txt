@@ -1,0 +1,60 @@
+# There is not enough room on the disk for a backup. That is said, the older backup is as it
+# was, and when there is room the next one is made.
+option features test-mirror,start-windows
+option target-disk 40 fat32:STICK
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key shift-tab
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "cp -r /System/Apps /Home/Documents/Many; sync"
+wait-serial "shell? /> " 120
+# One copy of all of it, and then file by file until the big ones do not fit any more.
+line "cp -r /Home/Documents/Many /Volumes/STICK/Other"
+wait-serial "shell? /> " 120
+line "mkdir /Volumes/STICK/Another; for file in /System/Apps/*; do cp $file /Volumes/STICK/Another; done"
+wait-serial "no space left" 120
+wait-serial "shell? /> " 120
+key alt-tab
+wait-serial "desktop| focus 3 Backup" 10
+key tab
+key tab
+key tab
+key ret
+wait-serial "dialog| The backup was not finished: There is not enough room on the disk. Older backups can be deleted, or another disk chosen." 120
+wait-idle
+shot a9-backup-full-01-no-room
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "rm -rf /Volumes/STICK/Other /Volumes/STICK/Another"
+wait-serial "shell? /> " 60
+line "/System/Apps/backup.app --now"
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app --check"
+wait-serial "[  OK  ] Checked 2 backups, {n} pieces: 0 pieces are damaged, and 0 files with them" 120
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-verify target "STICK"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents" "/Home/Documents"

@@ -4,10 +4,11 @@
 use std::path::PathBuf;
 
 use duffos_fs::{FileSystem, Timestamp, WriteMode};
+use duffos_pack::install::Installed;
 use duffos_shell::{Outcome, Shell};
 
 use crate::cases::{answer_of, cases, dash, hold_against_dash};
-use crate::common::TestEnv;
+use crate::common::{TestEnv, writes};
 use crate::counting::most_during;
 
 /// Scripts with what they write and the number they end with.
@@ -757,6 +758,33 @@ fn names_are_explained() {
     }
     assert_eq!(env.run(&mut shell, "which nothing || echo $?"), "which: nothing: nothing is started by this name\n1\n");
     assert_eq!(env.run(&mut shell, "type nothing"), "type: nothing: nothing is started by this name\n");
+}
+
+/// What was installed is started by its id, but never in the place of a command or a function.
+#[test]
+fn an_installed_program_is_started_by_its_name() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    let program = |id: &str, program: &str| Installed { id: id.into(), program: program.into(), ..Installed::default() };
+    env.installed = vec![program("lua", "/apps/lua/lua.app"), program("sort", "/Apps/Sort/sort.app"), program("lost", "")];
+    env.quiet(&mut shell, "mkdir Apps Apps/Lua Apps/Sort Home; cd Home");
+    env.put("/Apps/Lua/lua.app", b"\x7fELF");
+    env.put("/Apps/Sort/sort.app", b"\x7fELF");
+    env.script = writes("hello\n", 3);
+    assert_eq!(env.run(&mut shell, "Lua a.lua 'b c'; echo $?"), "hello\nLua: ended with code 3\n3\n");
+    assert_eq!(env.started, [("/Apps/Lua/lua.app".into(), vec!["a.lua".into(), "b c".into()])]);
+    assert_eq!(env.started_in, ["/Home"]);
+    assert_eq!(env.run(&mut shell, "which lua; type lua"), "/Apps/Lua/lua.app\nlua is the program /Apps/Lua/lua.app\n");
+    // The command, and the function that somebody has made.
+    assert_eq!(env.run(&mut shell, "echo b | sort; type sort"), "b\nsort is a command of the shell\n");
+    assert_eq!(env.run(&mut shell, "lua() { echo mine; }; lua; unset -f lua"), "mine\n");
+    // The registry does not say where its file is, or the file is gone.
+    let unknown = "unknown command (type \"help\" for the list)\n";
+    assert_eq!(env.run(&mut shell, "lost"), format!("lost: {unknown}"));
+    env.quiet(&mut shell, "rm /Apps/Lua/lua.app");
+    assert_eq!(env.run(&mut shell, "lua || echo $?"), "lua: no such file or folder\n127\n");
+    env.installed.clear();
+    assert_eq!(env.run(&mut shell, "lua || echo $?"), format!("lua: {unknown}127\n"));
+    assert_eq!(env.started.len(), 1);
 }
 
 /// The script that the scenario a9-shell-commands runs on the system itself.

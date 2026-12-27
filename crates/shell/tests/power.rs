@@ -1,8 +1,8 @@
 //! The command `power`, run on a laptop that is made up.
 
 use duffos_fs::{FsError, Metadata, WriteMode};
-use duffos_power::{Battery, Charge, Status};
-use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
+use duffos_power::{Battery, Charge, Speed, Status};
+use duffos_shell::{Env, Outcome, Shell};
 
 /// The computer the command runs on in these tests.
 struct Lab {
@@ -95,16 +95,6 @@ impl Env for Lab {
         Ok(())
     }
 
-    fn start_program(&mut self, _: &str, _: &[String], _: &str) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn read_program(&mut self, _: &mut [u8]) -> ProgramRead {
-        ProgramRead::Ended(ProgramEnd::Exited(0))
-    }
-
-    fn end_program(&mut self) {}
-
     fn registry_list(&mut self, _: &str) -> Result<Vec<(String, String)>, String> {
         Ok(Vec::new())
     }
@@ -131,6 +121,7 @@ fn laptop() -> Lab {
         brightness: Some(80),
         temperature: Some(412),
         critical: Some(1000),
+        speed: Some(Speed::Balanced),
         ..Status::default()
     };
     let battery = Battery {
@@ -157,6 +148,7 @@ BAT0              TESTBAT by DUFFOS: 51.3 Wh of 57.0 Wh when new, 123 charges
 Brightness        80 %
 Lid               open
 Temperature       41 degrees, too hot from 100 on
+Processor         Balanced
 "
     );
     // A computer that stands on a desk has none of it.

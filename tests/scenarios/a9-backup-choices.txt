@@ -1,0 +1,136 @@
+# What can be chosen, with the mouse and the keys: the disk the system runs from, which takes a
+# yes; how often; other folders. A backup is deleted, and the settings are put back.
+option features test-mirror,start-windows
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "reg set system/desktop/colour = Sand"
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+mouse-to 380 163
+mouse-click
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+mouse-to 270 199
+mouse-click
+wait-serial "dialog| Back up to the same disk?: The system runs from this disk, and the files are on it as well. " 10
+wait-idle
+shot a9-backup-choices-01-same-disk
+key left
+key ret
+wait-serial "backup| ready: /, called duffos" 30
+wait-serial "The backups are on the same disk as the files. When it breaks, both are gone." 10
+mouse-to 380 199
+mouse-click
+wait-serial "backup| menu: Every day | Every week | Every month | Only when I start it" 10
+wait-serial "desktop| menu at " 10
+wait-idle
+shot a9-backup-choices-02-every
+key down
+key down
+key ret
+wait-serial "/ How often: Every week / " 10
+mouse-to 380 235
+mouse-click
+wait-serial "backup| folders: /Home [Add... | Remove | OK]" 10
+wait-idle
+shot a9-backup-choices-03-folders
+# One folder instead of all of them: the outer one goes first.
+key tab
+key ret
+wait-serial "picker| Choose a folder in /Home: " 10
+key down
+key tab
+key ret
+wait-serial "picker| chose /Home/" 10
+wait-serial "is in /Home already. To back up this one alone, remove the other." 10
+key shift-tab
+key delete
+wait-serial "backup| folders:  [Add... | (Remove) | OK]" 10
+wait-idle
+shot a9-backup-choices-04-none
+# "OK" has the keyboard then, and "Add..." is the one before it that can be pressed.
+key left
+key ret
+wait-serial "picker| Choose a folder in /Home: " 10
+key down
+key down
+key tab
+key ret
+wait-serial "picker| chose /Home/Documents" 10
+wait-serial "backup| folders: /Home/Documents [Add... | Remove | OK]" 10
+key ret
+wait-serial "picker| Choose a folder in /Home: " 10
+key end
+key tab
+key ret
+wait-serial "picker| chose /Home/Pictures" 10
+wait-serial "backup| folders: /Home/Documents | /Home/Pictures [Add... | Remove | OK]" 10
+wait-idle
+shot a9-backup-choices-05-two
+key right
+key right
+key ret
+wait-serial "/ Folders: /Home/Documents, /Home/Pictures / " 10
+wait-idle
+shot a9-backup-choices-06-main
+key tab
+key ret
+wait-serial "[  OK  ] Backed up 3 files in " 120
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+
+# A colour is changed, and the backup brings the one of before.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reg set system/desktop/colour = Sage"
+wait-serial "shell? /> " 10
+key alt-tab
+wait-serial "desktop| focus 3 Backup" 10
+key ret
+wait-serial "backup| shows /: Home | Settings | Installed programs" 30
+key end
+wait-serial "backup| marked: Installed programs" 10
+key ret
+wait-serial "dialog| Installed programs: There were none but those of the system." 10
+key ret
+key up
+wait-serial "backup| marked: Settings" 10
+key ret
+wait-serial "dialog| Put the settings back?: They get the values that they had on 21 December 2026, 09:0" 10
+wait-idle
+shot a9-backup-choices-07-settings
+key ret
+wait-serial "[  OK  ] Put back {n} settings, 0 were refused" 30
+wait-serial "backup| says: Settings put back: " 10
+wait-idle
+shot a9-backup-choices-08-put-back
+
+# The last backup is deleted, which takes another yes.
+key esc
+wait-serial "backup| marked: 2026-12-21 09.0" 10
+key shift-f10
+wait-serial "backup| menu: Show what is in it | Delete..." 10
+wait-serial "desktop| menu at " 10
+key esc
+key delete
+wait-serial "dialog| Delete this backup?: Of the backup of 21 December 2026, 09:0" 10
+wait-idle
+shot a9-backup-choices-09-delete
+key left
+key ret
+wait-serial "[  OK  ] Removed 1 backups, {n} KB" 30
+wait-serial "/ There is no backup any more / The next one is made in 7 days." 10
+wait-serial "backup| backups: 0 [(Check...) | (Restore...) | Back up now]" 10
+wait-serial "backup| says: The backup was deleted. That gives " 10
+key alt-f4
+wait-serial "backup| closed" 10
+wait-idle
+line "reg system/desktop/colour"
+wait-serial "shell| system/desktop/colour = Sand" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

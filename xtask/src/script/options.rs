@@ -38,7 +38,7 @@ use crate::qemu::disk::{Bus, Media};
 use crate::qemu::firmware::{self, SecureBoot};
 use crate::secure_boot::Signature;
 use crate::qemu::{self, Need, QemuConfig};
-use crate::scenarios;
+use crate::scenarios::{self, Asked};
 use crate::usblab::Wanted;
 
 use super::disk::DiskOptions;
@@ -117,6 +117,12 @@ impl ScriptOptions {
     /// The system the machine starts with.
     pub fn wanted(&self) -> scenarios::Wanted<'_> {
         scenarios::Wanted { features: self.features.as_deref(), signature: self.signature() }
+    }
+
+    /// All that the scenario needs and this computer may not have.
+    pub fn asked(&self) -> impl Iterator<Item = Asked> {
+        let of_qemu = self.asked_of_qemu().map(|(accel, need)| Asked::Qemu(accel.into(), need));
+        of_qemu.chain(self.disk.ports.iter().map(|port| Asked::Port(port.folder.clone(), port.part)))
     }
 
     /// What [`qemu::obstacle`] has to be asked before the scenario can run:

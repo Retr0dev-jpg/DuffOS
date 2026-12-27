@@ -1,0 +1,62 @@
+# A touchpad that sends rubbish between its reports: some that are cut off, some that nobody
+# has heard of, some with more fingers than a pad can see, all in the same place beside it, with
+# every button there is. Nobody can say what such a pad means, and what comes of it is a click
+# here and there. What has to hold: nothing stops, nothing is lost of the rest, no button stays
+# down, and what makes sense in between still does something. (What reports without any
+# sense do by the million is tried without a machine, in crates/hid.)
+option features test-mirror,start-windows
+option usb-lab touchpad rubbish
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Started touchpad driver for the device on port 5 (5 fingers, 105 x 65 mm, one button)"
+mouse-to 700 500
+wait-idle
+usb-lab touch 40,30 to 45,30 in 500
+usb-lab touch 40,40 to 40,30 and 60,40 to 60,30 in 300
+usb-lab touch 40,30 in 200 pressed
+wait-serial "desktop| press " 20
+usb-lab tap
+usb-lab tap 3
+usb-lab touch 45,30 to 40,30 in 500 stays
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Touchpad [1209:0002], touchpad" 20
+wait-idle
+
+# The mouse has the pointer again, and each of its clicks is one. What the pad has opened and
+# where the pointer is nobody knows: the menu is closed, and the pointer goes to the corner first.
+key esc
+key esc
+wait-idle
+mouse-move -240 -200
+mouse-move -240 -200
+mouse-move -240 -200
+mouse-move -240 -200
+mouse-move -240 -200
+mouse-move -240 -200
+mouse-to 900 780
+mouse-click
+wait-serial "desktop| press Left at 900 780: Taskbar" 20
+mouse-click
+wait-serial "desktop| press Left at 900 780: Taskbar" 20
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo still here"
+wait-serial "shell| still here\nshell? /> " 20
+
+# The same pad comes back as a right one.
+usb-lab plug
+wait-serial "[  OK  ] Started touchpad driver for the device on port 5 (5 fingers, 105 x 65 mm, one button)" 20
+# (While somebody types, a touch is none.)
+sleep 1000
+usb-lab tap
+wait-serial "desktop| press Left at 900 780: Taskbar" 20
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

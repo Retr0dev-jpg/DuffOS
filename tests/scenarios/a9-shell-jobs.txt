@@ -1,0 +1,99 @@
+# Step 9.28: programs in the background, from "&" to the line that says that one is over. What they
+# write appears above the line that is being typed; Ctrl+C is for what is in front; and they
+# go on when the prompt is gone.
+option features test-mirror,start-windows
+option sound hda
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cd /samples"
+wait-serial "shell? /samples> " 20
+
+# The prompt is there at once, and what the program writes takes nothing of what is typed. The
+# prompt is shown again below it, whether it was there before or not.
+line "beep.app 440 4000 &"
+wait-serial "shell| [1] {n}" 20
+wait-serial "shell| Playing 440 Hz" 20
+wait-serial "shell? /samples> " 20
+type "echo half a line"
+wait-idle
+shot a9-shell-jobs-1
+wait-serial "shell| Played 4000 ms." 20
+wait-serial "shell? /samples> " 20
+wait-idle
+shot a9-shell-jobs-2
+type ", and the other half"
+key ret
+wait-serial "shell! echo half a line, and the other half" 20
+wait-serial "shell| half a line, and the other half" 20
+wait-serial "shell| [1] done  beep.app 440 4000" 20
+wait-serial "shell? /samples> " 20
+
+# The list, and what can be done with one of them.
+line "faults.app pipes stays & faults.app pipes fills | faults.app pipes stays &"
+wait-serial "shell| [1] {n}" 20
+wait-serial "shell| [2] {n}" 20
+wait-serial "shell? /samples> " 20
+line "jobs; jobs -p | wc -l; sleep 60 &"
+wait-serial "shell| [1] running  faults.app pipes stays" 20
+wait-serial "shell| [2] running  faults.app pipes fills | faults.app pipes stays" 20
+wait-serial "shell| 2" 20
+wait-serial "shell| only programs can run in the background, and no commands of the shell" 20
+wait-serial "shell? /samples> " 20
+line "kill %1; wait %1; echo code $?"
+wait-serial "shell| code 137" 20
+wait-serial "shell| [1] was ended  faults.app pipes stays" 20
+wait-serial "shell? /samples> " 20
+# Ctrl+C ends what is in front, and leaves the other one alone.
+line "faults.app pipes stays; echo not here"
+wait-serial "Started Faults (" 20
+wait-idle 20
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /samples> " 20
+line "wait; echo not here"
+wait-serial "shell! wait; echo not here" 20
+wait-idle 20
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /samples> " 20
+line "jobs"
+wait-serial "shell| [2] running  faults.app pipes fills | faults.app pipes stays" 20
+wait-serial "shell? /samples> " 20
+line "fg; echo not here"
+wait-serial "shell| faults.app pipes fills | faults.app pipes stays" 20
+wait-idle 20
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /samples> " 20
+line "jobs; echo none; fg"
+wait-serial "shell| none" 20
+wait-serial "shell| fg: %%: there is no such job" 20
+wait-serial "shell? /samples> " 20
+
+# Several at a time, in one line and in a script, with files, and how each of them ends.
+line "for n in 1 2 3; do hello.app hello.txt > /tmp/$n & done; hello.app --exit 3 > /dev/null & wait $!; echo code $?; wait; cat /tmp/[123] | grep -c Hello"
+wait-serial "shell| code 3" 30
+wait-serial "shell| 6" 30
+wait-serial "shell| [{n}] ended with code 3  hello.app --exit 3 > /dev/null" 20
+wait-serial "shell? /samples> " 20
+line "rm /tmp/[123]; echo 'hello.app hello.txt | grep -c Hello & faults.app pipes passes-on < /docs/shell.txt | wc -l & wait; jobs; echo over' > /tmp/a.sh; /tmp/a.sh"
+wait-serial "only programs can run in the background" 20
+wait-serial "only programs can run in the background" 20
+wait-serial "shell| over" 20
+wait-serial "shell? /samples> " 20
+line "help jobs; help kill"
+wait-serial "shell|   A program is started in the background with a \"&\" behind it. Commands of" 20
+wait-serial "shell| kill <job>..." 20
+wait-serial "shell? /samples> " 20
+wait-idle 20
+shot a9-shell-jobs-3
+
+# They go on when the prompt closes, also if it shows what they write.
+line "beep.app 440 3000 > /tmp/said & beep.app 440 3000 & exit"
+wait-serial "Stopped Command Prompt (program {n}; it ended with code 0; " 20
+wait-serial "Stopped Beep (program {n}; it ended with code 0; " 30
+wait-serial "Stopped Beep (program {n}; it ended with code 0; " 30
+reject-serial "shell| not here"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

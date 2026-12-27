@@ -81,6 +81,8 @@ wait-serial "desktop| icon Welcome opened" 10
 wait-serial "Started notepad (window 4, opening /Home/Documents/Welcome.txt)" 10
 wait-serial "icons| opened /Home/Documents/Welcome.txt with /System/Apps/notepad.app" 10
 wait-log "notepad| title: Welcome.txt - Notepad" 10
+# It can have its title before its window is there.
+wait-log "desktop| focus 4 " 10
 key alt-f4
 wait-log "Stopped notepad (window 4)" 10
 
@@ -119,6 +121,7 @@ mouse-double-click
 wait-serial "desktop| icon Hidden.txt opened" 10
 wait-serial "Started notepad (window 8, opening /Home/Desktop/Hidden.txt)" 10
 wait-log "notepad| title: Hidden.txt - Notepad" 10
+wait-log "desktop| focus 8 " 10
 key alt-f4
 wait-log "Stopped notepad (window 8)" 10
 

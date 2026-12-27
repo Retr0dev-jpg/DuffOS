@@ -12,6 +12,10 @@
 //! the next one that it does speak of shows which they were. There may be no next
 //! one, if it was late for all of them: then it only says that it has nothing left.
 //!
+//! What a device sends while every place is taken has none, and nothing will ever speak of
+//! it. Whoever puts together what comes in has to know where that was, however long it is
+//! until he reads that far: so the packet behind such a gap remembers it.
+//!
 //! This only keeps count. The memory and the ring belong to the driver.
 
 use super::completion;
@@ -39,6 +43,8 @@ pub struct Packet {
     length: u32,
     /// The completion code, if it has arrived and is of no use.
     failure: Option<u8>,
+    /// Whether there was no place for what the device has sent before it.
+    after_gap: bool,
 }
 
 /// What an event has changed, see [`Packets::settle`].
@@ -68,6 +74,8 @@ pub struct Packets<P> {
     /// Set when the controller has said that it was late, but not for which packet,
     /// and has spoken of none since.
     late: bool,
+    /// Set when there was no place for something that came in, and nothing has arrived since.
+    gap: bool,
     counters: StreamCounters,
 }
 
@@ -81,6 +89,7 @@ impl<P: AsRef<[Packet]> + AsMut<[Packet]>> Packets<P> {
             arrived: 0,
             under_way: 0,
             late: false,
+            gap: false,
             counters: StreamCounters::default(),
         }
     }
@@ -110,6 +119,7 @@ impl<P: AsRef<[Packet]> + AsMut<[Packet]>> Packets<P> {
             trb,
             length,
             failure: None,
+            after_gap: false,
         };
         self.under_way += 1;
     }
@@ -128,6 +138,9 @@ impl<P: AsRef<[Packet]> + AsMut<[Packet]>> Packets<P> {
             // It speaks of no packet: the controller has nothing left to do.
             self.counters.empty += 1;
             if !self.late || self.under_way == 0 {
+                // Everything that had a place was spoken of before this. What is under way now
+                // was put in since.
+                self.gap |= self.to_host && code == completion::RING_OVERRUN;
                 return Settled::default();
             }
             // It was late for all that it had, and no event will come for those. If
@@ -155,6 +168,8 @@ impl<P: AsRef<[Packet]> + AsMut<[Packet]>> Packets<P> {
     fn settled(&mut self, done: usize, failure: Option<u8>) -> Settled {
         self.under_way -= done;
         if self.to_host {
+            let place = self.place(self.arrived);
+            self.places.as_mut()[place].after_gap = core::mem::take(&mut self.gap);
             self.arrived += done;
         } else {
             self.first = self.place(done);
@@ -182,6 +197,13 @@ impl<P: AsRef<[Packet]> + AsMut<[Packet]>> Packets<P> {
             self.counters.failed += 1;
         }
         packet.failure
+    }
+
+    /// Whether something is missing in front of the packet that [`Packets::take`] gives next, because
+    /// there was no place for it. Says so once.
+    pub fn take_gap(&mut self) -> bool {
+        let first = self.first;
+        self.arrived > 0 && core::mem::take(&mut self.places.as_mut()[first].after_gap)
     }
 
     /// Takes the oldest packet that has arrived: its place and its length, or the
@@ -313,6 +335,47 @@ mod tests {
     }
 
     #[test]
+    fn a_gap_stays_where_it_was() {
+        let mut packets = Packets::new([Packet::default(); 3], true);
+        let mut trb = 0;
+        let mut fill = |packets: &mut Packets<[Packet; 3]>| {
+            while packets.free_place().is_some() {
+                trb += 16;
+                packets.sent(trb, 100);
+                assert_eq!(packets.settle(OK, 0, trb), done(1));
+            }
+        };
+        let full = completion::RING_OVERRUN;
+        fill(&mut packets);
+        assert_eq!(packets.settle(full, 0, 0), done(0));
+        // Nothing is missing in front of what was there before.
+        assert!(!packets.take_gap());
+        assert!(packets.take().is_some());
+        // What comes into the place is behind the gap, and in front of the next one, which there is before
+        // anybody has read as far as the first.
+        fill(&mut packets);
+        assert_eq!(packets.settle(full, 0, 0), done(0));
+        assert!(!packets.take_gap());
+        assert!(packets.take().is_some());
+        fill(&mut packets);
+        assert_eq!((packets.take_gap(), packets.take().is_some()), (false, true));
+        assert_eq!((packets.take_gap(), packets.take().is_some()), (true, true));
+        assert_eq!((packets.take_gap(), packets.take_gap()), (true, false));
+        assert!(packets.take().is_some());
+        // There is nothing behind the last one yet.
+        assert_eq!(packets.settle(full, 0, 0), done(0));
+        assert_eq!((packets.take_gap(), packets.take()), (false, None));
+        fill(&mut packets);
+        assert!(packets.take_gap());
+        // Whoever sends has nothing that could be lost like that.
+        let mut packets = Packets::new([Packet::default(); 3], false);
+        assert_eq!(packets.settle(completion::RING_UNDERRUN, 0, 0), done(0));
+        packets.sent(16, 100);
+        assert_eq!(packets.settle(OK, 0, 16), done(1));
+        assert!(!packets.take_gap());
+    }
+
+    #[test]
     fn a_stop_leaves_what_has_arrived() {
         let mut packets = Packets::new([Packet::default(); 4], true);
         (1..=4).for_each(|number| packets.sent(number * 16, 100));
@@ -347,6 +410,8 @@ mod tests {
             let mut packets = Packets::new([Packet::default(); 5], to_host);
             let mut under_way: VecDeque<u64> = VecDeque::new();
             let mut arrived: VecDeque<(u64, Result<usize, u8>)> = VecDeque::new();
+            // Whether there was no place for something, and the first packets behind such gaps.
+            let (mut gap, mut behind) = (false, VecDeque::new());
             // Which packet is in which place.
             let mut holds = [0u64; 5];
             let mut next = 16u64;
@@ -371,6 +436,9 @@ mod tests {
                         let settled = packets.settle(code, 30, under_way[index]);
                         assert_eq!(settled.done as usize, index + 1);
                         late = false;
+                        if to_host && std::mem::take(&mut gap) {
+                            behind.push_back(under_way[0]);
+                        }
                         for skipped in under_way.drain(..index) {
                             arrived.push_back((skipped, Err(MISSED)));
                         }
@@ -393,9 +461,19 @@ mod tests {
                         late |= says_so;
                         let oldest = if late { under_way.pop_front() } else { None };
                         assert_eq!(settled.done, oldest.is_some() as u16);
+                        match oldest {
+                            Some(oldest) if to_host && std::mem::take(&mut gap) => behind.push_back(oldest),
+                            Some(_) => {}
+                            None => gap = true,
+                        }
                         arrived.extend(oldest.map(|oldest| (oldest, Err(MISSED))));
                     }
                     _ if to_host => {
+                        let is_behind = arrived.front().is_some_and(|(next, _)| behind.front() == Some(next));
+                        assert_eq!(packets.take_gap(), is_behind);
+                        if is_behind {
+                            behind.pop_front();
+                        }
                         let expected = arrived.pop_front();
                         let taken = packets.take().map(|(place, result)| (holds[place], result));
                         assert_eq!(taken, expected);
@@ -407,6 +485,7 @@ mod tests {
                 }
                 assert_eq!(packets.waiting() as usize, if to_host { arrived.len() } else { under_way.len() });
             }
+            assert!(behind.len() <= 5);
             let counters = packets.counters();
             assert!(counters.moved > 1000 && counters.missed > 1000 && counters.failed > 1000);
         }

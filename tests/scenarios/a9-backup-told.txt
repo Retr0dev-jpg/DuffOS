@@ -1,0 +1,31 @@
+# Whoever was told that the backup is made as soon as its disk is there has to hear it if that
+# does not happen: the disk comes, has been formatted meanwhile, and nothing is written to it
+# without being asked. Each of the two is said once.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK usb later
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "reg set system/backup/target = /Volumes/STICK; reg set system/backup/id = 0123456789abcdef"
+wait-serial "shell? /> " 10
+# What the desktop does five seconds after somebody has signed in.
+line "/System/Apps/backup.app --due"
+wait-serial "backup| notice: The disk for the backup is not here / A backup is due. It is made as soon as the disk STICK is plugged in." 30
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app --due"
+wait-serial "backup| nothing is due" 30
+wait-serial "shell? /> " 10
+usb-plug target
+wait-serial "as /Volumes/STICK (" 30
+wait-serial "backup| notice: The backup cannot be made / The backups of this computer are not on the disk STICK, and nothing was written to it. Backup in the Menu shows what can be done." 60
+wait-idle
+shot a9-backup-told-1
+line "/System/Apps/backup.app --due; ls /Volumes/STICK"
+wait-serial "backup| nothing is due" 30
+wait-serial "Letters" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "DuffOS Backup"
+reject-serial "Backing up"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

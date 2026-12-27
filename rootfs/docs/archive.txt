@@ -41,8 +41,10 @@ The window of an archive
                         kind it is
 
   A double click on a file opens a copy of it. What you change there does
-  not go into the archive. A program has to be extracted before it is
-  started.
+  not go into the archive, and the copy is deleted when you close the
+  window of the archive, with everything you have saved in the same
+  folder. If there is something of yours among that, you are asked first.
+  A program has to be extracted before it is started.
 
   Enter                 open
   Backspace, Alt+Up     the folder this one is in

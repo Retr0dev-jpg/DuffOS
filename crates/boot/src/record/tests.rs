@@ -335,6 +335,10 @@ fn any_bytes_are_read_and_acted_on_without_a_panic() {
             }
             // What runs has not been left for something else.
             assert!(start.options.refused.is_none_or(|refused| !is_same(&refused, &start.version)));
+            if dice.below(3) == 0 {
+                record.stopped_at_the_lock(&start.version, start.options.safe);
+                assert_eq!(Record::parse(&record.bytes()).as_ref(), Ok(&record));
+            }
             record.started_well(&start.version, start.options.safe, start.options.trial.as_deref());
         }
         assert_eq!(Record::parse(&record.bytes()), Ok(record));
@@ -670,6 +674,35 @@ fn two_starts_that_did_not_get_there() {
     // If it does not help either, there is a question again.
     assert!(matches!(record.next(false, &kernels), Next::Ask { why: AskWhy::Unfinished(2), .. }));
     assert_eq!(record.choose(&Choice::Normal, &kernels).unwrap().options.refused.as_deref(), Some("0.8.0"));
+}
+
+/// Whoever is asked for the password of the disk and switches the computer off has said nothing
+/// about the version that asks.
+#[test]
+fn starts_that_ended_at_the_lock_of_the_disk() {
+    let kernels = kernels(&["0.6.0", "0.7.0", "0.8.0"]);
+    let mut record = daily();
+    for _ in 0..5 {
+        assert_eq!(started(record.next(false, &kernels)).options, plain());
+        assert!(record.stopped_at_the_lock("0.7.0", false));
+        assert_eq!(record, daily());
+    }
+    // An update is tried once more, and goes on being one that is tried.
+    record.try_version("0.8.0");
+    for _ in 0..3 {
+        assert_eq!(started(record.next(false, &kernels)).options.trial.as_deref(), Some("0.7.0"));
+        assert!(record.stopped_at_the_lock("0.8.0", false));
+    }
+    assert_eq!(started(record.next(false, &kernels)).options.trial.as_deref(), Some("0.7.0"));
+    assert!(record.started_well("0.8.0", false, Some("0.7.0")));
+    assert_eq!((record.current(), record.previous()), (Some("0.8.0"), Some("0.7.0")));
+    // It takes nothing back that another start has left, and safe mode has never counted.
+    let mut record = Record { unfinished: 1, ..daily() };
+    assert!(!record.stopped_at_the_lock("0.7.0", true));
+    assert!(!record.stopped_at_the_lock("0.6.0", false));
+    started(record.next(false, &kernels));
+    assert!(record.stopped_at_the_lock("0.7.0", false));
+    assert_eq!(record.unfinished, 1);
 }
 
 #[test]

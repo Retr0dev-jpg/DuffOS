@@ -91,6 +91,7 @@ fn plain_words(error: FsError) -> &'static str {
         FsError::NotMounted => t!("There is no disk to keep files on."),
         FsError::OtherVolume => t!("That cannot be done from one disk to another."),
         FsError::InUse => t!("It is in use at the moment."),
+        FsError::Locked => t!("It is encrypted, and nobody has typed its password."),
     }
 }
 

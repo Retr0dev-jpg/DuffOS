@@ -11,6 +11,7 @@
 //! the left where the screen ends.
 
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 pub use duffos_gfx::menu::MenuItem;
@@ -42,7 +43,7 @@ const MARGIN: i32 = 4;
 pub(super) struct Menu {
     /// Where the menu is, in screen coordinates.
     pub rect: Rect,
-    pub items: Vec<MenuItem>,
+    pub items: Arc<Vec<MenuItem>>,
     /// The item under the pointer, or the one the arrow keys went to.
     pub hovered: Option<usize>,
     has_icons: bool,
@@ -56,7 +57,7 @@ impl Menu {
     /// A menu with its top-left corner at `(x, y)`, or with its bottom-left
     /// corner there if `above` is set. It is moved as far as needed to lie
     /// inside `bounds`, and its items are closer together if there is no room for it otherwise.
-    pub fn new(items: Vec<MenuItem>, x: i32, y: i32, above: bool, bounds: Rect) -> Self {
+    pub fn new(items: Arc<Vec<MenuItem>>, x: i32, y: i32, above: bool, bounds: Rect) -> Self {
         let width = Self::width_of(&items);
         let item_height = Self::item_height_in(&items, bounds.h - 2 * MARGIN);
         let height = 2 * EDGE + items.iter().map(|item| height_of(item, item_height)).sum::<i32>();
@@ -108,7 +109,7 @@ impl Menu {
         let width = Self::width_of(&item.children);
         let right = self.rect.right() - OVERLAP;
         let x = if right + width <= bounds.right() - MARGIN { right } else { self.rect.x + OVERLAP - width };
-        Some(Menu::new(item.children.clone(), x, self.item_rect(index).y - EDGE, false, bounds))
+        Some(Menu::new(Arc::new(item.children.clone()), x, self.item_rect(index).y - EDGE, false, bounds))
     }
 
     /// The menu that the keys and a choice go to: the one of an item, if

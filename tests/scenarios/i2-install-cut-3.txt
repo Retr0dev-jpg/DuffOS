@@ -18,6 +18,8 @@ wait-idle
 shot i2-install-cut-02-ready
 key tab
 key tab
+# Past the box for an encrypted disk.
+key tab
 key tab
 key ret
 wait-serial "setup| says: DuffOS is installed. " 300

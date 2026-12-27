@@ -36,6 +36,7 @@ impl Rules {
             News::Lost { address, .. } => assert!(self.connected.remove(address)),
             News::Report { address, bytes } => assert!(self.connected.contains(address) && !bytes.is_empty()),
             News::Confirm { address, number } => assert!(self.wanted == Some(*address) && *number < 1_000_000),
+            News::Unproven(address) => assert_eq!(self.wanted, Some(*address)),
             News::Type { address, digits } => assert!(self.wanted == Some(*address) && digits.len() == 6),
             News::Forgotten(address) => assert!(self.known.remove(address)),
             News::NotUsed { address, .. } => assert!(self.known.contains(address)),
@@ -51,10 +52,17 @@ fn garbling_devices(tries: u64, first: u64) -> [u64; 2] {
     for seed in first..first + tries {
         let mut device = if seed % 2 == 0 { keyboard() } else { mouse() };
         device.way = Way::Plain;
-        device.fault = Some(Fault::Garbles { seed });
+        // Some do it often, some rarely, so that they get further.
+        device.fault = Some(Fault::Garbles {
+            seed,
+            one_in: [12, 50, 200][seed as usize / 2 % 3],
+        });
         let mut world = World::on(Make::modern(), vec![device.clone()]);
         world.pair(&device);
         world.run(3000);
+        // Somebody who takes everything, for otherwise no keyboard gets any further.
+        world.order(Order::Confirm(address_of(&device)));
+        world.run(1000);
         world.adapter.call_from(device.address);
         for _ in 0..20 {
             world.adapter.far(device.address).map(|far| far.report(&AN_A));
@@ -115,7 +123,7 @@ impl Mimic {
 
     /// Mostly zero, and an error now and then.
     fn status(&mut self) -> u8 {
-        if self.dice.below(self.one_in) == 0 { self.dice.next() as u8 } else { 0 }
+        if self.dice.below(self.one_in) == 0 { self.dice.roll() as u8 } else { 0 }
     }
 
     fn command(&mut self, bytes: &[u8]) {
@@ -172,6 +180,12 @@ impl Mimic {
             0x0413 => self.event(0x08, &[&[worse, handle, 0, 1]]),
             0x0419 => self.event(0x07, &[&[worse], &address, b"Name\0"]),
             0x0401 => self.event(0x01, &[&[0]]),
+            0x200C => {
+                let keyboard = Device::low_energy(self.dice.below(9) as u8, 0x03C1, "Keys");
+                for content in keyboard.low_energy.iter().flatten() {
+                    self.event(0x3E, &[&[2, 1, 0, 0], &keyboard.address, &[content.len() as u8], content, &[200]]);
+                }
+            }
             _ => {}
         }
     }
@@ -222,7 +236,7 @@ impl Mimic {
         let channel = self.dice.below(self.channels.len() + 1);
         let number = self.channels.get(channel).map_or(0x40, |channel| channel.0);
         let [low, high] = number.to_le_bytes();
-        let any = self.dice.next() as u8;
+        let any = self.dice.roll() as u8;
         let question = [0x16, 0x17, 0x31, 0x34, 0x35][usize::from(any) % 5];
         match self.dice.below(16) {
             0..=2 => self.event(0x04, &[&address, &[0x40, 0x25, 0, 1]]),
@@ -254,7 +268,7 @@ impl Mimic {
             2 => self.due.insert(0, self.due[0].clone()),
             3 => {
                 let at = self.dice.below(self.due[0].1.len());
-                self.due[0].1[at] = self.dice.next() as u8;
+                self.due[0].1[at] = self.dice.roll() as u8;
             }
             _ => {}
         }
@@ -308,7 +322,7 @@ fn adapters_without_sense(tries: usize, seed: u64) -> [usize; 3] {
         // Some go wrong at every step, others only now and then, and get further.
         let one_in = [10, 50, 400][dice.below(3)];
         let mut mimic = Mimic {
-            dice: Dice(dice.next() | 1),
+            dice: Dice(dice.roll() | 1),
             one_in,
             due: Vec::new(),
             lines: Vec::new(),
@@ -329,7 +343,10 @@ fn adapters_without_sense(tries: usize, seed: u64) -> [usize; 3] {
                     rules.wanted = Some(address);
                     host.order(Order::Pair { address, chance: 5 }, now);
                 }
-                6..=20 => host.order(Order::Confirm(address), now),
+                6..=18 => host.order(Order::Confirm(address), now),
+                19 => host.order(Order::Connect(address), now),
+                20 if !is_calm => host.order(Order::Disconnect(address), now),
+                20 if dice.below(one_in) == 0 => host.missed(now),
                 21..=25 if is_calm => {
                     let report = vec![1; dice.below(300)];
                     host.order(Order::Send { address, report }, now);

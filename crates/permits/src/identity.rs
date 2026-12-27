@@ -198,9 +198,14 @@ impl Identity {
             let rest = key.get(folder.len()..)?.strip_prefix('/')?;
             key.get(..folder.len() + 1 + rest.find('/')?).map(String::from)
         };
-        let mut records: Vec<String> = held.iter().filter_map(|(key, _)| record_of(key)).collect();
-        records.dedup();
-        records.retain(|record| !record.eq_ignore_ascii_case(&own));
+        // Of the values of one record only the first one counts, before they are in a list: that would have as many
+        // places as the registry has values.
+        let mut records: Vec<String> = Vec::new();
+        for record in held.iter().filter_map(|(key, _)| record_of(key)) {
+            if !record.eq_ignore_ascii_case(&own) && records.last() != Some(&record) {
+                records.push(record);
+            }
+        }
         let was_here = |record: &String| {
             let from = format!("{record}/{FROM}");
             held.iter().any(|(key, text)| key.eq_ignore_ascii_case(&from) && *text == file)

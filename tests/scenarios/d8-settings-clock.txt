@@ -26,13 +26,12 @@ wait-serial "keyboard on FromNetwork" 10
 key tab
 wait-serial "keyboard on Zones" 10
 key end
-key pgup
-key pgup
-key up
-key up
+repeat 18
+  key up
+end
 key ret
-wait-serial ", zone +05:45, keyboard on Zones" 10
-wait-log "[  OK  ] Changed registry (system/network/time zone = +05:45; saved to /System/Registry/system.txt)" 10
+wait-serial ", zone Kathmandu, keyboard on Zones" 10
+wait-log "[  OK  ] Changed registry (system/network/time zone = Kathmandu; saved to /System/Registry/system.txt)" 10
 wait-log "desktop| clock shows 1 Jul 2026 14:4" 20
 wait-idle
 shot d8-settings-clock-1-zone

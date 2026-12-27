@@ -28,6 +28,13 @@
 //!                               the further disks that hold the system, whichever the
 //!                               machine has, also if they are kept from the scenario
 //!                               before; there it stays if the next one says nothing
+//! option free-memory <KiB>      how much free memory the kernel has when it begins, whatever the
+//!                               firmware and the kernel itself take: a word in the same
+//!                               file has it take no more than that and leave the rest
+//!                               alone. Whole pages, so a number that is a multiple of 4.
+//!                               Only a kernel with the feature crash-test does that. The
+//!                               memory of the machine (`option memory`) is what the firmware
+//!                               has, and stays as large as it is without this
 //! option start-settings <what>  what is in the copy of the settings that the start has to
 //!                               know, \DUFFOS\SETTINGS.TXT on the same volume: lines of
 //!                               it, as "language = it" "screen size = 1024x768"; damaged,
@@ -42,6 +49,7 @@
 //! ```
 
 use duffos_boot::next::{self, NextStart};
+use duffos_boot::options::{FREE_MEMORY, free_memory_in_file};
 use duffos_boot::record::Once;
 use duffos_boot::sector::SECTOR_BYTES;
 use duffos_boot::settings::StartSettings;
@@ -59,6 +67,7 @@ pub(super) const AREA: Area = Area {
         ("secure-boot", secure_boot),
         ("signature", signature),
         ("boot-options", boot_options),
+        ("free-memory", free_memory),
         ("start-settings", start_settings),
         ("next-start", next_start),
     ],
@@ -90,8 +99,29 @@ fn signature(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 
 fn boot_options(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     words.text(0)?;
-    options.disk.for_the_kernel.push(disks::boot_options(&words.words.join(" ")));
+    tell_the_kernel(options, &words.words.join(" "));
     Ok(())
+}
+
+fn free_memory(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let kib: u32 = words.number(0)?;
+    if kib == 0 || !kib.is_multiple_of(4) {
+        return Err(format!("option free-memory: {kib} KiB are not whole pages of 4 KiB").into());
+    }
+    tell_the_kernel(options, &format!("{FREE_MEMORY}{kib}"));
+    Ok(())
+}
+
+/// Puts words into the file in which the kernel is told how it is to start, in front of those that
+/// another option has put there.
+fn tell_the_kernel(options: &mut ScriptOptions, words: &str) {
+    let files = &mut options.disk.for_the_kernel;
+    match files.iter_mut().find(|(path, _)| *path == volume::OPTIONS) {
+        Some((_, contents)) => {
+            contents.splice(..0, format!("{words} ").into_bytes());
+        }
+        None => files.push(disks::boot_options(words)),
+    }
 }
 
 fn start_settings(options: &mut ScriptOptions, words: &Words) -> Result<()> {
@@ -146,7 +176,13 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     let media = options.config.disks.media;
     let has_system = media.has_disk_image() || media.has_iso() || options.disk.has_further_system();
     if !options.disk.for_the_kernel.is_empty() && !has_system {
-        return Err("option boot-options, start-settings and next-start need a disk or an ISO image with the system".into());
+        return Err(
+            "option boot-options, free-memory, start-settings and next-start need a disk or an ISO image with the system".into()
+        );
+    }
+    let is_limited = options.disk.for_the_kernel.iter().any(|(_, contents)| free_memory_in_file(contents).is_some());
+    if is_limited && !options.features.iter().any(|features| features.split(',').any(|name| name == "crash-test")) {
+        return Err("option free-memory needs a kernel with the feature crash-test".into());
     }
     Ok(())
 }
@@ -212,6 +248,29 @@ mod tests {
         assert_eq!(told("option next-start safe\n").unwrap(), [(volume::NEXT, next::bytes(Some(Once::Safe)).to_vec())]);
         assert_eq!(next::parse(&told("option next-start damaged\n").unwrap()[0].1), Err(SectorError::Checksum));
         assert!(told("option media target\noption target-disk 160 windows\noption boot-options safe\n").is_err());
+    }
+
+    #[test]
+    fn a_kernel_for_tests_is_told_how_much_memory_it_has() {
+        let told = |script: &str| options(script).map(|options| options.disk.for_the_kernel);
+        let features = "option features test-mirror,crash-test\n";
+        let file = |script: &str| told(&format!("{features}{script}")).unwrap();
+        assert_eq!(file("option free-memory 2600\n"), [("/DUFFOS/OPTIONS.TXT", b"free-memory=2600\r\n".to_vec())]);
+        assert_eq!(free_memory_in_file(&file("option free-memory 2600\n")[0].1), Some(2600));
+        // What another option tells it goes into the same file.
+        for script in ["option boot-options safe\noption free-memory 12\n", "option free-memory 12\noption boot-options safe\n"] {
+            let files = file(script);
+            assert_eq!(files.len(), 1, "{script:?}");
+            assert_eq!(free_memory_in_file(&files[0].1), Some(12), "{script:?}");
+            assert!(duffos_boot::options::Options::from_file(&files[0].1).safe, "{script:?}");
+        }
+        for wrong in ["", " 0", " 2602", " 2.5", " -4", " 4M"] {
+            assert!(told(&format!("{features}option free-memory{wrong}\n")).is_err(), "{wrong:?}");
+        }
+        // Any other kernel would take all there is, and nobody would notice.
+        for features in ["", "option features test-mirror\n", "option features crash-tests\n"] {
+            assert!(told(&format!("{features}option free-memory 2600\n")).is_err(), "{features:?}");
+        }
     }
 
     #[test]

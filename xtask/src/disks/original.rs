@@ -288,7 +288,7 @@ mod tests {
         let disk = Temporary::new("original-mbr");
         let (disk, original) = (&disk.0, Original::of(&disk.0));
         // Nothing to take over yet, which is no mistake.
-        make(disk, 0, 3, &Contents::Mbr, MadeFor::USUAL, &NothingBuilt).unwrap();
+        make(disk, 0, 3, &Contents::Mbr, MadeFor::USUAL, None, &NothingBuilt).unwrap();
         original.follow(disk, 0..512).unwrap();
         original.take(disk).unwrap();
         assert!(original.compare(disk, None).is_ok());
@@ -306,7 +306,7 @@ mod tests {
         windows::make(disk, 0, 700, b"plays another system").unwrap();
         original.take(disk).unwrap();
         // The same disk with DuffOS beside what was there.
-        setup::make(disk, 0, 700, MadeFor::USUAL, true, &Small).unwrap();
+        setup::make(disk, 0, 700, MadeFor::USUAL, true, None, &Small).unwrap();
         original.compare_outside(disk, &[efi.clone(), new.clone()]).unwrap();
         assert_eq!(original.compare_files(disk, &efi).unwrap(), 2);
         // The boot files are on the EFI partition, and the volume is new.
@@ -337,7 +337,7 @@ mod tests {
         assert!(error.starts_with("/EFI/BOOT/BOOTX64.EFI on "), "{error}");
 
         // A disk that was divided anew is another one.
-        setup::make(disk, 0, 700, MadeFor::USUAL, false, &Small).unwrap();
+        setup::make(disk, 0, 700, MadeFor::USUAL, false, None, &Small).unwrap();
         assert!(original.compare_outside(disk, &both).unwrap_err().to_string().starts_with("the disk was 57494E00-"));
     }
 
@@ -346,7 +346,7 @@ mod tests {
         let disk = Temporary::new("original-divided");
         let (disk, original) = (&disk.0, Original::of(&disk.0));
         let volumes = |what| Contents::Volumes(Volumes::parse(what).unwrap());
-        let make = |mib, what| make(disk, 0, mib, &volumes(what), MadeFor::USUAL, &NothingBuilt).unwrap();
+        let make = |mib, what| make(disk, 0, mib, &volumes(what), MadeFor::USUAL, None, &NothingBuilt).unwrap();
         make(80, "fat32:STICK+duff:Data");
         assert_eq!(original.new_duff(disk).unwrap(), None);
         original.take(disk).unwrap();

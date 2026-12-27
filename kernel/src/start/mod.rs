@@ -8,8 +8,9 @@ use crate::arch::{cpu, percpu, smp};
 use crate::boot::origin::Answers;
 use crate::boot::{ImageInfo, LiveImage, RsdpLocation, Stored};
 use crate::drivers::serial;
-use crate::klog::log_fail;
+use crate::klog::{log_fail, log_info};
 use crate::mm::memmap::PhysicalMemoryMap;
+use crate::mm::phys;
 use crate::proof;
 
 pub mod acpi;
@@ -37,6 +38,9 @@ pub struct Handoff {
     pub stored: Stored,
 }
 
+/// If a step fails and no more memory is left than this, a mebibyte, it has failed for want of memory.
+const FEW_FRAMES: usize = 256;
+
 /// Stops the boot after a step has failed that the kernel cannot do without.
 fn boot_halt(missing: &str) -> ! {
     if proof::goes_back_to().is_some() {
@@ -44,6 +48,11 @@ fn boot_halt(missing: &str) -> ! {
         panic!("the start cannot continue without {missing}");
     }
     log_fail!("Boot — cannot continue without {missing}; system halted");
+    let (free, managed) = phys::frame_counts();
+    if managed != 0 && free < FEW_FRAMES {
+        // What is missing is a word for those who know the system. This is for whoever sits there.
+        log_info!("This computer has too little memory for DuffOS. It should have 128 MiB or more");
+    }
     if percpu::running_count() > 1 {
         smp::park_others();
     }

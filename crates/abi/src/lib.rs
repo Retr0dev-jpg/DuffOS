@@ -75,6 +75,7 @@ pub mod call;
 pub mod contract;
 mod desktop;
 mod devices;
+mod disklock;
 mod disks;
 mod error;
 mod files;
@@ -82,16 +83,19 @@ mod libraries;
 mod network;
 mod plain;
 mod program;
+mod starting;
 mod system;
 mod threads;
 mod time;
 mod users;
 mod volumes;
+mod waiting;
 
 pub use audio::*;
 pub use battery::*;
 pub use desktop::*;
 pub use devices::*;
+pub use disklock::*;
 pub use disks::*;
 pub use error::*;
 pub use files::*;
@@ -99,11 +103,13 @@ pub use libraries::*;
 pub use network::*;
 pub use plain::*;
 pub use program::*;
+pub use starting::*;
 pub use system::*;
 pub use threads::*;
 pub use time::*;
 pub use users::*;
 pub use volumes::*;
+pub use waiting::*;
 
 /// The version of this contract. It goes up by one with every release of the
 /// system that adds something to it; an executable names the version it was
@@ -155,10 +161,13 @@ mod tests {
         assert_eq!(size_of::<BatteryInfo>(), 12 * 4 + 8 + 2 * 32);
         assert_eq!(size_of::<Appearance>(), 4 * 4 + 16);
         assert_eq!(size_of::<SystemInfo>(), 2 * 8 + 6 * 4 + 32 + 64);
-        assert_eq!(size_of::<SystemState>(), 2 * 4 + 4 * 8 + 2 * 4 + 4 * 8);
+        assert_eq!(size_of::<SystemState>(), 2 * 4 + 4 * 8 + 2 * 4 + 4 * 8 + 2 * 4);
         assert_eq!(size_of::<TaskList>(), 8 + 2 * 4);
         assert_eq!(size_of::<TaskRecord>(), 2 * 8 + 7 * 4 + TaskRecord::NAME_BYTES);
         assert_eq!(size_of::<ThreadSpec>(), 5 * 8 + 4 * 4);
+        assert_eq!(size_of::<Text>(), 2 * 8);
+        assert_eq!(size_of::<StartRecord>(), 4 * size_of::<Text>() + 3 * 4 + 4);
+        assert_eq!(size_of::<PollRecord>(), 4 * 4);
         assert_eq!(size_of::<NetInfo>(), 5 * 8 + 12 * 4 + 4 * 4 + 3 * 4 + 6 + 2 + 48 + 12 + 64);
         assert_eq!(size_of::<Endpoint>(), 4 + 2 * 2);
         assert_eq!(size_of::<PingReply>(), 3 * 4 + 4);
@@ -169,8 +178,12 @@ mod tests {
         assert_eq!(size_of::<SoundRecord>(), 6 * 4 + SoundRecord::NAME_BYTES);
         assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24 + 2 * 4);
         assert_eq!(size_of::<UsbRecord>(), 4 + 2 * 2 + 6 + 2 + 24 + 56 + 16);
+        assert_eq!(size_of::<BluetoothInfo>(), 2 * 8 + 4 + 4 + 24 + 64);
+        assert_eq!(size_of::<BluetoothRecord>(), 8 + 4 + 4 + 112);
         assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
         assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 4 * 8 + 4 + 2 * 2);
+        assert_eq!(size_of::<NewDiskLock>(), 8 + 48 + 64 + 4096);
+        assert_eq!(size_of::<DiskLockInfo>(), 2 * 4);
     }
 
     #[test]
@@ -183,6 +196,14 @@ mod tests {
         assert_eq!((device.place(), device.name(), device.driver()), ("", "", ""));
         device.set_texts("5-2", "Lab Echo", "a program with a long name");
         assert_eq!((device.place(), device.name(), device.driver()), ("5-2", "Lab Echo", "a program with a"));
+        let mut info = BluetoothInfo::empty();
+        info.set_texts("5-2", "Lab Bluetooth");
+        assert_eq!((info.place(), info.name()), ("5-2", "Lab Bluetooth"));
+        let mut record = BluetoothRecord::empty();
+        assert_eq!(record.name(), "");
+        // Cut before the character that does not fit any more.
+        record.set_name(&"\u{20AC}".repeat(60));
+        assert_eq!((record.name().len(), record.name().chars().last()), (111, Some('\u{20AC}')));
         let mut info = BootInfo::empty();
         assert_eq!((info.refused(), info.before(), info.failed()), ("", "", ""));
         // As long as a version can be, and longer.

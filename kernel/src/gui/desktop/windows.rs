@@ -9,17 +9,17 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
+use duffos_gfx::frame::{self, Stand};
 use duffos_kcore::places::{Edges, Place};
 use duffos_lang::tr;
 
-use super::geometry::{FRAME_BUTTONS, FrameButton, Hit};
+use super::geometry::{FrameButton, Hit};
 use super::menus::MenuOwner;
 use super::mouse::Drag;
-use super::{BORDER, Desktop, TASK_BUTTONS, TITLE_BUTTON, TITLE_HEIGHT, WINDOWS, WINDOWS_OPENED, frame_size, notice};
+use super::{BORDER, Desktop, TASK_BUTTONS, TITLE_HEIGHT, WINDOWS, WINDOWS_OPENED, frame_size, notice};
 use crate::apps::Identity;
 use crate::gui::canvas::Rect;
 use crate::gui::preview::Preview;
-use crate::gui::theme;
 use crate::gui::window::{Window, WindowEvent};
 use crate::user;
 
@@ -94,26 +94,25 @@ impl Managed {
     }
 
     pub(super) fn title_bar(&self) -> Rect {
-        Rect::new(self.frame.x + BORDER, self.frame.y + BORDER, self.frame.w - 2 * BORDER, TITLE_HEIGHT)
+        frame::title_bar(self.frame)
     }
 
     /// The part that belongs to the program.
     pub(super) fn client(&self) -> Rect {
-        if self.backdrop {
-            return self.frame;
-        }
-        Rect::new(
-            self.frame.x + BORDER,
-            self.frame.y + BORDER + TITLE_HEIGHT,
-            self.frame.w - 2 * BORDER,
-            self.frame.h - 2 * BORDER - TITLE_HEIGHT,
-        )
+        if self.backdrop { self.frame } else { frame::client(self.frame) }
     }
 
     pub(super) fn button(&self, button: FrameButton) -> Rect {
-        let bar = self.title_bar();
-        let position = FRAME_BUTTONS.iter().position(|&other| other == button).unwrap_or(0) as i32;
-        Rect::new(bar.right() - (position + 1) * TITLE_BUTTON, bar.y, TITLE_BUTTON, TITLE_HEIGHT - 1)
+        frame::button(self.frame, button)
+    }
+
+    /// How it stands on the screen.
+    pub(super) fn stand(&self) -> Stand {
+        match self.place {
+            None => Stand::Loose,
+            Some(Place::Full) => Stand::Full,
+            Some(_) => Stand::Beside,
+        }
     }
 
     /// What a point of the window stands for: one on the line around it for
@@ -130,11 +129,18 @@ impl Managed {
 
     /// Everything the window puts on the screen, its shadow included.
     pub(super) fn outer(&self) -> Rect {
-        if self.place == Some(Place::Full) || self.backdrop {
-            self.frame
-        } else {
-            self.frame.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET))
+        if self.backdrop { self.frame } else { self.stand().reach(self.frame) }
+    }
+
+    /// The part of the screen in which nothing can be seen of what is behind it.
+    pub(super) fn covers(&self) -> Rect {
+        if self.backdrop {
+            // As far as its picture goes.
+            let (width, height) = self.window.size();
+            let picture = Rect::new(self.frame.x, self.frame.y, width as i32, height as i32);
+            return self.frame.intersect(&picture);
         }
+        self.stand().covers(self.frame)
     }
 
     /// The smallest frame the window can have.
@@ -192,7 +198,7 @@ impl Desktop {
                 // The background has no frame that shows who has the focus:
                 // its program draws what there is to show.
                 if !self.windows[index].backdrop {
-                    self.damage_window(index);
+                    self.damage_frame(index);
                 }
             }
         }

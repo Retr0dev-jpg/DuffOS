@@ -89,7 +89,7 @@ mod tests {
         let boot_files = BootFiles { version: "0.0.1".into(), kernel: program.clone(), manager: program.clone(), certificate };
         let languages = [("/System/Languages/it/common.txt".into(), "Italian".into())];
         let contents =
-            Contents { rootfs: &rootfs, programs: &[], languages: &languages, boot_files: Some(&boot_files), added: &Added::default() };
+            Contents { rootfs: &rootfs, programs: &[], languages: &languages, licences: "MIT\n", boot_files: Some(&boot_files), added: &Added::default() };
         let update = build(&contents, About { about: "A test.".into(), ..About::default() }).unwrap();
         let head = system::read_head(update.len() as u64, from_memory(&update)).unwrap();
         assert_eq!((head.description.version.as_str(), head.description.about.as_str()), ("0.0.1", "A test."));
@@ -100,6 +100,7 @@ mod tests {
             "bootmgr.efi",
             "duffos.cer",
             "Apps/version.txt",
+            "Apps/licences.txt",
             "Libraries/version.txt",
             "Languages/it/common.txt",
             "Fonts/OFL.txt",

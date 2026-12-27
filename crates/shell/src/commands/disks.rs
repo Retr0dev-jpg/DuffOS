@@ -102,7 +102,11 @@ fn format_of(content: Content) -> &'static str {
 /// Where the files are, or why they are nowhere.
 fn place_of(volume: &Volume) -> String {
     let Some(path) = &volume.path else {
-        return String::from(if volume.can_be_opened() { tr("(not open)") } else { tr("(cannot be opened)") });
+        return String::from(match volume.content {
+            Content::Encrypted if volume.can_be_opened() => tr("(locked)"),
+            _ if volume.can_be_opened() => tr("(not open)"),
+            _ => tr("(cannot be opened)"),
+        });
     };
     if let Some(progress) = volume.progress {
         return format!("{path} {}", tf!("(is being checked: {count} %)", count = progress / 10));

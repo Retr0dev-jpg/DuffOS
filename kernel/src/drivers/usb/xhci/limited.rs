@@ -48,7 +48,7 @@ impl<'a> Limit<'a> {
     }
 
     /// Why nobody waits any longer, if that is so.
-    pub(super) fn is_over(&self) -> Option<UsbError> {
+    pub fn is_over(&self) -> Option<UsbError> {
         if self.stop.is_some_and(|stop| stop()) {
             Some(UsbError::CalledOff)
         } else {

@@ -298,7 +298,7 @@ mod tests {
     use crate::image::MadeFor;
 
     use super::super::tests::{Small, Temporary};
-    use super::super::{Contents, describe, make, read_guest_file, windows};
+    use super::super::{Contents, Secrets, describe, make, read_guest_file, windows};
     use super::*;
 
     fn boot_files(image: &Path) -> (std::result::Result<duffos_boot::record::Record, NoRecord>, Vec<String>) {
@@ -330,7 +330,7 @@ mod tests {
         ] {
             let disk = Temporary::new("setup");
             let image = &disk.0;
-            make(image, 0, mib, &contents, MadeFor { sector_bytes, file_system, swap_mib: 0 }, &Small).unwrap();
+            make(image, 0, mib, &contents, MadeFor { sector_bytes, file_system, ..MadeFor::USUAL }, None, &Small).unwrap();
             let table = describe(image).unwrap();
             let is_on_duff = file_system == VolumeKind::Duff;
             let kind = if is_on_duff { "DuffOS data" } else { "basic data" };
@@ -400,6 +400,30 @@ mod tests {
             assert_eq!(boot_files(image).0, Err(NoRecord::Contents(RecordError::Checksum)));
             BootChange::NoRecord.apply(image, nothing).unwrap();
             assert_eq!(boot_files(image).0, Err(NoRecord::File(FsError::NotFound)));
+        }
+    }
+
+    #[test]
+    fn an_encrypted_disk_is_set_up_and_its_boot_files_are_changed() {
+        let secrets = Secrets { password: "Quark-7-Zebra".into(), recovery_key: None, password_mib: None };
+        for (mib, sector_bytes) in [(520, 512), (580, 4096)] {
+            let disk = Temporary::new("setup-encrypted");
+            let image = &disk.0;
+            let made_for = MadeFor { sector_bytes, ..MadeFor::USUAL };
+            make(image, 0, mib, &Contents::Setup, made_for, Some((&secrets, None)), &Small).unwrap();
+            let table = describe(image).unwrap();
+            assert!(table.contains("\"DuffOS\" (DuffOS data partition"), "{table}");
+            // The files of the update go into the encrypted volume, and the others beside it.
+            let update = |features: &str| {
+                let files = [("/System/Versions/0.0.2/Apps/version.txt".into(), features.as_bytes().to_vec())];
+                Ok(Update { version: "0.0.2".into(), kernel: b"MZ new".into(), files: files.into() })
+            };
+            BootChange::Update("next-version".into()).apply(image, update).unwrap();
+            assert_eq!(boot_files(image).0.unwrap().trying(), Some("0.0.2"));
+            let kept = read_guest_file(image, SYSTEM_PARTITION, "/System/Versions/0.0.2/Apps/version.txt").unwrap();
+            assert_eq!(kept, b"next-version");
+            let raw = std::fs::read(image).unwrap();
+            assert!(!raw.windows(kept.len()).any(|bytes| bytes == kept), "a file of the volume can be read");
         }
     }
 }

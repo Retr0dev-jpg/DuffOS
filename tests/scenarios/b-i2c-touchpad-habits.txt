@@ -1,0 +1,165 @@
+# What touchpads behind I2C do that no document speaks of, and a keyboard on the same bus. Both are
+# played (see b-i2c-touchpad). This pad needs a while after it was told to begin anew, its report
+# descriptor comes damaged once, it has no line that anybody could use, and it does not listen to its
+# address as long as it has nothing to say. That is no fault, and it is used like any other.
+#
+# The keyboard has a line. The scenario types on it by the bytes behind the ports as well: 0x20 in the
+# last one says so, the one before has the modifier keys, and the one before that a key by its number.
+option features test-mirror,start-windows,played-i2c
+option acpi-table touchpad-habits
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "[  OK  ] Started touchpad driver for TEST0680 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)" 20
+wait-log "[  OK  ] Started I2C keyboard driver for TEST0681 on I2C (report protocol, up to 6 keys at once, US layout, interrupts by line 7)" 20
+wait-log "The played keyboard shows the lights 0b00001" 20
+
+# Letters, the lock key with its light, and Shift.
+wait-idle
+monitor "o /b 0xe1 0"
+monitor "o /b 0xe2 0"
+monitor "o /b 0xe3 0x20"
+monitor "o /b 0xe1 0x08"
+wait-serial "The played hand has let go of the key 8\n" 20
+monitor "o /b 0xe1 0x06"
+wait-serial "The played hand has let go of the key 6\n" 20
+monitor "o /b 0xe1 0x0b"
+wait-serial "The played hand has let go of the key 11\n" 20
+monitor "o /b 0xe1 0x12"
+wait-serial "The played hand has let go of the key 18\n" 20
+monitor "o /b 0xe1 0x2c"
+wait-serial "The played hand has let go of the key 44\n" 20
+monitor "o /b 0xe1 0x39"
+wait-serial "The played hand has let go of the key 57\n" 20
+wait-log "The played keyboard shows the lights 0b00011" 20
+monitor "o /b 0xe1 0x04"
+wait-serial "The played hand has let go of the key 4\n" 20
+monitor "o /b 0xe1 0x39"
+wait-serial "The played hand has let go of the key 57\n" 20
+monitor "o /b 0xe2 2"
+monitor "o /b 0xe1 0x05"
+wait-serial "The played hand has let go of the key 5\n" 20
+monitor "o /b 0xe2 0"
+# A key that is held repeats.
+monitor "o /b 0xe1 0"
+monitor "o /b 0xe3 0x24"
+monitor "o /b 0xe1 0x1e"
+sleep 2500
+monitor "o /b 0xe1 0"
+wait-serial "The played hand has let go of the key 30\n" 20
+monitor "o /b 0xe3 0x20"
+monitor "o /b 0xe1 0x28"
+wait-serial "shell! echo AB1{n}\nshell| AB1{n}\nshell? /> " 20
+monitor "o /b 0xe1 0"
+monitor "o /b 0xe3 0"
+
+# To the third row of the explorer, as in b-i2c-touchpad. A finger that lands at the edge while
+# somebody types is no finger, so the hand waits a little.
+sleep 2000
+monitor "o /b 0xe1 100"
+monitor "o /b 0xe2 60"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 100 x 60 mm" 20
+monitor "o /b 0xe3 9"
+monitor "o /b 0xe1 5"
+monitor "o /b 0xe2 5"
+wait-serial "The played hand has 1 fingers at 5 x 5 mm" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 5 x 5 mm" 20
+wait-idle
+monitor "o /b 0xe1 10"
+monitor "o /b 0xe2 10"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 10 x 10 mm" 20
+monitor "o /b 0xe1 52"
+monitor "o /b 0xe2 35"
+wait-serial "The played hand has 1 fingers at 52 x 35 mm" 40
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 52 x 35 mm" 20
+monitor "o /b 0xe3 0x11"
+wait-serial "desktop| press Left at 32{n} 19{n}: Client(1)" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+monitor "o /b 0xe3 0"
+
+# Nobody is at it for a few seconds, in which it is asked more than a hundred times and does not
+# answer once. Two fingers are the right button.
+sleep 5000
+monitor "o /b 0xe3 0x12"
+wait-serial "desktop| press Right at 32{n} 19{n}: Client(1)" 20
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+monitor "o /b 0xe3 0"
+
+# It begins anew by itself and is a mouse again, which shows as soon as it is touched. It is told
+# once more to be a touchpad, and knows two fingers then.
+monitor "o /b 0xe0 0x83"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 52 x 35 mm" 20
+monitor "o /b 0xe1 60"
+wait-log "[ INFO ] The I2C touchpad TEST0680 has begun anew by itself and was told once more to be one" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 60 x 35 mm" 40
+monitor "o /b 0xe3 0x12"
+wait-serial "desktop| press Right at {n} {n}: " 20
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+monitor "o /b 0xe3 0"
+
+# Five times it talks nonsense after it has worked, and is started anew each time. That is as often as
+# anybody bears it: when it falls silent for good, which shows by itself although it has no line, it is
+# not started any more.
+monitor "o /b 0xe0 0x23"
+wait-serial "[ INFO ] The I2C input device TEST0680 does not work any more: it answers with reports that cannot be right (of 23130 bytes). It is started anew" 40
+wait-serial "[  OK  ] Started touchpad driver for TEST0680 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)" 20
+monitor "o /b 0xe0 0x03"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe0 0x23"
+wait-serial "[ INFO ] The I2C input device TEST0680 does not work any more: it answers with reports that cannot be right (of 23130 bytes). It is started anew" 40
+wait-serial "[  OK  ] Started touchpad driver for TEST0680 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)" 20
+monitor "o /b 0xe0 0x03"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe0 0x23"
+wait-serial "[ INFO ] The I2C input device TEST0680 does not work any more: it answers with reports that cannot be right (of 23130 bytes). It is started anew" 40
+wait-serial "[  OK  ] Started touchpad driver for TEST0680 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)" 20
+monitor "o /b 0xe0 0x03"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe0 0x23"
+wait-serial "[ INFO ] The I2C input device TEST0680 does not work any more: it answers with reports that cannot be right (of 23130 bytes). It is started anew" 40
+wait-serial "[  OK  ] Started touchpad driver for TEST0680 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)" 20
+monitor "o /b 0xe0 0x03"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe0 0x23"
+wait-serial "[ INFO ] The I2C input device TEST0680 does not work any more: it answers with reports that cannot be right (of 23130 bytes). It is started anew" 40
+wait-serial "[  OK  ] Started touchpad driver for TEST0680 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)" 20
+monitor "o /b 0xe0 0x03"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe0 0x01"
+wait-serial "[ WARN ] I2C input device TEST0680 — nobody answers at address 0x2c; if it is the touchpad, a USB mouse is needed" 40
+
+key alt-tab
+wait-serial "desktop| focus 2 Command Prompt" 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped I2C keyboard driver" 60
+wait-serial "[  OK  ] Stopped I2C controller at 0xfd6c0000 ({n} transfers)" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "does not work any more: nobody answers"
+reject-serial "Stopped touchpad driver"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -3,10 +3,15 @@
 //! A path names a file from the root of the volume, like `/Home/notes.txt`,
 //! or from the current folder of the program ([`crate::env::folder`]), like
 //! `notes.txt` or `../Pictures`; names are found without regard to large
-//! and small letters. There are no open files: every call names the file
-//! it means. What a program may read and change depends on where it was
+//! and small letters. What a program may read and change depends on where it was
 //! started from ([`crate::env::is_system`]), on where the file is, and on
 //! whose it is ([`access()`]).
+//!
+//! The functions here name the file they mean each time, and that is all it takes to
+//! read or write a whole one. [`File`] is one that stays open: for a file that is read or
+//! changed in parts, and for one that has to stay where it is meanwhile.
+
+mod file;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -14,8 +19,9 @@ use core::fmt;
 
 pub use duffos_abi::access;
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, WRITE_APPEND, WRITE_REPLACE, call};
-use duffos_lang::{Name, Say, Speaker};
+use duffos_lang::{Name, Say, Speaker, say};
 
+pub use self::file::{File, Keep, Options, Seek, State};
 use crate::sys;
 
 /// A file or a folder, as a folder lists it.
@@ -218,6 +224,15 @@ pub fn replace(from: &str, to: &str) -> Result<(), Error> {
     unsafe { sys::ask(call::FS_REPLACE, [from_at, from_len, to_at, to_len, 0, 0]) }.map(|_| ())
 }
 
+/// Changes when a file or a folder is said to have been changed last: for a copy that is to
+/// be as old as what it was made from. FAT32 has only the years from 1980 on, and every second one of
+/// the seconds.
+pub fn set_modified(path: &str, time: DateTime) -> Result<(), Error> {
+    let (path_at, path_len) = sys::span(path.as_bytes());
+    // SAFETY: the kernel only reads the path and one `DateTime` at the address of this one.
+    unsafe { sys::ask(call::FS_SET_TIME, [path_at, path_len, (&raw const time) as u64, 0, 0, 0]) }.map(|_| ())
+}
+
 /// Waits until every change made so far on the volume that holds `path` is on
 /// the medium, where a power cut does not take it away again. The system does
 /// this by itself some seconds after a change; a program calls it before it
@@ -279,7 +294,8 @@ pub fn error_detail() -> String {
 }
 
 /// An error of a file with the words the system adds to it, from [`describe`]:
-/// "file system is damaged (a file ends before its length)". In English as it
+/// "file system is damaged (a file ends before its length)", or, if another program has
+/// the file open, "Notepad is using it". In English as it
 /// stands, and through [`crate::lang::shown`] in the language of the user.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Described {
@@ -291,6 +307,8 @@ impl Say for Described {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         if self.detail.is_empty() {
             self.error.say(to)
+        } else if self.error == Error::InUse {
+            say!(to, "{program} is using it", program = Name(&self.detail))
         } else {
             to.say("{error} ({why})", &[("error", &self.error), ("why", &Name(&self.detail))])
         }
@@ -307,7 +325,9 @@ impl fmt::Display for Described {
 /// asked for before the program makes another call.
 pub fn describe(error: Error) -> Described {
     let detail = match error {
-        Error::Corrupt | Error::Unsupported | Error::NotAllowed => error_detail(),
+        Error::Corrupt | Error::Unsupported | Error::ReadOnlyVolume | Error::NotAllowed | Error::InUse => {
+            error_detail()
+        }
         _ => String::new(),
     };
     Described { error, detail }

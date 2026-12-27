@@ -1,0 +1,25 @@
+# The next day a backup is due, and the stick is not there. That is said once. When the stick
+# is plugged in the backup is made, without a window and with a notice at the end.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK usb later
+option clock 2026-12-02 09:00:00
+option keep-image
+wait-serial "shell? /> " 180
+wait-serial "backup| notice: The disk for the backup is not here / A backup is due. It is made as soon as the disk STICK is plugged in." 60
+wait-idle
+shot a9-backup-due-1-missing
+usb-plug target
+wait-serial "as /Volumes/STICK (" 30
+wait-serial "[  OK  ] Backed up {n} files in " 60
+wait-serial "backup| notice: Backed up / In the backup: " 10
+wait-idle
+shot a9-backup-due-2-made
+line "/System/Apps/backup.app --list"
+wait-serial "shell| 2026-12-02 09.0" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents" "/Home/Documents"

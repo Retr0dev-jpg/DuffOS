@@ -3,7 +3,7 @@ name = "duffos-picture"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Pictures, read: PNG, JPEG, BMP and GIF. Nothing a file says about itself is trusted."
+description = "Pictures, read: PNG, JPEG, BMP and GIF; and written: PNG. Nothing a file says about itself is trusted."
 
 [dependencies]
 # The checksum of the pieces of a PNG, which is there already for what is on a
@@ -23,3 +23,6 @@ zune-core = { version = "=0.5.6", default-features = false }
 # LZW, the way a GIF is packed, with all its odd files. `alloc` is what makes
 # it work without `std`.
 weezl = { version = "=0.1.10", default-features = false, features = ["alloc"] }
+# Packing a PNG: safe Rust, and the same crate that archives are written with.
+# `with-alloc` keeps its large tables on the heap.
+miniz_oxide = { version = "=0.8.9", default-features = false, features = ["with-alloc"] }

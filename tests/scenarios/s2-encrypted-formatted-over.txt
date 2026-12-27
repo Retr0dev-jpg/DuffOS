@@ -1,0 +1,28 @@
+# Somebody has formatted the partition of the system as a volume of Windows by mistake: it begins and
+# ends as one. The copy of the key area at its end is still there, so whoever starts DuffOS from
+# this disk is asked for the password, and everything that was not written over is there. Nothing
+# is written before that.
+option file-system duff
+option encrypt Quark-7-Zebra
+option boot-options "unlock=Quark-7-Zebra"
+option formatted-over
+option features test-mirror,start-windows,test-unlock
+wait-serial "[ WARN ] Root file system — its partition begins with something else (NTFS); the copy of the key area at its end is used" 120
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
+wait-serial "[  OK  ] Repaired key area of \"DuffOS\" on disk 0 (its two copies were not the same)" 20
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
+wait-serial "shell? /> " 120
+line "cat /samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial " is starting" 60
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (" 120
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+# The partition begins with the key area again: this looks at nothing else.
+host-file "/samples/hello.txt" "Hello from DuffOS!"

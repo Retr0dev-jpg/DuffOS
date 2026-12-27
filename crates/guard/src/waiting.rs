@@ -17,11 +17,13 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::panel::{Answer, Question, Verdict};
+use crate::panel::{Answer, Question, Verdict, Whose};
 
 /// So many questions wait at the most, the one that is shown included. What takes
 /// the whole screen always has a place: a computer that is to be locked is locked.
 pub const AT_ONCE: usize = 8;
+/// What stands for a disk among the numbers of the users.
+const DISK: u16 = 0;
 
 /// Something that somebody asks.
 struct Asked {
@@ -36,7 +38,7 @@ struct Asked {
     /// Whose password the last answer was, if the panel had a number for him.
     whose: Option<u16>,
     /// Until when nobody can type a password whose owner has no number here: the
-    /// present one, when a new one is asked for.
+    /// present one of a user, when a new one is asked for.
     until_ms: u64,
 }
 
@@ -104,8 +106,9 @@ impl Waiting {
     /// The user has answered.
     pub fn answer(&mut self, number: u32, answer: Answer) {
         if let Some(asked) = self.find(number) {
-            asked.whose = match answer {
-                Answer::Password { user, .. } => Some(user),
+            asked.whose = match (&answer, &asked.question) {
+                (Answer::Password { user, .. }, _) => Some(*user),
+                (Answer::NewPassword { .. }, Question::NewPassword { whose: Whose::Disk, .. }) => Some(DISK),
                 _ => None,
             };
             asked.answer = Some(answer);
@@ -142,15 +145,18 @@ impl Waiting {
     /// Says until when a user has to wait before he can type a password. 0 stands for
     /// the disk. It holds for every question from now on.
     pub fn wait(&mut self, user: u16, until_ms: u64) {
-        self.waits.retain(|(other, _)| *other != user);
-        self.waits.push((user, until_ms));
+        let before = self.waits.iter().position(|(other, _)| *other == user).map(|at| self.waits.remove(at).1);
+        // There can be several disks, and the wrong password of one does not cut the wait of
+        // another short.
+        let least = before.filter(|_| user == DISK).unwrap_or(0);
+        self.waits.push((user, until_ms.max(least)));
     }
 
     /// Who has to wait before he can type a password as an answer to this question, and
     /// until when: for the panel that is about to show it ([`crate::panel::Panel::wait`]).
     pub fn waits(&self, number: u32) -> Vec<(u16, u64)> {
         match self.asked.iter().find(|asked| asked.number == number) {
-            Some(asked) if matches!(asked.question, Question::NewPassword { .. }) => vec![(0, asked.until_ms)],
+            Some(Asked { question: Question::NewPassword { whose: Whose::User(_), .. }, until_ms, .. }) => vec![(0, *until_ms)],
             Some(_) => self.waits.clone(),
             None => Vec::new(),
         }

@@ -5,7 +5,7 @@ use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, Word, say, shown, t, tf};
 
-use crate::status::{Battery, Charge, Status};
+use crate::status::{Battery, Charge, Speed, Status};
 
 /// Has the `Display` of a type say in English what it says.
 macro_rules! in_english {
@@ -130,6 +130,17 @@ impl Say for Degrees {
         match self.whole() {
             1 => say!(to, "1 degree"),
             degrees => say!(to, "{degrees} degrees", degrees = Plain(degrees)),
+        }
+    }
+}
+
+impl Speed {
+    /// It in one word, marked for translation.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Speed::Saving => t!("Saving"),
+            Speed::Balanced => t!("Balanced"),
+            Speed::Fast => t!("Fast"),
         }
     }
 }

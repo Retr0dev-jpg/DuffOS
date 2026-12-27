@@ -10,7 +10,7 @@ use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use duffos_picture::{Animation, Picture, Size, decode, probe};
+use duffos_picture::{Animation, Picture, Size, decode, probe, to_png};
 
 /// A folder of its own for each test, gone at its end.
 struct Folder(PathBuf);
@@ -142,6 +142,37 @@ fn gif() {
 #[test]
 fn a_gif_that_moves() {
     compare("moving", 1, 60);
+}
+
+/// The other way round: what is written here is a picture for others, and the same one.
+#[test]
+fn a_png_that_was_written_here() {
+    const READ: &str = "import sys\ntry:\n from PIL import Image\nexcept ImportError:\n sys.exit('Pillow is not here')\n\
+        picture = Image.open(sys.argv[1]); picture.verify(); picture = Image.open(sys.argv[1])\n\
+        sys.stdout.buffer.write(picture.convert('RGBA').tobytes())";
+    let folder = Folder::new("written");
+    for (width, height, holes) in [(1, 1, false), (3, 200, true), (640, 480, false), (257, 129, true)] {
+        let pixel = |at: u32| {
+            let (x, y) = (at % width, at / width);
+            let cover = if holes { x * 255 / width } else { 255 };
+            // A sky, and something in it that no filter likes.
+            let color = if (x / 32 + y / 32) % 3 == 0 { at.wrapping_mul(0x9E37_79B1) >> 8 } else { (x & 0xFF) << 16 | (y & 0xFF) << 8 | 0xC0 };
+            cover << 24 | color
+        };
+        let picture = Picture { width, height, pixels: (0..width * height).map(pixel).collect() };
+        let file = folder.0.join(format!("{width}x{height}.png"));
+        fs::write(&file, to_png(&picture, &mut || true).unwrap()).unwrap();
+        let output = match Command::new("python3").args(["-I", "-c", READ]).arg(&file).output() {
+            Err(error) if error.kind() == ErrorKind::NotFound => return println!("python3 is not here"),
+            output => output.unwrap(),
+        };
+        if !output.status.success() {
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert!(said.contains("is not here"), "{said}");
+            return println!("{said}");
+        }
+        assert_eq!(difference(&picture, &output.stdout), 0, "{width} x {height}");
+    }
 }
 
 /// The same with others and more of them: about ten minutes.

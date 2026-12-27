@@ -1,0 +1,55 @@
+# The guide on a disk that is full: what cannot be written down holds until the computer is
+# switched off, and it says so on every page. The last page is told once that the next start
+# asks again, and nobody is held up there.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "reg set \"system/first start\" = everything"
+wait-serial "shell? /> " 20
+line "/samples/faults.app fill /full.bin 0"
+wait-serial "faults: " 240
+wait-serial "shell? /> " 240
+line "/System/Apps/welcome.app"
+wait-serial "welcome| page 1 of 7, language: en of en it, keyboard on the languages" 30
+key ret
+wait-serial "welcome| page 2 of 7, keyboard: us, tried \"\", keyboard on the layouts" 10
+key down
+wait-serial "welcome| says: The setting is in use, but it could not be written to the disk (no space left). It will be gone after a restart." 20
+wait-idle
+shot i7-first-start-full-1-keyboard
+key ret
+wait-serial "welcome| page 3 of 7, place: automatic, clock " 10
+key ret
+wait-serial "welcome| page 4 of 7, user: " 10
+key tab
+type "Eve"
+key ret
+wait-serial "guard| new password: Eve, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-serial "welcome| says: The account was not made: " 60
+wait-idle
+shot i7-first-start-full-2-user
+key shift-tab
+key down
+wait-serial "welcome| page 4 of 7, user: no account, keyboard on the account" 10
+key ret
+wait-serial "welcome| page 5 of 7, computer: duffos, keyboard on the name" 10
+key ret
+wait-serial "welcome| page 6 of 7, look: light, keyboard on the themes" 10
+key ret
+wait-serial "welcome| page 7 of 7, ready: " 10
+key ret
+wait-serial "welcome| says: It could not be written down, so the next start asks again: " 20
+wait-idle
+shot i7-first-start-full-3-ready
+key ret
+wait-serial "welcome| closed" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Registry/system.txt" "first start = everything"

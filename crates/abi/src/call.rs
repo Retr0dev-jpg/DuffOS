@@ -13,8 +13,10 @@
 
 /// `(code)`: ends the program. Does not return.
 pub const EXIT: u64 = 0;
-/// `(bytes)`: writes to the output of the program. Answers the number of
-/// bytes taken, which is all of them unless the program is being ended.
+/// `(bytes)`: writes to the output of the program, which is what its handle 1
+/// stands for. Answers the number of bytes taken, which is all of them unless the
+/// program is being ended. If that handle is a file or a pipe, it is as with
+/// [`HANDLE_WRITE`].
 pub const WRITE: u64 = 1;
 /// `()`: milliseconds since the system started.
 pub const UPTIME: u64 = 2;
@@ -85,7 +87,8 @@ pub const WAIT: u64 = 33;
 /// `(program, bytes buffer, milliseconds)`: reads what a program that
 /// this one started with [`super::SPAWN_CAPTURE`] has written. Answers
 /// the number of bytes, zero if nothing came in time, and
-/// [`super::Error::Ended`] once the program is over and all was read.
+/// [`super::Error::Ended`] once the program is over and all was read. What others that
+/// were given its output ([`PROGRAM_START`]) write there after its end is lost.
 pub const OUTPUT_READ: u64 = 34;
 /// `(program)`: ends a program.
 pub const KILL: u64 = 35;
@@ -394,12 +397,14 @@ pub const LIBRARY_OPEN: u64 = 131;
 pub const PROGRAM_LEVEL: u64 = 132;
 /// `(address of a record, its length)`: starts a program like [`SPAWN`], and
 /// says more about it: its folder, its environment, and which handles of this
-/// program it gets as its input, its output and the place for its errors.
-/// Answers its number.
+/// program it gets as its input, its output and the place for its errors. The record is a
+/// [`super::StartRecord`]. Answers its number, or zero for a program with one window at most
+/// that was to be let go of and runs already: its window was brought to the front.
 pub const PROGRAM_START: u64 = 133;
 /// `(bytes buffer)`: the environment the program was started with, texts of
-/// the form `NAME=value`, each ended by a zero byte. Answers their length; if
-/// that is more than the buffer holds, nothing useful was written.
+/// the form `NAME=value`, each ended by a zero byte. Whoever starts a program with [`SPAWN`]
+/// hands his own on. Answers their length; if that is more than the buffer holds, nothing
+/// useful was written.
 pub const PROGRAM_ENVIRONMENT: u64 = 134;
 /// `(address of a DateTime)`: programs of the system only: sets the clock of
 /// the computer to this date and time of day, which are those of the place it
@@ -468,8 +473,10 @@ pub const FS_VOLUME: u64 = 162;
 /// [`super::Error::Unsupported`] where a volume has no place for it, as FAT32,
 /// and where it does not count, as on a stick.
 pub const FS_ACCESS: u64 = 163;
-/// `(text path, time)`: changes when a file or folder is said to have been
-/// changed last.
+/// `(text path, *const DateTime)`: changes when a file or folder is said to have
+/// been changed last. A volume may know fewer times than there are: FAT32 has
+/// the years from 1980 on, and every second one of the seconds.
+/// [`super::Error::BadArgument`] if there is no such time.
 pub const FS_SET_TIME: u64 = 164;
 /// `(bytes buffer)`: the volumes the system knows, a record for each, its own
 /// one first. Answers how many bytes they take; if that is more than the
@@ -486,26 +493,42 @@ pub const VOLUME_CONTROL: u64 = 169;
 pub const VOLUME_REPORT: u64 = 170;
 
 // Handles: numbers for what a program has open, which remember how far it has
-// read. 0, 1 and 2 are its input, its output and the place for its errors.
+// read ([`super::handle`]). 0, 1 and 2 are its input, its output and the place for
+// its errors. All are closed when the program ends. A number that stands for
+// nothing is [`super::Error::BadHandle`], and so is a handle that was not opened for
+// what it is to do. What is no file has no place and no length:
+// whoever wants one of it gets [`super::Error::BadArgument`].
+//
+// Whether the program may read or write a file is decided when it is opened, and
+// holds for as long as it is open. In that time nobody removes the file, gives it or a
+// folder above it another name, or puts another one in its place: that is
+// [`super::Error::InUse`], and so is closing its volume. If the disk is pulled out,
+// everything about the file answers [`super::Error::DiskRemoved`].
 
-/// `(text path, flags)`: opens a file; the flags say whether it is read or
-/// written, and whether it is made, emptied or added to. Answers the lowest
-/// handle that is free.
+/// `(text path, flags)`: opens a file; the flags of [`super::handle`] say whether
+/// it is read or written, and whether it is made, emptied or added to. Answers the
+/// lowest handle that is free, or [`super::Error::TooManyOpen`] if there is none.
 pub const FILE_OPEN: u64 = 176;
 /// `(handle, bytes buffer, offset, milliseconds)`: reads from this place in
-/// the file, or, with a value of its own, from where the handle is. Answers
-/// the number of bytes, zero at the end. A pipe waits until there are some.
+/// the file, or, with [`super::handle::CURRENT`], from where the handle is. Answers
+/// the number of bytes, zero at the end. Nobody waits for a file; the time is for
+/// what comes from others: whoever reads from a pipe gets what is there, not always all of
+/// it at once, and waits only if that is nothing. [`super::Error::TimedOut`] if nothing came
+/// in time.
 pub const HANDLE_READ: u64 = 177;
 /// `(handle, bytes data, offset, milliseconds)`: writes, with the place given
-/// as in [`HANDLE_READ`]. Answers how many bytes were taken.
+/// as in [`HANDLE_READ`]. What lies between the end of the file and that place is
+/// filled with zeros. Answers how many bytes were taken: fewer than there are if
+/// something went wrong on the way, or the time was over. A pipe that nobody can read from
+/// any more is [`super::Error::BrokenPipe`].
 pub const HANDLE_WRITE: u64 = 178;
-/// `(handle, distance, from)`: moves the place the handle is at, counted from
-/// the start (0), from where it is (1) or from the end (2). Answers the new
-/// place.
+/// `(handle, distance, from)`: moves the place the handle is at, by a number with a
+/// sign, counted from the start (0), from where it is (1) or from the end (2).
+/// Answers the new place. It can lie behind the end of the file.
 pub const HANDLE_SEEK: u64 = 179;
-/// `(handle, bytes buffer)`: what the handle stands for: its kind, its size
-/// and where it is. Writes as much of the record as the buffer holds and
-/// answers how long the whole is.
+/// `(handle, bytes buffer)`: what the handle stands for, a
+/// [`super::HandleState`]: its kind, its size and where it is. Writes as much
+/// of the record as the buffer holds and answers how long the whole is.
 pub const HANDLE_STATE: u64 = 180;
 /// `(handle, size)`: cuts a file to this size, or makes it as long as that
 /// with zeros.
@@ -514,20 +537,32 @@ pub const HANDLE_SIZE: u64 = 181;
 /// itself.
 pub const HANDLE_SYNC: u64 = 182;
 /// `(handle, start, length, kind)`: keeps other programs from a part of the
-/// file: 1 lets them read there, 2 does not, 0 gives the part free. Never
-/// waits: [`super::Error::InUse`] if somebody else has some of it.
+/// file: 1 lets them read there, 2 does not, 0 gives the part free. Without a length
+/// it goes on to the end, however long the file gets. Never waits:
+/// [`super::Error::InUse`] if somebody else has some of it, and that is also what
+/// they get who read or write there all the same. What a program keeps is free when
+/// it has closed the file as often as it has opened it, or ends.
 pub const HANDLE_LOCK: u64 = 183;
 /// `(handle, to)`: a second handle for the same thing, with this number or,
-/// with a value of its own, the lowest one that is free. Answers the number.
+/// with [`super::handle::ANY`], the lowest one that is free. What the number stood for
+/// before is closed. The two handles are always at the same place. Answers the number.
 pub const HANDLE_COPY: u64 = 184;
 /// `(handle)`: lets go of what the handle stands for.
 pub const HANDLE_CLOSE: u64 = 185;
 /// `(*mut [u32; 2], flags)`: makes a pipe and writes its two handles: the end
-/// that is read from and the end that is written to.
+/// that is read from and the end that is written to. It holds
+/// [`super::handle::PIPE_BYTES`], and with [`super::handle::LIKE_A_TERMINAL`] it hands them out
+/// line by line. An end is closed when no program has a handle for it any more; whoever reads
+/// then finds what is still there, and after that the end. The pipe counts as memory of the
+/// program that has made it.
 pub const PIPE: u64 = 186;
 /// `(address of records, count, milliseconds)`: waits until one of several
 /// things happens: something can be read or written, a program has ended, the
-/// window has an event. Answers how many of them happened, and marks those.
+/// window has an event. Each is a [`super::PollRecord`]. Answers how many of them
+/// happened, zero if none did in time, and marks those. What is so already does not
+/// have to happen again. [`super::Error::Interrupted`] if the user wants the program to
+/// stop what it is doing, and its main window, where it is told so, is not among the things. The
+/// same goes for whoever waits in [`HANDLE_READ`] or [`HANDLE_WRITE`].
 pub const POLL: u64 = 187;
 
 // More windows, notifications, the look of the system and its screens. The
@@ -698,15 +733,17 @@ pub const PICK_FILE: u64 = 231;
 /// `(text path)`: only for the program that shows that panel: what the user
 /// has chosen. Fails if the other program cannot have it, and can be called again then.
 pub const PICK_DONE: u64 = 232;
-/// `(claim, first sector, address of a record)`: makes the lock of a disk
-/// that is to be encrypted, in a part of it the program has claimed, and
-/// writes the key of the disk and the one for emergencies.
+/// `(address of a record, its length)`: programs of the system only, and an administrator: makes the
+/// lock of a volume that is to be encrypted ([`super::NewDiskLock`]). The system asks for the
+/// password, and the program gets the key that it encrypts with what it writes, and the
+/// bytes that go in front of that. Nothing is written by the system.
 pub const DISK_LOCK_CREATE: u64 = 233;
-/// `(what, value)`: changes who can open the disk of this system: another key
-/// for emergencies, a user more or less.
+/// `(what, value)`: programs of the system only, and an administrator: changes what opens the
+/// disk of this system ([`super::disk_lock`]): another password, another key for
+/// emergencies. [`super::Error::NotOffered`] if it is not encrypted.
 pub const DISK_LOCK_CHANGE: u64 = 234;
-/// `(address of a record)`: whether the disk of this system is encrypted, and
-/// who can open it.
+/// `(address of a record, its length)`: programs of the system only: whether the disk of this
+/// system is encrypted, and what opens it ([`super::DiskLockInfo`]).
 pub const DISK_LOCK_INFO: u64 = 235;
 
 // Power.
@@ -797,7 +834,10 @@ pub const SOUND_SIGNAL: u64 = 278;
 pub const SOUND_CLOSE: u64 = 279;
 
 // Devices on the USB, such as printers and cameras, and Bluetooth. The two
-// lists and what Bluetooth is doing are for everyone, the rest is for programs
+// lists and what Bluetooth is doing are for everyone. Taking an interface needs a
+// permission: `printer`, `camera` or `usb`, by what the device is. If the user takes it
+// back, the calls about it answer [`super::Error::NotAllowed`], and a camera is told to
+// stop. What is about Bluetooth is for programs
 // of the system only. What a program has open is closed when it ends. If the
 // device is unplugged, every call about it answers [`super::Error::DeviceGone`],
 // those that wait as well; only giving it back goes on to work.
@@ -841,13 +881,30 @@ pub const USB_CONTROL: u64 = 293;
 pub const USB_TRANSFER: u64 = 294;
 /// `(handle, endpoint, bytes buffer, milliseconds)`: takes what a device sends
 /// at a steady pace, such as the picture of a camera; the first call has it
-/// begin. Answers how many bytes were written, always whole packets.
+/// begin. Answers how many bytes were written, always whole packets, each with
+/// [`super::usb::PACKET_HEAD`] in front. It waits until there is one, and leaves out those
+/// with nothing in them. The buffer has room for the largest packet of the endpoint
+/// at least.
+///
+/// The device goes on between the calls, until [`USB_SETTING`] or [`USB_CLOSE`]. The system
+/// keeps what comes for a fifth of a second or less, and what comes after that is lost.
 pub const USB_STREAM: u64 = 295;
-/// `(address of a record)`: whether there is Bluetooth, and what it is doing.
+/// `(address of a [`super::BluetoothInfo`])`: whether there is Bluetooth, and what it is
+/// doing.
+///
+/// This call and the two behind it are for the programs of the system: which devices are
+/// near says something about who is there, and a number that is to be compared is nobody
+/// else's business. Whether Bluetooth is on is a value of the registry, `system/bluetooth/on`.
 pub const BLUETOOTH_INFO: u64 = 296;
-/// `(bytes buffer)`: the devices Bluetooth knows and those it has found
-/// nearby, a record for each.
+/// `(bytes buffer)`: the paired devices and those that were found nearby, a
+/// [`super::BluetoothRecord`] for each. Answers how many bytes they take; if that is more than the
+/// buffer has, nothing is written.
 pub const BLUETOOTH_LIST: u64 = 297;
-/// `(what, address)`: switches Bluetooth on or off, looks for devices, and
-/// joins with one of them or forgets it.
+/// `(what, address)`: looks for devices, pairs one, answers what the user was asked about it,
+/// connects a paired one or not any more, or forgets it: [`super::bluetooth::SCAN`] and those behind it.
+/// The answer comes at once, and [`BLUETOOTH_INFO`] and [`BLUETOOTH_LIST`] say what comes of it.
+///
+/// A pairing holds for the whole computer, before anybody has signed in as well. So where
+/// there are users, pairing a device and forgetting it need an administrator
+/// ([`super::user::NEEDS_ADMINISTRATOR`]).
 pub const BLUETOOTH_CONTROL: u64 = 298;

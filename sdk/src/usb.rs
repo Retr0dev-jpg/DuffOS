@@ -4,8 +4,9 @@
 //! [`list`] tells what is connected. A device has interfaces, and each is a thing of its own; a
 //! program takes one of them, has it for itself, and gives it back when the [`Interface`] is
 //! dropped, or when the program ends. The system keeps what it looks after itself: keyboards,
-//! mice, disks, hubs, network adapters, sound. Only programs of the system can take one so
-//! far; everybody can ask for the list.
+//! mice, disks, hubs, network adapters, sound. Everybody can ask for the list. Taking one needs a
+//! permission, `printer`, `camera` or `usb`, and the user can take it back at any moment: then every
+//! call about the interface is [`Error::NotAllowed`].
 //!
 //! ```ignore
 //! let device = usb::list()?.into_iter().find(|device| device.class.class == 7 && device.is_free());
@@ -20,12 +21,16 @@
 //! A device is not to be trusted to answer. So everything that waits for it has a time, and
 //! ends with [`Error::Interrupted`] if the user wants the program to stop, and with
 //! [`Error::DeviceGone`] if the device is unplugged.
+//!
+//! A camera or a microphone sends at a steady pace, whether anybody listens or not. Its packets are
+//! taken with [`Interface::stream`], many at a time.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::usb as abi;
-pub use duffos_abi::usb::{MAX_BYTES, MAX_OPEN};
+use duffos_abi::usb::PACKET_WHOLE;
+pub use duffos_abi::usb::{MAX_BYTES, MAX_OPEN, PACKET_HEAD};
 use duffos_abi::{Error, UsbRecord, call, from_bytes};
 pub use duffos_kcore::usb::{ClassCode, Endpoint, Setup, Speed, TransferType, configuration};
 use duffos_kcore::usb::{DEVICE_DESCRIPTOR_BYTES, LANGUAGE_ENGLISH_US, descriptor, parse_string};
@@ -234,6 +239,22 @@ impl Interface {
             .map(|bytes| bytes as usize)
     }
 
+    /// Takes what the device sends over the endpoint with this address, one with a steady pace. The
+    /// first call has it begin, and it goes on until [`Interface::choose`] or until this is dropped.
+    /// The system keeps what comes for a fifth of a second at most, and a fast device fills that in 30
+    /// milliseconds. So a thread that does little else should do this.
+    ///
+    /// Waits until something has come, so long at most, and returns the packets that have.
+    /// `buffer` has room for [`PACKET_HEAD`] bytes and the largest packet at least,
+    /// `endpoint.period_bytes(speed)`; 64 KB are always enough, and more are not used.
+    pub fn stream<'a>(&self, endpoint: u8, buffer: &'a mut [u8], milliseconds: u64) -> Result<Packets<'a>, Error> {
+        let (buffer_at, buffer_len) = sys::span_mut(buffer);
+        // SAFETY: the kernel writes no more than `buffer_len` bytes to the buffer, which is
+        // borrowed for this.
+        let done = unsafe { sys::ask(call::USB_STREAM, [self.handle, endpoint as u64, buffer_at, buffer_len, milliseconds, 0]) }?;
+        Ok(Packets { rest: &buffer[..done as usize] })
+    }
+
     /// Writes to the endpoint with this address, [`MAX_BYTES`] at most. Returns how many bytes the
     /// device has taken in that time, which can be fewer than there are: it goes on from
     /// there. [`Error::TimedOut`] if it has taken none.
@@ -246,6 +267,25 @@ impl Interface {
         // SAFETY: the endpoint is one that receives, so the kernel only reads the data.
         unsafe { sys::ask(call::USB_TRANSFER, [self.handle, endpoint as u64, data_at, data_len, milliseconds, 0]) }
             .map(|bytes| bytes as usize)
+    }
+}
+
+/// The packets that [`Interface::stream`] has taken, in the order in which they came. `None` stands
+/// where something was lost, one packet or several.
+#[derive(Clone, Debug)]
+pub struct Packets<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Iterator for Packets<'a> {
+    type Item = Option<&'a [u8]>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (&[low, high, state, state_high], rest) = self.rest.split_first_chunk::<PACKET_HEAD>()?;
+        let length = usize::from(u16::from_le_bytes([low, high]));
+        let packet = rest.get(..length)?;
+        self.rest = rest.get(length.next_multiple_of(4)..).unwrap_or_default();
+        Some((u16::from_le_bytes([state, state_high]) == PACKET_WHOLE).then_some(packet))
     }
 }
 
@@ -276,6 +316,19 @@ mod tests {
             record.state = state;
             assert_eq!(Device::from(record).holder, Holder::System("Print".into()));
             assert!(!Device::from(record).is_free());
+        }
+    }
+
+    #[test]
+    fn packets_as_the_system_writes_them() {
+        let packets = |bytes| Packets { rest: bytes }.collect::<Vec<_>>();
+        let bytes = [3, 0, 0, 0, 1, 2, 3, 0, 0, 0, 1, 0, 4, 0, 0, 0, 5, 6, 7, 8];
+        let [first, second]: [&[u8]; 2] = [&[1, 2, 3], &[5, 6, 7, 8]];
+        assert_eq!(packets(&bytes), [Some(first), None, Some(second)]);
+        // One that is cut off is none, and there is an end.
+        for length in 0..bytes.len() {
+            let whole = [0, 7, 12].iter().filter(|&&end| end != 0 && end <= length).count();
+            assert_eq!(packets(&bytes[..length]).len(), whole, "of {length} bytes");
         }
     }
 

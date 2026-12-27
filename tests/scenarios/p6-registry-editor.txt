@@ -12,13 +12,14 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (1280x800, 2 windows)" 20
 expect-serial "Started registry (nothing is stored yet; the defaults are in use)"
-expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Calculator, Player, Settings, Task Manager, Registry Editor, Disks, Install DuffOS, Programs and Updates; up to 12 windows)"
+expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Calculator, Player, Camera, Settings, Task Manager, Registry Editor, Disks, Backup, Install DuffOS, Programs and Updates; up to 12 windows)"
 
 # The Menu has it between the Task Manager and Programs and Updates.
 key ctrl-esc
-wait-serial "desktop| menu at 8 358: Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Disks | Install DuffOS | Programs and Updates | Restart | Shut down" 10
+wait-serial "desktop| menu at 8 302: Notepad | File Explorer | Command Prompt | Calculator | Player | Camera | Settings | Task Manager | Registry Editor | Disks | Backup | Install DuffOS | Programs and Updates | Restart | Shut down" 10
 wait-idle
 shot p6-registry-editor-menu
+key up
 key up
 key up
 key up
@@ -33,6 +34,8 @@ wait-serial "Started registry editor (window 3)" 10
 wait-serial "regedit| system: 1 value; chosen system/language = en (Text, default); keyboard on Folders" 20
 key down
 wait-serial "regedit| system/appearance: 2 values; chosen system/appearance/accent = Blue (Text, default); keyboard on Folders" 10
+key down
+wait-serial "regedit| system/bluetooth: 1 value; chosen system/bluetooth/on = yes (Yes or no, default); keyboard on Folders" 10
 key down
 wait-serial "regedit| system/desktop: 2 values; chosen system/desktop/colour = Mist (Text, default); keyboard on Folders" 10
 
@@ -51,7 +54,7 @@ shot p6-registry-editor
 key down
 wait-serial "regedit| system/notifications: 1 value; chosen system/notifications/show = yes (Yes or no, default); keyboard on Folders" 10
 key down
-wait-serial "regedit| system/power: 4 values; chosen system/power/battery percentage = no (Yes or no, default); keyboard on Folders" 10
+wait-serial "regedit| system/power: 5 values; chosen system/power/battery percentage = no (Yes or no, default); keyboard on Folders" 10
 key down
 wait-serial "regedit| system/processors: 1 value; chosen system/processors/use = 0 (Number, default); keyboard on Folders" 10
 key down
@@ -167,6 +170,8 @@ key up
 wait-serial "regedit| types: 0 values; nothing chosen; keyboard on Folders" 10
 key up
 wait-serial "regedit| system/windows: 1 value; chosen system/windows/snap = yes (Yes or no, default); keyboard on Folders" 10
+key up
+wait-serial "regedit| system/touchpad: 4 values; chosen system/touchpad/ignore while typing = yes (Yes or no, default); keyboard on Folders" 10
 key up
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Folders" 10
 key right

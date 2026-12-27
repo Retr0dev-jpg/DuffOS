@@ -117,18 +117,20 @@ impl Slider {
 
     /// A key while the keyboard is on the slider: the arrows go a step, Page Up and Page
     /// Down four, Home and End to the ends. `None` for any other key. The value is the
-    /// same as before at an end.
-    pub fn key(&self, key: &KeyEvent, step: u64) -> Option<u64> {
-        let steps = match key.key {
-            Key::Right | Key::Up => 1,
-            Key::Left | Key::Down => -1,
-            Key::PageUp => 4,
-            Key::PageDown => -4,
-            Key::Home => return Some(0),
-            Key::End => return Some(self.max),
+    /// same as before at an end. It stands there from now on: several keys can come before
+    /// the next [`Slider::set`].
+    pub fn key(&mut self, key: &KeyEvent, step: u64) -> Option<u64> {
+        let by = |steps| stepped(self.value, self.max, step, steps);
+        self.value = match key.key {
+            Key::Right | Key::Up => by(1),
+            Key::Left | Key::Down => by(-1),
+            Key::PageUp => by(4),
+            Key::PageDown => by(-4),
+            Key::Home => 0,
+            Key::End => self.max,
             _ => return None,
         };
-        Some(stepped(self.value, self.max, step, steps))
+        Some(self.value)
     }
 
     /// Paints it. What cannot be used has no knob.

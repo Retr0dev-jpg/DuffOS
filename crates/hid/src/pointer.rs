@@ -124,7 +124,7 @@ impl PointerMap {
     /// itself several mice is one: nobody would know what to do with the second.
     pub(crate) fn find(descriptor: &Descriptor) -> [Option<Self>; 2] {
         let mut found = [Self::default(), Self::default()];
-        let is_pointer = |usage| matches!(usage, Usage::MOUSE | Usage::POINTER | Usage::PEN | Usage::DIGITIZER);
+        let is_pointer = |usage| matches!(usage, Usage::MOUSE | Usage::POINTER | Usage::PEN | Usage::STYLUS | Usage::DIGITIZER);
         for device in descriptor.inputs().iter().filter(|device| is_pointer(device.usage)) {
             let mut reports: Vec<PointerReport> = Vec::new();
             for field in &device.fields {

@@ -5,3 +5,12 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+
+[dev-dependencies]
+# What a touchpad says about its reports, for one that is played.
+duffos-hid = { path = "../hid", features = ["samples"] }
+
+[features]
+# For tests alone: an I2C controller and a touchpad that are played (`src/i2c_played.rs`), and
+# PCI devices that sleep (`src/pci_played.rs`), also for the kernel of a test build.
+played = []

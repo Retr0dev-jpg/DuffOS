@@ -15,7 +15,7 @@ use duffos_abi::Error;
 use duffos_exe::{ExeError, NoteError};
 use duffos_lang::{Say, Speaker, say};
 pub use duffos_registry::programs::{
-    BRANCH, DISKS, EXPLORER, Known, NOTEPAD, PROMPT, SETTINGS, TASK_MANAGER, UPDATE_ICON,
+    BRANCH, DISKS, EXPLORER, Known, LICENCES, NOTEPAD, PROMPT, SETTINGS, TASK_MANAGER, UPDATE_ICON,
 };
 pub use duffos_registry::types::{self, Content, Kind};
 
@@ -39,6 +39,9 @@ pub struct About {
     pub opens: String,
     /// The program shows itself in a window.
     pub window: bool,
+    /// It asks for no window and says that it belongs into the Command Prompt (`prompt = yes`): whoever opens it for
+    /// the user starts [`PROMPT`] with its path and its arguments.
+    pub is_for_the_prompt: bool,
     /// What it asks for: the words of `asks` in its note. Nothing if the note has no such line, which means that
     /// the program was made before there were permissions.
     pub asks: Option<String>,
@@ -123,6 +126,7 @@ pub(crate) fn about_within(path: &str, begin: u64, size: u64) -> Result<About, A
                 icon: said("icon"),
                 opens: said("opens"),
                 window: manifest.get("window").is_some(),
+                is_for_the_prompt: manifest.is_for_the_prompt(),
                 asks: manifest.get("asks").map(|asks| String::from(asks.trim())),
             })
         }
@@ -140,7 +144,8 @@ pub fn begins_like_one(start: &[u8]) -> bool {
 /// The programs the system knows, in the order of its Menu: its own, then
 /// those the registry names. Each with its id and the path of its file.
 pub fn known() -> Vec<Known> {
-    duffos_registry::programs::list(registry::list(BRANCH).unwrap_or_default()).0
+    let (known, _) = duffos_registry::programs::list(registry::list(BRANCH).unwrap_or_default()).unwrap_or_default();
+    known
 }
 
 /// The file of the program the system knows by this id.

@@ -1,0 +1,58 @@
+# Several cameras, and those of other kinds: one at 480 Mbit/s that has a second eye, as notebooks have
+# one for the dark, and one that sends its pictures over a bulk endpoint. The one that was chosen
+# is found again when it is plugged in again. The keyboard is one on the USB: only those come again and
+# again as long as a key is held here, and Space that is held takes one picture.
+option features test-mirror,crash-test,start-windows
+option usb keyboard
+option usb-lab camera fast two
+wait-serial "[  OK  ] Found a camera on USB port {n:port}: Lab Camera [1209:0020], high-speed" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "crash detached /System/Apps/camera.app"
+wait-usb "camera: is to send YUY2, 640 x 480, 10 a second" 60
+wait-serial "camera| shows Lab Camera, 640 x 480" 60
+sleep 1000
+shot b-camera-two-1-fast
+key c
+wait-usb "camera: off after {n} pictures" 20
+wait-usb "camera: is to send NV12, 176 x 144, 10 a second" 20
+wait-serial "camera| shows Lab Camera (2), 176 x 144" 20
+sleep 1000
+shot b-camera-two-2-in-the-dark
+key f10
+wait-serial "desktop| menu at {n} {n}: Take a picture | Lab Camera | Lab Camera (2) | Size of the picture | " 10
+sleep 500
+shot b-camera-two-3-menu
+key esc
+wait-serial "desktop| menu closed" 10
+# On a busy computer the line about the one before may come again, with "many of them damaged" behind it.
+usb-lab unplug
+wait-serial "camera| Lab Camera (2) was pulled out" 20
+usb-lab plug two
+wait-serial "camera| shows Lab Camera (2), 176 x 144" 60
+key c
+wait-serial "camera| shows Lab Camera, 320 x 240" 20
+usb-lab unplug
+wait-serial "camera| Lab Camera was pulled out" 20
+usb-lab plug bulk
+wait-usb "camera: is to send MJPEG, 320 x 240, 10 a second" 30
+wait-serial "camera| shows Lab Camera, 320 x 240" 30
+key minus
+key minus
+wait-usb "camera: is to send YUY2, 160 x 120, 10 a second" 20
+wait-serial "camera| shows Lab Camera, 160 x 120" 20
+sleep 1000
+shot b-camera-two-4-bulk
+key-down spc
+wait-serial "camera| kept /Home/Pictures/Camera " 30
+sleep 3000
+key-up spc
+key alt-f4
+wait-usb "camera: off after {n} pictures" 20
+wait-aside "desktop| camera sign: gone" 20
+wait-aside "desktop| focus 2" 20
+line "echo There are $(ls /Home/Pictures | grep Camera | wc -l)."
+wait-serial "shell| There are 1." 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

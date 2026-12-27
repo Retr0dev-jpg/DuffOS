@@ -15,13 +15,80 @@
 //! of the same name must never be held at once: nothing would say which of
 //! them comes first.
 
+use core::array;
 use core::fmt;
+use core::ops::{BitAnd, BitOr, BitOrAssign, Not};
 
-/// Most names of locks that can be told apart.
-pub const MAX_NAMES: usize = 128;
+/// Most names of locks that can be told apart. One too many is a mistake as well, and it shows only where so
+/// many of them are taken in one start: so a test below counts those of the kernel.
+pub const MAX_NAMES: usize = 256;
 
-/// A set of names, each the bit with its number.
-pub type Set = u128;
+/// So many words has a set of names.
+pub const WORDS: usize = MAX_NAMES / 64;
+
+/// A set of names, each the bit with its number. The first 64 are in the first word.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Set(pub [u64; WORDS]);
+
+impl Set {
+    pub const EMPTY: Self = Self([0; WORDS]);
+
+    /// The set of the one name with this number.
+    pub fn of(number: usize) -> Self {
+        let mut set = Self::EMPTY;
+        set.0[number / 64] = 1 << (number % 64);
+        set
+    }
+
+    pub fn is_empty(self) -> bool {
+        self == Self::EMPTY
+    }
+
+    /// The numbers in it, the smallest first.
+    fn members(self) -> impl Iterator<Item = usize> {
+        self.0.into_iter().enumerate().flat_map(|(index, mut word)| {
+            core::iter::from_fn(move || {
+                let number = (word != 0).then(|| index * 64 + word.trailing_zeros() as usize);
+                word &= word.wrapping_sub(1);
+                number
+            })
+        })
+    }
+
+    fn count(self) -> u32 {
+        self.0.iter().map(|word| word.count_ones()).sum()
+    }
+}
+
+impl BitAnd for Set {
+    type Output = Self;
+
+    fn bitand(self, other: Self) -> Self {
+        Self(array::from_fn(|index| self.0[index] & other.0[index]))
+    }
+}
+
+impl BitOr for Set {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(array::from_fn(|index| self.0[index] | other.0[index]))
+    }
+}
+
+impl BitOrAssign for Set {
+    fn bitor_assign(&mut self, other: Self) {
+        *self = *self | other;
+    }
+}
+
+impl Not for Set {
+    type Output = Self;
+
+    fn not(self) -> Self {
+        Self(self.0.map(|word| !word))
+    }
+}
 
 /// What is wrong with a lock being taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +145,7 @@ impl LockOrder {
         Self {
             names: [""; MAX_NAMES],
             count: 0,
-            after: [0; MAX_NAMES],
+            after: [Set::EMPTY; MAX_NAMES],
         }
     }
 
@@ -101,7 +168,7 @@ impl LockOrder {
     pub fn rule(&mut self, names: &[&'static str]) -> Result<(), Mistake> {
         for pair in names.windows(2) {
             let (before, after) = (self.number(pair[0])?, self.number(pair[1])?);
-            self.take(1 << before, after)?;
+            self.take(Set::of(before), after)?;
         }
         Ok(())
     }
@@ -109,15 +176,15 @@ impl LockOrder {
     /// A lock with the number `wanted` is taken by somebody who holds those
     /// in `held`. Remembers that, unless it is a mistake.
     pub fn take(&mut self, held: Set, wanted: usize) -> Result<(), Mistake> {
-        let own: Set = 1 << wanted;
-        if held & own != 0 {
+        let own = Set::of(wanted);
+        if !(held & own).is_empty() {
             return Err(Mistake::SameName { name: self.names[wanted] });
         }
         let turned = self.reached_from(own) & held;
-        if turned != 0 {
-            return Err(self.turned_round(turned.trailing_zeros() as usize, wanted));
+        if let Some(first) = turned.members().next() {
+            return Err(self.turned_round(first, wanted));
         }
-        for number in members(held) {
+        for number in held.members() {
             self.after[number] |= own;
         }
         Ok(())
@@ -125,10 +192,10 @@ impl LockOrder {
 
     /// Everything that comes after one of `start`, however many steps later.
     fn reached_from(&self, start: Set) -> Set {
-        let mut reached = 0;
+        let mut reached = Set::EMPTY;
         let mut new = start;
-        while new != 0 {
-            let next = members(new).fold(0, |next, number| next | self.after[number]);
+        while !new.is_empty() {
+            let next = new.members().fold(Set::EMPTY, |next, number| next | self.after[number]);
             new = next & !reached;
             reached |= next;
         }
@@ -136,11 +203,12 @@ impl LockOrder {
     }
 
     fn turned_round(&self, held: usize, wanted: usize) -> Mistake {
-        let between = if self.after[wanted] & 1 << held != 0 {
+        let has_held = |set: Set| !(set & Set::of(held)).is_empty();
+        let between = if has_held(self.after[wanted]) {
             None
         } else {
             // One of those right after `wanted` leads to `held`.
-            members(self.after[wanted]).find(|&next| self.reached_from(1 << next) & 1 << held != 0)
+            self.after[wanted].members().find(|&next| has_held(self.reached_from(Set::of(next))))
         };
         Mistake::TurnedRound {
             held: self.names[held],
@@ -151,12 +219,12 @@ impl LockOrder {
 
     /// The names in a set.
     pub fn names_in(&self, set: Set) -> impl Iterator<Item = &'static str> {
-        members(set).map(|number| self.names[number])
+        set.members().map(|number| self.names[number])
     }
 
     /// How many names are known, and for how many pairs of them the order is.
     pub fn known(&self) -> (usize, u32) {
-        (self.count, self.after.iter().map(|after| after.count_ones()).sum())
+        (self.count, self.after.iter().map(|after| after.count()).sum())
     }
 }
 
@@ -166,26 +234,21 @@ impl Default for LockOrder {
     }
 }
 
-/// The numbers in a set, the smallest first.
-fn members(mut set: Set) -> impl Iterator<Item = usize> {
-    core::iter::from_fn(move || {
-        let number = set.trailing_zeros() as usize;
-        set &= set.wrapping_sub(1);
-        (number < MAX_NAMES).then_some(number)
-    })
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::path::Path;
+
     use super::*;
 
     /// Takes the locks named in `names`, each with all those before it held.
     fn nest(order: &mut LockOrder, names: &[&'static str]) -> Result<(), Mistake> {
-        let mut held = 0;
+        let mut held = Set::EMPTY;
         for name in names {
             let number = order.number(name)?;
             order.take(held, number)?;
-            held |= 1 << number;
+            held |= Set::of(number);
         }
         Ok(())
     }
@@ -269,11 +332,39 @@ mod tests {
         // The same text at another place is the same name.
         assert_eq!(order.number("lock 100"), Ok(100));
         assert_eq!(order.number(names[MAX_NAMES]), Err(Mistake::TooManyNames { name: names[MAX_NAMES] }));
-        // The last number works like the others.
-        assert_eq!(nest(&mut order, &["lock 127", "lock 0"]), Ok(()));
-        assert_eq!(nest(&mut order, &["lock 0", "lock 127"]), turned_round("lock 0", "lock 127", None));
-        assert_eq!(order.names_in(1 << 127 | 1 << 3).collect::<Vec<_>>(), ["lock 3", "lock 127"]);
-        assert_eq!(order.names_in(0).next(), None);
+        // Those at the edges of the words work like the others, and so does the last one.
+        for (edge, name) in [(63, "lock 63"), (64, "lock 64"), (127, "lock 127"), (128, "lock 128"), (255, "lock 255")] {
+            assert_eq!(nest(&mut order, &[name, "lock 0"]), Ok(()));
+            assert_eq!(nest(&mut order, &["lock 0", name]), turned_round("lock 0", name, None));
+            assert_eq!(order.names_in(Set::of(edge) | Set::of(3)).collect::<Vec<_>>(), ["lock 3", name]);
+        }
+        // A circle through several words.
+        assert_eq!(nest(&mut order, &["lock 70", "lock 200"]), Ok(()));
+        assert_eq!(nest(&mut order, &["lock 200", "lock 130"]), Ok(()));
+        assert_eq!(nest(&mut order, &["lock 130", "lock 70"]), turned_round("lock 130", "lock 70", Some("lock 200")));
+        assert_eq!(order.names_in(Set::EMPTY).next(), None);
+    }
+
+    /// Each side of a merge can stay below the limit, and what comes out of it go beyond.
+    #[test]
+    fn there_is_room_for_every_lock_of_the_kernel() {
+        fn look_into(folder: &Path, names: &mut BTreeSet<String>) {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    look_into(&path, names);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    let source = fs::read_to_string(&path).unwrap();
+                    let made = ["Mutex::new(", "SpinLock::new("].into_iter().flat_map(|made| source.split(made).skip(1));
+                    let named = made.filter_map(|after| after.trim_start().strip_prefix('"')?.split_once('"'));
+                    names.extend(named.map(|(name, _)| String::from(name)));
+                }
+            }
+        }
+        let mut names = BTreeSet::new();
+        look_into(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../kernel/src")), &mut names);
+        assert!(names.contains("scheduler") && names.contains("frame-allocator"), "{names:?}");
+        assert!(names.len() <= MAX_NAMES, "{} names", names.len());
     }
 
     /// Against a plain model: what was taken inside what, and whether a circle
@@ -306,7 +397,7 @@ mod tests {
             for _ in 0..40 {
                 let (held, wanted) = (next(LOCKS), next(LOCKS));
                 let wrong = held == wanted || leads_to(&pairs, wanted, held, &mut Vec::new());
-                assert_eq!(order.take(1 << held, wanted).is_err(), wrong);
+                assert_eq!(order.take(Set::of(held), wanted).is_err(), wrong);
                 if wrong {
                     mistakes += 1;
                 } else if !pairs.contains(&(held, wanted)) {

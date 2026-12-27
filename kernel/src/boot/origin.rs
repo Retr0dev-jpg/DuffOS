@@ -266,6 +266,10 @@ static START: InitCell<Start> = InitCell::new();
 /// Takes apart what the firmware has said and keeps it. Takes a heap. `None`
 /// if that was done before.
 pub fn understand(answers: &Answers) -> Option<&'static Start> {
+    #[cfg(feature = "test-unlock")]
+    if let Some(file) = &answers.file {
+        crate::disklock::test_unlock::look_into(file.as_slice());
+    }
     let mut options = Options::from_load_options(answers.load_options.as_slice())
         .or_else(|| answers.file.as_ref().map(|file| Options::from_file(file.as_slice())))
         .unwrap_or_default()
@@ -342,5 +346,11 @@ impl Answers {
     /// [`understand`].
     pub fn load_options(&self) -> &[u8] {
         self.load_options.as_slice()
+    }
+
+    /// How many KiB of the free memory a test build is to take, if somebody has said so in the file.
+    #[cfg(feature = "crash-test")]
+    pub fn free_memory(&self) -> Option<u64> {
+        duffos_boot::options::free_memory_in_file(self.file.as_ref()?.as_slice())
     }
 }

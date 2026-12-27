@@ -1,0 +1,35 @@
+# The update on the encrypted disk is used, part 2 of 2: the version before, from the list that F8
+# shows, opens the disk with the same password.
+option media target
+option target-disk 600 setup
+option encrypt Quark-7-Zebra
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n:new}" 60
+key f8
+sleep 100
+key f8
+sleep 100
+key f8
+wait-serial "Showing the choices: a key was pressed" 20
+wait-serial "Enter starts." 10
+sleep 1000
+key down
+wait-serial " > Safe mode" 10
+key down
+wait-serial " > Recovery" 10
+key down
+wait-serial " > Start the version before" 10
+key ret
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 20
+wait-serial "guard| disk: DuffOS, field empty" 120
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:old} ({n:new} was put away)" 20
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

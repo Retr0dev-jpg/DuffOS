@@ -40,6 +40,7 @@
 //! | [`packages`] | packages that somebody has signed | |
 //! | [`archives`] | | what this computer's own programs say about an archive |
 //! | [`foreign`] | | what they say about a partition table and a FAT32 volume |
+//! | [`backups`] | | what they make of the backups on a disk |
 //! | [`input`] | the USB ports | keyboard, mouse, plugging and unplugging |
 //! | [`network`] | the network | the cable, the lab |
 //! | [`usb_lab`] | a USB device that the runner plays | what somebody does with it |
@@ -69,6 +70,7 @@ use crate::usblab;
 use crate::{Output, Paths, Result};
 
 mod archives;
+mod backups;
 mod disk;
 mod expect;
 mod firmware;
@@ -81,9 +83,8 @@ mod packages;
 mod sound;
 mod usb_lab;
 
-pub use disk::sector_bytes_of;
+pub use disk::{PartOfPort, PortToMake, sector_bytes_of};
 pub use options::{ForAll, ScriptOptions};
-pub use packages::PackageToMake;
 
 /// What one area adds to the scripts.
 struct Area {
@@ -110,6 +111,7 @@ const AREAS: &[&Area] = &[
     &disk::AREA,
     &packages::AREA,
     &archives::AREA,
+    &backups::AREA,
     &foreign::AREA,
     &input::AREA,
     &network::AREA,
@@ -413,8 +415,8 @@ fn read(script: &Path) -> Result<String> {
 /// happens. Returns an error describing the first failed step.
 pub fn run_script(paths: &Paths, script: &Path, for_all: &ForAll) -> Result<()> {
     let options = options(script)?;
-    for (accel, need) in options.asked_of_qemu() {
-        if let Some(reason) = qemu::obstacle(accel, need)? {
+    for asked in options.asked() {
+        if let Some(reason) = asked.obstacle(paths)? {
             return Err(reason.into());
         }
     }
@@ -564,12 +566,13 @@ mod tests {
     }
 
     /// The file of each area, for what it says about its options and steps.
-    const FILES: [&str; 12] = [
+    const FILES: [&str; 13] = [
         include_str!("options.rs"),
         include_str!("firmware.rs"),
         include_str!("disk.rs"),
         include_str!("packages.rs"),
         include_str!("archives.rs"),
+        include_str!("backups.rs"),
         include_str!("foreign.rs"),
         include_str!("input.rs"),
         include_str!("network.rs"),

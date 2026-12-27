@@ -10,7 +10,7 @@ option features test-mirror,crash-test,start-windows
 option network lab
 option lab name updates.lab 10.77.0.1
 option lab time 2026-12-22 12:00:00
-option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/clock.duff
+option signed-package /samples/clock-2.2.0.duff test-maker lab:/duffos/clock.duff
 option update-file test-maker lab:/duffos/DuffOS-next.dsu test-mirror,crash-test
 option lab catalogue /duffos 2026-12-20
 wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
@@ -58,29 +58,29 @@ wait-serial "shell? /> " 30
 # A program: what there is he sees without a question.
 line "/System/Apps/update.app --programs"
 wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-20, 1 program)" 30
-wait-serial "update| shows the programs: clock 2.0.0 (new); marked clock [Check now | Install], keyboard on the search box" 10
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock [Check now | Install], keyboard on the search box" 10
 reject-serial "guard| administrator: Programs and Updates"
 key ret
-wait-serial "dialog| Install Clock 2.0.0?: " 10
+wait-serial "dialog| Install Clock 2.2.0?: " 10
 key ret
-wait-serial "guard| administrator: Programs and Updates (Install Clock 2.0.0), Anna, field empty" 20
+wait-serial "guard| administrator: Programs and Updates (Install Clock 2.2.0), Anna, field empty" 20
 wait-idle
 shot s5-admin-catalogue-01-allow
 sleep 1500
 key esc
-wait-serial "update| not as administrator: " 20
+wait-aside "update| not as administrator: " 20
 wait-serial "desktop| focus {n} Programs and Updates" 20
 wait-idle
 reject-lab "asked for /duffos/clock.duff"
 key ret
-wait-serial "dialog| Install Clock 2.0.0?: " 10
+wait-serial "dialog| Install Clock 2.2.0?: " 10
 key ret
-wait-serial "guard| administrator: Programs and Updates (Install Clock 2.0.0), Anna, field empty" 20
+wait-serial "guard| administrator: Programs and Updates (Install Clock 2.2.0), Anna, field empty" 20
 sleep 1500
 line "Quark-7-Zebra"
-wait-serial "[ INFO ] Programs and Updates has administrator rights (allowed by Anna: Install Clock 2.0.0)" 30
-wait-serial "[  OK  ] Installed Clock 2.0.0 in /Apps/Clock (from http://updates.lab/duffos/clock.duff), signed by Test maker" 60
-wait-serial "update| shows what came of it: installed (clock 2.0.0), not () [OK], keyboard on OK" 10
+wait-serial "[ INFO ] Programs and Updates has administrator rights (allowed by Anna: Install Clock 2.2.0)" 30
+wait-serial "[  OK  ] Installed Clock 2.2.0 in /Apps/Clock (from http://updates.lab/duffos/clock.duff), signed by Test maker" 60
+wait-serial "update| shows what came of it: installed (clock 2.2.0), not () [OK], keyboard on OK" 10
 wait-idle
 shot s5-admin-catalogue-02-installed
 key ret

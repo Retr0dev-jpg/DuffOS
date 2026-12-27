@@ -1,0 +1,59 @@
+# Phase 7, step 6.13: while nobody works the clock does not tick. The timers come a few times
+# in a second, for those who wait for a time, and not a hundred times on every processor. The
+# clock is as far afterwards as the counter of the processor, whoever has worked in between:
+# somebody with the mouse and the keyboard, the network, a program that computes on every
+# processor. Nobody waits for longer than he has asked to, also not on another processor than
+# the one with the clock.
+option features test-mirror,start-windows,crash-test
+option network lab
+option adapter e1000e
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started processor power management (C1 by HLT: the firmware names nothing deeper; speed as the firmware has set it; no tick while idle)" 30
+wait-log "Started desktop (1280x800, 2 windows)" 20
+wait-idle
+sleep 3000
+line "crash idle"
+wait-serial "The timers interrupt {n:quiet} times in a second. The clock went on by {n:clock} ms, the counter by {n:counter} ms." 60
+at-most quiet 30
+at-most clock counter 1 20
+at-most counter clock 1 20
+wait-serial "shell? /> " 20
+# A wait that the clock sleeps through is over with its next look, a second after the last. So
+# most of them are too long then. A single one can be, if the computer has much else to do.
+line "crash waits"
+wait-serial "shell| {n} waits of 4 threads: {n:late} were more than 100 ms too long, the worst {n} ms." 60
+at-most late 10
+wait-serial "shell? /> " 20
+
+# Something happens all the time.
+line "crash idle"
+mouse-to 300 300
+sleep 700
+mouse-to 500 500
+sleep 900
+key shift
+sleep 1300
+mouse-to 700 200
+sleep 400
+key shift
+wait-serial "The timers interrupt {n} times in a second. The clock went on by {n:clock2} ms, the counter by {n:counter2} ms." 60
+at-most clock2 counter2 1 20
+at-most counter2 clock2 1 20
+wait-serial "shell? /> " 20
+line "ping -n 2 10.77.0.1"
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 30
+wait-serial "shell? /> " 20
+line "crash stress 5 2"
+wait-serial "and were halted and started again 2 times." 120
+wait-serial "shell? /> " 60
+line "crash idle"
+wait-serial "The timers interrupt {n:again} times in a second. The clock went on by {n:clock3} ms, the counter by {n:counter3} ms." 60
+at-most again 30
+at-most clock3 counter3 1 20
+at-most counter3 clock3 1 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped processor power management (since boot all processors together have rested {n} s in C1; their timers have interrupted {n} times; the clock went by a counter of {n} MHz)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

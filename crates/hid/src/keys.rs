@@ -16,8 +16,9 @@ use crate::usage::{Usage, page};
 /// The first of the eight modifier keys (left Ctrl).
 const FIRST_MODIFIER: u8 = 0xE0;
 const LAST_MODIFIER: u8 = 0xE7;
-/// Up to this number a usage is no key but an error: more keys are down than the
-/// keyboard can tell apart, or it is broken.
+/// Up to this number a usage is no key but an error. The first says that more keys are
+/// down than the keyboard can tell apart, the others that it is broken.
+const TOO_MANY_KEYS: u8 = 0x01;
 const LAST_ERROR: u8 = 0x03;
 
 /// A key that went down or up, named by its usage in the page of the keyboards.
@@ -45,6 +46,13 @@ impl Keys {
 
     fn add(&mut self, other: &Self) {
         self.0.iter_mut().zip(other.0).for_each(|(keys, more)| *keys |= more);
+    }
+
+    /// The same with the modifier keys of another set.
+    fn with_modifiers_of(mut self, other: &Self) -> Self {
+        // They are the lowest eight of the last 32.
+        self.0[7] = self.0[7] & !0xFF | other.0[7] & 0xFF;
+        self
     }
 }
 
@@ -208,25 +216,31 @@ impl KeyReader {
     /// pressed, in the order of the report. A key typed together with Shift
     /// therefore finds Shift already down.
     ///
-    /// A report that is not about keys, that is too short, or that says that
-    /// more keys are down than it can name, changes nothing.
+    /// A report that is not about keys, or that is too short, changes nothing. One that
+    /// says that more keys are down than it can name does so for the modifier keys alone:
+    /// they have their own places, and what is said there is true.
     pub fn report(&mut self, bytes: &[u8], out: &mut dyn FnMut(KeyChange)) {
         let Some(index) = self.map.reports.iter().position(|report| is_report(bytes, report.number, report.needs)) else {
             return;
         };
         let report = &self.map.reports[index];
-        let (mut keys, mut is_error) = (Keys::default(), false);
+        let (mut keys, mut error) = (Keys::default(), 0);
         report.each_down(bytes, &mut |usage| {
-            is_error |= usage <= LAST_ERROR;
+            if usage <= LAST_ERROR {
+                error = error.max(usage);
+            }
             keys.insert(usage);
         });
-        if is_error {
+        if error > TOO_MANY_KEYS {
             return;
         }
         let mut before = self.all_down();
-        self.down[index] = keys;
+        self.down[index] = if error == TOO_MANY_KEYS { self.down[index].with_modifiers_of(&keys) } else { keys };
         let after = self.all_down();
         release_and_shift(&before, &after, out);
+        if error == TOO_MANY_KEYS {
+            return;
+        }
         self.map.reports[index].each_down(bytes, &mut |usage| {
             // What was sent is taken for one that was down, so a key that is in
             // the report twice is pressed once.

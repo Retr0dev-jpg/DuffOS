@@ -40,10 +40,14 @@ pub const NO_PLACE_FOR_RIGHTS: &str = t!("FAT32 has no place for the rights of a
 pub const RIGHTS_OF_ANOTHER_SYSTEM: &str = t!("the rights of files count only on the disk DuffOS runs from");
 /// Why the rights of the system's own files stay as they are.
 pub const RIGHTS_OF_THE_SYSTEM: &str = t!("the system looks after the rights of its own files");
+/// Why an encrypted volume cannot be opened: what holds its key is gone,
+pub const KEY_AREA_DAMAGED: &str = t!("both copies of the key area of the disk");
+/// or a later version has made it.
+pub const KEY_AREA_UNKNOWN: &str = t!("encrypted by a newer version of DuffOS");
 
 /// Those that have a name here.
 #[cfg(test)]
-const NAMED: [&str; 15] = [
+const NAMED: [&str; 17] = [
     ONLY_THE_SYSTEM,
     NO_PROGRAM,
     HOLDS_SUCH_A_FILE,
@@ -59,6 +63,8 @@ const NAMED: [&str; 15] = [
     NO_PLACE_FOR_RIGHTS,
     RIGHTS_OF_ANOTHER_SYSTEM,
     RIGHTS_OF_THE_SYSTEM,
+    KEY_AREA_DAMAGED,
+    KEY_AREA_UNKNOWN,
 ];
 
 /// All the reasons.
@@ -78,6 +84,8 @@ pub const REASONS: &[&str] = &[
     NO_PLACE_FOR_RIGHTS,
     RIGHTS_OF_ANOTHER_SYSTEM,
     RIGHTS_OF_THE_SYSTEM,
+    KEY_AREA_DAMAGED,
+    KEY_AREA_UNKNOWN,
     t!("the system refused the call"),
     t!("its file system does not do this"),
     // The boot sector.

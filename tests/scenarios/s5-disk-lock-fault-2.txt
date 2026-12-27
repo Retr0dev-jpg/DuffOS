@@ -1,0 +1,23 @@
+# Part 2 of 2: the next start, with a disk that is in order again. The new password opens it, and
+# the copy of the key area that could not be written is made good.
+option keep-image
+option file-system duff
+option encrypt Quark-7-Zebra HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E
+option boot-options ""
+option features test-mirror,start-windows
+wait-serial "guard| disk: DuffOS, field empty" 120
+wait-idle
+line "Quark-7-Zebra"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (1 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty" 10
+line "marble-stairs"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
+wait-serial "shell? /> " 120
+expect-serial "[  OK  ] Repaired key area of \"DuffOS\" on disk 0 (its two copies were not the same)"
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-locked "Quark-7-Zebra"
+host-unlock "marble-stairs"

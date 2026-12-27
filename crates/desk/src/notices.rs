@@ -163,6 +163,12 @@ impl<T> Notices<T> {
         }
     }
 
+    /// Takes the memory for all that are kept, once and for good: programs bring notices about, and those must not need
+    /// more of it when there is none.
+    pub fn make_room(&mut self) {
+        self.kept.reserve_exact(KEPT);
+    }
+
     /// Takes in a notice and gives it a number. It waits for
     /// [`Self::take_in`].
     pub fn add(&mut self, kind: Kind, words: Words, about: T) -> u32 {
@@ -424,6 +430,19 @@ mod tests {
 
     fn on_screen(notices: &Notices<i32>) -> Vec<u32> {
         notices.on_screen().map(|notice| notice.number).collect()
+    }
+
+    #[test]
+    fn once_there_is_room_no_notice_needs_more_of_it() {
+        let mut notices = Notices::new();
+        notices.make_room();
+        let room = notices.kept.capacity();
+        for _ in 0..3 * KEPT {
+            add(&mut notices, Kind::Info);
+        }
+        assert_eq!((notices.kept.len(), notices.kept.capacity()), (KEPT, room));
+        notices.clear();
+        assert_eq!(notices.kept.capacity(), room);
     }
 
     #[test]

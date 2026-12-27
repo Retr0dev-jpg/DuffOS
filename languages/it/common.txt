@@ -8,6 +8,7 @@
 "Command Prompt" = "Prompt dei comandi"
 "Calculator" = "Calcolatrice"
 "Player" = "Lettore"
+"Camera" = "Fotocamera"
 "Archive" = "Archivio"
 "Settings" = "Impostazioni"
 "Task Manager" = "Gestione attività"
@@ -52,6 +53,9 @@
 "This folder is empty." = "Questa cartella è vuota."
 "Go up one folder" = "Vai alla cartella superiore"
 "Choose a file first." = "Scegli prima un file."
+"Choose a folder" = "Scegli una cartella"
+"Choose" = "Scegli"
+"There is no other folder in this one." = "In questa cartella non ci sono altre cartelle."
 "Type a name for the file first." = "Scrivi prima il nome del file."
 "There is no such folder." = "Questa cartella non esiste."
 "There is no file with this name here." = "Qui non c'è un file con questo nome."
@@ -85,13 +89,13 @@
 # Why a part of a disk cannot be written to: behind "Il disco: ".
 "{program} is using it" = "lo sta usando {program}"
 
+# Why there is no first user, or the last one stays: behind "Non è cambiato nulla: ".
+"{program} has a file in the home folder open" = "{program} ha aperto un file della cartella Home"
+
 # What the format of a volume is called where it is no other name.
 "{format}, with a password" = "{format}, con password"
 "Unknown" = "Sconosciuto"
 "None" = "Nessuno"
-"Choose a folder" = "Scegli una cartella"
-"Choose" = "Scegli"
-"There is no other folder in this one." = "In questa cartella non ci sono altre cartelle."
 # The system shows these two when the program is not one of its own.
 "{program} may use the file that you choose here, until it ends." = "{program} potrà usare il file che scegli qui finché non si chiude."
 "{program} may use the folder that you choose here, with all that is in it, until it ends." = "{program} potrà usare la cartella che scegli qui, con tutto il suo contenuto, finché non si chiude."
@@ -243,6 +247,15 @@
 "There is no disk to keep files on." = "Non c'è un disco su cui tenere i file."
 "That cannot be done from one disk to another." = "Non si può fare da un disco a un altro."
 "It is in use at the moment." = "In questo momento è in uso."
+"It is encrypted, and nobody has typed its password." = "È cifrato, e nessuno ha scritto la sua password."
+
+# --- The recovery key of an encrypted disk, typed back in the installation and in Settings ---
+
+"That is another recovery key than the one that was shown." = "Questa è una chiave di recupero diversa da quella mostrata."
+"The key that was shown has no {sign} in it." = "Nella chiave mostrata non c'è {sign}."
+"These are {count} letters and digits, and the key has 40." = "Queste sono {count} tra lettere e cifre, e la chiave ne ha 40."
+"One letter or digit is not the one that was shown." = "Una lettera o una cifra non è quella mostrata."
+
 
 # --- The errors of the system, as they stand behind a colon -----------------------
 
@@ -328,6 +341,7 @@
 
 "only programs of the system may change this folder" = "solo i programmi del sistema possono modificare questa cartella"
 "no program may read this file" = "nessun programma può leggere questo file"
+"no program may use this key" = "nessun programma può usare questa chiave"
 "it holds a file that no program may read" = "contiene un file che nessun programma può leggere"
 "the system refused the call" = "il sistema ha rifiutato la richiesta"
 "this folder is for the other volumes" = "questa cartella è per gli altri volumi"
@@ -378,6 +392,8 @@
 "the volume needs a check" = "il volume va controllato"
 "made by a newer version of DuffOS" = "creato da una versione più recente di DuffOS"
 "made by a newer version of DuffOS, it can only be read" = "creato da una versione più recente di DuffOS, si può solo leggere"
+"both copies of the key area of the disk" = "tutte e due le copie dell'area delle chiavi del disco"
+"encrypted by a newer version of DuffOS" = "cifrato da una versione più recente di DuffOS"
 "no DuffFS volume" = "non è un volume DuffFS"
 "too small for a DuffFS volume" = "troppo piccolo per un volume DuffFS"
 "the volume is larger than its partition" = "il volume è più grande della partizione"
@@ -469,6 +485,8 @@
 "No address yet" = "Ancora nessun indirizzo"
 "The network cable is out" = "Il cavo di rete è scollegato"
 "No network: DuffOS has no driver for Wi-Fi" = "Nessuna rete: DuffOS non ha un driver per il Wi-Fi"
+"No network: DuffOS has no driver for {adapter}" = "Nessuna rete: DuffOS non ha un driver per {adapter}"
+"{adapter} could not be started: {why}" = "{adapter} non si è potuta avviare: {why}"
 "No network adapter" = "Nessuna scheda di rete"
 "No network in safe mode" = "Niente rete in modalità provvisoria"
 "The network is not started in safe mode" = "In modalità provvisoria la rete non viene avviata"
@@ -486,6 +504,20 @@
 "no address" = "nessun indirizzo"
 "connected" = "connesso"
 "DuffOS has no driver for Wi-Fi; it reaches a network over a cable only" = "DuffOS non ha un driver per il Wi-Fi; raggiunge una rete soltanto con un cavo"
+"DuffOS has no driver for {adapter}" = "DuffOS non ha un driver per {adapter}"
+"{adapter}: {why}" = "{adapter}: {why}"
+
+# Why the network adapter is not used: "it" is the adapter.
+"DuffOS has no driver for it" = "DuffOS non ha un driver per questa scheda"
+"it has no block of registers in memory where one belongs" = "non ha i registri in memoria dove dovrebbero essere"
+"its registers could not be mapped" = "non è stato possibile raggiungerne i registri"
+"it sleeps and does not wake" = "è in risparmio energetico e non si risveglia"
+"it does not take the command to answer in memory and to use the bus" = "non accetta il comando di rispondere in memoria e di usare il bus"
+"it did not come out of its reset" = "non è uscita dal reset"
+"it has no address (MAC) that can be used" = "non ha un indirizzo (MAC) utilizzabile"
+"there is no memory for its rings below 4 GiB" = "non c'è memoria sotto i 4 GiB per le sue code"
+"it does not take the rings it was given into use" = "non prende in uso le code che le sono state date"
+"the task of the network could not be started" = "non è stato possibile avviare l'attività della rete"
 
 # --- The battery and the temperature ----------------------------------------------
 
@@ -512,6 +544,12 @@
 "Battery" = "Batteria"
 "Brightness" = "Luminosità"
 "Temperature" = "Temperatura"
+
+# What matters more in the processor: that it saves power, or that it is fast.
+"Processor" = "Processore"
+"Saving" = "Risparmio"
+"Balanced" = "Bilanciato"
+"Fast" = "Veloce"
 
 # --- The layouts of the keyboard --------------------------------------------------
 
@@ -570,18 +608,31 @@
 "Honolulu" = "Honolulu"
 "Marquesas Islands" = "Isole Marchesi"
 "Anchorage" = "Anchorage"
-"Los Angeles, Vancouver" = "Los Angeles, Vancouver"
-"Denver, Phoenix" = "Denver, Phoenix"
-"Chicago, Mexico City" = "Chicago, Città del Messico"
-"New York, Toronto, Lima" = "New York, Toronto, Lima"
-"Halifax, Caracas, Santiago" = "Halifax, Caracas, Santiago"
+"Los Angeles, Tijuana" = "Los Angeles, Tijuana"
+"Denver, Salt Lake City" = "Denver, Salt Lake City"
+"Phoenix, Vancouver" = "Phoenix, Vancouver"
+"Chicago, Dallas" = "Chicago, Dallas"
+"Mexico City, Edmonton" = "Città del Messico, Edmonton"
+"New York, Toronto" = "New York, Toronto"
+"Lima, Bogotá, Winnipeg" = "Lima, Bogotá, Winnipeg"
+"Halifax, Bermuda" = "Halifax, Bermuda"
+"Santiago" = "Santiago del Cile"
+"Caracas, La Paz" = "Caracas, La Paz"
 "St. John's" = "St. John's"
-"São Paulo, Buenos Aires" = "San Paolo, Buenos Aires"
-"Nuuk, Fernando de Noronha" = "Nuuk, Fernando de Noronha"
-"Azores, Cape Verde" = "Azzorre, Capo Verde"
+"Buenos Aires, São Paulo" = "Buenos Aires, San Paolo"
+"Nuuk" = "Nuuk"
+"Fernando de Noronha" = "Fernando de Noronha"
+"Azores" = "Azzorre"
+"Cape Verde" = "Capo Verde"
 "London, Dublin, Lisbon" = "Londra, Dublino, Lisbona"
+"Reykjavik, Accra, Casablanca" = "Reykjavik, Accra, Casablanca"
 "Rome, Paris, Berlin, Madrid" = "Roma, Parigi, Berlino, Madrid"
-"Athens, Helsinki, Cairo" = "Atene, Helsinki, Il Cairo"
+"Lagos, Algiers, Tunis" = "Lagos, Algeri, Tunisi"
+"Athens, Helsinki, Kyiv" = "Atene, Helsinki, Kiev"
+"Cairo" = "Il Cairo"
+"Beirut" = "Beirut"
+"Jerusalem" = "Gerusalemme"
+"Johannesburg, Tripoli" = "Johannesburg, Tripoli"
 "Istanbul, Moscow, Nairobi" = "Istanbul, Mosca, Nairobi"
 "Tehran" = "Teheran"
 "Dubai, Baku, Tbilisi" = "Dubai, Baku, Tbilisi"
@@ -595,14 +646,23 @@
 "Beijing, Singapore, Perth" = "Pechino, Singapore, Perth"
 "Eucla" = "Eucla"
 "Tokyo, Seoul" = "Tokyo, Seul"
-"Adelaide, Darwin" = "Adelaide, Darwin"
-"Sydney, Melbourne, Brisbane" = "Sydney, Melbourne, Brisbane"
+"Adelaide" = "Adelaide"
+"Darwin" = "Darwin"
+"Sydney, Melbourne, Hobart" = "Sydney, Melbourne, Hobart"
+"Brisbane, Vladivostok" = "Brisbane, Vladivostok"
 "Lord Howe Island" = "Isola di Lord Howe"
-"Nouméa, Honiara" = "Numea, Honiara"
-"Auckland, Suva" = "Auckland, Suva"
+"Honiara, Nouméa" = "Honiara, Numea"
+"Norfolk Island" = "Isola Norfolk"
+"Auckland" = "Auckland"
+"Suva" = "Suva"
 "Chatham Islands" = "Isole Chatham"
 "Apia, Nuku'alofa" = "Apia, Nuku'alofa"
 "Kiritimati" = "Kiritimati"
+
+# When the clocks are changed next in such a place.
+"Summer time begins on {date}." = "L'ora legale comincia il {date}."
+"Summer time ends on {date}." = "L'ora legale finisce il {date}."
+"The clocks are not changed there." = "Lì l'ora legale non c'è."
 
 # --- Fetching something from a server ---------------------------------------------
 
@@ -640,6 +700,8 @@
 "the certificate is not for {server}" = "il certificato non è per {server}"
 "the certificate was good until {until} (it is {now})" = "il certificato valeva fino al {until} (oggi è il {now})"
 "the certificate is not good before {from} (it is {now})" = "il certificato non vale prima del {from} (oggi è il {now})"
+"the certificate on this computer that vouches for the server was good until {until} (it is {now})" = "il certificato su questo computer che garantisce per il server valeva fino al {until} (oggi è il {now})"
+"the certificate on this computer that vouches for the server is not good before {from} (it is {now})" = "il certificato su questo computer che garantisce per il server non vale prima del {from} (oggi è il {now})"
 "the certificate rests on a key of {bits} bits, which is too short to be safe" = "il certificato si basa su una chiave di {bits} bit, troppo corta per essere sicura"
 "the server sends its certificates in the wrong order" = "il server invia i suoi certificati nell'ordine sbagliato"
 "the certificate is not meant for a server" = "il certificato non è fatto per un server"
@@ -660,6 +722,7 @@
 "something else has changed {part}" = "qualcos'altro ha modificato {part}"
 
 # Why nothing can be fetched while the computer is on no network.
+"The network adapter of this computer could not be started" = "Non è stato possibile avviare la scheda di rete di questo computer"
 "This computer has no network adapter that DuffOS knows" = "Questo computer non ha una scheda di rete che DuffOS conosca"
 "The network cable is not connected" = "Il cavo di rete non è collegato"
 "The computer has no address on the network yet" = "Il computer non ha ancora un indirizzo in rete"
@@ -791,7 +854,7 @@
 "it needs the same thing twice" = "gli serve due volte la stessa cosa"
 "it needs too many things" = "gli servono troppe cose"
 "it needs itself" = "gli serve sé stesso"
-"it has no window, and the Menu starts only programs that have one" = "non ha una finestra, e il Menu avvia solo programmi che ne hanno una"
+"it has no window, and does not say that it belongs into the Command Prompt: the Menu cannot start it" = "non ha una finestra e non dice di appartenere al Prompt dei comandi: il Menu non può avviarlo"
 "its program calls itself \"{id}\", which is a program of the system" = "il suo programma si chiama \"{id}\", come un programma del sistema"
 "the system knows a program \"{id}\" already that no package installed ({file}); it has to be taken out of the registry first" = "il sistema conosce già un programma \"{id}\" non installato da un pacchetto ({file}): va prima tolto dal Registro"
 "{folder} is there already and belongs to something else" = "{folder} esiste già e appartiene a qualcos'altro"
@@ -1113,3 +1176,9 @@
 "These programs need one another, so that none of them can be installed: {names}." = "Questi programmi hanno bisogno l'uno dell'altro, quindi nessuno si può installare: {names}."
 "{program} needs at least DuffOS {needs}, and this is DuffOS {runs}. Update DuffOS first." = "A {program} serve almeno DuffOS {needs}, e questo è DuffOS {runs}. Prima aggiorna DuffOS."
 "{program} needs at least DuffOS {needs}, which is not there yet. This is DuffOS {runs}." = "A {program} serve almeno DuffOS {needs}, che non c'è ancora. Questo è DuffOS {runs}."
+
+# --- Whether the computer will start a new version, with Secure Boot ---------------
+
+"Secure Boot is on, and this version is not signed for it: the computer will most likely refuse it at the next start, and go on with the one that runs now." = "Secure Boot è attivo e questa versione non ha la firma necessaria: al prossimo avvio il computer molto probabilmente la rifiuterà e userà quella attuale."
+"Secure Boot is on, and this version is signed with a key that this computer may not know (\"{name}\"). If it does not, it goes on with the one that runs now." = "Secure Boot è attivo e questo computer potrebbe non conoscere la chiave con cui è firmata questa versione (\"{name}\"). In quel caso continua con quella attuale."
+"Secure Boot is on, and this version is signed with a key that this computer may not know. If it does not, it goes on with the one that runs now." = "Secure Boot è attivo e questo computer potrebbe non conoscere la chiave con cui è firmata questa versione. In quel caso continua con quella attuale."

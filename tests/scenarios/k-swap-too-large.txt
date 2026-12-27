@@ -3,20 +3,24 @@
 # does not wait for as long as the two are at work. Whether he may still have the memory out of what is kept back for
 # the kernel is a matter of a few pages, but nobody is ended for it: what was set aside for him stays set aside until
 # he has it. For the file after that there is no memory in any case. The two lose nothing by it, although pages were
-# set aside that there will never be.
+# set aside that there will never be. The files are on a disk of their own, whose room does not depend on how large
+# the system is.
 option features test-mirror,crash-test,start-windows
 option memory 96
 option swap 256
+option target-disk 96 fat32:STICK
 wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
-# This one has about 17 MiB: a megabyte or two too many.
-line "/samples/faults.app fill /Home/large.app 43400"
-wait-serial "faults: wrote /Home/large.app ({n} KiB); " 60
+line "disks -o STICK"
+wait-serial "shell| STICK is open: /Volumes/STICK" 20
 wait-serial "shell? /> " 20
-# And this one about 30.
-line "/samples/faults.app fill /Home/larger.app 13000"
-wait-serial "faults: wrote /Home/larger.app ({n} KiB); " 60
+# One of 17 MiB: a megabyte or two too many. And one of 30.
+line "cd /Volumes/STICK; cat /samples/numbers.txt /samples/numbers.txt /samples/numbers.txt /samples/numbers.txt > a; cat a a a a > b; cat b b b b > c; cat c c c c > d"
+wait-serial "shell? /Volumes/STICK> " 120
+line "cat d c a > large.app; cat large.app d > larger.app; rm a b c d; ls; cd /"
+wait-serial "shell|   17820000  large.app" 120
+wait-serial "shell|   31900000  larger.app" 10
 wait-serial "shell? /> " 20
 line "crash detached /samples/faults.app pattern 66 2"
 wait-aside "faults| has 66 MiB" 240
@@ -24,14 +28,14 @@ wait-serial "shell? /> " 20
 line "crash detached /samples/faults.app pattern 65 2"
 wait-aside "faults| has 65 MiB" 240
 wait-serial "shell? /> " 60
-line "/Home/large.app"
-wait-serial "shell| /Home/large.app: " 20
+line "/Volumes/STICK/large.app"
+wait-serial "shell| /Volumes/STICK/large.app: " 20
 wait-serial "shell? /> " 20
-line "/Home/large.app"
-wait-serial "shell| /Home/large.app: " 20
+line "/Volumes/STICK/large.app"
+wait-serial "shell| /Volumes/STICK/large.app: " 20
 wait-serial "shell? /> " 20
-line "/Home/larger.app"
-wait-serial "shell| /Home/larger.app: there is not enough memory" 20
+line "/Volumes/STICK/larger.app"
+wait-serial "shell| /Volumes/STICK/larger.app: there is not enough memory" 20
 wait-serial "shell? /> " 20
 line "echo still here"
 wait-serial "shell| still here" 30

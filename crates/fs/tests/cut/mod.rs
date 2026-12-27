@@ -25,6 +25,7 @@
 
 pub mod disk;
 pub mod model;
+pub mod place;
 mod rng;
 pub mod story;
 

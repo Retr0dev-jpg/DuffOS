@@ -101,7 +101,7 @@ pub(super) struct Shown {
     icon: Icon,
     label: String,
     /// Where the panel was last put.
-    rect: Rect,
+    pub(super) rect: Rect,
     /// The window the pointer was over and what letting go would have
     /// done, as the tests were last told.
     told: Option<(Option<u32>, Effect)>,
@@ -142,6 +142,9 @@ impl Desktop {
             self.add_damage(self.hit_rect(self.hover));
             self.add_damage(self.hit_rect(hit));
             self.hover = hit;
+            // Of two menus beside each other the one loses its mark when the pointer comes to
+            // the other, and it need not have come from there.
+            let mut other_menu = Rect::default();
             match (hit, self.menu.as_mut()) {
                 (Hit::Menu(item), Some((_, menu))) => {
                     // The pointer leaving an item for the space between
@@ -152,7 +155,9 @@ impl Desktop {
                     // Back in the menu, nothing is marked in the menu of
                     // one of its items.
                     let open = menu.sub.as_mut().map(|(parent, sub)| {
-                        sub.hovered = None;
+                        if sub.hovered.take().is_some() {
+                            other_menu = sub.rect;
+                        }
                         *parent
                     });
                     // Resting on an item brings its menu, and puts away
@@ -168,12 +173,15 @@ impl Desktop {
                         }
                         // The mark the pointer left on another item on its
                         // way here goes back to the item this menu is of.
-                        menu.hovered = Some(*parent);
+                        if menu.hovered.replace(*parent) != Some(*parent) {
+                            other_menu = menu.rect;
+                        }
                     }
                     self.menu_rest = None;
                 }
                 _ => self.menu_rest = None,
             }
+            self.add_damage(other_menu);
             if let Some(preview) = self.preview.as_mut() {
                 preview.hovered = match hit {
                     Hit::Preview(spot) => spot,
@@ -209,10 +217,7 @@ impl Desktop {
             }
             _ => Pointer::Arrow,
         };
-        if shape != self.pointer_shape {
-            self.pointer_shape = shape;
-            self.add_damage(self.pointer_rect());
-        }
+        self.pointer_shape = shape;
     }
 
     /// The position of the pointer in the client area of a window.
@@ -236,10 +241,8 @@ impl Desktop {
         if (x, y) == self.pointer {
             return;
         }
-        self.add_damage(self.pointer_rect());
         self.pointer = (x, y);
         self.menu_untouched = false;
-        self.add_damage(self.pointer_rect());
         if self.guard.is_open() {
             self.guard_mouse(Press::Move);
             self.refresh_hover();
@@ -314,14 +317,15 @@ impl Desktop {
         }
     }
 
-    /// Counts the presses that follow each other quickly on the same thing.
+    /// Counts the presses that follow each other quickly on the same thing. What counts is when
+    /// they came: if the desktop has drawn a large window between the two, they were still quick.
     pub(super) fn count_click(&mut self, hit: Hit) -> u8 {
         let (x, y) = self.pointer;
-        let now = time::ticks();
+        let came = self.came;
         let count = match &self.last_click {
             Some(last)
                 if last.hit == hit
-                    && now.saturating_sub(last.tick) <= DOUBLE_CLICK_TICKS
+                    && came.saturating_sub(last.tick) <= DOUBLE_CLICK_TICKS
                     && (last.x - x).abs() <= DOUBLE_CLICK_DISTANCE
                     && (last.y - y).abs() <= DOUBLE_CLICK_DISTANCE
                     && last.count < 3 =>
@@ -334,7 +338,7 @@ impl Desktop {
             hit,
             x,
             y,
-            tick: now,
+            tick: came,
             count,
         });
         count
@@ -662,6 +666,15 @@ impl Desktop {
         }
         let buttons = if self.in_left_hand { packet.buttons.for_left_hand() } else { packet.buttons };
         self.apply_buttons(buttons, packet.wheel);
+    }
+
+    /// The same on a touchpad. What the user has chosen about the mouse does not hold for it: it has a
+    /// speed of its own, and it lies in the middle, where a finger is a finger of either hand.
+    pub(super) fn on_touchpad(&mut self, packet: MousePacket) {
+        if packet.dx != 0 || packet.dy != 0 {
+            self.move_pointer(packet.dx.into(), packet.dy.into());
+        }
+        self.apply_buttons(packet.buttons, packet.wheel);
     }
 
     /// A pen or a finger is somewhere, or something on a tablet was pressed. The

@@ -142,8 +142,11 @@ begins with another file system: that was made over this volume, and need not ha
 (The driver knows FAT, exFAT, NTFS, ext, swap, and what BitLocker, LUKS and DuffOS encrypt.)
 
 A writer that opens a volume puts back the one of the two that is damaged, with the sum for its
-number. If block 0 could not be read at all, the volume may be read by its copy, but nothing must be
-written. (The driver does not open it.)
+number. If the disk cannot read block 0 at all, the volume is opened by its copy in the same way, for
+the copy is there for that. Whoever does so has to look the more carefully for another file system,
+since its mark may be in the very sector that cannot be read: at what can be read of the block, and
+at the copies that others keep. Block 0 is written again then; most disks put a good sector in the
+place of the bad one.
 
 ### 3.2 Block map and node map
 
@@ -202,7 +205,8 @@ A node is a file or a folder. Node `n` has 512 bytes and is in block `node table
   of `epoch * 4096 + sequence % 4096`, of the record that is the next when the change begins
   (section 7.2). On a new volume the nodes 1 and 2 have 0.
 * The time of the last change of a folder is that of its making. Entering something does not change
-  it. That of a file is not moved by bytes that are changed in place (section 7.5, rule 5).
+  it. That of a file is not moved by bytes that are changed in place (section 7.5, rule 5). A program
+  may set either to any time.
 * Behind the name there are zeros, and behind the extents that there are as well, also if there were
   more before.
 
@@ -291,6 +295,8 @@ folder that was very large. Such a thing is moved into the attic first, folder 2
 leads. That is when it is gone. Further changes then take away its blocks from the end, with extents
 and size always fitting together, and the last one the node.
 
+* Where a file is only made shorter and too much is cut off for one change, that part goes into the
+  attic: as the contents of a new node, a file with the name of the one it was cut off from.
 * A thing in the attic keeps its name, so two of them can have the same name.
 * Nothing is in a folder that is in the attic.
 * The attic has one folder block from the beginning, so that something can be removed from a volume
@@ -477,7 +483,9 @@ everything but emptying the log, putting back a superblock, and repairing the vo
    the lost one.)
 2. **The contents first.** Contents of files are only written to blocks that are free, or behind the
    end of the file in its last block. There, whole sectors are written; the bytes that count already
-   are written again as they are, so that it does not matter whether the sector arrives.
+   are written again as they are, so that it does not matter whether the sector arrives. Contents
+   that are changed inside of a file go to free blocks as well, together with what stays as it is in
+   these blocks, and the change sets the old ones free.
 3. **Then the record**, right behind the last one. It has an image of every block that the change
    alters and a piece for all contents written for it. Pieces may be left out for contents that are
    on the disk for good before the record is written.
@@ -486,7 +494,9 @@ everything but emptying the log, putting back a superblock, and repairing the vo
    its sum: of contents that were in it, or of the image of the block.
 5. **No byte that a piece in the log is about may be changed in place** before the next epoch. This
    is also about contents that are changed by somebody who knows only where the file lies on the
-   disk.
+   disk. And if a file was given an end in the middle of a block, nothing may be written behind this
+   end, in that block, before the next epoch: a piece may be about what was there, and the bytes
+   count again if the record that has cut them off turns out to be missing.
 6. **Homes** are written when the log is emptied, never before: (a) flush, if a record is not on the
    disk for good, which is not known of records that were found when the volume was opened (the
    machine may have started again while the disk had power all the time); (b) write the last image
@@ -516,8 +526,10 @@ up to and with the header of the next epoch: a record that the disk said it coul
 there all the same, and would count until then.
 
 The driver empties the log when it is three quarters full, when 16 MiB of contents have been written
-since the last time, when a block is needed and only blocks that have to wait are left, and when the
-volume is settled or unmounted.
+since the last time, when a block is needed and only blocks that have to wait are left, when
+something is added behind an end as rule 5 has it, and when the volume is settled or unmounted. A
+change with more than 16 MiB of contents, or with too many pieces, has none: there is a flush before
+its record.
 
 ## 8. What a check looks at
 
@@ -598,7 +610,8 @@ the attic is removed after the repair, as ever.
 **Nothing is written until all of this is decided.** If the disk cannot read something, or there is
 no free block or node for what has to be made again, the volume stays as it is. Only a part of the
 log that cannot be read is given up and overwritten with zeros, because what it had cannot be
-brought back by waiting.
+brought back by waiting. Nor does a superblock hold up the rest: if the disk does not take one of
+the two any more, the other one is enough, and the next writer that opens the volume tries again.
 
 **What is written goes through the log.** A repair whose images fit into the log is one record,
 which counts or does not. A longer one is several, after a header with flag 2. It can end after any

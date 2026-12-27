@@ -37,8 +37,9 @@
 //!
 //! Drawing is done on a copy of the screen in ordinary memory (the back
 //! buffer). Only the rectangles in which something changed are painted
-//! again there, from back to front, and then copied to the framebuffer, so
-//! nothing ever flickers.
+//! again there, from what can be seen of the things behind to those in
+//! front, and then copied to the framebuffer, so nothing ever flickers and
+//! the framebuffer is never read.
 //!
 //! The parts, each a file with its types and the methods of [`Desktop`] that
 //! go with it:
@@ -63,9 +64,14 @@
 /// the automated tests can follow it. Every line starts with `desktop| `.
 #[cfg(feature = "test-mirror")]
 macro_rules! mirror {
-    ($($arg:tt)*) => {
-        crate::klog::show_aside(alloc::format!("desktop| {}", format_args!($($arg)*)))
-    };
+    ($($arg:tt)*) => {{
+        // Some of them have a word for every program that is installed. Where there is no memory for that, the line is
+        // missing, and the desktop goes on.
+        let words = format_args!($($arg)*);
+        if let Ok(line) = crate::room::text(|line| core::fmt::Write::write_fmt(line, format_args!("desktop| {words}"))) {
+            crate::klog::show_aside(line)
+        }
+    }};
 }
 #[cfg(not(feature = "test-mirror"))]
 macro_rules! mirror {
@@ -99,6 +105,9 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_fs::Timestamp;
+use duffos_gfx::frame::{BORDER, BUTTON_WIDTH as TITLE_BUTTON, TITLE_HEIGHT};
+use duffos_gfx::glyphs::Glyphs;
+use duffos_gfx::scene::BackBuffer;
 use duffos_kcore::drag;
 use duffos_kcore::keyboard::{Modifiers, SystemKey};
 use duffos_kcore::mouse::{Buttons, Travel};
@@ -106,7 +115,7 @@ use duffos_kcore::mouse::{Buttons, Travel};
 use self::geometry::Hit;
 use self::guard::Guard;
 use self::history::History;
-use self::menus::MenuOwner;
+use self::menus::{MenuOwner, ProgramsMenu};
 use self::mouse::{Click, Drag, Shown};
 use self::notices::Toast;
 use self::paint::Pointer;
@@ -114,7 +123,6 @@ use self::snap::Snapping;
 use self::sound::SoundPanel;
 use self::tray::{Hint, TraySign};
 use self::windows::{Managed, TaskEntry};
-use super::canvas::Rect;
 use super::carry;
 use super::fonts;
 use super::icons::Icon;
@@ -127,17 +135,13 @@ use crate::drivers::framebuffer::FramebufferInfo;
 use crate::drivers::ps2;
 use crate::input::{self, Event};
 use crate::klog::log_info;
+use crate::mm::memmap::PAGE_SIZE;
+use crate::mm::phys;
 use crate::settings::{self, Settings};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::{fs, power, time, users};
 
-/// Width of the line around a window.
-const BORDER: i32 = 1;
-/// Height of the title bar.
-const TITLE_HEIGHT: i32 = 32;
-/// Width of a button in the title bar.
-const TITLE_BUTTON: i32 = 42;
 /// Height of the taskbar.
 pub const TASKBAR_HEIGHT: i32 = 44;
 /// Height of the buttons on the taskbar.
@@ -385,8 +389,10 @@ pub fn work_area(width: usize, height: usize) -> (usize, usize) {
 /// desktop's task.
 pub struct Desktop {
     fb: FramebufferInfo,
-    /// The screen as it should be, `fb.width * fb.height` native pixels.
-    back: Vec<u32>,
+    /// The screen as it should be, and which parts of that have to be painted again.
+    back: BackBuffer,
+    /// Letters that were painted before.
+    glyphs: Glyphs,
     /// The windows from back to front. The last one that is not minimized
     /// has the focus, unless the background has it, or one that belongs
     /// together with it ([`Managed::main`]). The window that is the
@@ -422,6 +428,8 @@ pub struct Desktop {
     /// The window whose client area the pointer was last reported to.
     inside: Option<u32>,
     last_click: Option<Click>,
+    /// The tick at which the event came that is being looked at.
+    came: u64,
     menu: Option<(MenuOwner, Menu)>,
     /// The tick at which the pointer came to rest on an item of the menu
     /// that the menu open beside it does not belong to.
@@ -429,9 +437,8 @@ pub struct Desktop {
     /// The pointer has not moved since the menu came up. If it lies where the menu is, it has
     /// chosen nothing there: the keys begin at the end of the menu, wherever the pointer was left.
     menu_untouched: bool,
-    /// The programs of the list of programs, as they were when it was last
-    /// opened: what is chosen there is looked up here.
-    listed: Vec<Arc<Identity>>,
+    /// The Menu as it was made last: what is chosen there is looked up here.
+    programs_menu: ProgramsMenu,
     /// The notices on the screen, the oldest first.
     toasts: Vec<Toast>,
     /// The user has moved the pointer onto one of them: they stay. (One that
@@ -462,8 +469,6 @@ pub struct Desktop {
     /// The tick at which somebody has last touched the keyboard or the mouse, or at which the
     /// screen was locked because nobody had.
     touched: u64,
-    /// The parts of the screen that have to be painted again.
-    damage: Vec<Rect>,
     /// The settings as the desktop last read them.
     settings: Settings,
     /// What is carried from one window to another: whose answer counts and
@@ -490,14 +495,13 @@ impl Desktop {
     /// A desktop for the given screen, without windows. Returns `None` if
     /// there is not enough memory for the copy of the screen.
     pub fn new(fb: FramebufferInfo) -> Option<Self> {
-        let mut back = Vec::new();
-        back.try_reserve_exact(fb.width.checked_mul(fb.height)?).ok()?;
         let settings = settings::get();
         theme::use_palette(settings.theme, settings.accent);
-        back.resize(fb.width * fb.height, theme::backdrop(settings.backdrop).to_native());
+        let back = BackBuffer::new(fb.width, fb.height, theme::backdrop(settings.backdrop).to_native())?;
         Some(Self {
             fb,
             back,
+            glyphs: Glyphs::for_memory(phys::frame_counts().1 as u64 * PAGE_SIZE),
             windows: Vec::new(),
             used: 0,
             focus: None,
@@ -515,10 +519,11 @@ impl Desktop {
             hover: Hit::Background,
             inside: None,
             last_click: None,
+            came: 0,
             menu: None,
             menu_rest: None,
             menu_untouched: false,
-            listed: Vec::new(),
+            programs_menu: ProgramsMenu::default(),
             toasts: Vec::new(),
             notices_held: false,
             history: None,
@@ -532,7 +537,6 @@ impl Desktop {
             clock: fs::clock(),
             clock_read: time::ticks(),
             touched: time::ticks(),
-            damage: Vec::new(),
             settings,
             carry: drag::Drag::new(),
             carried: None,
@@ -614,8 +618,10 @@ impl Desktop {
                 // The title is in the preview as well, if one shows.
                 self.sync_preview();
             }
-            if !dirty.is_empty() && !self.windows[index].minimized {
-                self.add_damage(dirty.translate(client.x, client.y).intersect(&client));
+            if !self.windows[index].minimized {
+                for part in dirty.parts() {
+                    self.damage_seen(index, part.translate(client.x, client.y).intersect(&client));
+                }
             }
         }
         // A program may have changed the shape of the pointer.
@@ -629,8 +635,10 @@ impl Desktop {
             let clock = fs::clock();
             if (clock.minute, clock.hour, clock.day) != (self.clock.minute, self.clock.hour, self.clock.day) {
                 // Not the minute after the one that showed: the clock was
-                // set from the network, or goes by the computer's again.
-                let jumped = clock.minute != (self.clock.minute + 1) % 60;
+                // set from the network, or goes by the computer's again, or
+                // summer time has begun or ended.
+                let of_the_day = |time: &Timestamp| u32::from(time.hour) * 60 + u32::from(time.minute);
+                let jumped = of_the_day(&clock) != (of_the_day(&self.clock) + 1) % (24 * 60);
                 // The signs stand where the clock begins.
                 self.add_damage(self.tray_rect());
                 let same_day =
@@ -769,6 +777,7 @@ impl Desktop {
         self.dismiss_preview();
         if LANGUAGE_CHANGED.swap(false, Ordering::AcqRel) || before.shortcut_hints != self.settings.shortcut_hints {
             self.close_menu(None);
+            self.reword_programs_menu();
         }
         // The menu of the background says whether its icons show.
         if before.desktop_icons != self.settings.desktop_icons
@@ -836,8 +845,9 @@ impl Desktop {
             // The keys that wait in the queue are for the window that is in
             // front now, also when it has only just been put there.
             self.update_focus();
-            while let Some(event) = input::pop() {
+            while let Some((event, came)) = input::pop() {
                 self.touched = time::ticks();
+                self.came = came;
                 match event {
                     Event::Key(key) => {
                         // Or when Alt+Tab or a click has put it there that waited in the queue
@@ -851,6 +861,11 @@ impl Desktop {
                         #[cfg(feature = "test-mirror")]
                         super::timing::pointer_moved();
                         self.on_mouse(packet);
+                    }
+                    Event::Touchpad(packet) => {
+                        #[cfg(feature = "test-mirror")]
+                        super::timing::pointer_moved();
+                        self.on_touchpad(packet);
                     }
                     Event::Pointer(packet) => {
                         #[cfg(feature = "test-mirror")]
@@ -880,7 +895,7 @@ impl Desktop {
             self.tick();
             self.update_focus();
             #[cfg(feature = "test-mirror")]
-            let frame = (!self.damage.is_empty()).then(super::timing::now);
+            let frame = self.has_news().then(super::timing::now);
             self.update_screen();
             self.guard.is_shown();
             #[cfg(feature = "test-mirror")]

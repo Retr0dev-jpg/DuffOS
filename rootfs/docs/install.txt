@@ -35,6 +35,39 @@ Installing it
   Copy what you cannot do without to another disk before you begin, as
   before every change to a disk.
 
+Encrypting the disk
+
+  The page that says what will be done has a box for it: "Encrypt the
+  disk", or "Encrypt the new partition" beside another system. The box is
+  empty, and this is the only time: a DuffOS that is installed is not
+  encrypted later. Files on a disk that is not encrypted can be read by
+  whoever has the disk.
+
+  If you tick it, you are shown a recovery key of 40 letters and digits.
+  Write it down on paper, for you type it back on the next page; then you
+  think of a password. The computer asks for that at every start. The
+  recovery key opens the disk if the password is forgotten. Without both,
+  nobody gets at the files any more, and nobody can help.
+
+  "Repair" cannot mend a DuffOS that is encrypted: the page says so, and
+  nothing on the disk is changed. "Recovery" of the installed system can,
+  with the password (see below). Your files can be copied from a DuffOS that
+  runs from a stick: open the volume in the File Explorer and type its
+  password.
+
+  More is in desktop.txt: "An encrypted disk".
+
+The first start
+
+  After the restart DuffOS asks what it cannot know about a new computer:
+  the language, the keyboard, the place for the clock, who uses the
+  computer, what it is called and how it looks. It asks less if you have
+  installed it from a DuffOS that is on a disk, and your files and
+  settings came along. Where that one has users, the new one only asks
+  who uses the computer, and nothing at all if all the users came along.
+  Where it has none, nothing is asked either. What you leave out can be
+  done later in Settings, and "Later" has the next start ask again.
+
 A newer version
 
   A repair does not bring a newer version by itself. If the one on the
@@ -81,7 +114,7 @@ When DuffOS does not start or work as it should
   If there is only a window with the Command Prompt and a notification
   that the disk cannot be used, or if DuffOS does not start at all: start
   the computer from the stick or the CD, open "Install DuffOS", and choose
-  "Repair".
+  "Repair". (Not if the disk is encrypted: see above.)
 
 Secure Boot
 

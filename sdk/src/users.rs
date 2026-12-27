@@ -11,7 +11,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::{Error, UserInfo, call, session, user};
-use duffos_lang::{shown, tr_name};
+use duffos_lang::{shown, tf, tr_name};
 
 use crate::sys;
 
@@ -145,9 +145,13 @@ pub fn remove(number: u32, files: Files) -> Result<(), Error> {
 pub fn describe(error: Error) -> String {
     match error {
         // Something about the volume, which goes behind the words of the error.
-        Error::Corrupt | Error::Unsupported => format!("{}", shown(&crate::fs::describe(error))),
+        Error::Corrupt | Error::Unsupported | Error::ReadOnlyVolume => format!("{}", shown(&crate::fs::describe(error))),
         _ => match crate::fs::error_detail() {
             nothing if nothing.is_empty() => format!("{}", shown(&error)),
+            // The home folder would have to move, and cannot as long as that is so.
+            program if error == Error::InUse => {
+                tf!("{program} has a file in the home folder open", program = tr_name(&program))
+            }
             words => String::from(tr_name(&words)),
         },
     }

@@ -1,0 +1,99 @@
+# The touchpad of a laptop, which hangs on an I2C bus: from the tables of the firmware to the
+# pointer that moves. No emulator has one, nor the controller. So the kernel of this test plays
+# both (the feature `played-i2c`), and everything else is as on a laptop: the tables describe the
+# two and switch them on, the driver finds the registers by them and writes them, and the reports
+# go the way of all others. What a real controller does, only a real one can show.
+#
+# The scenario moves the hand by the bytes behind the ports: where it is to go, in millimetres,
+# and then what it does: 1 is one finger, 2 are two, 4 presses, 8 goes fast, and 0x10 touches
+# the pad for a moment. A slow finger moves the pointer by 20 of 256 pixels for each hundredth of
+# a millimetre, from the corner that a fast one always reaches. What it did before leaves up to a pixel;
+# eight pixels in both directions would be a tenth of a second in which nobody has asked the pad.
+option features test-mirror,start-windows,played-i2c
+option acpi-table touchpad
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "[  OK  ] Initialized I2C controller at 0xfd6c0000 (DesignWare, 400 kHz, interrupts by line 5)" 20
+wait-log "[  OK  ] Started touchpad driver for TEST0670 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)" 20
+reject-serial "Started I2C mouse driver"
+
+wait-idle
+monitor "o /b 0xe1 100"
+monitor "o /b 0xe2 60"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 100 x 60 mm" 20
+monitor "o /b 0xe3 9"
+monitor "o /b 0xe1 5"
+monitor "o /b 0xe2 5"
+wait-serial "The played hand has 1 fingers at 5 x 5 mm" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 5 x 5 mm" 20
+wait-idle
+
+# To the third row of the explorer. Touching the pad for a moment chooses it.
+monitor "o /b 0xe1 10"
+monitor "o /b 0xe2 10"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 10 x 10 mm" 20
+monitor "o /b 0xe1 52"
+monitor "o /b 0xe2 35"
+wait-serial "The played hand has 1 fingers at 52 x 35 mm" 40
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 52 x 35 mm" 20
+monitor "o /b 0xe3 0x11"
+wait-serial "desktop| press Left at 32{n} 19{n}: Client(1)" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+wait-idle
+shot b-i2c-touchpad-1
+
+# With two fingers it is the right button, and the pad pressed is the left one.
+monitor "o /b 0xe3 0"
+sleep 300
+monitor "o /b 0xe3 0x12"
+wait-serial "desktop| press Right at 32{n} 19{n}: Client(1)" 20
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+monitor "o /b 0xe3 0"
+sleep 300
+monitor "o /b 0xe3 5"
+wait-serial "desktop| press Left at 32{n} 19{n}: Client(1)" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 52 x 35 mm" 20
+
+# It answers nonsense fifty times. It has worked, so it is started once more, and works.
+monitor "o /b 0xe0 0x23"
+wait-serial "[ INFO ] The I2C input device TEST0670 does not work any more: it answers with reports that cannot be right (of 23130 bytes). It is started anew" 20
+wait-serial "[  OK  ] Started touchpad driver for TEST0670 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)" 20
+monitor "o /b 0xe1 60"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 60 x 35 mm" 20
+monitor "o /b 0xe1 92"
+wait-serial "The played hand has 1 fingers at 92 x 35 mm" 40
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 92 x 35 mm" 20
+monitor "o /b 0xe3 0x12"
+wait-serial "desktop| press Right at 57{n} 19{n}: " 20
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# The page of Settings knows that there is one.
+key alt-tab
+wait-serial "desktop| focus 2 Command Prompt" 20
+line "/System/Apps/settings.app \"mouse and touchpad\""
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap yes, natural yes, ignored while typing yes, keyboard on Pages" 20
+wait-idle
+shot b-i2c-touchpad-2
+
+# The prompt goes on when the program it has started has ended.
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped touchpad driver" 60
+wait-serial "[  OK  ] Stopped I2C controller at 0xfd6c0000 ({n} transfers)" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

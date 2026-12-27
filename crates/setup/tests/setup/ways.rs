@@ -35,7 +35,8 @@ pub fn others_are_untouched(before: &Contents, after: &Contents, shared: bool) {
                 assert_eq!(after.get(path), Some(contents), "{path}");
             }
             let added: Vec<&String> = after.keys().filter(|path| !before.contains_key(*path)).collect();
-            assert!(added.iter().all(|path| path.starts_with("/efi/duffos/") || *path == "/efi/boot/bootx64.efi"), "{added:?}");
+            let known = ["/efi/boot/bootx64.efi", "/duffos/settings.txt"];
+            assert!(added.iter().all(|path| path.starts_with("/efi/duffos/") || known.contains(&path.as_str())), "{added:?}");
         } else {
             assert_eq!(before.differences(after, part.first_lba, part.sectors()), [0u64; 0], "{part:?}");
         }
@@ -64,7 +65,8 @@ fn has_the_system(disk: &Contents, number: u32, medium: &Medium, along: bool) {
         assert_eq!(found.get(path).map(Vec::as_slice), Some(*contents), "{path}");
     }
     let text = String::from_utf8(found["/system/registry/system.txt"].clone()).unwrap();
-    assert!(text.contains("\nfirst start = pending\n"), "{text}");
+    // Whoever takes along what he has set has answered already what the guide asks.
+    assert_eq!(text.contains("\nfirst start = everything\n"), !along, "{text}");
     // What it takes to read, to type and to know the time is there in any case.
     for line in ["language = it", "keyboard/layout = it", "network/time zone = Rome"] {
         assert!(text.contains(&format!("\n{line}\n")), "{line}: {text}");
@@ -805,7 +807,7 @@ fn a_firmware_that_takes_no_entry_does_not_stop_anything() {
     // The same without a way to the firmware.
     let mut disk = Recorder::new(before);
     let (mut volumes, mut random) = (ours(), || [0x5A; 16]);
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, lock: None, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
     let done = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap();
     assert_eq!(done.entry, Entry::NotOffered);
 }
@@ -823,7 +825,7 @@ fn entries_for_a_duffos_that_was_erased_are_taken_away() {
     let mut disk = Recorder::new(old);
     let (mut volumes, mut rng) = (ours(), Rng::new(3));
     let mut random = || rng.bytes(16).try_into().unwrap();
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: Some(&mut firmware), say: &mut |_, _, _| {}, stop: &mut || false };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, lock: None, firmware: Some(&mut firmware), say: &mut |_, _, _| {}, stop: &mut || false };
     duffos_setup::install(&mut disk, &second, &mut medium, &mut tools).unwrap();
     let names: Vec<String> = firmware.entries().into_iter().map(|entry| entry.description).collect();
     assert_eq!(names, ["DuffOS", "Windows Boot Manager"]);
@@ -838,7 +840,7 @@ fn identifiers_that_are_not_random_are_refused() {
     for number in [0, 0x5A] {
         let mut disk = Recorder::new(before.clone());
         let (mut volumes, mut random) = (ours(), || [number; 16]);
-        let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
+        let mut tools = Tools { volumes: &mut volumes, random: &mut random, lock: None, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
         let failed = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap_err();
         assert_eq!((failed, disk.writes()), (Failed { why: Why::NoRandom, left: Left::Untouched, repaired: None }, 0));
     }
@@ -872,7 +874,7 @@ fn a_disk_that_gives_back_something_else_is_not_trusted() {
     let mut disk = Forgetful(before.clone());
     let (mut volumes, mut rng) = (ours(), Rng::new(1));
     let mut random = || rng.bytes(16).try_into().unwrap();
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, lock: None, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
     let failed = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap_err();
     assert_eq!(failed, Failed { why: Why::Differs("/System/Apps/notepad.app".into()), left: Left::NothingLost, repaired: None });
     others_are_untouched(&before, &disk.0, false);
@@ -1212,6 +1214,7 @@ fn a_large_file_can_be_stopped_and_shows_how_far_it_is() {
         let mut tools = Tools {
             volumes: &mut volumes,
             random: &mut random,
+            lock: None,
             firmware: None,
             say: &mut |step, done, all| {
                 assert!(done <= all);

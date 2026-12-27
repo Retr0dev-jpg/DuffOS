@@ -32,12 +32,15 @@
 //!                               its id and its name (peek-1, Peek 1): for a catalogue with
 //!                               many programs. None of them can be installed, for the
 //!                               program itself says what it is called
-//! option update-file <makers> <guest> [<features> [wrong-signature]]  an update of the system
+//! option update-file <makers> <guest> [<features> [<what>]]  an update of the system
 //!                               to a later version (<version>.1), as `cargo xtask
 //!                               update-file` makes it, signed by these makers, or by
 //!                               nobody. Its kernel is built with the feature next-version
 //!                               and those named here. With wrong-signature a bit of the
-//!                               last signature is another one
+//!                               last signature is another one. With kernel-<whose> its
+//!                               kernel and its boot manager are signed for Secure Boot by
+//!                               somebody else than what the machine starts with, by a word
+//!                               of `option signature`: kernel-none, kernel-another
 //! ```
 //!
 //! What is made goes to the web server of the lab if <guest> is `lab:/duffos/clock.duff`: it
@@ -55,6 +58,7 @@ use duffos_pack::{Description, Kind, PackError, build, from_memory, host, read_h
 use crate::image::AddedFile;
 use crate::programs::names_in;
 use crate::scenarios::{Built, Wanted};
+use crate::secure_boot::Signature;
 use crate::{NEXT_VERSION, Paths, Result, signing};
 
 use super::{Area, ScriptOptions, Words};
@@ -161,6 +165,15 @@ impl PackageToMake {
             _ => None,
         }
     }
+
+    /// Who has signed that kernel, if it is not whoever has signed the one that the machine
+    /// starts with.
+    pub fn kernel_signature(&self) -> Option<Signature> {
+        match self.how {
+            How::Update { signature, .. } => signature,
+            _ => None,
+        }
+    }
 }
 
 /// What it is made of, and how. A sample is the place on the volume of what is there.
@@ -171,8 +184,9 @@ enum How {
     /// The program that is there, packed as one that needs this, and with this number behind
     /// its id and its name.
     Needs { sample: Vec<String>, needs: Vec<Need>, number: Option<u32> },
-    /// The system with a kernel of these features.
-    Update { features: String, signers: Vec<Signer>, is_wrong: bool },
+    /// The system with a kernel of these features, which somebody else has signed for Secure
+    /// Boot if a signature is there.
+    Update { features: String, signers: Vec<Signer>, is_wrong: bool, signature: Option<Signature> },
 }
 
 /// What a word of this list stands for.
@@ -244,16 +258,20 @@ fn packages_of(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 
 fn update_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let more = words.words.get(2).map(|features| format!(",{features}"));
+    let what = words.words.get(3).map(String::as_str);
+    let signature = what.and_then(|what| what.strip_prefix("kernel-")).and_then(Signature::parse);
     options.packages.push(PackageToMake {
         place: Place::parse(words.text(1)?)?,
         how: How::Update {
             features: format!("{NEXT_VERSION}{}", more.unwrap_or_default()),
             signers: signers(words.text(0)?)?,
-            is_wrong: match words.words.get(3).map(String::as_str) {
+            is_wrong: match what {
                 None => false,
                 Some("wrong-signature") => true,
-                Some(other) => return Err(format!("an update cannot have {other:?}, only wrong-signature").into()),
+                Some(_) if signature.is_some() => false,
+                Some(other) => return Err(format!("an update cannot have {other:?}, only wrong-signature or kernel-<whose>").into()),
             },
+            signature,
         },
     });
     Ok(())
@@ -386,8 +404,9 @@ fn bytes_of(how: &How, paths: &Paths, built: &Built, wanted: Wanted<'_>) -> Resu
             Ok(signed(&bytes, &secrets(signers, paths)?, damage).map_err(|error| error.to_string())?)
         }
         How::Needs { sample: place, needs, number } => packed(&sample(place)?, needs, *number),
-        How::Update { features, signers, is_wrong } => {
-            let update = built.update_file(Wanted { features: Some(features), ..wanted })?;
+        How::Update { features, signers, is_wrong, signature } => {
+            let signature = signature.unwrap_or(wanted.signature);
+            let update = built.update_file(Wanted { features: Some(features), signature })?;
             Ok(signed_update(update, &secrets(signers, paths)?, *is_wrong).map_err(|why| why.to_string())?)
         }
     }
@@ -524,20 +543,23 @@ mod tests {
         let options = options_of(
             "option update-file test-maker /Home/a.dsu\n\
              option update-file nobody /Home/b.dsu test-mirror,start-windows\n\
-             option update-file eve+test-maker /Home/c.dsu test-mirror wrong-signature\n",
+             option update-file eve+test-maker /Home/c.dsu test-mirror wrong-signature\n\
+             option update-file test-maker /Home/d.dsu test-mirror kernel-another\n",
         )
         .unwrap();
         let made: Vec<String> = options.packages.iter().map(|package| format!("{:?}", package.how)).collect();
         assert_eq!(
             made,
             [
-                "Update { features: \"next-version\", signers: [TestMaker], is_wrong: false }",
-                "Update { features: \"next-version,test-mirror,start-windows\", signers: [], is_wrong: false }",
-                "Update { features: \"next-version,test-mirror\", signers: [Unknown(9), TestMaker], is_wrong: true }"
+                "Update { features: \"next-version\", signers: [TestMaker], is_wrong: false, signature: None }",
+                "Update { features: \"next-version,test-mirror,start-windows\", signers: [], is_wrong: false, signature: None }",
+                "Update { features: \"next-version,test-mirror\", signers: [Unknown(9), TestMaker], is_wrong: true, signature: None }",
+                "Update { features: \"next-version,test-mirror\", signers: [TestMaker], is_wrong: false, signature: Some(Another) }"
             ]
         );
         assert_eq!(options.packages[1].update(), Some("next-version,test-mirror,start-windows"));
-        for wrong in ["", "test-maker", "bruno /a.dsu", "eve /a.dsu test-mirror longer"] {
+        assert_eq!(options.packages[3].kernel_signature(), Some(Signature::Another));
+        for wrong in ["", "test-maker", "bruno /a.dsu", "eve /a.dsu test-mirror longer", "eve /a.dsu test-mirror kernel-eve"] {
             assert!(options_of(&format!("option update-file {wrong}")).is_err(), "{wrong}");
         }
     }

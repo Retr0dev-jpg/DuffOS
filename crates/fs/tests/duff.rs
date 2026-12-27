@@ -12,10 +12,13 @@
 //! What a power cut leaves is tested in the crate itself
 //! (`src/duff/tests.rs`), where the rules of the journal can be switched off.
 
+#[path = "common/anywhere.rs"]
+mod anywhere;
 mod common;
 /// Only these of what the tests with power cuts have.
 mod cut {
     pub mod model;
+    pub mod place;
     mod rng;
     pub use rng::Rng;
 }
@@ -34,9 +37,11 @@ use duffos_fs::fat32::{self, Fat32};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{Access, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode, words};
 
+use anywhere::{a_gap_that_is_too_large, places_and_lengths, what_does_not_fit};
 use common::{GlitchDisk, bytes_at, driver_operation, refused_operations};
 use cut::Rng;
 use cut::model::{Node, Tree, difference, driver_tree, read_all};
+use cut::place::put_at;
 use duff_check::{Checked, check, check_image};
 use sparse::SparseDisk;
 
@@ -526,14 +531,102 @@ fn a_new_thing_is_of_whoever_makes_it() {
     unmount(volume);
 }
 
+// --- Bytes anywhere, and other lengths ------------------------------------------
+
 #[test]
-fn what_no_file_system_does_yet_says_so() {
+fn bytes_can_be_written_anywhere_and_files_get_any_length() {
     let mut volume = mount(new_image(8 * MIB));
-    volume.write("/file", b"x", WriteMode::Replace).unwrap();
-    assert!(matches!(volume.write_at("/file", 0, b"y"), Err(FsError::Unsupported(_))));
-    assert!(matches!(volume.set_len("/file", 0), Err(FsError::Unsupported(_))));
-    assert!(matches!(volume.set_modified("/file", CLOCK), Err(FsError::Unsupported(_))));
-    assert_eq!(read_all(&mut volume, "/file"), b"x");
+    places_and_lengths(&mut volume, &[SECTOR_SIZE, BLOCK]);
+    // More than goes to the disk with one request.
+    places_and_lengths(&mut volume, &[70_000]);
+    volume.write("/file.txt", &[7; 1000], WriteMode::Replace).unwrap();
+    what_does_not_fit(&mut volume);
+    a_gap_that_is_too_large(&mut volume);
+    let (_, checked) = unmount(volume);
+    assert_eq!(checked.files, 1);
+}
+
+#[test]
+fn a_file_that_is_changed_in_the_middle_is_as_large_as_before() {
+    let mut rng = Rng::new(77);
+    let mut volume = mount(new_image(16 * MIB));
+    let mut contents = rng.bytes(3_000_000);
+    volume.write("/file", &contents, WriteMode::Replace).unwrap();
+    volume.write("/other", &contents, WriteMode::Replace).unwrap();
+    volume.sync().unwrap();
+    let free = volume.info().unwrap().free_bytes;
+    // From here to there in steps of a block: that stays in one piece, or nearly.
+    for at in (0..3_000_000).step_by(BLOCK) {
+        let data = rng.bytes(BLOCK.min(contents.len() - at));
+        volume.write_at("/file", at as u64, &data).unwrap();
+        put_at(&mut contents, at, &data);
+    }
+    let runs = volume.runs("/file").unwrap().len();
+    assert!(runs < 10, "{runs} pieces");
+    // At random places it falls into very many, and extent blocks come and go.
+    let mut pieces = 0;
+    for round in 0..3000 {
+        let at = rng.below(contents.len());
+        let most = if round % 100 == 0 { 30_000 } else { 3000 };
+        let length = 1 + rng.below(most.min(contents.len() - at));
+        let data = rng.bytes(length);
+        volume.write_at("/file", at as u64, &data).unwrap();
+        put_at(&mut contents, at, &data);
+        pieces = pieces.max(volume.runs("/file").unwrap().len());
+    }
+    assert!(pieces > 14 + 509, "only {pieces} pieces");
+    assert!(read_all(&mut volume, "/file") == contents);
+    volume.set_len("/file", 2_000_000).unwrap();
+    volume.set_len("/file", 3_000_000).unwrap();
+    contents[2_000_000..].fill(0);
+    assert!(read_all(&mut volume, "/file") == contents);
+    // The extent blocks are what it has more than before.
+    let now = volume.info().unwrap().free_bytes;
+    assert!(free - now <= 2 * BLOCK as u64 && now <= free, "{} bytes more", free - now);
+    volume.remove("/other").unwrap();
+    unmount(volume);
+}
+
+#[test]
+fn to_change_a_file_in_the_middle_takes_room_for_the_old_and_the_new() {
+    let mut volume = mount(new_image(8 * MIB));
+    volume.write("/file", &[1; 5 * BLOCK], WriteMode::Replace).unwrap();
+    let free = volume.info().unwrap().free_bytes;
+    volume.set_len("/filler", 0).unwrap_err();
+    volume.write("/filler", b"", WriteMode::Replace).unwrap();
+    volume.set_len("/filler", free - 2 * BLOCK as u64).unwrap();
+    volume.write_at("/file", 100, &[2; 2 * BLOCK - 100]).unwrap();
+    assert_eq!(volume.write_at("/file", 100, &[3; 2 * BLOCK]), Err(FsError::NoSpace));
+    // Less of a file takes no room, however full the volume is.
+    volume.write_at("/filler", free - 2 * BLOCK as u64, &[4; 2 * BLOCK]).unwrap();
+    assert_eq!(volume.info().unwrap().free_bytes, 0);
+    assert_eq!(volume.write_at("/file", 0, b"x"), Err(FsError::NoSpace));
+    volume.set_len("/file", 5000).unwrap();
+    let mut contents = [2; 5000];
+    contents[..100].fill(1);
+    assert!(read_all(&mut volume, "/file") == contents);
+    unmount(volume);
+}
+
+#[test]
+fn the_time_of_a_change_can_be_said() {
+    let mut volume = mount(new_image(8 * MIB));
+    volume.create_dir("/folder").unwrap();
+    volume.write("/folder/file", b"x", WriteMode::Replace).unwrap();
+    for (year, second) in [(1601, 1), (1969, 59), (2026, 30), (9999, 59)] {
+        let time = Timestamp { year, month: 2, day: 28, hour: 23, minute: 59, second };
+        for path in ["/folder", "/folder/file"] {
+            volume.set_modified(path, time).unwrap();
+            assert_eq!(volume.metadata(path).unwrap().modified, Some(time));
+        }
+        let (image, _) = unmount(volume);
+        volume = mount(image);
+        assert_eq!(volume.metadata("/folder").unwrap().modified, Some(time));
+    }
+    // Whoever changes the file afterwards says so with it.
+    volume.write_at("/folder/file", 0, b"y").unwrap();
+    assert_eq!(volume.metadata("/folder/file").unwrap().modified, Some(CLOCK));
+    unmount(volume);
 }
 
 // --- Bytes in place -------------------------------------------------------------
@@ -1105,6 +1198,39 @@ fn a_folder_that_is_longer_than_any_can_be_is_damaged() {
     assert_eq!(with_blocks(most), (Some(folder), Ok(0)));
 }
 
+/// A disk with a sector that it cannot read until it is written again.
+struct Worn {
+    disk: MemoryDisk,
+    unreadable: Option<u64>,
+}
+
+impl Worn {
+    fn is_unreadable(&self, lba: u64, bytes: usize) -> bool {
+        self.unreadable.is_some_and(|sector| (lba..lba + (bytes / 512) as u64).contains(&sector))
+    }
+}
+
+impl BlockDevice for Worn {
+    fn sector_count(&self) -> u64 {
+        self.disk.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        if self.is_unreadable(lba, buffer.len()) { Err(BlockError::DeviceError) } else { self.disk.read(lba, buffer) }
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        if self.is_unreadable(lba, data.len()) {
+            self.unreadable = None;
+        }
+        self.disk.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.disk.flush()
+    }
+}
+
 #[test]
 fn the_copy_of_the_superblock_is_used() {
     let base = volume_with_everything();
@@ -1119,6 +1245,12 @@ fn the_copy_of_the_superblock_is_used() {
         assert!(image[..BLOCK] == base[..BLOCK]);
         assert!(!mount(image).superblock_restored());
     }
+    // The disk cannot read the first one. It is written again.
+    let mut disk = Worn { disk: MemoryDisk::from_vec(base.clone()), unreadable: Some(3) };
+    let mut volume = Duff::mount(&mut disk, clock).unwrap();
+    assert!(volume.superblock_restored() && driver_tree(&mut volume) == tree);
+    volume.unmount().unwrap();
+    assert!(disk.unreadable.is_none() && disk.disk.as_slice()[..BLOCK] == base[..BLOCK]);
     // The second one is damaged.
     let mut image = base.clone();
     let last = image.len() - BLOCK;

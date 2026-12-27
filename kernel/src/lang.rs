@@ -10,16 +10,16 @@
 
 use alloc::format;
 use alloc::string::{String, ToString};
-use alloc::vec;
 
+use duffos_bootui::words;
 use duffos_fs::{FileSystem, FsError};
 use duffos_kcore::settings::Language;
 use duffos_lang::{ENGLISH, Loaded, Locale, Moment, files};
 
 use crate::gui::desktop;
-use crate::klog::{log_ok, log_warn};
+use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::Mutex;
-use crate::{fs, settings};
+use crate::{fs, room, settings};
 
 /// A file longer than this is none with texts, and is not read.
 const MAX_FILE_BYTES: u64 = 256 * 1024;
@@ -51,7 +51,7 @@ pub fn read_from(volume: &mut dyn FileSystem, language: Language) -> Option<Load
     }
     let read = |path: &str| {
         let size = volume.metadata(path).ok().map(|found| found.size).filter(|size| *size <= MAX_FILE_BYTES)?;
-        let mut text = vec![0; size as usize];
+        let mut text = room::zeros(size as usize).ok()?;
         let length = volume.read_at(path, 0, &mut text).ok()?;
         text.truncate(length);
         String::from_utf8(text).ok()
@@ -109,6 +109,20 @@ fn speak(language: Language) -> String {
 /// Speaks this language from now on, for what is written on the disk before [`start`].
 pub fn before_the_desktop(language: Language) {
     speak(language);
+}
+
+/// Speaks this language with the texts that the kernel carries, for a question that is asked
+/// before the volume is there with all the others.
+pub fn before_the_volume(language: Language) {
+    if language == Language::ENGLISH {
+        return;
+    }
+    let tag = language.tag();
+    let read = |path: &str| words::carried(path).map(String::from);
+    match Loaded::read(tag, &[files::path(tag, files::SYSTEM)], read) {
+        Some(loaded) => loaded.use_from_now_on(),
+        None => log_info!("Language — the kernel carries no texts for \"{tag}\"; English is used until the disk is open"),
+    }
 }
 
 /// Speaks the language that is chosen: for the start, before anything is told to the

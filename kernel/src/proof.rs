@@ -40,7 +40,7 @@ use crate::gui::desktop;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{InitCell, SpinLock};
 use crate::util::FixedString;
-use crate::{VERSION, boot, fs, next_start, time, versions};
+use crate::{VERSION, boot, disklock, fs, next_start, time, versions};
 
 /// How often it is looked whether the desktop has come, and later whether it has been
 /// there for long enough.
@@ -191,6 +191,32 @@ pub fn stop() {
     }
 }
 
+/// The system is shut down while it asks for the password of the disk. That is no start that has
+/// failed: the boot manager does not count it, and tries a new version once more. A computer that
+/// is switched off by its button meanwhile tells nobody, and that start counts.
+pub fn stop_at_the_lock() {
+    if !origin::start().is_some_and(|start| start.options.manager) {
+        return;
+    }
+    let taken_back = esp::with_esp(|volume, place| {
+        let mut record = match volume::read_record(volume) {
+            Ok(record) => record,
+            Err(error) => {
+                log_warn!("Boot record ({place}) — {error}; it is left as it is");
+                return Ok(());
+            }
+        };
+        if record.stopped_at_the_lock(VERSION, boot::safe_mode()) {
+            volume::write_record(volume, &record)?;
+            log_ok!("This start does not count: nobody has unlocked the disk (boot record on {place})");
+        }
+        Ok(())
+    });
+    if let Err(error) = taken_back {
+        log_warn!("Boot record — {error}; the next start takes this one for one that has failed");
+    }
+}
+
 fn log_failure(error: &NoEsp) {
     log_warn!("Boot record — {error}; the next start does not know that this one was good");
 }
@@ -210,7 +236,7 @@ fn note(volume: &mut dyn FileSystem, place: Place) -> Result<Option<Record>, FsE
     let trial = goes_back_to();
     let mut is_changed = record.started_well(VERSION, is_safe, trial);
     let is_usual = !is_safe && record.current().is_some_and(|current| current.eq_ignore_ascii_case(VERSION));
-    if is_usual && let Some(oldest) = fs::kind().and_then(|kind| update::oldest_reader(kind, VERSION)) {
+    if is_usual && let Some(oldest) = fs::kind().and_then(|kind| update::oldest_reader(kind, disklock::is_root_encrypted(), VERSION)) {
         // A record that was lost does not know it any more, so it is said every time.
         is_changed |= record.root_needs(oldest);
     }

@@ -18,6 +18,8 @@ float = ["dep:libm"]
 web = ["dep:duffos-fetch", "dep:duffos-tls"]
 # For a program that shows or changes what other programs may do.
 permissions = ["gui", "dep:duffos-permits"]
+# For a program of the system that has to do with the encryption of the disk.
+disk-lock = ["dep:duffos-secrets"]
 # For a program that installs others: checking who has signed a package.
 signatures = ["duffos-pack/signatures"]
 # For a program that fetches programs and versions of the system from the network: the
@@ -62,6 +64,8 @@ duffos-exe = { path = "../crates/exe" }
 # again: the Installer and Settings do it with this, the kernel undoes with
 # it what was cut off.
 duffos-pack = { path = "../crates/pack" }
+# The recovery key of an encrypted disk, and wiping it.
+duffos-secrets = { path = "../crates/secrets", optional = true }
 # Sine, square root, logarithm and the like: `core` has none of them. It is the
 # library of the Rust project, in Rust, and what its standard library calls on
 # systems that have none of their own; exact results in the last digits are not

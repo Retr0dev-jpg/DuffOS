@@ -5,7 +5,7 @@
 option network lab
 option lab name updates.lab 10.77.0.1
 option lab time 2026-12-22 12:00:00
-option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/clock.duff
+option signed-package /samples/clock-2.2.0.duff test-maker lab:/duffos/clock.duff
 option lab catalogue /duffos 2026-12-20
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
 wait-log "Started desktop (1280x800, no window is open)" 120

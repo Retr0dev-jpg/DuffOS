@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 
 use crate::disks::files;
 use crate::qemu::Need;
-use crate::script::{ForAll, PackageToMake, ScriptOptions};
+use crate::script::{ForAll, PartOfPort, PortToMake, ScriptOptions};
 use crate::secure_boot::Signature;
-use crate::{Output, Paths, Result, disks, image, iso, languages, programs, qemu, script, update};
+use crate::{Output, Paths, Result, disks, image, iso, languages, licences, programs, qemu, script, update};
 
 /// At most this many machines run at once unless `--jobs` says more.
 const MOST_JOBS: usize = 6;
@@ -39,6 +39,8 @@ pub struct Built {
     rootfs: PathBuf,
     programs: Vec<programs::Program>,
     languages: Vec<languages::LanguageFile>,
+    /// The licences of what others have written in it.
+    licences: String,
     /// The boot manager of this version, and that of the later one that an update is, if
     /// one of the scenarios has one.
     boot_manager: PathBuf,
@@ -48,6 +50,8 @@ pub struct Built {
     /// The program that plays another system, if one of the scenarios has a
     /// disk with one.
     stand_in: Option<PathBuf>,
+    /// The programs in C that the scenarios put on their volumes and what belongs to them, by the folder of each port.
+    ports: Vec<(String, PartOfPort, PathBuf)>,
 }
 
 /// What a machine is to start with, of all that was built.
@@ -64,6 +68,40 @@ fn signed(program: &Path, signature: Signature) -> PathBuf {
     match (signature, program.file_stem()) {
         (Signature::Nobody, _) | (_, None) => program.into(),
         (_, Some(name)) => program.with_file_name(format!("{}-signed-{}.efi", name.display(), signature.name())),
+    }
+}
+
+/// Adds a file under this path on the volume, or everything that is in a folder.
+fn add_with_all_in_it(from: &Path, volume_path: &[String], files: &mut Vec<image::AddedFile>) -> Result<()> {
+    if !from.is_dir() {
+        files.push(image::AddedFile { file: from.into(), volume_path: volume_path.into() });
+        return Ok(());
+    }
+    let mut entries = fs::read_dir(from)?.collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
+        let name = entry.file_name().into_string().map_err(|name| format!("{name:?} is no name for a file on the volume"))?;
+        add_with_all_in_it(&entry.path(), &[volume_path, &[name]].concat(), files)?;
+    }
+    Ok(())
+}
+
+/// What a scenario needs that not every computer has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// This accelerator and, if one is named, what QEMU needs besides.
+    Qemu(String, Option<&'static Need>),
+    /// This of a port, a program in C: the folder of the port says which.
+    Port(String, PartOfPort),
+}
+
+impl Asked {
+    /// What stands in the way of it on this computer, in words. Nothing if it can be had.
+    pub fn obstacle(&self, paths: &Paths) -> Result<Option<String>> {
+        match self {
+            Asked::Qemu(accel, need) => qemu::obstacle(accel, *need),
+            Asked::Port(folder, part) => programs::no_port(paths, folder, *part),
+        }
     }
 }
 
@@ -84,6 +122,7 @@ impl Built {
         let boot_manager = build_boot_manager(None, "bootmgr.efi")?;
         // Nothing here needs it, but whoever looks at a volume that a machine has left.
         crate::build_duff_reader(paths)?;
+        let mut ports: Vec<(String, PartOfPort, PathBuf)> = Vec::new();
         let mut next_boot_manager = None;
         let mut kernels: Vec<(String, PathBuf)> = Vec::new();
         let mut stand_in = None;
@@ -91,11 +130,30 @@ impl Built {
         let mut to_sign: Vec<(PathBuf, Signature)> = Vec::new();
         for options in scripts {
             let signature = options.signature();
+            for port in &options.disk.ports {
+                if !ports.iter().any(|(known, part, _)| *known == port.folder && *part == port.part) {
+                    let number = ports.len();
+                    let made = folder.join(match port.part {
+                        PartOfPort::Program => format!("port-{number}.app"),
+                        PartOfPort::Package => format!("port-{number}.{}", duffos_pack::ENDING),
+                        PartOfPort::Tests => format!("port-{number}-tests"),
+                    });
+                    // From another run, with the tests of another port perhaps.
+                    if made.is_dir() {
+                        fs::remove_dir_all(&made)?;
+                    }
+                    programs::build_port(paths, &port.folder, port.part, &made)?;
+                    ports.push((port.folder.clone(), port.part, made));
+                }
+            }
             if options.disk.needs_stand_in() && stand_in.is_none() {
                 stand_in = Some(crate::build_stand_in(paths)?);
             }
-            let updates = options.disk.update().into_iter().chain(options.packages.iter().filter_map(PackageToMake::update));
-            for features in [options.features.as_deref()].into_iter().chain(updates.map(Some)) {
+            let on_the_disk = [options.features.as_deref()].into_iter().chain(options.disk.update().map(Some));
+            let on_the_disk = on_the_disk.map(|features| (features, signature));
+            let in_files = options.packages.iter().filter(|package| package.update().is_some());
+            let in_files = in_files.map(|package| (package.update(), package.kernel_signature().unwrap_or(signature)));
+            for (features, signature) in on_the_disk.chain(in_files) {
                 let is_next = crate::is_next_version(features);
                 if is_next && next_boot_manager.is_none() {
                     next_boot_manager = Some(build_boot_manager(features, "bootmgr-next-version.efi")?);
@@ -125,12 +183,25 @@ impl Built {
         Ok(Self {
             rootfs: paths.root.join("rootfs"),
             languages: languages::all(paths, &programs)?,
+            licences: licences::page(paths)?,
             programs,
             boot_manager,
             next_boot_manager,
             kernels,
             stand_in,
+            ports,
         })
+    }
+
+    /// The programs in C that a scenario puts on its volume.
+    pub fn ports(&self, wanted: &[PortToMake]) -> Result<Vec<image::AddedFile>> {
+        let mut files = Vec::new();
+        for port in wanted {
+            let made = self.ports.iter().find(|(known, part, _)| *known == port.folder && *part == port.part);
+            let (.., made) = made.ok_or_else(|| format!("{} was not made", port.folder))?;
+            add_with_all_in_it(made, &port.volume_path, &mut files)?;
+        }
+        Ok(files)
     }
 
     fn kernel(&self, features: Option<&str>) -> Result<&Path> {
@@ -152,6 +223,7 @@ impl Built {
             rootfs: &self.rootfs,
             programs: &self.programs,
             languages: &self.languages,
+            licences: &self.licences,
             boot_files: Some(boot_files),
             added,
         }
@@ -418,14 +490,16 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
     // Whether QEMU gives what the scenarios ask for. It is asked once for
     // each thing.
     let mut answers: Vec<Answer> = Vec::new();
-    for (accel, need) in chains.iter().flatten().flat_map(|scenario| scenario.options.asked_of_qemu()) {
-        if !answers.iter().any(|known| known.is_about(accel, need)) {
-            let obstacle = qemu::obstacle(accel, need)?;
-            answers.push(Answer { accel: accel.into(), need, obstacle });
+    for asked in chains.iter().flatten().flat_map(|scenario| scenario.options.asked()) {
+        if !answers.iter().any(|known| known.asked == asked) {
+            let obstacle = asked.obstacle(paths)?;
+            answers.push(Answer { asked, obstacle });
         }
     }
 
-    let built = Built::build(paths, chains.iter().flatten().map(|scenario| &scenario.options))?;
+    // For what is skipped nothing is built: it may be just that which cannot be.
+    let run = chains.iter().flat_map(|chain| chain.iter().zip(reasons_to_skip(chain, &answers)));
+    let built = Built::build(paths, run.filter(|(_, reason)| reason.is_none()).map(|(scenario, _)| &scenario.options))?;
 
     let count: usize = chains.iter().map(Vec::len).sum();
     let machines = jobs.min(chains.len());
@@ -493,26 +567,15 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
 
 /// What QEMU said about something the scenarios ask of it.
 struct Answer {
-    /// The accelerator it was asked with.
-    accel: String,
-    need: Option<&'static Need>,
+    asked: Asked,
     /// What stands in the way of it on this computer, if anything.
     obstacle: Option<String>,
-}
-
-impl Answer {
-    fn is_about(&self, accel: &str, need: Option<&Need>) -> bool {
-        self.accel == accel && self.need == need
-    }
 }
 
 /// Why a scenario cannot run on this computer, if it cannot: what stands in
 /// the way of the first thing it asks for that QEMU does not give.
 fn reason_to_skip<'a>(options: &ScriptOptions, answers: &'a [Answer]) -> Option<&'a str> {
-    options.asked_of_qemu().find_map(|(accel, need)| {
-        let answer = answers.iter().find(|answer| answer.is_about(accel, need))?;
-        answer.obstacle.as_deref()
-    })
+    options.asked().find_map(|asked| answers.iter().find(|answer| answer.asked == asked)?.obstacle.as_deref())
 }
 
 /// The same for each scenario of a chain. One that goes on with the disks or
@@ -765,7 +828,7 @@ mod tests {
         let x2apic = qemu::NEEDS.iter().find(|need| need.name == "x2apic");
         assert!(x2apic.is_some());
         let answer = |accel: &str, need: Option<&'static Need>, obstacle: Option<&str>| {
-            Answer { accel: accel.into(), need, obstacle: obstacle.map(String::from) }
+            Answer { asked: Asked::Qemu(accel.into(), need), obstacle: obstacle.map(String::from) }
         };
         let answers = [
             answer("tcg", None, None),

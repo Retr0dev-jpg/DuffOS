@@ -9,10 +9,13 @@
 mod choices;
 mod cuts;
 mod disk;
+mod encrypted;
+mod locks;
 mod looks;
 mod mend;
 mod newer;
 mod odd;
+mod people;
 mod repairs;
 mod signed;
 mod systems;

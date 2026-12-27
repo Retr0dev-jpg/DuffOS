@@ -37,7 +37,7 @@ use crate::irq::Interrupts;
 use crate::klog::{log_info, log_warn};
 use crate::power::{self, Action};
 use crate::settings::{self, PowerAction};
-use crate::{task, time};
+use crate::{economy, task, time};
 
 /// How long the task waits when the firmware interrupts: only so that it notices when
 /// it does not any more.
@@ -302,14 +302,20 @@ impl Power {
             }
             task::sleep_ms(1_000);
         }
+        let mut rests_changed = false;
         for report in reports() {
             match meaning(report.role, report.value) {
+                // Every processor says so by itself, one after the other.
+                Happened::RestsChanged => rests_changed = true,
                 Happened::Pressed if report.role == Role::PowerButton => power_button(),
                 Happened::Pressed => sleep_button(),
                 Happened::LidMoved => self.lid(report.device, report.closed),
                 what if self.devices.hear(what, report.device) => {}
                 _ => self.tell(report),
             }
+        }
+        if rests_changed {
+            economy::rests_have_changed();
         }
     }
 

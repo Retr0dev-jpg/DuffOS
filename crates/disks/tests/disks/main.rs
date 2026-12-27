@@ -10,6 +10,9 @@ mod cuts;
 #[path = "../../../setup/tests/setup/disk.rs"]
 mod disk;
 mod images;
+#[allow(dead_code, reason = "as above")]
+#[path = "../../../setup/tests/setup/locks.rs"]
+mod locks;
 mod seen;
 #[allow(dead_code, reason = "as above")]
 #[path = "../../../setup/tests/setup/systems.rs"]

@@ -120,6 +120,8 @@ pub(super) struct Heat {
     /// about it that can be.
     critical_since: Option<u64>,
     is_given_up: bool,
+    /// One of the places is so hot that the processors are to do less.
+    wants_less: bool,
 }
 
 impl Heat {
@@ -163,6 +165,11 @@ impl Heat {
         warmest.map_or((None, None), |(now, critical)| (Some(celsius(now)), critical.map(celsius)))
     }
 
+    /// Whether it is so hot somewhere that the processors are to do less.
+    pub fn wants_less(&self) -> bool {
+        self.wants_less
+    }
+
     /// Asks those that it is time for.
     pub fn look(&mut self) {
         let now = time::uptime_ms();
@@ -190,11 +197,13 @@ impl Heat {
         let now = time::uptime_ms();
         let mut wanted = BTreeSet::new();
         let mut too_hot = None;
+        self.wants_less = false;
         for (at, place) in self.places.iter_mut().enumerate() {
             // What nothing was heard of has to be cooled as before.
             let cooling = place.zone.step(place.now.filter(|_| read.contains(&at)));
             let levels = place.fans.iter().enumerate().filter(|(level, _)| cooling.fans >> level & 1 != 0);
             wanted.extend(levels.flat_map(|(_, fans)| fans));
+            self.wants_less |= cooling.slower;
             if cooling.critical {
                 too_hot = Some(at);
             }

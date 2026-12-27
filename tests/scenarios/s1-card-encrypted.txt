@@ -1,0 +1,73 @@
+# A card with an encrypted volume that is open is changed for another one in the middle of a copy,
+# and that one is encrypted as well. It is a new disk: nothing gets to it, its volume is closed, and the
+# password that somebody has said for the first one opens nothing on it. The key of the first volume is
+# forgotten with it, so it wants its password again when it comes back. And whoever is
+# asked for the password of a card that is changed meanwhile is not asked any more.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 64 duff:SAFE:Quark-7-Zebra card
+option target-disk 64 duff:OTHER:Zebra-9-Quark card
+option usb-lab card-reader
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-lab card target
+wait-serial "[ INFO ] /Volumes/SAFE is encrypted; it stays closed until somebody opens it with its password" 30
+wait-idle
+line "disks -o SAFE; echo kept > /Volumes/SAFE/kept.txt; sync /Volumes/SAFE"
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+sleep 1500
+key ret
+wait-serial "[  OK  ] Opened DuffFS volume \"SAFE\" as /Volumes/SAFE (disk 1, partition 1; " 30
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 10
+wait-serial "shell? /> " 30
+wait-usb "slot 1: the first write to target" 10
+
+usb-lab card target2 after 5 writes
+line "cp -r /samples /Volumes/SAFE"
+wait-usb "slot 1: target2 instead of target" 60
+wait-aside "[ WARN ] Disk 1 — its medium was changed; what was not written to it yet is lost" 10
+wait-aside "disk error (device is no longer connected)" 10
+wait-log "[ WARN ] Volume SAFE went with disk 1 while it was being changed; it will be checked when it comes back" 10
+wait-log "[ INFO ] /Volumes/OTHER is encrypted; it stays closed until somebody opens it with its password" 20
+wait-log "desktop| notice: SAFE was taken out while it was being changed. What was saved on it last may be missing. It is checked when it is connected again." 10
+wait-serial "shell? /> " 20
+wait-idle
+reject-disk-key
+line "clear; ls /Volumes; disks"
+wait-serial "shell| ls: /Volumes: no such file or folder" 20
+wait-serial "shell| OTHER   DuffFS     {n} MB    -          (locked)" 20
+wait-serial "shell? /> " 20
+
+# What was typed for one card is for no other.
+line "disks -o OTHER"
+wait-serial "guard| volume: OTHER, field empty" 20
+type "Quark-7-Zebra"
+sleep 1500
+usb-lab card target
+wait-aside "guard| closed" 20
+wait-serial "shell| disks: OTHER: disk error (device is no longer connected)" 10
+wait-serial "shell? /> " 20
+wait-log "[ INFO ] /Volumes/SAFE is encrypted; it stays closed until somebody opens it with its password" 20
+wait-idle
+line "clear; disks -o SAFE; cat /Volumes/SAFE/kept.txt; check SAFE"
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+sleep 1500
+key ret
+wait-serial "[  OK  ] Opened DuffFS volume \"SAFE\" as /Volumes/SAFE (disk {n}, partition 1; " 30
+wait-serial "shell| kept" 20
+wait-serial "shell| No errors were found" 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "nobody can tell"
+reject-serial "it is damaged"
+reject-serial "kernel panic"
+reject-usb "the first write to target2"
+host-on target
+host-file "/kept.txt" "kept"
+host-on target2
+host-same

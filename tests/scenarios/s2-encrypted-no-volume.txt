@@ -1,0 +1,24 @@
+# An encrypted disk that opens with its password and has no volume in it that can be mounted: both
+# superblocks under the cipher are gone (sectors 86016 and 260080 of the disk). The system comes up
+# without it, as it does without any volume, and says why. The installation repairs no DuffOS that
+# is encrypted, so the user is not sent there for that but told what is left to do.
+option file-system duff
+option encrypt Quark-7-Zebra
+option zero-sector 86016
+option zero-sector 260080
+option boot-options "unlock=Quark-7-Zebra"
+option features test-mirror,start-windows,test-unlock
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 120
+wait-serial "[FAILED] Root file system (disk 0, partition 2) — " 20
+wait-serial "shell? /> " 120
+wait-log "notice: The disk with DuffOS cannot be used. It was unlocked, but your files cannot be found on it. If that stays so, install DuffOS again and restore them from a backup." 20
+line "ls"
+wait-serial "shell| ls: .: no file system is mounted" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-encrypted-no-volume
+line "shutdown"
+wait-exit 60
+reject-serial "Repair in Install DuffOS"
+reject-serial "Quark-7"
+reject-serial "kernel panic"

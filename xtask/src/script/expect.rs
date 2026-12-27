@@ -56,6 +56,9 @@
 //! (`type`, `line`) and the paths that are looked at on a disk (`host-file` and the
 //! like) can use such a number once it was seen: "ls /System/Versions/{n:old}".
 //!
+//! `{key:<name>}` is a recovery key as it is written down, eight groups of five signs, and is
+//! remembered and typed in the same way: the system makes another one each time.
+//!
 //! `{more}` behind a name in a list stands for further names, each behind a
 //! comma and a blank, or for none: "system: kernel, idle, desktop{more}; on"
 //! is also the list of a system that has tasks of its own besides these.
@@ -125,7 +128,7 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
-/// The numbers that `{n:<name>}` stood for, by their names.
+/// What `{n:<name>}` and `{key:<name>}` stood for, by their names.
 pub type Numbers = HashMap<String, String>;
 
 /// A text that a scenario looks for.
@@ -137,6 +140,8 @@ enum Piece {
     Text(String),
     /// `{n}`, or `{n:<name>}` with its name.
     Number(Option<String>),
+    /// `{key:<name>}` with its name.
+    Key(String),
     /// `{more}`.
     MoreNames,
 }
@@ -159,7 +164,7 @@ impl Expected {
             plain.push_str(before);
             // A list begins with a name, so `{more}` is never the first piece.
             let more = (!plain.is_empty() && from_brace.starts_with(MORE)).then_some((Piece::MoreNames, MORE.len()));
-            match more.or_else(|| number_piece(from_brace)) {
+            match more.or_else(|| number_piece(from_brace)).or_else(|| key_piece(from_brace)) {
                 Some((piece, length)) => {
                     if !plain.is_empty() {
                         pieces.push(Piece::Text(std::mem::take(&mut plain)));
@@ -198,6 +203,7 @@ impl Expected {
                     let at = rest.find(|ch: char| ch.is_ascii_digit())?;
                     (at, number_at(&rest[at..])?.len())
                 }
+                Piece::Key(_) => (rest.char_indices().find(|&(at, _)| key_at(&rest[at..]).is_some())?.0, 1),
                 Piece::MoreNames => return None,
             };
             let start = from + at;
@@ -233,6 +239,14 @@ impl Expected {
                     }
                     number.len()
                 }
+                Piece::Key(name) => {
+                    let key = key_at(rest)?;
+                    if known.get(name).or_else(|| numbers.get(name)).is_some_and(|wanted| wanted != key) {
+                        return None;
+                    }
+                    numbers.insert(name.clone(), key.to_string());
+                    key.len()
+                }
                 Piece::MoreNames => more_names(rest),
             };
         }
@@ -255,8 +269,8 @@ pub fn with_numbers(text: &str, known: &Numbers) -> Result<String> {
         // Nobody can know which one is meant.
         Piece::Number(None) => Ok("{n}".into()),
         Piece::MoreNames => Ok(MORE.into()),
-        Piece::Number(Some(name)) => {
-            known.get(&name).cloned().ok_or_else(|| format!("no number was seen that is called {name:?}").into())
+        Piece::Number(Some(name)) | Piece::Key(name) => {
+            known.get(&name).cloned().ok_or_else(|| format!("nothing was seen that is called {name:?}").into())
         }
     });
     pieces.collect()
@@ -285,10 +299,34 @@ fn number_piece(text: &str) -> Option<(Piece, usize)> {
     if inside.starts_with('}') {
         return Some((Piece::Number(None), "{n}".len()));
     }
-    let name = inside.strip_prefix(':')?;
-    let name = &name[..name.find('}')?];
+    let name = name_of_a_piece(inside.strip_prefix(':')?)?;
+    Some((Piece::Number(Some(name.to_string())), "{n:}".len() + name.len()))
+}
+
+/// Reads `{key:<name>}` at the start of `text`, and says how long it is.
+fn key_piece(text: &str) -> Option<(Piece, usize)> {
+    let name = name_of_a_piece(text.strip_prefix("{key:")?)?;
+    Some((Piece::Key(name.to_string()), "{key:}".len() + name.len()))
+}
+
+/// The name in front of the next closing brace.
+fn name_of_a_piece(text: &str) -> Option<&str> {
+    let name = &text[..text.find('}')?];
     let good = !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-');
-    good.then(|| (Piece::Number(Some(name.to_string())), "{n:}".len() + name.len()))
+    good.then_some(name)
+}
+
+/// The recovery key `text` begins with, if there is one: eight groups of five letters and digits
+/// with hyphens between them.
+fn key_at(text: &str) -> Option<&str> {
+    const GROUP: usize = 5;
+    const LENGTH: usize = 8 * (GROUP + 1) - 1;
+    let key = text.get(..LENGTH)?;
+    let is_good = |(index, byte): (usize, u8)| match index % (GROUP + 1) {
+        GROUP => byte == b'-',
+        _ => byte.is_ascii_uppercase() || byte.is_ascii_digit(),
+    };
+    key.bytes().enumerate().all(is_good).then_some(key)
 }
 
 /// The number `text` begins with: digits, with a point or a comma between
@@ -867,5 +905,18 @@ mod tests {
         assert_eq!(with_numbers("ls /{n:old}/a {b} {n}", &known).unwrap(), "ls /0.6.0/a {b} {n}");
         assert_eq!(with_numbers("", &known).unwrap(), "");
         assert!(with_numbers("ls /{n:new}", &known).is_err());
+    }
+
+    #[test]
+    fn a_recovery_key_is_remembered_and_typed() {
+        const KEY: &str = "HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E";
+        let log = format!("setup| recovery key: {KEY}\nsetup| closed");
+        let told = Expected::new("recovery key: {key:disk}");
+        let known = told.find(&log, &Numbers::new()).unwrap().numbers;
+        assert_eq!(with_numbers("{key:disk}", &known).unwrap(), KEY);
+        assert!(with_numbers("{key:other}", &known).is_err());
+        // The same name stands for the same key, and half a key is none.
+        assert!(!told.is_in(&log.replace("X9", "X8"), &known));
+        assert!(!told.is_in(&log.replace("-3571E", ""), &Numbers::new()));
     }
 }

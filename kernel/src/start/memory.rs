@@ -3,6 +3,7 @@
 use super::{Handoff, boot_halt};
 use crate::drivers::framebuffer;
 use crate::firmware;
+use crate::gui::console;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::{self, heap, keeper, large, paging, phys};
@@ -40,7 +41,7 @@ pub fn set_up_memory(handoff: &Handoff) {
         }
     });
 
-    match phys::init(map) {
+    match phys::init(map, memory_to_take(handoff)) {
         Ok(report) => log_ok!(
             "Started physical memory manager ({} free in {} frames, {} KiB bitmap at {:#x})",
             Mib(report.free_frames as u64 * PAGE_SIZE),
@@ -110,6 +111,7 @@ pub fn set_up_memory(handoff: &Handoff) {
             boot_halt("a working heap");
         }
     }
+    console::remember();
     match large::self_test() {
         Ok(()) => log_ok!(
             "Verified large pieces of memory (pages of their own from {} KiB on at {:#x}, which come back)",
@@ -128,6 +130,24 @@ pub fn set_up_memory(handoff: &Handoff) {
         Mib(free as u64 * PAGE_SIZE),
         Mib(tracked as u64 * PAGE_SIZE)
     );
+}
+
+/// How many bytes of the free memory the kernel takes. A test build can be told to take no more than so
+/// much, as if the computer had no more, and leaves the rest alone. So a scenario says how much the
+/// kernel has when it begins, whatever the firmware keeps for itself and however large the kernel is.
+#[cfg(feature = "crash-test")]
+fn memory_to_take(handoff: &Handoff) -> u64 {
+    match handoff.said.free_memory() {
+        Some(kib) => {
+            log_warn!("Physical memory — this test build was told to take {kib} KiB of what is free, and leaves the rest alone");
+            kib.saturating_mul(1024)
+        }
+        None => u64::MAX,
+    }
+}
+#[cfg(not(feature = "crash-test"))]
+fn memory_to_take(_: &Handoff) -> u64 {
+    u64::MAX
 }
 
 /// Starts the task that makes room when memory runs out. That is one of the last things of the boot

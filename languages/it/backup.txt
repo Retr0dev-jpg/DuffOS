@@ -1,0 +1,19 @@
+# Italian: what the backups themselves say (`duffos-backup`). The texts of the window are in
+# the file of the same name in the repository of the programs.
+
+# --- Why a backup was not finished -------------------------------------------------
+
+"{path} is not there. Nothing was backed up." = "{path} non c'è. Non è stato salvato nulla."
+"{path} cannot be read: {error}." = "{path} non si può leggere: {error}."
+"The disk with the backups does not do what it is told ({path}): {error}." = "Il disco con i backup non fa quello che gli si chiede ({path}): {error}."
+"{path} cannot be written: {error}." = "{path} non si può scrivere: {error}."
+"There is not enough room on the disk." = "Sul disco non c'è abbastanza spazio."
+"There are too many files and folders for one backup." = "Ci sono troppi file e troppe cartelle per un solo backup."
+"The work was stopped." = "Il lavoro è stato interrotto."
+
+# --- What is wrong with a file in one ------------------------------------------------
+
+"a part of it is missing in the backup" = "nel backup ne manca una parte"
+"a part of it is damaged in the backup" = "nel backup una sua parte è danneggiata"
+"a part of it cannot be read: {error}" = "una sua parte non si può leggere: {error}"
+"the list of the backup does not say what belongs to it" = "l'elenco del backup non dice che cosa ne fa parte"

@@ -95,8 +95,6 @@ key ctrl-v
 wait-serial "archive| asks: note.txt / There is a file with this name in the archive. / There: 1 KB, " 20
 wait-idle
 shot a9-make-03-asks
-key right
-key right
 key ret
 wait-serial "archive| answer: Keep both, box ( )" 10
 wait-serial "archive| /Home/Work/photos.zip, /Pictures: 3 items" 20

@@ -1,0 +1,93 @@
+# Adapters for Bluetooth that are of no use, or not any more: none at all, one that waits for a file of
+# its maker, one that only knows Low Energy, one that does not answer, and one that fails while it is
+# used. Each gets a sentence in Settings, and the system goes on. Then one whose interfaces do not say
+# what they are, but the device as a whole does, and one from before Bluetooth 2.1, which both work;
+# the switch, off and on; and one that is pulled out while a keyboard is connected.
+option features test-mirror,crash-test,start-windows
+option usb-lab bluetooth needs-file
+wait-serial "shell? /> " 120
+wait-log "[ INFO ] Bluetooth adapter on port 5 (Lab Bluetooth [1209:0030]) needs a file of its maker, Intel, to work, which DuffOS does not have; not used" 20
+line "crash detached /System/Apps/settings.app bluetooth"
+wait-aside "shell? /> " 20
+wait-serial "settings| Bluetooth: on yes, adapter NeedsFile, devices none, marked nothing, looking no, keyboard on Pages; Lab Bluetooth needs a file of its maker to work, and DuffOS does not have it." 20
+wait-idle
+shot b-bluetooth-adapters-01-needs-file
+usb-lab unplug
+wait-serial "settings| Bluetooth: on yes, adapter None, devices none, marked nothing, looking no, keyboard on Pages; This computer has no Bluetooth adapter that DuffOS knows." 20
+usb-lab plug low-energy
+wait-serial "[ INFO ] Bluetooth adapter on port 5 (Lab Bluetooth [1209:0030]) is not used: it only knows Bluetooth Low Energy" 20
+wait-serial "adapter LowEnergy, devices none, marked nothing, looking no, keyboard on Pages; Lab Bluetooth only speaks Bluetooth Low Energy, which DuffOS does not know yet." 10
+wait-idle
+shot b-bluetooth-adapters-02-low-energy
+usb-lab unplug
+wait-serial "adapter None, " 20
+usb-lab plug silent
+wait-serial "[ WARN ] Bluetooth adapter on port 5 (Lab Bluetooth [1209:0030]) — it does not answer; not used" 60
+wait-serial "adapter Failed, devices none, marked nothing, looking no, keyboard on Pages; Lab Bluetooth does not answer as it should. Pull it out and plug it in again." 10
+wait-idle
+shot b-bluetooth-adapters-03-silent
+usb-lab unplug
+wait-serial "adapter None, " 20
+
+usb-lab plug vague
+wait-serial "[  OK  ] Started Bluetooth adapter on port 5 (Bluetooth 4.0, address 00:1A:7D:DA:71:13)" 20
+wait-serial "adapter On, " 10
+usb-lab unplug
+wait-serial "adapter None, " 20
+
+# An old one. Every device has a number to be typed then.
+usb-lab plug old
+wait-serial "[  OK  ] Started Bluetooth adapter on port 5 (Bluetooth 2.0, address 00:1A:7D:DA:71:13)" 20
+wait-serial "Lab Keyboard (Keyboard, Nearby)" 60
+key tab
+key tab
+wait-serial "marked Lab Keyboard, looking yes, keyboard on Devices; " 10
+key ret
+wait-serial " on Lab Keyboard, and then Enter. [Cancel]" 30
+usb-lab type-the-number
+wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 30
+wait-serial "Lab Keyboard (Keyboard, Connected)" 10
+
+# Off and on. It asks first, for somebody may have nothing else to type on.
+key shift-tab
+wait-serial "keyboard on Switch; " 10
+key spc
+wait-serial "dialog| Switch Bluetooth off: Keyboards and mice that are connected by Bluetooth stop working. To switch it on again takes others. [Switch off | Cancel]" 10
+wait-idle
+shot b-bluetooth-adapters-04-off
+key ret
+wait-serial "[  OK  ] Switched off Bluetooth (1 device was connected)" 20
+wait-serial "settings| Bluetooth: on no, adapter Off, devices none, marked nothing, looking no, keyboard on Switch; Bluetooth is off." 10
+wait-idle
+shot b-bluetooth-adapters-05-is-off
+key spc
+wait-serial "[  OK  ] Started Bluetooth adapter on port 5 (Bluetooth 2.0, " 20
+wait-serial "settings| Bluetooth: on yes, adapter On, devices Lab Keyboard (Keyboard, Away(None))" 20
+
+# Pulled out while a key is held on the keyboard: it does not repeat for ever. When it is back, the
+# keyboard is as well, and nobody has to pair it again.
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+usb-lab type "echo "
+wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+usb-lab key shift-x down
+sleep 1000
+usb-lab unplug
+wait-serial "[ INFO ] Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01) is not connected any more: the adapter is gone" 20
+sleep 2000
+usb-lab plug old
+wait-serial "[  OK  ] Started Bluetooth adapter on port 5" 20
+usb-lab type "y\n"
+wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+wait-serial "Xy\nshell? /> " 20
+
+# It does not answer any more. That is found out when it is wanted for something, and the page of
+# Settings is still looking for devices.
+usb-lab dies
+wait-serial "[ INFO ] Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01) is not connected any more: " 60
+wait-serial "[ WARN ] Bluetooth adapter on port 5 (Lab Bluetooth [1209:0030]) — it does not answer; not used" 60
+wait-serial "adapter Failed, " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

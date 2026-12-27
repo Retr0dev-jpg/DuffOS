@@ -22,9 +22,9 @@ const SIGNALS: u16 = 0x0001;
 const FIRST_CHANNEL: u16 = 0x0040;
 /// The shortest frames a device must be able to take, on any channel.
 const LEAST_MOST: u16 = 48;
-/// The longest value of an option that is sent back as unknown. With what belongs
-/// to it, it fits into such a frame.
-const MAX_UNKNOWN_BYTES: usize = 32;
+/// How many bytes of options are sent back as unknown: with the ten bytes in front of
+/// them they fit into such a frame.
+const MAX_UNKNOWN_BYTES: usize = LEAST_MOST as usize - 10;
 
 /// What can be said about channels.
 mod signal {
@@ -528,11 +528,14 @@ impl Wishes {
                 // business.
                 (option::FLUSH_TIME | option::QUALITY | option::CHECKSUM, _) => {}
                 _ if kind & option::HINT != 0 => {}
-                // The first one will do. If it is too long to be sent back, the
-                // answer is the plain no.
-                _ if !wishes.unknown.is_empty() => {}
-                _ if value.len() > MAX_UNKNOWN_BYTES => wishes.is_damaged = true,
-                _ => wishes.unknown = [&[kind, value.len() as u8], value].concat(),
+                // All of them are named. If there is no room for one, the device hears of
+                // it when it asks again; if there is none for the very first, the answer is
+                // the plain no.
+                _ if wishes.unknown.len() + 2 + value.len() <= MAX_UNKNOWN_BYTES => {
+                    wishes.unknown.extend([kind, value.len() as u8]);
+                    wishes.unknown.extend_from_slice(value);
+                }
+                _ => wishes.is_damaged |= wishes.unknown.is_empty(),
             }
         }
         wishes

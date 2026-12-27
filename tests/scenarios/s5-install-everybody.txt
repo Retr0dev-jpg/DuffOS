@@ -1,0 +1,77 @@
+# An administrator installs DuffOS on another disk and takes everybody along, part 1 of 2: a box
+# more on the page with the plan. The accounts go with their passwords, and the files and
+# settings of each with him. Without the box there are only the things of the one who installs,
+# which the plan says. What Anna has chosen for her backups goes along, but the number they are known
+# by does not: her settings are written anew for that, and have to be whole.
+option target-disk 700
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno:Blue-9-Lemon:standard
+wait-serial "guard| sign in: Anna, field empty" 180
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo Anna was here > /Home/Documents/letter.txt; reg set user/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "reg set user/backup/id = 0011223344556677; reg set user/backup/target = /Volumes/STICK"
+wait-serial "shell? /> " 20
+line "/System/Apps/setup.app"
+wait-serial "guard| administrator: " 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "setup| disks: " 60
+wait-idle
+key ret
+wait-serial "setup| chosen: the whole disk" 20
+wait-idle
+key ret
+wait-serial "setup| plan: The accounts are not taken along: the new DuffOS asks at its first start who uses it." 20
+wait-serial "setup| after: " 10
+wait-idle
+shot s5-install-everybody-1-own
+key tab
+key tab
+key spc
+wait-serial "setup| box (x) And the accounts of all users, with their files" 10
+wait-serial "setup| plan: The files and settings of all users are taken along, and they sign in with their passwords as before." 10
+wait-serial "setup| after: " 10
+wait-idle
+shot s5-install-everybody-2-all
+# Past the boxes for the file system and for an encrypted disk.
+key tab
+key tab
+key tab
+key spc
+wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
+key tab
+key ret
+wait-serial "dialog| " 10
+key left
+key ret
+wait-serial "[  OK  ] Installed DuffOS {n} on disk {n} ({n} files copied)" 400
+wait-serial "setup| says: " 20
+wait-idle
+key right
+key ret
+wait-serial "setup| closed" 10
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "Lemon"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/Users/anna/Documents/letter.txt" "Anna was here"
+host-file "/System/Users/users.txt" "Bruno"
+host-file "/System/Users/1/Registry/user.txt" "theme = dark"
+host-file "/System/Users/1/Registry/user.txt" "backup/target = /Volumes/STICK"
+host-missing "/System/Registry/secret.txt"

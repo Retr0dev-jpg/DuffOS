@@ -57,6 +57,7 @@ use duffos_gfx::canvas::{Canvas, Rect};
 use duffos_gfx::color::{self, PixelLayout};
 use duffos_gfx::controls::{self, Clipboard};
 use duffos_gfx::font;
+use duffos_gfx::glyphs::Glyphs;
 use duffos_gfx::icons::Icon;
 use duffos_gfx::menu::{self, MenuItem};
 use duffos_gfx::painter::Painter;
@@ -64,7 +65,8 @@ use duffos_gfx::window::RECORD_BYTES;
 pub use duffos_gfx::window::{Cursor, Media, MouseButton, WindowEvent};
 
 use crate::drag::{Carried, Effect};
-use crate::{appearance, clipboard, fs, sys};
+use crate::poll::Awaited;
+use crate::{appearance, clipboard, fs, sys, system};
 
 /// A picture of a part of the client area that is larger than this many
 /// pixels is given back when it has been shown; a smaller one is kept for
@@ -172,6 +174,8 @@ pub struct Window {
     surface: RefCell<Surface>,
     /// The pixels of the part that [`Window::draw_part`] last showed.
     part: RefCell<Vec<u32>>,
+    /// Letters that were drawn before.
+    glyphs: Glyphs,
     /// The size of the client area as the system last told it.
     size: Cell<(usize, usize)>,
     /// Events a part of the program put back for the program as a whole.
@@ -347,6 +351,7 @@ impl Window {
                 background: info.background,
             }),
             part: RefCell::new(Vec::new()),
+            glyphs: Glyphs::for_memory(system::info().memory_bytes),
             size: Cell::new((width, height)),
             put_back: RefCell::new(VecDeque::new()),
             // What the system wrote there is not the program's to know.
@@ -466,7 +471,7 @@ impl Window {
         let afresh = surface.fit(width, height, self.background.get());
         let changed = {
             let (width, height) = (surface.width, surface.height);
-            let mut canvas = Canvas::from_slice(&mut surface.pixels, width, height, width);
+            let mut canvas = Canvas::from_slice(&mut surface.pixels, width, height, width).with_glyphs(&self.glyphs);
             let bounds = canvas.bounds();
             let changed = paint(&mut canvas).intersect(&bounds);
             if afresh { bounds } else { changed }
@@ -499,7 +504,7 @@ impl Window {
         pixels.clear();
         pixels.resize(part_width * part_height, self.background.get());
         {
-            let mut canvas = Canvas::from_slice(&mut pixels, part_width, part_height, part_width);
+            let mut canvas = Canvas::from_slice(&mut pixels, part_width, part_height, part_width).with_glyphs(&self.glyphs);
             let mut painter = Painter::with_origin(&mut canvas, rect.x, rect.y);
             paint(&mut painter);
         }
@@ -631,6 +636,18 @@ impl Window {
             }
             buffer.resize(length, 0);
         }
+    }
+}
+
+/// It can be read from when events wait. One that the program has put back is not among them.
+impl Awaited for Window {
+    fn place(&self) -> (u32, u32) {
+        (abi::poll::WINDOW, self.number)
+    }
+
+    /// An event that was put back.
+    fn is_ahead(&self) -> bool {
+        !self.put_back.borrow().is_empty()
     }
 }
 

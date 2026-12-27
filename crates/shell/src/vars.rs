@@ -21,7 +21,7 @@ pub(crate) const FOLDER: &str = "PWD";
 /// What a variable takes in memory beyond its name and its value.
 const VARIABLE_BYTES: usize = 128;
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct Variable {
     value: String,
     /// Scripts that are started get it too.
@@ -30,7 +30,7 @@ pub(crate) struct Variable {
 
 /// The variables by their names. Capital and small letters are different
 /// ones, unlike in the names of commands and files.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct Variables {
     all: BTreeMap<String, Variable>,
     /// How much is in them, names included.
@@ -173,9 +173,11 @@ pub(crate) fn in_quotes(text: &str) -> String {
 const NOT_WITHOUT_QUOTES: &str = " \t\n'\"\\$`|&;<>()*?[";
 
 /// A path the way it is typed on a command line: as it is, or in quotes if
-/// it would not stay one word that means itself.
+/// it would not stay one word that means itself. The same goes for any other word.
 pub fn typed_path(path: &str) -> String {
-    if !path.contains(|ch| NOT_WITHOUT_QUOTES.contains(ch)) {
+    // The first of them begins a remark, the other one is the folder of the user.
+    let means_more = path.starts_with(['#', '~']) || path.contains(|ch| NOT_WITHOUT_QUOTES.contains(ch));
+    if !path.is_empty() && !means_more {
         return path.into();
     }
     let mut typed = String::from("\"");

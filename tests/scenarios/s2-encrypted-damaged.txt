@@ -1,0 +1,43 @@
+# An encrypted DuffFS volume that is damaged under its cipher, at the two places of s2-duff-damaged:
+# its first superblock, which lies behind the MiB of the key area (sector 86016 of the disk), and
+# the block with the names in /Home/Documents (sector 93632). What was zeros on the disk comes out
+# of the cipher as any bytes, and the volume knows them for what they are by its sums. The first
+# is made good at once, the second by the next start, which opens the disk once more.
+option file-system duff
+option encrypt Quark-7-Zebra
+option zero-sector 86016
+option zero-sector 93632
+option boot-options "unlock=Quark-7-Zebra"
+option features test-mirror,start-windows,test-unlock
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 120
+wait-serial "[ WARN ] Root file system — one of its two superblocks was damaged; it was written again from the other one" 20
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
+wait-serial "shell? /> " 120
+reject-serial "nothing can be changed on it"
+line "ls /Home/Documents"
+wait-log "[ WARN ] Root file system — it is damaged (folder): nothing can be changed on it until the next start, which repairs it" 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
+
+# The next start.
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 120
+wait-serial "[ WARN ] Root file system — it is damaged (the volume needs a check); repairing it" 20
+wait-serial "[  OK  ] Repaired root file system ({n} files, {n} folders; 0 shortened, 0 lost, 0 moved to /Recovered, 0 renamed)" 60
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
+wait-serial "shell? /> " 120
+line "ls /Home/Documents"
+wait-serial "  Welcome.txt" 20
+wait-serial "shell? /> " 20
+line "echo new > /tmp/new.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "Repaired key area"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/new.txt" "new"
+host-absent "Welcome.txt"

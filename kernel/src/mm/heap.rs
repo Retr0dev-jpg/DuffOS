@@ -149,11 +149,14 @@ pub fn self_test() -> Result<usize, &'static str> {
         if large.try_reserve_exact(large::LEAST_BYTES).is_err() {
             return Err("there is no memory for a large allocation");
         }
+        if !large::is_large(large.as_ptr() as usize) {
+            // The heap had room for it, which happens where the last of the memory has gone there.
+            return Err("a large allocation found no pages of its own");
+        }
         large.extend((0..large::LEAST_BYTES).map(|index| index as u8));
-        let was_large = large::is_large(large.as_ptr() as usize);
         large.truncate(WORDS);
         large.shrink_to_fit();
-        if !was_large || large::is_large(large.as_ptr() as usize) {
+        if large::is_large(large.as_ptr() as usize) {
             return Err("an allocation is not where its size says");
         }
         if large.iter().enumerate().any(|(index, &byte)| byte != index as u8) {

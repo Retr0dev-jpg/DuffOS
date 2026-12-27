@@ -56,8 +56,9 @@ line "said=$(/samples/hello.app --exit 0); echo \"${said%% *}\"; if /samples/hel
 wait-serial "shell| Hello" 30
 wait-serial "shell| code 7" 30
 wait-serial "shell? /tmp/work> " 20
-line "echo x | /samples/hello.app"
-wait-serial "shell| /samples/hello.app: a program cannot be given input yet" 20
+line "echo one.txt | /samples/hello.app; echo $?"
+wait-serial "shell| Name a file after my name and I print it." 20
+wait-serial "shell| 0" 20
 wait-serial "shell? /tmp/work> " 20
 
 # What is wrong is said, and nothing of the line runs.
@@ -67,8 +68,8 @@ wait-serial "shell? /tmp/work> " 20
 line "echo $((1 / 0)); echo not here"
 wait-serial "shell| 1 / 0: a number cannot be divided by zero" 20
 wait-serial "shell? /tmp/work> " 20
-line "sleep 5 &"
-wait-serial "shell| syntax error: nothing can run in the background yet" 20
+line "&"
+wait-serial "shell| syntax error: \"&\" is not expected here" 20
 wait-serial "shell? /tmp/work> " 20
 
 # Ctrl+C: out of a command that is not finished, out of a loop that has no

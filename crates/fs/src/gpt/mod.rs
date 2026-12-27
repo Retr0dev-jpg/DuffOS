@@ -28,6 +28,7 @@ use crate::bytes::{u32_at, u64_at};
 use crate::crc::{Crc32, crc32};
 use crate::mbr;
 use crate::memory::zeros;
+use crate::probe::{self, Content};
 
 /// A GUID in its on-disk (mixed-endian) byte order.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -164,7 +165,19 @@ impl Gpt {
     /// of it, and did not clear this one away. Nothing it says is to be believed then, and
     /// nothing is to be written to where it says that something is.
     pub fn is_left_over<D: BlockDevice>(&self, device: &mut D) -> Result<bool, BlockError> {
-        if self.from_backup { begins_with_something_else(device) } else { mbr::contradicts_a_newer_one(device) }
+        if !self.from_backup {
+            return mbr::contradicts_a_newer_one(device);
+        }
+        // That a disk cannot read how it begins says nothing against the copy, which is whole. A
+        // volume that is known all the same, by its own copy, does.
+        match begins_with_something_else(device) {
+            Err(BlockError::DeviceError) => {}
+            result => return result,
+        }
+        match probe::look(device) {
+            Err(BlockError::DeviceError) => Ok(false),
+            result => Ok(!matches!(result?, Content::Unknown | Content::Empty)),
+        }
     }
 }
 

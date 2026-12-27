@@ -18,8 +18,10 @@ use duffos_kcore::tasks::TaskSet;
 use duffos_kcore::threads::{MOST_THREADS, Threads};
 
 use super::fault::{Fault, InFile};
+use super::files::Handles;
 use super::library::{self, Library, LibraryName};
 use super::picking::Picking;
+use super::telling::Account;
 use super::thread::{Detail, FIRST, Thread};
 use super::windows::Windows;
 use super::{current_thread, ending, level, reap};
@@ -69,8 +71,23 @@ pub(super) struct Pipe {
     pub(super) data: SpinLock<VecDeque<u8>>,
     /// The threads that wait for room.
     pub(super) writers: WaitList,
-    /// Nobody is going to read any more: what is written is thrown away.
+    /// Nobody is going to read any more, or the program is over: what is written is thrown away.
     pub(super) abandoned: AtomicBool,
+}
+
+impl Pipe {
+    /// Nothing more goes in. Either whoever has read it does not any more, or the program is over whose output
+    /// it is. Others can have been given that as theirs and write on; its reader would never come to the end.
+    pub(super) fn abandon(&self) {
+        self.abandoned.store(true, Ordering::Release);
+        // If somebody waits for room in the pipe, he need not.
+        self.writers.wake_all_soon();
+    }
+
+    /// Whether whoever writes would not have to wait.
+    pub(super) fn has_room(&self) -> bool {
+        self.abandoned.load(Ordering::Acquire) || self.data.lock().len() < OUTPUT_BYTES
+    }
 }
 
 /// The memory of a program: its address space, the list of what it has
@@ -93,6 +110,9 @@ pub(super) struct Memory {
     free: Vec<(u64, usize)>,
     /// The libraries that the program has opened.
     libraries: Vec<Library>,
+    /// The pages of the pipes that it has made and that are still there. They are the kernel's, and
+    /// count as the program's.
+    pipes: Arc<AtomicUsize>,
     /// How many pages were taken from the program because the memory of the computer ran out. It
     /// is ending, and gets none any more. `None` as long as that has not happened.
     pub(super) given_up: Option<usize>,
@@ -112,6 +132,7 @@ impl Memory {
             blocks: Vec::new(),
             free: Vec::new(),
             libraries: Vec::new(),
+            pipes: Arc::default(),
             given_up: None,
         }
     }
@@ -122,7 +143,20 @@ impl Memory {
         if self.given_up.is_some() {
             return Err(Error::NoMemory);
         }
-        if pages <= self.space.limit_pages().saturating_sub(self.space.pages()) { Ok(pages) } else { Err(Error::NoMemory) }
+        if pages <= self.space.limit_pages().saturating_sub(self.used_pages()) { Ok(pages) } else { Err(Error::NoMemory) }
+    }
+
+    /// How many pages the program has of those that it may have.
+    pub(super) fn used_pages(&self) -> usize {
+        self.space.pages() + self.pipes.load(Ordering::Relaxed)
+    }
+
+    /// Counts a pipe of so many pages that the program makes, if it may have as much more. Whoever
+    /// clears the pipe away takes them off the number that this returns.
+    pub(super) fn count_pipe(&mut self, pages: usize) -> Result<Arc<AtomicUsize>, Error> {
+        self.pages_for(pages as u64 * PAGE_SIZE)?;
+        self.pipes.fetch_add(pages, Ordering::Relaxed);
+        Ok(self.pipes.clone())
     }
 
     /// Makes a stack of `bytes`, whole pages, for the thread `thread`. Returns the first address
@@ -288,6 +322,8 @@ pub struct Process {
     pub(super) picks_for: Option<Picking>,
     /// Its start and its end are not written to the log.
     pub(super) quiet: bool,
+    /// How much was written there about it, and about the others that it is counted with.
+    pub(super) account: Arc<Account>,
     /// It draws the background of the screen.
     pub(super) backdrop: bool,
     /// Its threads, and how it ends once one of them has done something that ends it. Taken
@@ -325,10 +361,17 @@ pub struct Process {
     pub(super) released: AtomicBool,
     /// What it writes, if somebody reads it.
     pub(super) output: Option<Pipe>,
+    /// What it writes goes to the one that started it, or where that one has said: it is part of what
+    /// that one does.
+    pub(super) is_read: bool,
+    /// The environment that it was started with: variables, each ended by a zero byte.
+    pub(super) environment: Option<Arc<Vec<u8>>>,
     /// The tasks that wait for the program's output or end.
     pub(super) watchers: WaitList,
     /// The programs it has started and not let go of yet.
     pub(super) children: Mutex<Children>,
+    /// What it has open, by the numbers it knows it by.
+    pub(super) handles: Mutex<Handles>,
     /// Its current folder, a normalized absolute path: where the paths it
     /// passes are read from that do not begin at the root.
     pub(super) folder: Mutex<String>,
@@ -372,7 +415,8 @@ impl Process {
     /// Writes down how much memory the program has, for those who do not wait for the lock.
     pub(super) fn note_memory(&self, memory: &Memory) {
         self.pages.store(memory.space.frames_to_come_back(), Ordering::Relaxed);
-        self.counted.store(memory.space.counted_pages(), Ordering::Relaxed);
+        let pipes = memory.pipes.load(Ordering::Relaxed);
+        self.counted.store(memory.space.counted_pages() + pipes, Ordering::Relaxed);
     }
 
     /// The program has been told which disks there are, of the first `known` that there were
@@ -648,9 +692,7 @@ impl Child {
 impl Drop for Child {
     fn drop(&mut self) {
         if let Some(pipe) = &self.process.output {
-            pipe.abandoned.store(true, Ordering::Release);
-            // If the program waits for room in the pipe, it need not.
-            pipe.writers.wake_all_soon();
+            pipe.abandon();
         }
     }
 }

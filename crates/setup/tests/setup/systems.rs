@@ -17,6 +17,7 @@ use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind, Wr
 use duffos_setup::{DiskView, Done, Load, MIB, Plan, Source, SystemVolumes, Tools, Way, Wish, look, plan, survey};
 
 use super::disk::{Contents, Recorder, Rng, Slice};
+use super::locks;
 
 pub const GIB: u64 = 1024 * MIB;
 /// The version that is installed in the tests.
@@ -376,6 +377,7 @@ impl Medium {
         add("/System/Languages/it/common.txt", "\"Close\" = \"Chiudi\"\n".into());
         add("/System/Registry/system.txt", b"language = it\nkeyboard/layout = it\nmouse/speed = 7\nnetwork/time zone = Rome\n# End of the branch.\n".to_vec());
         add("/System/Registry/apps.notepad.txt", b"wrap = yes\n# End of the branch.\n".to_vec());
+        add("/System/Registry/secret.txt", b"wireless/Quark = strange\n# End of the branch.\n".to_vec());
         add("/System/Users/users.txt", b"somebody".to_vec());
         add("/System/Users/anna/Recycle/old.txt", b"thrown away".to_vec());
         add("/System/Users/anna/Registry/system.txt", b"theme = dark\n".to_vec());
@@ -402,7 +404,7 @@ impl Medium {
     /// one, or with them. Folders and what the installation writes itself are
     /// not among them.
     pub fn copied(&self, along: bool) -> Vec<&str> {
-        const NEVER: [&str; 11] = [
+        const NEVER: [&str; 12] = [
             "/System/Versions/0.1.0/",
             "/System/Apps/version.txt",
             "/System/Users/anna/Recycle/",
@@ -412,6 +414,7 @@ impl Medium {
             "/System/random seed",
             "/System/network secret",
             "/System/firmware.txt",
+            "/System/Registry/secret.txt",
             "/Home/Desktop/Install DuffOS.link",
             "/tmp/",
         ];
@@ -475,8 +478,9 @@ impl Source for Medium {
     /// The system belongs to itself and everybody may read it; what people have
     /// is theirs alone.
     fn access(&mut self, path: &str) -> Option<Access> {
-        let is_theirs = ["/Home", "/System/Users/anna"].iter().any(|folder| path.starts_with(folder));
-        self.has_owners.then_some(if is_theirs { Access { owner: 1, mode: 3 } } else { Access { owner: 0, mode: 7 } })
+        let whose = [("/Home", 1), ("/System/Users/anna", 1), ("/Users/anna", 1), ("/Users/bruno", 2)];
+        let of = whose.iter().find(|(folder, _)| path.starts_with(folder)).map(|(_, user)| Access { owner: *user, mode: 3 });
+        self.has_owners.then_some(of.unwrap_or(Access { owner: 0, mode: 7 }))
     }
 }
 
@@ -533,7 +537,7 @@ pub fn look_at(disk: &Contents) -> DiskView {
 
 /// What a new installation is asked for: the volume of the system gets DuffFS.
 pub fn wish(way: Way) -> Wish<'static> {
-    Wish { way, kind: VolumeKind::Duff, swap: None, others: &[], in_use: &[], secure_boot: SecureBoot::NotOffered }
+    Wish { way, kind: VolumeKind::Duff, swap: None, others: &[], in_use: &[], secure_boot: SecureBoot::NotOffered, is_encrypted: false }
 }
 
 /// The plan that puts DuffOS into the largest free piece.
@@ -576,9 +580,11 @@ pub fn install_until(
     let mut rng = Rng::new(42);
     let mut random = || rng.bytes(16).try_into().unwrap();
     let mut volumes = ours();
+    let lock = plan.encrypted_bytes().map(locks::lock);
     let mut tools = Tools {
         volumes: &mut volumes,
         random: &mut random,
+        lock: lock.as_ref(),
         firmware: Some(firmware),
         say: &mut |_, done, all| assert!(done <= all),
         stop,
@@ -628,7 +634,7 @@ pub fn start(disk: &Contents, firmware: Option<&Firmware>) -> Result<String, Str
     if root.name != "DuffOS" || ![Guid::BASIC_DATA, Guid::DUFFOS_DATA].contains(&root.type_guid) {
         return Err("the kernel would not know the volume".into());
     }
-    let mut root = mounted(&mut whole, root)?;
+    let mut root = if locks::is_there(&mut whole, root) { locks::mounted(&mut whole, root)? } else { mounted(&mut whole, root)? };
     // The kernel takes its programs from where they are kept if another version ran last.
     let kept = contents(&mut *root, &format!("/System/Versions/{version}/Apps/version.txt"));
     let apps = kept.or_else(|_| contents(&mut *root, "/System/Apps/version.txt")).map_err(|error| format!("version.txt: {error}"))?;
@@ -646,10 +652,14 @@ pub fn start(disk: &Contents, firmware: Option<&Firmware>) -> Result<String, Str
 
 /// Mounts a volume the way a start does, and checks it.
 pub fn mounted<'a>(disk: &'a mut dyn BlockDevice, part: &GptPartition) -> Result<Box<dyn FileSystem + 'a>, String> {
-    let partition = Partition::new(disk, part.first_lba, part.sectors()).unwrap();
-    let mut volume: Box<dyn FileSystem + 'a> = match kind_on(part) {
-        VolumeKind::Fat32 => Box::new(Fat32::mount(partition, clock).map_err(|error| error.to_string())?),
-        VolumeKind::Duff => Box::new(Duff::mount(partition, clock).map_err(|error| error.to_string())?),
+    checked(Box::new(Partition::new(disk, part.first_lba, part.sectors()).unwrap()), kind_on(part))
+}
+
+/// The same for what is on a device of its own.
+pub fn checked<'a>(device: Box<dyn BlockDevice + 'a>, kind: VolumeKind) -> Result<Box<dyn FileSystem + 'a>, String> {
+    let mut volume: Box<dyn FileSystem + 'a> = match kind {
+        VolumeKind::Fat32 => Box::new(Fat32::mount(device, clock).map_err(|error| error.to_string())?),
+        VolumeKind::Duff => Box::new(Duff::mount(device, clock).map_err(|error| error.to_string())?),
     };
     let found = volume.inspect(None, &mut |_| {}).map_err(|error| error.to_string())?;
     if found.is_damaged() { Err(format!("damaged: {found:?}")) } else { Ok(volume) }

@@ -18,6 +18,10 @@
 //! * `batteries` has the batteries and the plug,
 //! * `heat` the temperatures and the fans,
 //! * `screen` the brightness.
+//!
+//! What a touchpad on an I2C bus needs is in the tables as well, so [`find`] notes such devices
+//! ([`Devices::inputs`]) and leaves the rest to [`crate::drivers::i2c`]. That way the tables are gone
+//! through once.
 
 mod batteries;
 mod heat;
@@ -28,23 +32,24 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use duffos_abi::{BatteryInfo, Error, PowerInfo};
+use duffos_abi::{BatteryInfo, Error, PowerInfo, energy};
 use duffos_aml::{Happened, Machine, NodeId, Role};
-use duffos_power::Status;
+use duffos_kcore::settings::Pace;
+use duffos_power::{Speed, Status};
 
 use self::batteries::Batteries;
 use self::heat::Heat;
 use self::screen::Screen;
 pub use self::screen::keep_brightness;
 use super::events;
-use super::firmware::{is_reached, is_there};
+use super::firmware::{DeviceRef, is_reached, is_there};
 use super::host::KernelHost;
 use super::interpreter::{Firmware, ask};
 use crate::gui::desktop;
 use crate::klog::{log_info, log_ok};
 use crate::sync::SpinLock;
 use crate::time::{self, Deadline};
-use crate::{settings, task};
+use crate::{economy, settings, task};
 
 /// How long somebody waits for a wish of theirs to be fulfilled. The methods behind it are
 /// done in a moment, unless one of them hangs.
@@ -87,7 +92,21 @@ fn readings() -> Option<Arc<Readings>> {
 
 /// How things stand with the power. Never waits.
 pub fn info() -> PowerInfo {
-    readings().map_or(PowerInfo::UNKNOWN, |readings| readings.info)
+    let info = readings().map_or(PowerInfo::UNKNOWN, |readings| readings.info);
+    // Not from the tables, and there without them.
+    match economy::pace() {
+        Some(pace) => PowerInfo { flags: info.flags | energy::HAS_SPEED, speed: speed_of(pace).number(), ..info },
+        None => info,
+    }
+}
+
+/// What programs are told of a pace.
+fn speed_of(pace: Pace) -> Speed {
+    match pace {
+        Pace::Saving => Speed::Saving,
+        Pace::Balanced => Speed::Balanced,
+        Pace::Fast => Speed::Fast,
+    }
 }
 
 /// The same in the terms that have words.
@@ -182,6 +201,8 @@ pub struct Devices {
     /// the system hears of it when it is pressed, that way or another.
     has_button_device: bool,
     has_button: bool,
+    /// Touchpads, keyboards and the like on I2C buses.
+    pub inputs: Vec<DeviceRef>,
 }
 
 /// The name a device has in the tables, without the way to it.
@@ -218,6 +239,7 @@ pub fn find() -> Devices {
                 Role::Backlight if devices.screen.is_none() && is_there(machine, host, device) => {
                     devices.screen = Screen::find(machine, host, device);
                 }
+                Role::Input if is_there(machine, host, device) => devices.inputs.push(DeviceRef(device)),
                 _ => {}
             }
         }
@@ -241,6 +263,17 @@ pub fn find() -> Devices {
     devices.follow_settings();
     devices.tell();
     devices
+}
+
+/// Finds only what the user works the computer with on I2C buses: for a question that is asked
+/// before the registry is there, which [`find`] needs. That one finds the same devices again.
+pub fn find_inputs() -> Vec<DeviceRef> {
+    let found = ask(|Firmware { machine, host, .. }| {
+        let mut inputs: Vec<NodeId> = machine.devices().collect();
+        inputs.retain(|device| machine.role(host, *device) == Role::Input && is_there(machine, host, *device));
+        inputs
+    });
+    found.unwrap_or_default().into_iter().map(DeviceRef).collect()
 }
 
 impl Devices {
@@ -363,6 +396,7 @@ impl Devices {
             critical,
             ..self.batteries.status()
         };
+        economy::power_is(status.percent.filter(|_| status.has_battery && !status.is_plugged_in), self.heat.wants_less());
         let new = Readings { info: PowerInfo::from(&status), batteries: self.batteries.records() };
         if readings().as_deref() == Some(&new) {
             return;

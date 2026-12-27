@@ -30,6 +30,8 @@
 
 extern crate alloc;
 
+pub mod clock;
+pub mod first_start;
 pub mod key;
 pub mod network;
 pub mod old_settings;
@@ -211,6 +213,14 @@ pub struct Registry {
     recent: VecDeque<(u64, String)>,
 }
 
+/// Gives the memory of a value back that is not needed any more. Nothing of what was `secret`
+/// is left in it.
+fn forget(branch: &str, mut value: Value) {
+    if branch == key::SECRET {
+        value.wipe();
+    }
+}
+
 impl Registry {
     pub const fn new() -> Self {
         Self {
@@ -280,9 +290,12 @@ impl Registry {
         value.check()?;
         let lower = key::lower(&key);
         let change = match self.entries.get_mut(&lower) {
-            Some(entry) if entry.value == value => Change::Unchanged,
+            Some(entry) if entry.value == value => {
+                forget(&branch, value);
+                Change::Unchanged
+            }
             Some(entry) => {
-                entry.value = value;
+                forget(&branch, core::mem::replace(&mut entry.value, value));
                 Change::Replaced
             }
             None => {
@@ -343,9 +356,10 @@ impl Registry {
         let key = key::normalize(key)?;
         let (branch, _) = key::place(&key)?;
         let lower = key::lower(&key);
-        if self.entries.remove(&lower).is_none() {
+        let Some(entry) = self.entries.remove(&lower) else {
             return Ok(None);
-        }
+        };
+        forget(&branch, entry.value);
         self.changed(lower);
         Ok(Some(branch))
     }

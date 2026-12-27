@@ -7,6 +7,7 @@
 //! last sector and known bytes between them: enough to be taken for one, and
 //! to show if somebody has written to it.
 
+use std::ops::Range;
 use std::path::Path;
 
 use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
@@ -14,7 +15,7 @@ use duffos_fs::gpt::{GptPartition, Guid};
 
 use crate::{Result, image};
 
-use super::{Part, divide, files};
+use super::{ImageFile, Part, SYSTEM_PARTITION, divide, files, partition_named};
 
 /// The disk and its partitions as they are called on the first further disk;
 /// each disk has others (see [`own_guid`]).
@@ -113,6 +114,19 @@ fn known_volume(partition: &GptPartition, is_encrypted: bool) -> Vec<u8> {
     volume
 }
 
+/// Has the partition of the system on the disk `image` begin and end as a volume of Windows does,
+/// as if somebody had formatted it there by mistake. What Windows writes between the two is left
+/// out. Returns which bytes of the disk are others now.
+pub fn format_over(image: &Path) -> Result<Vec<Range<u64>>> {
+    let partition = partition_named(image, SYSTEM_PARTITION)?;
+    let boot_sector = ntfs_boot_sector(&partition);
+    let mut disk = ImageFile::open_to_change(image)?;
+    [partition.first_lba, partition.last_lba].into_iter().try_fold(Vec::new(), |mut changed, sector| {
+        changed.extend(disk.write_changes(sector, &boot_sector)?);
+        Ok(changed)
+    })
+}
+
 /// The first sector of an NTFS volume, as far as it describes the volume.
 fn ntfs_boot_sector(partition: &GptPartition) -> [u8; SECTOR_SIZE] {
     /// Sectors in a cluster of 4 KiB, which is what volumes of up to 16 TiB
@@ -145,7 +159,7 @@ mod tests {
     use duffos_fs::probe::{self, Content};
     use duffos_setup::Closed;
 
-    use super::super::{ImageFile, describe, partition_named, read_guest_file, setup, tests::Temporary};
+    use super::super::{describe, read_guest_file, setup, tests::Temporary};
     use super::*;
 
     #[test]

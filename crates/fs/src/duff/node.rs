@@ -4,6 +4,7 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use super::Duff;
 use super::layout::{ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, MAP_BITS, NODE_BYTES, ROOT, VolumeId};
@@ -273,6 +274,68 @@ impl Contents {
         self.extent_blocks.truncate(extent_blocks_for(self.runs.len()));
     }
 
+    /// Puts other blocks in the place of as many from the block `first` on, which are all
+    /// there. Returns what was there, and which of the runs are not what they were: up to
+    /// the end of the list if there are more or fewer of them than before.
+    pub fn exchange(&mut self, first: u32, new: &[Extent]) -> Result<(Vec<Run>, Range<usize>), FsError> {
+        let end = first + new.iter().map(|(_, blocks)| blocks).sum::<u32>();
+        let mut from = self.runs.partition_point(|run| run.at + run.blocks <= first);
+        let mut to = self.runs.partition_point(|run| run.at < end);
+        let mut old = memory::copy(&self.runs[from..to])?;
+        let mut there = Self::default();
+        let mut begins = first;
+        // The new ones may go on where the run in front of them ends.
+        if let Some(run) = from.checked_sub(1).map(|index| self.runs[index])
+            && new.first().is_some_and(|(start, _)| run.start + run.blocks == *start)
+            && old.first().is_some_and(|run| run.at == first)
+        {
+            there.push(run.start, run.blocks)?;
+            begins = run.at;
+            from -= 1;
+        }
+        // Of the first run and of the last one a part may stay.
+        if let Some(run) = old.first_mut().filter(|run| run.at < first) {
+            let stays = first - run.at;
+            there.push(run.start, stays)?;
+            begins = run.at;
+            *run = Run { at: first, start: run.start + stays, blocks: run.blocks - stays };
+        }
+        for (start, blocks) in new {
+            there.push(*start, *blocks)?;
+        }
+        if let Some(run) = old.last_mut().filter(|run| run.at + run.blocks > end) {
+            let stays = run.at + run.blocks - end;
+            run.blocks -= stays;
+            there.push(run.start + run.blocks, stays)?;
+        } else if let Some(run) = self.runs.get(to).copied()
+            && there.goal() == Some(run.start)
+        {
+            there.push(run.start, run.blocks)?;
+            to += 1;
+        }
+        there.runs.iter_mut().for_each(|run| run.at += begins);
+        let changed = if there.runs.len() == to - from { from..to } else { from..usize::MAX };
+        self.runs.try_reserve(there.runs.len())?;
+        self.runs.splice(from..to, there.runs);
+        Ok((old, changed))
+    }
+
+    /// Takes away everything behind this many blocks, and returns it as contents of their
+    /// own. The extent blocks that are not needed for the rest are among them.
+    pub fn split_off(&mut self, blocks: u32) -> Result<Self, FsError> {
+        let from = self.runs.partition_point(|run| run.at + run.blocks <= blocks);
+        let mut tail = Self { runs: memory::copy(&self.runs[from..])?, extent_blocks: Vec::new() };
+        if let Some(run) = tail.runs.first_mut().filter(|run| run.at < blocks) {
+            let stays = blocks - run.at;
+            *run = Run { at: blocks, start: run.start + stays, blocks: run.blocks - stays };
+        }
+        tail.runs.iter_mut().for_each(|run| run.at -= blocks);
+        let extent_blocks = memory::copy(&self.extent_blocks)?;
+        self.truncate(blocks);
+        memory::add(&mut tail.extent_blocks, extent_blocks[self.extent_blocks.len()..].iter().copied())?;
+        Ok(tail)
+    }
+
     /// How many extent blocks are missing for these runs.
     pub fn missing_extent_blocks(&self) -> usize {
         extent_blocks_for(self.runs.len()).saturating_sub(self.extent_blocks.len())
@@ -431,11 +494,23 @@ impl<D: BlockDevice> Duff<D> {
         contents: &mut Contents,
         from: usize,
     ) -> Result<(), FsError> {
+        self.store_runs(change, node, contents, from..usize::MAX)
+    }
+
+    /// The same where only these of the runs are not what they were.
+    pub(super) fn store_runs(
+        &mut self,
+        change: &mut Change,
+        node: &mut Node,
+        contents: &mut Contents,
+        runs: Range<usize>,
+    ) -> Result<(), FsError> {
         let needed = extent_blocks_for(contents.runs.len());
-        let mut changed = from.saturating_sub(IN_NODE) / IN_BLOCK;
+        let mut changed = runs.start.saturating_sub(IN_NODE) / IN_BLOCK..extent_blocks_for(runs.end).min(needed);
         if needed != contents.extent_blocks.len() {
             // The last one that stays has another one behind it now, or none.
-            changed = changed.min(needed.min(contents.extent_blocks.len()).saturating_sub(1));
+            changed.start = changed.start.min(needed.min(contents.extent_blocks.len()).saturating_sub(1));
+            changed.end = needed;
         }
         while contents.extent_blocks.len() > needed {
             if let Some(block) = contents.extent_blocks.pop() {
@@ -449,16 +524,16 @@ impl<D: BlockDevice> Duff<D> {
         self.put_contents(change, node, contents, changed)
     }
 
-    /// Writes a node and those of its extent blocks from `changed` on, of which
-    /// there are as many as it takes.
+    /// Writes a node and those of its extent blocks that are in `changed`. There
+    /// are as many of them as it takes.
     pub(super) fn put_contents(
         &mut self,
         change: &mut Change,
         node: &mut Node,
         contents: &Contents,
-        changed: usize,
+        changed: Range<usize>,
     ) -> Result<(), FsError> {
-        for index in changed..contents.extent_blocks.len() {
+        for index in changed {
             let image: &mut Block = self.store.new_image(change, contents.extent_blocks[index], Part::Extents)?;
             let runs = contents.runs[IN_NODE + index * IN_BLOCK..].iter().take(IN_BLOCK);
             put_u32(image, 8, node.number);
@@ -519,6 +594,28 @@ impl<D: BlockDevice> Duff<D> {
         moved.parent = ATTIC;
         self.store_node(change, &moved)?;
         self.enter(change, ATTIC, &moved)?;
+        self.attic_waits = true;
+        Ok(())
+    }
+
+    /// Gives back a part of the contents of a node, which are in it no more. If that is too
+    /// much for one change it goes into the attic, as the contents of a file of its own.
+    pub(super) fn release_part(
+        &mut self,
+        change: &mut Change,
+        node: &Node,
+        mut part: Contents,
+    ) -> Result<(), FsError> {
+        if self.can_free(change, &part) {
+            return self.free_contents(change, &part);
+        }
+        let first = part.runs.first().map_or(0, |run| run.at);
+        part.runs.iter_mut().for_each(|run| run.at -= first);
+        let mut moved = self.new_node(change, Kind::File, node, &node.name)?;
+        moved.parent = ATTIC;
+        moved.size = part.blocks() as u64 * BLOCK_BYTES as u64;
+        self.enter(change, ATTIC, &moved)?;
+        self.store_contents(change, &mut moved, &mut part, 0)?;
         self.attic_waits = true;
         Ok(())
     }

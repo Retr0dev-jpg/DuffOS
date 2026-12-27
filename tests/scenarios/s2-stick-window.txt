@@ -28,14 +28,15 @@ wait-log "desktop| focus 3 STICK - File Explorer" 10
 wait-log "fs| /Volumes/STICK is marked as clean" 60
 
 usb-unplug target
-wait-serial "[ INFO ] Volume STICK went with disk 1; everything on it was written" 20
+# The volume is closed aside, so the window can be faster with the disks that are left.
+wait-aside "[ INFO ] Volume STICK went with disk 1; everything on it was written" 20
 wait-serial "explorer| The disk STICK was taken out." 20
 wait-serial "explorer| Computer: 1 disk" 10
 sleep 1000
 shot s2-stick-window-1-gone
 usb-plug target
-wait-serial "desktop| notice: STICK was opened. " 30
-# With several processors the window can be faster than the notice.
+# The window and the notice are two programs, and either can be the faster one.
+wait-aside "desktop| notice: STICK was opened. " 30
 wait-aside "explorer| shows: DUFFOS, STICK, Data" 20
 sleep 1000
 shot s2-stick-window-2-back

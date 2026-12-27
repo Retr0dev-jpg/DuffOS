@@ -1,0 +1,129 @@
+# Summer time without a network. The computer's own clock is never written for it:
+# the system knows what that clock is ahead of universal time and reckons with it.
+#
+# Rome is chosen while the clock says ten past midnight, some hours before the
+# clocks go forward; the clock stays as it is. Then the user sets it to 01:59 in
+# Settings. A minute later it is 03:00: on the taskbar, for a program that asks for
+# universal time, in the date of a file, and in the log. The same in October: set
+# to 02:59, a minute later it is 02:00 for the second time. After a restart it is
+# still that, though the computer's clock says an hour more. New York leaves the
+# clock as it is as well; +01:00, which is what was chosen before there were rules,
+# has no summer time, and the page says so.
+option features test-mirror,start-windows
+option clock 2027-03-28 00:10:00
+wait-serial "shell? /> " 120
+line "reg set system/network/time zone = Berlin"
+wait-log "[  OK  ] Changed registry (system/clock/ahead = +01:00; saved to /System/Registry/system.txt)" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app time"
+wait-serial "shell| knock: it is 2027-03-27 23:1" 30
+wait-serial "shell? /> " 20
+
+# The hour and the minute, with the keyboard.
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: from the network yes, it is 2027-03-28 00:1" 30
+wait-serial ", zone Rome, keyboard on Pages" 5
+key tab
+wait-serial "keyboard on FromNetwork" 10
+key spc
+wait-serial "settings| Date and time: from the network no, the fields say 2027-03-28 00:1" 10
+wait-idle
+shot n-summer-time-1-before
+key tab
+key tab
+key tab
+key tab
+wait-serial "keyboard on Hour" 10
+type "01"
+key tab
+wait-serial "keyboard on Minute" 10
+type "59"
+wait-serial "the fields say 2027-03-28 01:59, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-03-28 01:59:00; it was 2027-03-28 00:1" 10
+wait-log "[ INFO ] The clocks have changed in Rome: they are +02:00 from universal time now, +01:00 before" 100
+wait-log "desktop| clock shows 28 Mar 2027 03:00" 20
+wait-serial "the fields say 2027-03-28 03:0" 20
+wait-idle
+shot n-summer-time-2-after
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "echo summer > /Home/summer.txt"
+wait-serial "shell? /> " 20
+line "samples/knock.app time"
+wait-serial "shell| knock: it is 2027-03-28 01:0" 30
+wait-serial "shell? /> " 20
+line "date +%FT%H%z"
+wait-serial "shell| 2027-03-28T03+0200" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/archive.app -c /Home/summer.zip /Home/summer.txt"
+wait-serial "shell? /> " 30
+line "/System/Apps/archive.app -l /Home/summer.zip"
+wait-serial "2027-03-28 03:0{n}  summer.txt" 20
+wait-serial "shell? /> " 20
+
+# The other way, in October: 02:59 is the first of the two.
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: from the network no, the fields say 2027-03-28 03:0" 30
+key tab
+key tab
+wait-serial "keyboard on Day" 10
+type "31"
+key tab
+wait-serial "keyboard on Month" 10
+type "10"
+key tab
+key tab
+wait-serial "keyboard on Hour" 10
+type "02"
+key tab
+type "59"
+wait-serial "the fields say 2027-10-31 02:59, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-10-31 02:59:00; it was 2027-03-28 03:0" 10
+wait-log "[  OK  ] Changed registry (system/clock/ahead = +02:00; saved to /System/Registry/system.txt)" 20
+wait-log "[ INFO ] The clocks have changed in Rome: they are +01:00 from universal time now, +02:00 before" 100
+wait-log "desktop| clock shows 31 Oct 2027 02:00" 20
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "samples/knock.app time"
+wait-serial "shell| knock: it is 2027-10-31 01:0" 30
+wait-serial "shell? /> " 20
+
+# The computer's own clock says an hour more now. The next start knows.
+line "reboot"
+wait-serial "is starting" 90
+wait-serial "shell? /> " 120
+line "samples/knock.app time"
+wait-serial "shell| knock: it is 2027-10-31 01:" 30
+wait-serial "shell? /> " 20
+line "date +%FT%H%z"
+wait-serial "shell| 2027-10-31T02+0100" 20
+wait-serial "shell? /> " 20
+
+# Another place: the clock stays as it is, and what it stands for is another moment.
+line "reg set system/network/time zone = New York"
+wait-log "[  OK  ] Changed registry (system/clock/ahead = -03:00; saved to /System/Registry/system.txt)" 20
+wait-serial "shell? /> " 20
+line "date +%FT%H%z"
+wait-serial "shell| 2027-10-31T02-0400" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app 'date and time'"
+wait-serial ", zone New York, keyboard on Pages" 30
+wait-idle
+shot n-summer-time-3-new-york
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "reg set system/network/time zone = +01:00"
+wait-serial "shell? /> " 20
+line "date +%z"
+wait-serial "shell| +0100" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app 'date and time'"
+wait-serial ", zone +01:00, keyboard on Pages" 30
+wait-idle
+shot n-summer-time-4-all-year
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

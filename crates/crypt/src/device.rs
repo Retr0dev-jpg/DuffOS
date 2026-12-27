@@ -1,8 +1,9 @@
 //! The device that encrypts.
 
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use alloc::vec;
-use core::ops::Range;
+use core::ops::{Deref, DerefMut, Range};
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
 use zeroize::{Zeroizing, zeroize_stack};
@@ -27,16 +28,17 @@ const STACK_BYTES: usize = 4 * 1024;
 /// what it would have left of a plain one. (A long write is told to the other
 /// device in pieces of 64 KiB, one after the other.)
 ///
-/// All memory it needs is taken when it is opened.
-pub struct Encrypted<D> {
+/// All memory it needs is taken when it is opened. There is a second form that
+/// takes none, for the report of a panic ([`Encrypted::without_heap`]).
+pub struct Encrypted<D, C = Arc<Xts>, B = Zeroizing<Box<[[u8; UNIT]]>>> {
     inner: D,
-    cipher: Box<dyn Units + Send>,
+    cipher: C,
     /// Where the data begin on the other device, in sectors.
     first: u64,
     sectors: u64,
     /// What is to be written is encrypted here, and the ends of what was read
     /// are decrypted.
-    buffer: Zeroizing<Box<[[u8; UNIT]]>>,
+    buffer: B,
 }
 
 impl<D: BlockDevice> Encrypted<D> {
@@ -48,8 +50,7 @@ impl<D: BlockDevice> Encrypted<D> {
     /// one: with a wrong one the disk is full of rubbish.
     pub fn open(inner: D, key: &[u8; 64], data: Range<u64>) -> Result<Self, BlockError> {
         let whole = |at: u64| at.is_multiple_of(UNIT as u64);
-        let there = data.end / SECTOR_SIZE as u64 <= inner.sector_count();
-        if data.is_empty() || !whole(data.start) || !whole(data.end) || !there {
+        if data.is_empty() || !whole(data.start) || !whole(data.end) {
             return Err(BlockError::OutOfRange);
         }
         // The standard allows no key whose halves are the same. No key of
@@ -59,13 +60,19 @@ impl<D: BlockDevice> Encrypted<D> {
         }
         let cipher = cipher_for(key);
         zeroize_stack::<STACK_BYTES>();
-        Ok(Self {
-            inner,
-            cipher,
-            first: data.start / SECTOR_SIZE as u64,
-            sectors: (data.end - data.start) / SECTOR_SIZE as u64,
-            buffer: Zeroizing::new(vec![[0; UNIT]; UNITS_AT_ONCE].into_boxed_slice()),
-        })
+        let sector = |at: u64| at / SECTOR_SIZE as u64;
+        Self::with_cipher(inner, cipher, (sector(data.start), sector(data.end - data.start)))
+    }
+
+    /// Opens a disk once more that was open before, with what [`Encrypted::cipher`] and
+    /// [`Encrypted::place`] have said of it then.
+    pub fn with_cipher(inner: D, cipher: Arc<Xts>, (first, sectors): (u64, u64)) -> Result<Self, BlockError> {
+        match first.checked_add(sectors) {
+            Some(end) if end <= inner.sector_count() => {}
+            _ => return Err(BlockError::OutOfRange),
+        }
+        let buffer = Zeroizing::new(vec![[0; UNIT]; UNITS_AT_ONCE].into_boxed_slice());
+        Ok(Self { inner, cipher, first, sectors, buffer })
     }
 }
 
@@ -114,16 +121,55 @@ impl<D: BlockDevice> Encrypted<D> {
 /// A function of its own that stays one: what it leaves on the stack is wiped
 /// after it.
 #[inline(never)]
-fn cipher_for(key: &[u8; 64]) -> Box<dyn Units + Send> {
-    Box::new(Xts::new(key))
+fn cipher_for(key: &[u8; 64]) -> Arc<Xts> {
+    Arc::new(Xts::new(key))
 }
 
 impl<D> Encrypted<D> {
-    /// The cipher, for the report of a panic: it writes past this device to a
-    /// place that was found before, and has to encrypt what it writes itself.
-    /// The cipher takes no memory and waits for nothing.
-    pub fn units(&self) -> &dyn Units {
-        &*self.cipher
+    /// The cipher, for [`Encrypted::without_heap`]. The key is wiped when nobody
+    /// has it any more.
+    pub fn cipher(&self) -> Arc<Xts> {
+        self.cipher.clone()
+    }
+
+    /// The other device.
+    pub fn into_inner(self) -> D {
+        self.inner
+    }
+
+    /// Where the data begin on the other device, and how many they are, in
+    /// sectors.
+    pub fn place(&self) -> (u64, u64) {
+        (self.first, self.sectors)
+    }
+}
+
+/// So many units a request of one unit can touch, if it does not begin with one.
+pub const UNITS_WITHOUT_HEAP: usize = 2;
+
+impl<'a, D: BlockDevice> Encrypted<D, &'a Xts, &'a mut [[u8; UNIT]; UNITS_WITHOUT_HEAP]> {
+    /// The disk whose data are `sectors` sectors of `inner` from `first` on, for
+    /// the report of a panic: it is written past the file system to a place that
+    /// was found before, by somebody who can take no memory and wait for nobody.
+    pub fn without_heap(
+        inner: D,
+        cipher: &'a Xts,
+        (first, sectors): (u64, u64),
+        buffer: &'a mut [[u8; UNIT]; UNITS_WITHOUT_HEAP],
+    ) -> Result<Self, BlockError> {
+        match first.checked_add(sectors) {
+            Some(end) if end <= inner.sector_count() => Ok(Self { inner, cipher, first, sectors, buffer }),
+            _ => Err(BlockError::OutOfRange),
+        }
+    }
+}
+
+impl<D, C: Deref<Target = Xts>, B: DerefMut> Encrypted<D, C, B>
+where
+    B::Target: AsMut<[[u8; UNIT]]>,
+{
+    fn buffer(&mut self) -> (&Xts, &mut [[u8; UNIT]]) {
+        (&self.cipher, (*self.buffer).as_mut())
     }
 
     /// Decrypts a part of a unit that begins `within` bytes after the start of
@@ -131,9 +177,10 @@ impl<D> Encrypted<D> {
     /// nobody looks at it.
     fn decrypt_part(&mut self, unit: u64, within: usize, part: &mut [u8]) {
         let place = within..within + part.len();
-        self.buffer[0][place.clone()].copy_from_slice(part);
-        self.cipher.decrypt(unit, &mut self.buffer[..1]);
-        part.copy_from_slice(&self.buffer[0][place]);
+        let (cipher, buffer) = self.buffer();
+        buffer[0][place.clone()].copy_from_slice(part);
+        cipher.decrypt(unit, &mut buffer[..1]);
+        part.copy_from_slice(&buffer[0][place]);
     }
 }
 
@@ -142,7 +189,10 @@ fn place_of(lba: u64) -> (u64, usize) {
     (lba / UNIT_SECTORS, (lba % UNIT_SECTORS) as usize * SECTOR_SIZE)
 }
 
-impl<D: BlockDevice> BlockDevice for Encrypted<D> {
+impl<D: BlockDevice, C: Deref<Target = Xts>, B: DerefMut> BlockDevice for Encrypted<D, C, B>
+where
+    B::Target: AsMut<[[u8; UNIT]]>,
+{
     fn sector_count(&self) -> u64 {
         self.sectors
     }
@@ -175,12 +225,14 @@ impl<D: BlockDevice> BlockDevice for Encrypted<D> {
         check_range(self.sectors, lba, data.len())?;
         while !data.is_empty() {
             let (unit, within) = place_of(lba);
-            let (part, rest) = data.split_at(data.len().min(UNITS_AT_ONCE * UNIT - within));
+            let at = self.first + lba;
+            let units: &mut [[u8; UNIT]] = (*self.buffer).as_mut();
+            let (part, rest) = data.split_at(data.len().min(units.len() * UNIT - within));
             let place = within..within + part.len();
-            let units = &mut self.buffer[..place.end.div_ceil(UNIT)];
+            let units = &mut units[..place.end.div_ceil(UNIT)];
             units.as_flattened_mut()[place.clone()].copy_from_slice(part);
             self.cipher.encrypt(unit, units);
-            self.inner.write(self.first + lba, &units.as_flattened()[place])?;
+            self.inner.write(at, &units.as_flattened()[place])?;
             lba += (part.len() / SECTOR_SIZE) as u64;
             data = rest;
         }

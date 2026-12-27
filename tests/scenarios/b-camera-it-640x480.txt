@@ -1,0 +1,42 @@
+# Camera on the smallest screen there is, in Italian and in the dark theme: the texts of that language
+# are the longer ones, and none may be cut off. The pictures are there to be looked at.
+option features test-mirror,crash-test,start-windows,small-screen
+option usb-lab camera
+wait-serial "[  OK  ] Found a camera on USB port {n:port}: Lab Camera [1209:0020], full-speed" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480, 2 windows)" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 20
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/camera.app"
+wait-aside "desktop| camera sign: La fotocamera è accesa: Fotocamera" 20
+wait-serial "camera| shows Lab Camera, 320 x 240" 60
+sleep 1000
+shot b-camera-it-1-live
+key spc
+wait-serial "camera| kept /Home/Pictures/Fotocamera " 30
+sleep 1000
+shot b-camera-it-2-kept
+key f10
+wait-serial "desktop| menu at {n} {n}: Scatta una foto | Lab Camera | Dimensioni dell'immagine | Come allo specchio" 10
+sleep 500
+shot b-camera-it-3-menu
+key esc
+wait-serial "desktop| menu closed" 10
+usb-lab unplug
+wait-serial "camera| Lab Camera was pulled out" 20
+wait-idle
+shot b-camera-it-4-gone
+usb-lab plug h264
+wait-serial "camera| Lab Camera sends what cannot be read: H264" 30
+wait-idle
+shot b-camera-it-5-unreadable
+usb-lab plug silent
+wait-serial "camera| Lab Camera sends no picture" 60
+wait-idle
+shot b-camera-it-6-silent
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

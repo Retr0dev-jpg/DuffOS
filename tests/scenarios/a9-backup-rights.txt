@@ -1,0 +1,213 @@
+# The rights of files go into a backup and come back, and what an administrator puts into the home
+# folder of somebody else is that user's. The disk of the system has DuffFS, and that of the
+# backups FAT32, which has no place for rights: they are in the list of the backup. Bruno closes a
+# letter to the others and protects another one from himself. Anna backs up the files of all users,
+# loses his folder and puts it back. She can do nothing with it by herself, and he finds everything
+# as it was. The same goes for his diary, which was not lost: another file has its name by then, and
+# everybody may read that one. In the end the computer that made the disk looks at what is written
+# there.
+option features test-mirror
+option file-system duff
+option target-disk 200 fat32:STICK
+option users Anna:Quark-7-Zebra Bruno::standard
+option clock 2026-12-21 09:00:00
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cd /Home/Documents; mkdir Letters; echo for me alone > Letters/closed.txt; echo as it stays > Letters/kept.txt; echo for all > Letters/open.txt; cd /"
+wait-serial "shell? /> " 20
+line "echo of nobody else > /Home/Documents/diary.txt; rights -a - /Home/Documents/diary.txt; rights /Home/Documents/diary.txt"
+wait-serial "shell| rw --  Bruno             /Home/Documents/diary.txt" 20
+wait-serial "shell? /> " 10
+line "rights -a - /Home/Documents/Letters/closed.txt; rights -o r -a r /Home/Documents/Letters/kept.txt; rights -r /Home/Documents/Letters"
+wait-serial "shell| rw --  Bruno             /Home/Documents/Letters/closed.txt" 20
+wait-serial "shell| r- r-  Bruno             /Home/Documents/Letters/kept.txt" 10
+wait-serial "shell| rw rw  Bruno             /Home/Documents/Letters/open.txt" 10
+wait-serial "shell? /> " 20
+line "exit"
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Bruno (" 60
+wait-serial "guard| sign in: Bruno" 20
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+
+# The files of all users go to the other disk.
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Whose: My files / Disk: Not chosen yet / " 60
+wait-idle
+key shift-tab
+key ret
+wait-serial "backup| menu: My files | The files of all users" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "guard| administrator: Backup (Back up and restore the files of all users), Anna, field empty" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "backup| main: Whose: The files of all users / Disk: Not chosen yet / " 30
+wait-idle
+key tab
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key shift-tab
+key shift-tab
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+wait-idle
+
+# His letters are gone, and something else is in the place of the diary.
+key alt-tab
+wait-idle
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "shell? /> " 20
+line "rights -o rw /Users/bruno/Documents/Letters/kept.txt; rm -rf /Users/bruno/Documents/Letters; ls /Users/bruno/Documents"
+wait-serial "shell? /> " 20
+line "echo for everybody > /Users/bruno/Documents/diary.txt; rights -a rw /Users/bruno/Documents/diary.txt; rights /Users/bruno/Documents/diary.txt"
+wait-serial "shell| rw rw  Bruno             /Users/bruno/Documents/diary.txt" 20
+wait-serial "shell? /> " 10
+line "exit"
+wait-idle
+
+# She puts back what is in his folder.
+key ret
+wait-serial "backup| shows /: Users | Settings | Installed programs" 30
+key ret
+wait-serial "backup| shows /Users: anna | bruno" 10
+key down
+wait-serial "backup| marked: bruno" 10
+key ret
+wait-serial "backup| shows /Users/bruno: " 10
+wait-idle
+shot a9-backup-rights-1-bruno
+key backspace
+wait-serial "backup| shows /Users: anna | bruno" 10
+wait-serial "backup| marked: bruno" 10
+key tab
+key tab
+key tab
+key ret
+wait-serial "dialog| Restore bruno?: " 10
+key ret
+wait-serial "dialog| diary.txt: There is a file with this name in " 60
+wait-idle
+# The one that is there is newer: the keyboard is on "Keep both", and "Replace" is further left.
+key left
+key left
+key ret
+wait-serial "[  OK  ] Restored 4 files and " 60
+wait-serial "backup| says: Restored: 4 files. " 10
+wait-idle
+shot a9-backup-rights-2-restored
+key alt-f4
+wait-serial "backup| closed" 10
+
+# By herself she gets no further than before, and as administrator she sees whose they are.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cat /Users/bruno/Documents/Letters/open.txt"
+wait-serial "shell| cat: /Users/bruno/Documents/Letters/open.txt: not allowed (only an administrator may do this)" 20
+wait-serial "shell? /> " 20
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "shell? /> " 20
+line "rights /Users/bruno/Documents/diary.txt; rights -r /Users/bruno/Documents/Letters"
+wait-serial "shell| rw --  Bruno             /Users/bruno/Documents/diary.txt" 20
+wait-serial "shell| rw --  Bruno             /Users/bruno/Documents/Letters/closed.txt" 20
+wait-serial "shell| r- r-  Bruno             /Users/bruno/Documents/Letters/kept.txt" 10
+wait-serial "shell| rw rw  Bruno             /Users/bruno/Documents/Letters/open.txt" 10
+wait-serial "shell? /> " 20
+line "exit"
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Anna (" 60
+wait-serial "guard| sign in: Anna" 20
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cat /Home/Documents/Letters/closed.txt; echo and more >> /Home/Documents/Letters/closed.txt; cat /Home/Documents/Letters/closed.txt"
+wait-serial "shell| for me alone" 20
+wait-serial "shell| and more" 20
+wait-serial "shell? /> " 20
+line "echo more >> /Home/Documents/Letters/kept.txt"
+wait-serial "/Home/Documents/Letters/kept.txt: not allowed (it is protected, or its folder is: the rights can be changed in Properties)" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-rights "/Users/bruno" "rw rw 2"
+host-file "/Users/bruno/Documents/diary.txt" "of nobody else"
+host-rights "/Users/bruno/Documents/diary.txt" "rw -- 2"
+host-rights "/Users/bruno/Documents/Letters" "rw rw 2"
+host-rights "/Users/bruno/Documents/Letters/closed.txt" "rw -- 2"
+host-rights "/Users/bruno/Documents/Letters/kept.txt" "r- r- 2"
+host-rights "/Users/bruno/Documents/Letters/open.txt" "rw rw 2"

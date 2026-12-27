@@ -30,6 +30,19 @@ It ends there. DuffOS does not check what it reads afterwards: the programs in
 or without. The signature also says nothing about whether DuffOS is without faults; it says
 that this is the DuffOS you have built.
 
+**With an encrypted disk** the two go together. The encryption keeps others from reading
+the files while the computer is off, and from choosing what a changed one says ("An
+encrypted disk" in the README). But the kernel that asks for the password lies on the EFI
+partition, which is not encrypted: without Secure Boot somebody who has had the computer
+in his hands can have put one there that writes the password down. With it, and with a key
+that only you have, the firmware refuses such a kernel. What it does not notice: another
+disk or another partition with a DuffOS that is not encrypted, or with another system that
+the firmware trusts, which then asks for a password and looks like yours. Signed is the
+kernel, and not what it finds. So if the computer asks in another way than ever, or your
+files are not there, do not type the password again anywhere, and take it for known. The
+boot record, the language and the layout of the keyboard can be changed by anybody as
+well; they say nothing about you and open nothing.
+
 And it is worth as much as your key is kept secret. Whoever has it can sign a program that
 your computer trusts.
 
@@ -104,7 +117,9 @@ one to try first.
 Before either of them: if Windows is on the computer and its disk is encrypted, have the
 recovery key of BitLocker at hand
 ([account.microsoft.com/devices/recoverykey](https://account.microsoft.com/devices/recoverykey)).
-Windows notices that the lists have changed and may ask for it once.
+Windows notices that the lists have changed and may ask for it once. DuffOS does not: the
+password of its disk is not bound to the firmware, so a disk that DuffOS has encrypted
+opens as before, whatever the lists say.
 
 ### Way 1: add your certificate to db
 
@@ -183,7 +198,11 @@ stands and whether what it installs is signed.
 
 **An update has to be signed with the same key.** The firmware is asked about every kernel,
 also when the boot manager starts it. If a new version is not signed or signed with another
-key, the computer goes back to the version before by itself and says so. A new boot manager
+key, the computer goes back to the version before by itself and says so. DuffOS cannot read
+which keys the firmware knows, but it compares: before a version is taken that nobody has
+signed for Secure Boot, *Programs and Updates* says that the computer will most likely refuse
+it, and of one that is signed with another key than the version that runs, that it may. At the
+prompt `update.app <file>` takes one that nobody has signed only with `-f`. A new boot manager
 is put in the place of the old one only if it has the signature of the kernel that runs.
 
 The certificate comes with the boot manager: after the first good start of an update,
@@ -198,6 +217,11 @@ of your own is `cargo xtask update-file` with the two options above. It also nee
 kind of signature, by which DuffOS itself knows who may update it and which has nothing to
 do with the firmware: "Keys of whoever publishes DuffOS" in the README says how that key is
 made and where the source has to name it.
+
+**Repairing the start keeps to the key as well.** *Repair the start* in Recovery writes the
+kernels and the boot manager anew from the disk, with their signatures. With Secure Boot on
+it refuses files that are signed with another key than those the computer has started, and
+says so, because the firmware would refuse them.
 
 ## Getting back
 

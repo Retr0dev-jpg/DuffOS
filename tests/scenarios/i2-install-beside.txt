@@ -11,7 +11,7 @@ wait-serial ", and it is the first." 20
 wait-serial "shell? /> " 20
 # From the Menu this time.
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Disks | Install DuffOS | Programs and Updates | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Camera | Settings | Task Manager | Registry Editor | Disks | Backup | Install DuffOS | Programs and Updates | Restart | Shut down" 10
 wait-idle
 shot i2-install-beside-01-menu
 key up
@@ -50,6 +50,8 @@ wait-idle
 shot i2-install-beside-05-rest-of-the-plan
 reject-serial "[ INFO ] Installing DuffOS"
 key tab
+key tab
+# Past the box for an encrypted disk.
 key tab
 key tab
 key ret

@@ -4,7 +4,7 @@ option features test-mirror,start-windows
 option network lab
 option lab name updates.lab 10.77.0.1
 option lab time 2026-12-22 12:00:00
-option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/clock.duff
+option signed-package /samples/clock-2.2.0.duff test-maker lab:/duffos/clock.duff
 option lab catalogue /duffos 2026-12-20
 option lab page /duffos/clock.duff stall 60000
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
@@ -13,11 +13,11 @@ wait-log "Started desktop (" 20
 line "reg set system/update/source = http://updates.lab/duffos"
 wait-serial "shell? /> " 20
 line "/System/Apps/update.app --programs"
-wait-serial "update| shows the programs: clock 2.0.0 (new); marked clock " 30
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock " 30
 key ret
-wait-serial "dialog| Install Clock 2.0.0?: " 10
+wait-serial "dialog| Install Clock 2.2.0?: " 10
 key ret
-wait-serial "update| shows installing clock 2.0.0 [Cancel], keyboard on Cancel" 20
+wait-serial "update| shows installing clock 2.2.0 [Cancel], keyboard on Cancel" 20
 wait-log "update| fetches http://updates.lab/duffos/clock.duff" 10
 wait-lab "and silence after 60000" 20
 sleep 2000

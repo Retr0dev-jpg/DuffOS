@@ -50,6 +50,7 @@ mod basic;
 mod desktop;
 mod files;
 mod general;
+mod handles;
 mod network;
 mod power;
 mod programs;
@@ -68,9 +69,8 @@ use duffos_abi::contract::LAST_CALL;
 use duffos_abi::{Error, call};
 
 pub use files::failed;
-pub(super) use basic::pipe_write;
-pub(super) use files::file_error;
-pub(super) use programs::hold;
+pub(super) use files::{date_time, file_error};
+pub(super) use programs::{child_of, hold};
 
 use super::ending::{Leaves, finish};
 use super::{Ended, Thread, current_thread};
@@ -159,7 +159,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 160: volumes, more about files.
         10 => volumes::call(process, number, a),
         // 176: handles, pipes.
-        11 => not_built(),
+        11 => handles::call(process, number, a),
         // 192: more windows, notifications, the look of things, screens.
         12 => desktop::call(process, number, window, a),
         // 208: disks, starting the system, the variables of the firmware.

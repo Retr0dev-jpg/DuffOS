@@ -103,6 +103,10 @@ pub struct SystemState {
     /// How much was moved to the disk since the start, and how much has come back.
     pub swapped_out: u64,
     pub swapped_in: u64,
+    /// How many touchpads are in use as touchpads. One that plays a mouse is none.
+    pub touchpads: u32,
+    /// Zero, until it says something.
+    pub reserved_behind: u32,
 }
 
 // SAFETY: as above.
@@ -378,4 +382,14 @@ pub mod test {
     /// times on the disk. With milliseconds it does not: the change stands still there for so
     /// long. No changes takes either back.
     pub const POWER_CUT: u64 = 20;
+    /// `(which)`: something about how the processors save power.
+    pub const PROCESSORS: u64 = 21;
+    /// For [`PROCESSORS`]: from now on it is as if they could be told what matters more to
+    /// them. Nothing is done about it: no emulator has a processor that can.
+    pub const PROCESSORS_PRETEND: u64 = 0;
+    /// For [`PROCESSORS`]: answers how often the timers of all of them have interrupted.
+    pub const PROCESSORS_TIMERS: u64 = 1;
+    /// For [`PROCESSORS`]: answers what the time-stamp counter says, in milliseconds.
+    /// [`crate::Error::Busy`] while its speed is still being measured.
+    pub const PROCESSORS_COUNTER: u64 = 2;
 }

@@ -1,6 +1,8 @@
 //! Addresses: of a machine on the network (IPv4), of an adapter (MAC), and
 //! the names a machine can have.
 
+use alloc::format;
+use alloc::string::String;
 use core::fmt;
 
 use duffos_lang::{Say, Speaker, say};
@@ -147,6 +149,59 @@ pub fn computer_name_ok(name: &str) -> bool {
         && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         && !name.starts_with('-')
         && !name.ends_with('-')
+}
+
+/// A name for the computer of somebody who is called `person`: "anna-duffos" for Anna.
+/// Accents go, and so does what no name of a computer can have. `None` if nothing is left.
+pub fn computer_name_of(person: &str) -> Option<String> {
+    const BEHIND: &str = "-duffos";
+    let mut name = String::new();
+    for letter in person.chars().flat_map(char::to_lowercase) {
+        if letter.is_ascii_alphanumeric() {
+            name.push(letter);
+        } else if letter.is_whitespace() || matches!(letter, '-' | '_' | '.') {
+            // One between two words, and none before the first.
+            if !name.is_empty() && !name.ends_with('-') {
+                name.push('-');
+            }
+        } else {
+            name.push_str(without_accent(letter));
+        }
+    }
+    name.truncate(MAX_COMPUTER_NAME - BEHIND.len());
+    let name = name.trim_end_matches('-');
+    (!name.is_empty()).then(|| format!("{name}{BEHIND}"))
+}
+
+/// The plain letters for one with something above, below or through it, as the languages of
+/// Europe write them in names; nothing for any other character.
+fn without_accent(letter: char) -> &'static str {
+    match letter {
+        'à'..='å' | 'ā' | 'ă' | 'ą' => "a",
+        'æ' => "ae",
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
+        'ð' | 'ď' | 'đ' => "d",
+        'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => "e",
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
+        'ĥ' | 'ħ' => "h",
+        'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => "i",
+        'ĵ' => "j",
+        'ķ' => "k",
+        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
+        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
+        'ò'..='ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => "o",
+        'œ' => "oe",
+        'ŕ' | 'ŗ' | 'ř' => "r",
+        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
+        'ß' => "ss",
+        'ţ' | 'ť' | 'ŧ' | 'ț' => "t",
+        'þ' => "th",
+        'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => "u",
+        'ŵ' => "w",
+        'ý' | 'ÿ' | 'ŷ' => "y",
+        'ź' | 'ż' | 'ž' => "z",
+        _ => "",
+    }
 }
 
 /// The longest name the name service is asked for.
@@ -342,6 +397,30 @@ mod tests {
             assert!(!computer_name_ok(bad), "{bad:?}");
         }
         assert!(computer_name_ok(DEFAULT_COMPUTER_NAME));
+    }
+
+    #[test]
+    fn a_computer_is_called_after_its_user() {
+        for (person, computer) in [
+            ("Anna", "anna-duffos"),
+            ("Anna Maria", "anna-maria-duffos"),
+            ("  Eve -- 2nd ", "eve-2nd-duffos"),
+            ("Zoë", "zoe-duffos"),
+            ("Łukasz Groß", "lukasz-gross-duffos"),
+            ("Nicolò D'Àngelo", "nicolo-dangelo-duffos"),
+            ("B.J.", "b-j-duffos"),
+            ("İnci", "inci-duffos"),
+        ] {
+            assert_eq!(computer_name_of(person).as_deref(), Some(computer), "{person}");
+        }
+        for nobody in ["", "  ", "---", "\u{6f22}\u{5b57}", "!?"] {
+            assert_eq!(computer_name_of(nobody), None, "{nobody}");
+        }
+        for length in 1..100 {
+            for person in ["x".repeat(length), "x ".repeat(length), "ß".repeat(length)] {
+                assert!(computer_name_of(&person).is_some_and(|name| computer_name_ok(&name)), "{person}");
+            }
+        }
     }
 
     #[test]

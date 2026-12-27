@@ -9,6 +9,7 @@
 //!   follows the cable,
 //! * `names` asks the name servers,
 //! * [`clock`] sets the clock from a time server,
+//! * [`zone`] knows the zone it stands in, and when the clocks change there,
 //! * [`sockets`] is the network of the programs.
 //!
 //! The stack is the crate `smoltcp`. It is driven from one place: the task
@@ -38,6 +39,7 @@ pub mod names;
 mod port;
 pub mod rings;
 pub mod sockets;
+pub mod zone;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -45,14 +47,14 @@ use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 
 use duffos_net::status::Clock as ClockStatus;
 use duffos_net::time::Zone;
-use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status};
+use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status, Unused};
 use duffos_registry::network::{Address, Network};
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::socket::{dhcpv4, dns};
 use smoltcp::time::Instant;
 use smoltcp::wire::{EthernetAddress, HardwareAddress};
 
-use self::adapter::{Peek, Place};
+use self::adapter::{ADAPTER_BYTES, NotUsed, Peek, Place};
 use self::port::Port;
 use crate::boot;
 use crate::irq::Mode;
@@ -161,7 +163,7 @@ pub enum ClockNow {
 pub struct Snapshot {
     pub state: State,
     pub source: Source,
-    pub adapter: &'static str,
+    pub adapter: FixedString<ADAPTER_BYTES>,
     pub place: Option<Place>,
     pub mac: Mac,
     pub link: Link,
@@ -182,6 +184,8 @@ pub struct Snapshot {
     pub released: bool,
     /// The computer has an adapter for Wi-Fi, which nobody drives.
     pub wifi_unused: bool,
+    /// Why the adapter is not used that `adapter` and `place` are about.
+    pub unused: Option<Unused>,
     /// Nobody has looked for an adapter, because the system is in safe mode.
     pub safe_mode: bool,
 }
@@ -190,7 +194,7 @@ impl Snapshot {
     const NONE: Snapshot = Snapshot {
         state: State::NoAdapter,
         source: Source::Nobody,
-        adapter: "",
+        adapter: FixedString::new(),
         place: None,
         mac: Mac([0; 6]),
         link: Link {
@@ -218,8 +222,14 @@ impl Snapshot {
         automatic: true,
         released: false,
         wifi_unused: false,
+        unused: None,
         safe_mode: false,
     };
+
+    /// Of a computer that has an adapter which is not used.
+    fn without(adapter: NotUsed) -> Self {
+        Self { adapter: adapter.name, place: Some(adapter.place), unused: Some(adapter.why), ..Self::NONE }
+    }
 
     /// How much of the lease is left, in seconds.
     pub fn lease_left(&self) -> u32 {
@@ -236,7 +246,7 @@ impl Snapshot {
         }
         Status {
             state: self.state,
-            adapter: String::from(self.adapter),
+            adapter: String::from(self.adapter.as_str()),
             place,
             mac: self.mac,
             link: self.link,
@@ -252,6 +262,7 @@ impl Snapshot {
             automatic: self.automatic,
             released: self.released,
             wifi_unused: self.wifi_unused,
+            unused: self.unused,
             safe_mode: self.safe_mode,
             counters: self.counters,
             clock: match self.clock {
@@ -346,6 +357,11 @@ pub fn on_tick() {
     }
 }
 
+/// Whether [`on_tick`] has something to look at.
+pub fn wants_the_tick() -> bool {
+    is_available() && !interrupt::arrives()
+}
+
 /// Wakes the network's task: there is something to send, or to look at.
 pub fn kick() {
     let task = *TASK.lock();
@@ -366,6 +382,7 @@ fn kick_soon() {
 
 /// Called by the registry service after a change to the system's branch.
 pub fn settings_changed() {
+    zone::settings_changed();
     if is_available() {
         SETTINGS_CHANGED_MS.store(millis(), Ordering::Relaxed);
         SETTINGS_CHANGED.store(true, Ordering::Relaxed);
@@ -461,6 +478,7 @@ impl Net {
         self.clock_turn(now_ms);
         self.table_upkeep(now_ms);
         self.publish();
+        let has_changed = self.sockets_changed();
         let due = self.iface.poll_delay(instant(now_us), &self.sockets);
         Turn {
             sleep_ms: due
@@ -468,7 +486,7 @@ impl Net {
                 .min(MAX_SLEEP_MS)
                 .min(if unsettled && settle_in > 0 { settle_in } else { MAX_SLEEP_MS }),
             busy: self.port.sent || self.port.received,
-            changed: result == smoltcp::iface::PollResult::SocketStateChanged || self.port.received,
+            changed: has_changed || result == smoltcp::iface::PollResult::SocketStateChanged || self.port.received,
         }
     }
 
@@ -483,7 +501,7 @@ impl Net {
         name.push_str(&self.settings.computer_name);
         let mut snapshot = Snapshot {
             state: self.state(),
-            adapter: self.port.adapter.name(),
+            adapter: self.port.adapter.name().into(),
             place: Some(self.port.adapter.place()),
             mac: self.port.adapter.mac(),
             link: self.link,
@@ -569,6 +587,8 @@ fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
 /// so in one line.
 pub fn start() {
     BASE_TSC.store(time::stamp(), Ordering::Relaxed);
+    // The clock stands in a zone with and without a network.
+    zone::settings_changed();
     if boot::safe_mode() {
         SNAPSHOT.lock().safe_mode = true;
         log_info!("Network: not started (safe mode)");
@@ -577,7 +597,8 @@ pub fn start() {
     let found = adapter::probe();
     let Some(mut adapter) = found.adapter else {
         // Nothing else is ever said about the network of this computer.
-        SNAPSHOT.lock().wifi_unused = found.wifi_unused;
+        let snapshot = found.unused.map_or(Snapshot::NONE, Snapshot::without);
+        *SNAPSHOT.lock() = Snapshot { wifi_unused: found.wifi_unused, ..snapshot };
         return;
     };
     let (receive, transmit) = adapter.rings();
@@ -603,9 +624,11 @@ pub fn start() {
             // The adapter runs. It has to stand still before its memory is
             // given back.
             if let Some(mut net) = NET.lock().take() {
-                net.port.adapter.stop();
+                let adapter = &mut net.port.adapter;
+                adapter.stop();
+                let unused = NotUsed { name: adapter.name().into(), place: adapter.place(), why: Unused::NoTask };
+                *SNAPSHOT.lock() = Snapshot::without(unused);
             }
-            *SNAPSHOT.lock() = Snapshot::NONE;
             return;
         }
     }

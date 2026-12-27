@@ -1,0 +1,136 @@
+# How much is painted for what the user does all the time. The kernel counts it: how many
+# pictures of the screen it has made, how many pixels were drawn for them, those of each
+# thing that lies there counted, and how many went to the screen. `crash keys` tells the
+# numbers and begins anew. Unlike a time they are the same on every computer, so that
+# painting more than there is to see fails here: each limit is half as much again as is
+# painted today, and less than half of what it was while all that touches a changed
+# rectangle was painted from the back to the front (the number in brackets). Where next to
+# nothing is painted there is room for the clock as well, whose minute may go by just then:
+# with the signs beside it, it has 8,600 pixels.
+option features test-mirror,crash-test,start-windows
+option add-file tests/files/pictures/clock.gif /Home/Pictures/Clock.gif
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-idle 60
+line "crash keys"
+wait-serial "desktop| painted: " 20
+wait-serial "shell? /> " 20
+wait-idle
+
+# Nothing but that line: its ten letters, and what the terminal shows after it.
+line "crash keys"
+wait-serial "desktop| painted: {n} pictures, {n:none} pixels drawn" 20
+# (26,296)
+at-most none 18000
+wait-serial "shell? /> " 20
+wait-idle
+
+# Forty letters in the terminal.
+type "the quick brown fox jumps over the lazyd"
+key ctrl-c
+wait-serial "shell? /> " 20
+wait-idle
+line "crash keys"
+wait-serial "desktop| painted: {n} pictures, {n:letters} pixels drawn" 20
+# (102,074)
+at-most letters 42000
+wait-serial "shell? /> " 20
+wait-idle
+
+# The pointer over the background.
+mouse-to 20 740
+mouse-to 420 740
+wait-idle
+line "crash keys"
+wait-serial "desktop| painted: {n} pictures, {n:pointer} pixels drawn" 20
+# Nothing is painted for it, so that this is the line alone (109,416).
+at-most pointer 18000
+wait-serial "shell? /> " 20
+wait-idle
+
+# The list of programs, and ten times down in it.
+key ctrl-esc
+wait-serial "desktop| menu at " 10
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key esc
+wait-serial "desktop| menu closed" 10
+wait-idle
+shot d8-painting-01-before
+line "crash keys"
+wait-serial "desktop| painted: {n} pictures, {n:menu} pixels drawn" 20
+# (5,837,720)
+at-most menu 2800000
+wait-serial "shell? /> " 20
+wait-idle
+
+# The terminal is moved by its title.
+mouse-to 800 298
+mouse-drag-to 700 170
+wait-serial "desktop| window 2 frame " 10
+wait-idle
+shot d8-painting-02-moved
+line "crash keys"
+wait-serial "desktop| painted: {n:moves} pictures, {n:moved} pixels drawn" 20
+# (3,906,916 in 18 pictures)
+at-most moved moves 105000
+wait-serial "shell? /> " 20
+wait-idle
+
+# Forty letters in Notepad, which hands over its whole picture for each.
+line "notepad"
+wait-serial "desktop| focus 3 " 20
+wait-idle
+key alt-tab
+wait-serial "desktop| focus 2 " 10
+wait-idle
+line "crash keys"
+wait-serial "desktop| painted: " 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 3 " 10
+wait-idle
+type "the quick brown fox jumps over the lazyd"
+wait-idle
+shot d8-painting-03-notepad
+key alt-tab
+wait-serial "desktop| focus 2 " 10
+wait-idle
+line "crash keys"
+wait-serial "desktop| painted: {n} pictures, {n:notepad} pixels drawn" 20
+# (62,123,754)
+at-most notepad 3700000
+wait-serial "shell? /> " 20
+
+# A picture that moves, for three seconds. It is opened from the File Explorer, and the
+# terminal comes back to the front of it by its button on the taskbar.
+mouse-to 211 779
+mouse-click
+wait-serial "desktop| focus 1 " 10
+key end
+wait-serial "selected Pictures," 10
+key ret
+wait-serial "explorer| /Home/Pictures: 2 items" 10
+key down
+key ret
+wait-serial "pictures| /Home/Pictures/Clock.gif, 200x200, Gif, fitted at " 60
+mouse-to 407 779
+mouse-click
+wait-serial "desktop| focus 2 " 10
+line "crash keys"
+wait-serial "desktop| painted: " 20
+sleep 3000
+line "crash keys"
+wait-serial "desktop| painted: {n:frames} pictures, {n:movie} pixels drawn" 20
+# (100,708,134 in 49 pictures)
+at-most movie frames 14000
+reject-serial "[FAILED]"
+quit

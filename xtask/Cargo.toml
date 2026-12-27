@@ -43,9 +43,13 @@ noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = 
 # Makes the package of a program that goes on the volume as one, and signs
 # packages.
 duffos-pack = { path = "../crates/pack", features = ["std", "sign"] }
+# Which crates of others are in what is built, and the licences they want beside them.
+duffos-licences = { path = "../crates/licences" }
 # The file that the secret half of a signing key is kept in, and how the
 # passwords of the users of a scenario are kept.
 duffos-secrets = { path = "../crates/secrets" }
+# Encrypts the volumes of the scenarios that are about that, and reads them again.
+duffos-crypt = { path = "../crates/crypt" }
 # Reads a catalogue before it is signed, the way DuffOS will.
 duffos-catalogue = { path = "../crates/catalogue" }
 # The icons of a new desktop, which go on the volume as files.
@@ -60,6 +64,9 @@ duffos-lang = { path = "../crates/lang", features = ["std"] }
 # Dates, the time protocol and the words for amounts, which the lab of the
 # scenarios shares with the kernel.
 duffos-net = { path = "../crates/net" }
+# An adapter for Bluetooth and the devices around it, which the tests of that crate play and the
+# USB lab as well.
+duffos-bluetooth = { path = "../crates/bluetooth", features = ["played"] }
 # Signs the kernel and the boot manager for Secure Boot, on the computer that builds
 # them: RSA is what a firmware knows. The version the programs check certificates with
 # (crates/tls), here with random numbers of the operating system: a signature takes as
@@ -98,3 +105,5 @@ duffos-tls = { path = "../crates/tls" }
 duffos-hid = { path = "../crates/hid" }
 # The same for what they say about their sound, and what they are told.
 duffos-audio = { path = "../crates/audio" }
+# And for the pictures of the camera, and how it is agreed with.
+duffos-uvc = { path = "../crates/uvc" }

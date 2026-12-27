@@ -1,6 +1,6 @@
 //! Test builds only: how quickly the windows react, measured where the
 //! system sees it, with the time-stamp counter of the processor as the
-//! clock. Four things are measured:
+//! clock. Five things are measured:
 //!
 //! * a reaction: from the moment the desktop hands a key, a press of a
 //!   mouse button or a turn of the wheel to a window, until the program of
@@ -14,11 +14,14 @@
 //!   what the user waits for. All tasks on the way have to get a processor in time
 //!   for that. For a key and a click in a window that is the next picture of its
 //!   program, or the menu that it opens; for everything that the mouse does it is
-//!   the next frame.
+//!   the next frame;
+//! * the pixels: how many were drawn for the pictures of the screen, and how many
+//!   went there, which are the same on every computer; and how long either took,
+//!   which says what would make that one quicker.
 //!
 //! The first picture of every window is told to the tests as it comes, the
-//! rest when the desktop stops ([`report`]), but for the way to the screen, which
-//! is told whenever a test wants to know it ([`report_ways`]). A program does not draw after
+//! rest when the desktop stops ([`report`]), but for the way to the screen and the pixels,
+//! which are told whenever a test wants to know them ([`report_ways`]). A program does not draw after
 //! everything that is typed (a key it has no use for, a click on nothing),
 //! and such a "reaction" ends with the next picture it shows for a reason
 //! of its own, the blinking of the caret for one. That is why the report
@@ -32,6 +35,8 @@ use alloc::string::String;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::klog;
+#[cfg(feature = "crash-test")]
+use crate::klog::log_info;
 use crate::time::{self, microseconds};
 
 /// Classes of length: four for each doubling of the microseconds.
@@ -185,14 +190,35 @@ pub fn arrived(on_the_way: [u64; INPUTS]) {
     }
 }
 
-/// Tells the tests how long the ways to the screen were since the last time, and begins
-/// anew. A command of the Command Prompt asks for it, which only some test builds have.
+/// What the desktop has painted since somebody last asked: how many pictures, how many pixels
+/// were drawn for them (one that lies in several windows counts for each that was drawn
+/// there) and in how many cycles, and how many went to the screen, and in how many.
+static PAINTED: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+/// The desktop has brought a picture to the screen: so many pixels drawn, so many shown, and how
+/// long each has taken.
+pub fn painted(drawn: (u64, u64), shown: (u64, u64)) {
+    for (number, more) in PAINTED.iter().zip([1, drawn.0, drawn.1, shown.0, shown.1]) {
+        number.fetch_add(more, Ordering::Relaxed);
+    }
+}
+
+/// Says in the log how long the ways to the screen were since the last time, and how much
+/// was painted for them, and begins anew. A command of the Command Prompt asks for it, which
+/// only some test builds have. (It is the log and not the serial port alone, because few
+/// computers have one, and the times are those of the computer.)
 #[cfg(feature = "crash-test")]
 pub fn report_ways() {
     for (way, what) in WAYS.iter().zip(["keys", "clicks", "movements"]) {
-        klog::show_aside(format!("desktop| to the screen: {}", way.describe(what)));
+        log_info!("desktop| to the screen: {}", way.describe(what));
         way.clear();
     }
+    let [pictures, drawn, drawing, shown, showing] = PAINTED.each_ref().map(|number| number.swap(0, Ordering::Relaxed));
+    log_info!(
+        "desktop| painted: {pictures} pictures, {drawn} pixels drawn in {} us, {shown} pixels to the screen in {} us",
+        microseconds(drawing),
+        microseconds(showing)
+    );
 }
 
 /// The clock: cycles of the time-stamp counter.

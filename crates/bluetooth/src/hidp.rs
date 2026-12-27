@@ -11,9 +11,10 @@ use duffos_hid::{Role, parse, roles};
 use crate::class::Kind;
 use crate::sdp::Record;
 
-/// The device says whether it has done what it was told; the lower four bits are
-/// zero if so.
+/// The device says whether it has done what it was told, or that it is busy and wants to
+/// be told again. Every other number up to 0x0F means that it does not do it.
 const DONE: u8 = 0x00;
+const NOT_READY: u8 = 0x01;
 /// It tells the computer to forget it.
 const UNPLUGGED: u8 = 0x15;
 /// The device is to send plain reports.
@@ -80,8 +81,10 @@ pub(crate) fn choose(record: &Record, kind: Kind) -> Option<(Protocol, Vec<Role>
 /// Something a device says on the channel for speaking to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Word {
-    /// Whether it has done what it was told.
-    Done(bool),
+    /// It has done what it was told, or cannot do it now, or not at all.
+    Done,
+    NotReady,
+    Refused,
     /// It does not belong to this computer any more.
     Unplugged,
 }
@@ -89,7 +92,9 @@ pub(crate) enum Word {
 pub(crate) fn read_word(content: &[u8]) -> Option<Word> {
     match *content.first()? {
         UNPLUGGED => Some(Word::Unplugged),
-        answer @ 0x00..=0x0F => Some(Word::Done(answer == DONE)),
+        DONE => Some(Word::Done),
+        NOT_READY => Some(Word::NotReady),
+        0x02..=0x0F => Some(Word::Refused),
         _ => None,
     }
 }
@@ -102,7 +107,8 @@ pub(crate) fn read_report(content: &[u8]) -> Option<&[u8]> {
     }
 }
 
-/// Tells a device to send plain reports. It answers with [`Word::Done`].
+/// Tells a device to send plain reports. It answers with [`Word::Done`] or one of the
+/// two others.
 pub(crate) fn use_boot_protocol() -> Vec<u8> {
     [USE_BOOT_PROTOCOL].to_vec()
 }

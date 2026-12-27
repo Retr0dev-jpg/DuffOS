@@ -36,8 +36,9 @@ const HEAD_BYTES: u64 = 64;
 /// at every one of them, so there it is less.
 const MOST_PIECES: usize = if cfg!(test) { 6 } else { 1024 };
 /// So many bytes of contents may be written before the log is emptied. All of
-/// them are read again when the volume is opened after a power cut.
-const MOST_CONTENTS: u64 = 16 * 1024 * 1024;
+/// them are read again when the volume is opened after a power cut. Where one
+/// change has more, they are brought to the medium before its record is written.
+pub const MOST_CONTENTS: u64 = 16 * 1024 * 1024;
 
 /// What can be done with the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +76,10 @@ pub struct Journal {
     contents: u64,
     /// The files these contents belong to.
     files: BTreeSet<u32>,
+    /// The files that were given an end in the middle of a block. What the block has behind
+    /// it still counts if the power goes, for a record that has a checksum of it or because
+    /// the one that cut it off is missing.
+    cut: BTreeSet<u32>,
     /// Whether there are records from before the volume was opened. Whose
     /// contents they have checksums of is not known.
     foreign: bool,
@@ -360,6 +365,7 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
         headers_wait,
         contents: 0,
         files: BTreeSet::new(),
+        cut: BTreeSet::new(),
         foreign: false,
         doubt: Doubt::default(),
     };
@@ -433,6 +439,17 @@ impl Journal {
         self.foreign || self.files.contains(&file)
     }
 
+    /// This file ends in the middle of a block now, and there was more in it.
+    pub fn has_cut(&mut self, file: u32) {
+        self.cut.insert(file);
+    }
+
+    /// Whether what is behind the end of this file, in its last block, must not be changed
+    /// before the log is empty.
+    pub fn needs_rest_of(&self, file: u32) -> bool {
+        self.cut.contains(&file)
+    }
+
     /// A record was written behind the last one, with images of these blocks.
     fn has_grown(&mut self, homes: impl Iterator<Item = u32>, blocks: u32) {
         if self.sequence == self.doubt.first + 1 {
@@ -490,7 +507,7 @@ impl<D: BlockDevice> Duff<D> {
     /// The same for a change of a repair, which may take the whole log.
     pub(super) fn commit_any(&mut self, mut change: Change, file: Option<u32>) -> Result<(), FsError> {
         self.store.seal(&mut change);
-        if change.pieces.len() > MOST_PIECES {
+        if change.pieces.len() > MOST_PIECES || change.contents > MOST_CONTENTS {
             self.flush()?;
             change.pieces.clear();
         }
@@ -679,6 +696,7 @@ impl<D: BlockDevice> Duff<D> {
             headers_wait: self.journal.headers_wait.saturating_sub(1),
             contents: 0,
             files: BTreeSet::new(),
+            cut: BTreeSet::new(),
             foreign: false,
             doubt: Doubt::default(),
         };

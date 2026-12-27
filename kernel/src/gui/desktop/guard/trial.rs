@@ -39,7 +39,7 @@ fn sign_in() -> Question {
 }
 
 fn disk() -> Question {
-    Question::Disk { label: String::from("DuffOS") }
+    Question::Disk { label: String::from("DuffOS"), bluetooth_waits: false }
 }
 
 /// The question with this number: the order in which the command of the prompt has their
@@ -98,7 +98,7 @@ fn judge(mut asks_for_key: bool) -> impl FnMut(&Answer) -> Verdict + Send + 'sta
             asks_for_key = true;
             Verdict::Ask(Question::RecoveryKey)
         }
-        Answer::No if asks_for_key => {
+        Answer::UsePassword => {
             asks_for_key = false;
             Verdict::Ask(disk())
         }

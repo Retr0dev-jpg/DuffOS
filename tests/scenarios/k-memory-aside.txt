@@ -1,0 +1,36 @@
+# Step 10.12: two programs hold all the memory, and two others have the kernel take in 3 MiB in one piece, both
+# at the same time and 50 times. What is kept back for the kernel is enough for one of them. Each
+# was told that there is enough, because the other one had not taken it yet, and then a program had to go
+# for it. Now what somebody is about to take is set aside: one of the two is told that there is no memory, and
+# nobody goes.
+option features test-mirror,crash-test,start-windows
+option memory 128
+wait-serial "shell? /> " 200
+wait-log "[  OK  ] Started memory keeper (" 60
+wait-log "explorer| /Home: 3 items" 120
+line "crash detached /samples/faults.app long 3072 50 /tmp/go"
+wait-aside "faults| waits to hand 3072 KiB over" 60
+wait-serial "shell? /> " 60
+line "crash detached /samples/faults.app long 3072 50 /tmp/go"
+wait-aside "faults| waits to hand 3072 KiB over" 60
+wait-serial "shell? /> " 60
+line "crash detached /samples/faults.app hold"
+wait-aside "faults| has {n} MiB and keeps them" 60
+wait-serial "shell? /> " 60
+line "crash detached /samples/faults.app hold"
+wait-aside "faults| has {n} MiB and keeps them" 60
+wait-serial "shell? /> " 60
+# The Menu opens all the same.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | " 60
+key esc
+wait-serial "desktop| menu closed" 20
+line "mkdir /tmp/go"
+wait-serial "shell? /> " 60
+wait-aside "faults| handed 3072 KiB over: {n} times there was room, {n} times there was no memory" 300
+wait-aside "faults| handed 3072 KiB over: {n} times there was room, {n} times there was no memory" 300
+line "shutdown"
+wait-serial "[  OK  ] Stopped memory keeper (it had no program to end)" 60
+wait-exit 60
+reject-serial "are left; ending"
+reject-serial "kernel panic"

@@ -55,8 +55,10 @@ pub struct Volume {
     pub is_damaged: bool,
     /// Nothing can be written to its disk: there is a switch for that on the medium.
     pub is_write_protected: bool,
-    /// It wants its password.
+    /// It wants its password. Whoever opens it need not know that: the system asks for it.
     pub is_locked: bool,
+    /// What is on it is encrypted, whether it is open or not.
+    pub is_encrypted: bool,
     /// The computer starts from it, or another system keeps it for itself.
     pub is_system: bool,
     /// How far a check of it is, in thousandths, while there is one.
@@ -66,7 +68,8 @@ pub struct Volume {
 impl Volume {
     /// Whether it is closed and [`open`] can do something about that.
     pub fn can_be_opened(&self) -> bool {
-        self.path.is_none() && !self.is_system && matches!(self.content, Content::Fat32 | Content::Duff)
+        let is_known = matches!(self.content, Content::Fat32 | Content::Duff | Content::Encrypted);
+        self.path.is_none() && !self.is_system && is_known
     }
 
     /// Whether somebody who looks at the disks of the computer is to see it. Not what the
@@ -246,6 +249,7 @@ pub fn parse(mut bytes: &[u8]) -> Vec<Volume> {
             is_damaged: has(abi::DAMAGED),
             is_write_protected: has(abi::WRITE_PROTECTED),
             is_locked: has(abi::LOCKED),
+            is_encrypted: has(abi::ENCRYPTED),
             is_system: has(abi::SYSTEM),
             progress: has(abi::BUSY).then_some(record.progress),
         });
@@ -294,12 +298,17 @@ fn control(what: u64, id: u32) -> Result<(), Error> {
 
 /// Opens a volume. If it was not closed the last time it was used, it is put in order first,
 /// which can take a while. It is no error if it is open already.
+///
+/// For one that is encrypted the system asks the user for its password, however long he takes.
+/// Then [`Error::Cancelled`] is that he did not want to.
 pub fn open(id: u32) -> Result<(), Error> {
     control(abi::CONTROL_OPEN, id)
 }
 
 /// Closes a volume once everything is written to it, and gets its disk ready to be taken
-/// out, if that is one for it and nothing else on it is in use.
+/// out, if that is one for it and nothing else on it is in use. [`Error::InUse`] if a program
+/// has a file on it open: who that is says [`crate::disk::NotTaken::of`], also for the other calls
+/// here.
 pub fn eject(id: u32) -> Result<(), Error> {
     control(abi::CONTROL_EJECT, id)
 }
@@ -387,15 +396,19 @@ mod tests {
         bytes.extend(record("Disk 2 partition 1", "", abi::FAT32, abi::SYSTEM));
         // What a later system may find there.
         bytes.extend(record("new", "", 200, 1 << 31));
+        bytes.extend(record("safe", "", abi::ENCRYPTED_DUFF, abi::ENCRYPTED | abi::LOCKED));
+        bytes.extend(record("open", "/Volumes/open", abi::DUFF, abi::ENCRYPTED | abi::OPEN));
         let volumes = parse(&bytes);
         let names: Vec<&str> = volumes.iter().map(|volume| volume.name.as_str()).collect();
-        assert_eq!(names, ["Caffè", "STICK", "Disk 2 partition 1", "new"]);
+        assert_eq!(names, ["Caffè", "STICK", "Disk 2 partition 1", "new", "safe", "open"]);
         assert_eq!(volumes[0].path.as_deref(), Some("/Volumes/Caffè"));
         assert_eq!((volumes[0].is_removable, volumes[0].progress), (true, Some(250)));
         assert_eq!((volumes[0].first_sector, volumes[0].sectors), (2048, 1 << 21));
         assert_eq!((volumes[1].content, &volumes[1].path, volumes[1].progress), (Content::Duff, &None, None));
         assert_eq!(volumes[3].content, Content::Unknown);
-        assert_eq!(volumes.iter().map(Volume::can_be_opened).collect::<Vec<_>>(), [false, true, false, false]);
+        assert_eq!(volumes.iter().map(Volume::can_be_opened).collect::<Vec<_>>(), [false, true, false, false, true, false]);
+        let locks = volumes.iter().map(|volume| (volume.is_encrypted, volume.is_locked));
+        assert_eq!(locks.skip(3).collect::<Vec<_>>(), [(false, false), (true, true), (true, false)]);
     }
 
     fn volume(name: &str, content: u32, flags: u32) -> Volume {

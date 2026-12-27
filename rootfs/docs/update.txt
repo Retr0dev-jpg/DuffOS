@@ -60,6 +60,11 @@ From a file
   there until the next start is being prepared, which takes a moment. If
   the power fails nothing has happened either: do it again.
 
+  With Secure Boot the computer starts only what is signed with a key it
+  knows. If the new version is not signed with the key of the one you
+  have, the window says so before you press "Install": the computer may
+  refuse it at the next start, and goes on with the version you have.
+
   The system belongs to everybody: on a computer with users an
   administrator is asked, once for the whole update.
 
@@ -111,7 +116,8 @@ In the Command Prompt
   /System/Apps/update.app /Home/DuffOS-0.8.0.dsu
 
   does the same without a window and without a question. If the version
-  before has to go for it, nothing happens unless you say -f:
+  before has to go for it, or if nobody has signed the new one for Secure
+  Boot, nothing happens unless you say -f:
 
   /System/Apps/update.app -f /Home/DuffOS-0.8.0.dsu
 

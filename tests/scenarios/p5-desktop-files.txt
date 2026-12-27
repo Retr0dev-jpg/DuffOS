@@ -44,6 +44,7 @@ wait-serial "desktop| icon Work selected" 10
 mouse-to 832 236
 mouse-right-click
 wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at" 10
 key down
 key down
 key down
@@ -148,6 +149,7 @@ shot p5-files-pasted
 mouse-to 640 412
 mouse-right-click
 wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at" 10
 key down
 key down
 key down
@@ -194,6 +196,7 @@ wait-serial "icons| /Home/Desktop: 12 icons (" 10
 mouse-to 832 236
 mouse-right-click
 wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at" 10
 key down
 key down
 key down

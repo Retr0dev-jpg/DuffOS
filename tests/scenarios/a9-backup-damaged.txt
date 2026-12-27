@@ -1,0 +1,79 @@
+# A piece of a backup is damaged on the disk. "Check..." finds the file it belongs to, which is
+# not restored then, and everything else is. The next backup finds the same text in a file with
+# another name, and the older one is whole again.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "echo The first letter to Bruno > /Home/Documents/letter.txt"
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key shift-tab
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "mv /Home/Documents/letter.txt /Home/Documents/moved.txt"
+wait-serial "shell? /> " 10
+line "echo Something else > '/Volumes/STICK/DuffOS Backup/duffos/objects/8a/8a18538224ae865d12a3bf3734f26bf3b612a08838ecfb73b826e132436173c9'"
+wait-serial "shell? /> " 10
+key alt-tab
+wait-serial "desktop| focus 3 Backup" 10
+
+# The file is not restored, and it is said why.
+key ret
+wait-serial "backup| shows /: Home | Settings | Installed programs" 30
+key ret
+wait-serial "backup| shows /Home: AppData | Desktop | Documents | Pictures" 10
+key down
+key down
+key ret
+wait-serial "backup| shows /Home/Documents: letter.txt | Shopping list.txt | Welcome.txt" 10
+key ret
+wait-serial "dialog| Restore letter.txt?: " 10
+key ret
+wait-serial "dialog| Restored, but not everything: Restored: 0 files." 20
+wait-idle
+shot a9-backup-damaged-01-restore
+key ret
+key esc
+wait-serial "backup| marked: 2026-12-21 09.0" 10
+key tab
+key ret
+wait-serial "dialog| Check the backups?: " 10
+key ret
+wait-serial "[ WARN ] Checked 1 backups, {n} pieces: 1 pieces are damaged, and 1 files with them" 60
+wait-serial "dialog| Some of the backups are damaged: " 10
+wait-idle
+shot a9-backup-damaged-02-check
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 60
+wait-serial "backup| backups: 2 [Check... | Restore... | Back up now]" 30
+key tab
+key ret
+wait-serial "dialog| Check the backups?: " 10
+key ret
+wait-serial "[  OK  ] Checked 2 backups, {n} pieces: 0 pieces are damaged, and 0 files with them" 60
+wait-serial "dialog| The backups are good: Every file of all 2 backups can be restored." 10
+key ret
+key alt-f4
+wait-serial "backup| closed" 10
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents" "/Home/Documents"

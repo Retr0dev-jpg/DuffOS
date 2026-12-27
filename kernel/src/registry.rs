@@ -47,10 +47,12 @@ use duffos_fs::{FsError, Metadata, WriteMode};
 use duffos_kcore::keyboard::layout::{Choice, Layout};
 use duffos_registry::system::KEYBOARD_LAYOUT;
 use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, key, old_settings, reset, system};
+use zeroize::Zeroize;
 
 use crate::klog::{MAX_LINE, log_ok, log_warn};
 use crate::room::{self, NoMemory};
 use crate::sync::Mutex;
+use crate::user::telling::{self, About};
 use crate::util::FixedString;
 use crate::{apps, fs, settings, task, time, users};
 
@@ -188,9 +190,10 @@ fn save(branch: &str, path: &mut String) -> Result<(), FsError> {
 fn save_for(whose: &Whose, branch: &str, path: &mut String) -> Result<(), FsError> {
     let folder = whose.folder_of(branch).ok_or(FsError::NotFound)?;
     *path = format!("{folder}/{}", key::file_of_branch(branch));
-    let (text, values) = {
+    let (mut text, values) = {
         let registry = REGISTRY.lock();
-        (room::text(|text| registry.write_branch(branch, text))?, registry.count_in(branch))
+        // In one piece, for it is wiped below if there are keys in it.
+        (room::text_in_one_piece(|text| registry.write_branch(branch, text))?, registry.count_in(branch))
     };
     if values == 0 {
         remove_if_there(path)?;
@@ -207,7 +210,11 @@ fn save_for(whose: &Whose, branch: &str, path: &mut String) -> Result<(), FsErro
     // Beside the file first, whole; then in its place. Whenever the power
     // goes there is the old text, or the new one, or both.
     let unfinished = format!("{folder}/{branch}{UNFINISHED_ENDING}");
-    fs::write(&unfinished, text.as_bytes(), WriteMode::Replace)?;
+    let written = fs::write(&unfinished, text.as_bytes(), WriteMode::Replace);
+    if branch == key::SECRET {
+        text.zeroize();
+    }
+    written?;
     fs::replace(&unfinished, path)?;
     fs::sync(path)
 }
@@ -232,7 +239,10 @@ fn changed(branch: &str, what: &str) -> Result<(), FsError> {
     match &stored {
         Ok(()) if of_the_system => log_ok!("Changed registry ({what}; saved to {path})"),
         Ok(()) => {}
-        Err(error) => log_warn!("Registry — {what} is in use, but {path} cannot be written ({error})"),
+        // Every program can change what it keeps for itself, however full the disk is.
+        Err(error) => telling::caller_tells(About::Files, || {
+            log_warn!("Registry — {what} is in use, but {path} cannot be written ({error})");
+        }),
     }
     if [key::SYSTEM, key::USER].contains(&branch) {
         settings::refresh();
@@ -491,7 +501,13 @@ fn take_over_old_settings() {
 fn load_branch(folder: &str, branch: &str) -> Option<usize> {
     let path = format!("{folder}/{}", key::file_of_branch(branch));
     match read_text(&path) {
-        Ok(Some(text)) => Some(REGISTRY.lock().load_branch(branch, &text).ignored),
+        Ok(Some(mut text)) => {
+            let ignored = REGISTRY.lock().load_branch(branch, &text).ignored;
+            if branch == key::SECRET {
+                text.zeroize();
+            }
+            Some(ignored)
+        }
         Ok(None) => Some(0),
         Err(error) => {
             log_warn!("Registry — {path} cannot be read ({error}); what it holds is not in use");

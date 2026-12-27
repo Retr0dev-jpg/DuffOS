@@ -1,0 +1,38 @@
+# While nobody works the clock does not tick, but for whoever goes by it: a key that is held down
+# on a keyboard repeats, also on one that is connected by Bluetooth. As long as it is held the
+# timer comes a hundred times in a second, and when it is let go nobody needs that any more.
+option features test-mirror,crash-test,start-windows
+option usb-lab bluetooth
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started Bluetooth adapter on port 5" 20
+line "crash detached /System/Apps/settings.app bluetooth"
+wait-aside "shell? /> " 20
+wait-serial "marked Lab Keyboard, looking yes, keyboard on Pages; " 40
+key tab
+key tab
+key ret
+wait-serial " on Lab Keyboard, and then Enter. [Cancel]" 30
+usb-lab type-the-number
+wait-serial "Lab Keyboard was paired." 30
+key alt-f4
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-idle
+line "crash idle"
+wait-serial "The timers interrupt {n:quiet} times in a second. " 60
+at-most quiet 40
+wait-serial "shell? /> " 20
+# With nothing further down to go to, this key does nothing.
+usb-lab key pgdn down
+line "crash idle"
+wait-serial "The timers interrupt {n:held} times in a second. " 60
+at-most 80 held
+wait-serial "shell? /> " 20
+usb-lab key pgdn up
+line "crash idle"
+wait-serial "The timers interrupt {n:again} times in a second. " 60
+at-most again 40
+wait-serial "shell? /> " 20
+usb-lab type "shutdown\n"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

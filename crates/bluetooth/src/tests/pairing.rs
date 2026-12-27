@@ -2,7 +2,7 @@
 
 use duffos_hid::Role;
 
-use super::{A_BIT_RIGHT, AN_A, HEADPHONES, World, address_of, keyboard, mouse};
+use super::{A_BIT_RIGHT, AN_A, CHANCE, HEADPHONES, World, address_of, keyboard, mouse};
 use crate::bond::KeyKind;
 use crate::played::adapter::Make;
 use crate::played::far::record;
@@ -35,7 +35,7 @@ fn a_mouse_that_has_nothing_to_pair_with() {
     let mut world = World::on(Make::modern(), vec![device.clone()]);
     let bond = world.pair_well(&device);
     assert_eq!((bond.address, bond.name.as_deref(), bond.kind), (address_of(&device), Some("Mouse"), KeyKind::Unconfirmed));
-    assert_eq!(Some(bond.key.0), world.adapter.devices[0].key);
+    assert_eq!(Some(*bond.key.bytes()), world.adapter.devices[0].key);
     assert!(!world.has(|news| matches!(news, News::Confirm { .. } | News::Type { .. })), "there is nothing to ask");
     let connected = News::Connected {
         address: bond.address,
@@ -134,6 +134,7 @@ fn a_wrong_code() {
         world.wait_for(5000, |news| matches!(news, News::Type { .. }));
         world.adapter.type_on(device.address, "999999");
         assert_eq!(failure(&mut world, 1000), Why::WrongCode);
+        assert_eq!(world.adapter.ended_with, Some(0x05), "the device is told why");
         // Another try, with another number.
         world.run(100);
         world.pair_well(&device);
@@ -182,6 +183,30 @@ fn a_device_with_plain_reports_only() {
     assert!(world.adapter.far(device.address).unwrap().is_plain);
     assert!(world.report(&device, &AN_A));
 
+    // It is busy at first, and then does what it was told.
+    device.habits.is_busy = 4;
+    let mut world = World::on(Make::modern(), vec![device.clone()]);
+    world.pair_well(&device);
+    assert!(world.report(&device, &AN_A));
+    // When it comes back by itself, it opens both channels at once.
+    world.adapter.lose(device.address, 0x13);
+    world.run(100);
+    world.news.clear();
+    assert!(world.adapter.call_from(device.address));
+    world.wait_connected(&device);
+    let far = world.adapter.far(device.address).unwrap();
+    assert!(far.is_plain && far.was_asked_for.is_empty());
+    // One that is busy for ever is let go.
+    device.habits.is_busy = 255;
+    let mut world = World::on(Make::modern(), vec![device.clone()]);
+    world.pair(&device);
+    let News::Type { digits, .. } = world.wait_for(5000, |news| matches!(news, News::Type { .. })) else { unreachable!() };
+    world.adapter.type_on(device.address, &digits);
+    world.run(15_000);
+    assert!(world.adapter.is_connected(device.address));
+    world.run(5000);
+    assert!(!world.adapter.is_connected(device.address) && !world.has(|news| matches!(news, News::Connected { .. })));
+
     // It says that it knows them and does not.
     device.habits.refuses_boot = true;
     let mut world = World::on(Make::modern(), vec![device.clone()]);
@@ -207,6 +232,38 @@ fn ways_to_open_a_channel() {
             world.pair_well(&device);
         }
     }
+}
+
+/// It has room for the channels of its reports only when it is not asked any more what it
+/// is, and says so to whoever asks too soon.
+#[test]
+fn a_device_with_little_room() {
+    let mut device = keyboard();
+    device.habits.is_narrow = true;
+    let mut world = World::on(Make::modern(), vec![device.clone()]);
+    world.pair_well(&device);
+    let far = world.adapter.far(device.address).unwrap();
+    assert_eq!((&far.was_asked_for[..], &far.was_refused[..]), (&[0x01, 0x11, 0x13][..], &[][..]));
+}
+
+/// The user chooses a device while the adapter asks another one for its name. It stops
+/// that, and is not free for a call at once.
+#[test]
+fn chosen_while_a_name_is_asked_for() {
+    let mut silent = Device::new(3, HEADPHONES, "Earphones");
+    silent.tells_name = false;
+    let device = mouse();
+    let mut world = World::on(Make::modern(), vec![device.clone(), silent]);
+    world.order(Order::Scan);
+    let is_asked = |world: &World| world.adapter.heard.last() == Some(&0x0419);
+    while !is_asked(&world) {
+        world.run(10);
+    }
+    let address = address_of(&device);
+    world.order(Order::Pair { address, chance: CHANCE });
+    world.order(Order::Stop);
+    world.wait_connected(&device);
+    assert_eq!(world.adapter.heard.iter().filter(|&&opcode| opcode == 0x0405).count(), 2);
 }
 
 #[test]
@@ -375,4 +432,85 @@ fn an_adapter_that_is_hasty() {
     assert!(world.adapter.call_from(device.address));
     world.wait_connected(&device);
     assert_eq!(world.adapter.far(device.address).unwrap().was_asked_for, [], "it has opened both channels itself");
+}
+
+/// A device that can type and has nothing to pair with: nobody can say whether it is
+/// the one that the user means. That holds for one that calls itself a mouse, too.
+fn doubtful() -> [Device; 3] {
+    let mut plain = keyboard();
+    plain.way = Way::Plain;
+    let mut false_mouse = mouse();
+    false_mouse.habits.records = plain.habits.records.clone();
+    let mut old = false_mouse.clone();
+    old.way = Way::FixedCode("0000");
+    [plain, false_mouse, old]
+}
+
+#[test]
+fn a_device_that_types_and_proves_nothing() {
+    for device in doubtful() {
+        let address = address_of(&device);
+        let mut world = World::on(Make::modern(), vec![device.clone()]);
+        world.pair(&device);
+        assert_eq!(world.wait_for(5000, |news| matches!(news, News::Unproven(_))), News::Unproven(address));
+        // Until the user has said yes nothing is kept, and nothing is read.
+        world.run(10_000);
+        assert!(!world.report(&device, &AN_A));
+        assert!(!world.has(|news| matches!(news, News::Paired(_) | News::Connected { .. })));
+        assert_eq!(world.host.bonds().count(), 0);
+        world.order(Order::Confirm(address));
+        world.wait_connected(&device);
+        assert!(world.report(&device, &AN_A));
+        // It is asked once and not every time it comes.
+        world.adapter.lose(device.address, 0x08);
+        world.run(100);
+        world.news.clear();
+        world.order(Order::Connect(address));
+        world.wait_connected(&device);
+        assert!(!world.has(|news| matches!(news, News::Unproven(_))));
+    }
+}
+
+#[test]
+fn a_device_that_proves_nothing_and_is_not_wanted() {
+    for device in doubtful() {
+        let address = address_of(&device);
+        let doubted = || {
+            let mut world = World::on(Make::modern(), vec![device.clone()]);
+            world.pair(&device);
+            world.wait_for(5000, |news| matches!(news, News::Unproven(_)));
+            world
+        };
+        let mut world = doubted();
+        world.order(Order::Refuse(address));
+        assert_eq!(failure(&mut world, 1000), Why::ByUser);
+        // A yes that comes after that is for nothing.
+        world.order(Order::Confirm(address));
+        world.run(6000);
+        assert!(!world.adapter.is_connected(device.address));
+        assert_eq!(world.host.bonds().count(), 0);
+        // Nobody says anything, or the device goes in the meantime.
+        assert_eq!(failure(&mut doubted(), 61_000), Why::NoAnswer);
+        let mut world = doubted();
+        world.adapter.lose(device.address, 0x08);
+        assert_eq!(failure(&mut world, 1000), Why::Lost);
+        // The encryption stops while the question is there.
+        let mut world = doubted();
+        let [low, high] = world.adapter.handle(device.address).to_le_bytes();
+        world.adapter.event_in(1, 0x08, &[0, low, high, 0]);
+        assert_eq!(failure(&mut world, 11_000), Why::NotEncrypted);
+    }
+}
+
+/// Who has compared the number is not asked a second time, and neither is he who has
+/// typed a code.
+#[test]
+fn a_question_is_asked_once() {
+    for way in [Way::Compares, Way::Types, Way::TypedCode] {
+        let mut device = keyboard();
+        device.way = way;
+        let mut world = World::on(Make::modern(), vec![device.clone()]);
+        world.pair_well(&device);
+        assert!(!world.has(|news| matches!(news, News::Unproven(_))), "{way:?}");
+    }
 }

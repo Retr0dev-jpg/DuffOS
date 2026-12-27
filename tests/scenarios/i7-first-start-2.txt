@@ -1,0 +1,79 @@
+# The guided first start, part 2 of 4: it asks again, begins with what was chosen the last time,
+# and is gone through with the mouse alone. Anna gets an account; the system asks for her
+# password itself, and the name of the computer is made from hers. Then the power fails, in the
+# middle of a page.
+option media target
+option target-disk 600
+option keep-image
+option keep-firmware
+option clock 2027-01-15 11:20:00
+option features test-mirror
+wait-serial "[  OK  ] Started desktop (1280x800, 1 window)" 180
+wait-log "welcome| page 1 of 7, language: en of en it, keyboard on the languages" 30
+wait-idle
+shot i7-first-start-5-again
+mouse-to 714 580
+mouse-click
+wait-serial "welcome| page 2 of 7, keyboard: uk, tried \"\", keyboard on the layouts" 10
+# The second of two quick clicks does nothing on the page behind: nobody has read it yet.
+sleep 1500
+mouse-double-click
+wait-serial "welcome| page 3 of 7, place: London, clock 2027-01-15 11:" 10
+wait-idle
+mouse-to 500 400
+mouse-wheel -1
+wait-idle
+mouse-to 500 412
+mouse-click
+wait-serial "welcome| page 3 of 7, place: Rome, clock 2027-01-15 11:" 10
+wait-idle
+shot i7-first-start-6-rome
+mouse-to 714 580
+mouse-click
+wait-serial "[  OK  ] Changed registry (system/network/time zone = Rome; saved to /System/Registry/system.txt)" 10
+wait-serial "welcome| page 4 of 7, user: an account for \"\", picture 0, keyboard on the account" 10
+# No account, and one after all.
+mouse-to 380 399
+mouse-click
+wait-serial "welcome| page 4 of 7, user: no account, keyboard on the account" 10
+wait-idle
+shot i7-first-start-7-no-account
+mouse-to 470 320
+mouse-click
+wait-serial "welcome| page 4 of 7, user: an account for \"\", picture 2, keyboard on the pictures" 10
+mouse-to 450 282
+mouse-click
+wait-serial "keyboard on the name" 10
+type "Anna"
+wait-serial "welcome| page 4 of 7, user: an account for \"Anna\", picture 2, keyboard on the name" 10
+wait-idle
+shot i7-first-start-8-account
+mouse-to 714 580
+mouse-click
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+wait-idle
+shot i7-first-start-9-password
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in): this computer has accounts from now on" 60
+wait-serial "welcome| page 5 of 7, computer: anna-duffos, keyboard on the name" 10
+# Back: the account is there, and there is nothing to choose any more.
+mouse-to 806 580
+mouse-click
+wait-serial "welcome| page 4 of 7, user: Anna was made, keyboard on Next" 10
+wait-idle
+shot i7-first-start-10-made
+mouse-to 714 580
+mouse-click
+wait-serial "welcome| page 5 of 7, computer: anna-duffos, keyboard on the name" 10
+wait-idle
+shot i7-first-start-11-computer
+reject-serial "Quark"
+reject-serial "icons|"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

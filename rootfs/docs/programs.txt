@@ -18,7 +18,8 @@ Installing
                             asks in its own window, with the buttons
                             at the lower right
   Install                   copies the program to /Apps/<its name> and
-                            puts it into the Menu
+                            puts it into the Menu. One that belongs into
+                            the Command Prompt opens in a new one there
   the box beside the buttons
                             "Put a shortcut on the desktop". It is
                             ticked: the program gets an icon. A click,
@@ -74,8 +75,8 @@ Installing
   undoes what was begun when it starts again: the program is there
   whole, or nothing of it is.
 
-  Two packages to try are in /samples: clock-2.0.0.duff, a clock with
-  alarms, a timer and a stopwatch, and clock-2.1.0.duff, the same clock,
+  Two packages to try are in /samples: clock-2.2.0.duff, a clock with
+  alarms, a timer and a stopwatch, and clock-2.3.0.duff, the same clock,
   which can show the seconds too.
 
 Uninstalling
@@ -113,7 +114,9 @@ What a program may do
       AppData/<its name> in your home folder, which is made when it is
       first needed
     its own file and its own folder
-    /docs and /samples to read, /tmp to read and to change
+    /docs, /samples and what lies in /System and /Apps to read, but not
+      what the system keeps to itself
+    /tmp to read and to change
 
   For more it has to say in its file what it needs, and you have to allow
   it. There are these permissions:
@@ -127,21 +130,24 @@ What a program may do
     programs         start other programs
     printer          use a printer on the USB directly. To have the
                      system print something takes no permission
-    camera, usb      use a camera, or another device on the USB
+    camera, usb      use a camera, or another device on the USB. While a
+                     program has a camera there is a sign for it in the
+                     taskbar; see camera.txt
     microphone       hear what is said in the room
 
   A file that you point at needs none of these: see "Files that you give a
   program" below.
 
-  For a program that you install, you allow that with "Install", for
-  everybody who uses the computer. What was refused to it before stays
-  refused.
+  For a program that you install from its file, you allow that with
+  "Install", for everybody who uses the computer. What was refused to it
+  before stays refused.
 
-  A program that was not installed asks when it needs something. The first
-  time it does something of that kind, the screen goes dark and the system
-  asks: "<program> wants to", with all the program asks for, the file it
-  was started from and the maker, if it was signed. Meanwhile the program
-  waits.
+  A program that was not installed asks when it needs something, and so
+  does one that "Programs and Updates" has brought from a catalogue. The
+  first time it does something of that kind, the screen goes dark and the
+  system asks: "<program> wants to", with all the program asks for, the
+  file it was started from and the maker, if it was signed. Meanwhile the
+  program waits.
 
   Allow                     it may, now and whenever it is started
   Refuse (or Esc)           it may not. The program is told so, and goes
@@ -179,7 +185,9 @@ What a program may do
   everybody still hold.
 
   The log ("dmesg") has a line for each answer, and one when a program is
-  refused something. It names the program, and not your files.
+  refused something. It names the program and what it asked for. When the
+  computer has users, a file in somebody's home folder is only called
+  "a file of a user" there.
 
 Files that you give a program
 

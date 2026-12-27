@@ -103,7 +103,7 @@ key ret
 wait-aside "desktop| window 3 closed" 20
 wait-serial "shell| code 0" 20
 wait-serial "shell? /tmp> " 20
-# With commands it ends with them, and with their number.
+# With commands it ends with them, and with their number. Nobody needs a window then.
 line "/System/Apps/prompt.app -c 'pwd; echo $1; exit 5' word; echo code $?"
 wait-serial "shell| /tmp" 20
 wait-serial "shell| word" 20
@@ -112,7 +112,7 @@ wait-serial "shell| code 5" 20
 wait-serial "shell? /tmp> " 20
 # A window that is closed while a script waits for a line closes, whatever
 # the script has asked for at its end: another line, or a loop without an end.
-line "/System/Apps/prompt.app -c 'trap \"echo closing; read x; while :; do :; done\" EXIT; echo waiting; read y'; echo it is gone"
+line "echo 'trap \"echo closing; read x; while :; do :; done\" EXIT; echo waiting; read y' > e.sh; /System/Apps/prompt.app e.sh; echo it is gone"
 wait-serial "shell| waiting" 20
 wait-idle 20
 key alt-f4

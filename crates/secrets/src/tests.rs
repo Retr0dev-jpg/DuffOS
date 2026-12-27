@@ -11,9 +11,9 @@ use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
 use duffos_pack::Sha256;
 
 use crate::keyarea::{
-    AREA_BYTES, COPIES, DATA_START, KeyArea, KeyAreaError, Kind, SLOT_RANDOM, SLOTS, Slot, UNIT_BYTES, VolumeKey,
+    AREA_BYTES, COPIES, DATA_START, KeyArea, KeyAreaError, Kind, SLOT_RANDOM, SLOTS, Slot, UNIT_BYTES, VolumeKey, places,
 };
-use crate::password::{self, Block, PasswordError, STEPS, Strength};
+use crate::password::{self, Block, DISK_STEPS, PasswordError, STEPS, Strength};
 use crate::recovery::{self, BadKey};
 
 fn bytes(hex: &str) -> Vec<u8> {
@@ -239,9 +239,35 @@ fn a_password_takes_an_eighth_of_the_memory_at_most() {
     assert_eq!(STEPS.map(Strength::memory_bytes), [19, 12, 9, 7].map(|mib| mib * MIB as usize));
 }
 
+#[test]
+fn the_password_of_a_disk_is_more_work_where_there_is_the_memory() {
+    const MIB: u64 = 1024 * 1024;
+    let [(_, large), (_, small)] = DISK_STEPS;
+    // What the firmware keeps for itself is no reason for less: up to an eighth of it.
+    for (ram, strength) in [(1 << 20, large), (2048, large), (1792, large), (1791, small), (1024, small), (896, small)] {
+        assert_eq!(password::strength_for_disk(ram * MIB), strength, "{ram} MiB");
+    }
+    for ram in [0, 64, 128, 512, 895] {
+        assert_eq!(password::strength_for_disk(ram * MIB), password::strength_for(ram * MIB), "{ram} MiB");
+    }
+    assert_eq!(password::strength_for_disk(u64::MAX), large);
+    // Each is more work than every one that is less, and all of them can be opened again.
+    assert!(large.work() > small.work() && STEPS.iter().all(|step| small.work() > step.work()));
+    let mut memory = memory(large);
+    for strength in [large, small] {
+        assert!(password::derive(b"a", &[0; 32], strength, &mut memory).is_ok());
+    }
+}
+
 // --- The key area ---------------------------------------------------------
 
+/// The partition ends with a sector that is no part of whole 4096 bytes.
+const PARTITION: u64 = 301 * 1024 * 1024 + AREA_BYTES as u64 + 512;
 const DATA: Range<u64> = DATA_START..301 * 1024 * 1024;
+
+fn read(copy_1: &[u8], copy_2: &[u8]) -> Result<KeyArea, KeyAreaError> {
+    KeyArea::read(PARTITION, copy_1, copy_2)
+}
 
 fn volume_key() -> VolumeKey {
     let mut key = VolumeKey::empty();
@@ -255,7 +281,7 @@ const RECOVERY: Slot<'_> = Slot { kind: Kind::RecoveryKey, user: 0, name: "" };
 /// An area with Anna's password and a recovery key.
 fn area() -> KeyArea {
     let mut memory = [Block::new(); 64];
-    let mut area = KeyArea::new(from(0x10), DATA).unwrap();
+    let mut area = KeyArea::new(from(0x10), PARTITION).unwrap();
     area.set_label("Disk of Anna — è");
     area.set_layout(7);
     area.set_language(2);
@@ -273,11 +299,30 @@ fn add(area: &mut KeyArea, slot: Slot<'_>, secret: &[u8]) -> Result<usize, KeyAr
     area.add(slot, secret, &volume_key(), &random, LITTLE, &mut [Block::new(); 8])
 }
 
+/// Memory for a password, in which nothing of it may be left.
+struct Wiped(Vec<Block>);
+
+impl Wiped {
+    fn of(bytes: usize) -> Option<Self> {
+        Some(Self(vec![Block::new(); bytes / size_of::<Block>()]))
+    }
+}
+
+impl AsMut<[Block]> for Wiped {
+    fn as_mut(&mut self) -> &mut [Block] {
+        &mut self.0
+    }
+}
+
+impl Drop for Wiped {
+    fn drop(&mut self) {
+        assert!(self.0.iter().all(|block| block.as_ref().iter().all(|word| *word == 0)));
+    }
+}
+
 fn open(area: &KeyArea, secret: &[u8], kind: Kind) -> Result<usize, KeyAreaError> {
-    let mut memory = vec![Block::new(); area.memory_needed(kind) / size_of::<Block>()];
-    let (slot, key) = area.open(secret, kind, &mut memory)?;
+    let (slot, key) = area.open(secret, kind, Wiped::of)?;
     assert!(key[..] == volume_key()[..]);
-    assert!(memory.iter().all(|block| block.as_ref().iter().all(|word| *word == 0)));
     Ok(slot)
 }
 
@@ -291,7 +336,7 @@ fn written(area: &mut KeyArea) -> [u8; AREA_BYTES] {
     });
     assert_eq!(written, Ok(()));
     assert!(!area.has_to_be_written());
-    assert_eq!(copies.len(), COPIES.len());
+    assert_eq!(copies.len(), COPIES);
     assert!(copies[0] == copies[1]);
     copies[0]
 }
@@ -305,10 +350,11 @@ fn with_sum(mut copy: [u8; AREA_BYTES]) -> [u8; AREA_BYTES] {
 
 #[test]
 fn the_area_is_what_another_program_makes_by_its_description() {
-    // The whole area as a script makes it with the reference implementation
-    // of Argon2 and with libsodium, from the description of the format.
+    // The whole area as a script in another language makes it from the
+    // description of the format. It has Argon2id and HChaCha20 of its own, and
+    // the rest from OpenSSL.
     let copy = written(&mut area());
-    assert_eq!(Sha256::of(&copy)[..], bytes("79315281c99fa815941430426d5ff899368e10fece9167127e77919941f5d87e"));
+    assert_eq!(Sha256::of(&copy)[..], bytes("98c2add4f9be28575db744dd3b28118551a0f22b4611b70d2db339d5af878dd6"));
     assert_eq!(copy[128..144], bytes("01010000400000000200000001000000"));
     // The key is nowhere in it.
     let key = volume_key();
@@ -319,7 +365,7 @@ fn the_area_is_what_another_program_makes_by_its_description() {
 fn what_is_written_is_read_again() {
     let mut area = area();
     let copy = written(&mut area);
-    let read = KeyArea::read(&copy, &copy).unwrap();
+    let read = read(&copy, &copy).unwrap();
     assert!(!read.has_to_be_written());
     assert_eq!(read.data(), DATA);
     assert_eq!((read.label(), read.layout(), read.language()), ("Disk of Anna — è", 7, 2));
@@ -332,7 +378,7 @@ fn what_is_written_is_read_again() {
 
 #[test]
 fn each_slot_opens_with_its_own_secret_and_no_other() {
-    let mut area = KeyArea::new([9; 16], DATA).unwrap();
+    let mut area = KeyArea::new([9; 16], PARTITION).unwrap();
     assert_eq!(area.memory_needed(Kind::Password), 0);
     assert_eq!(open(&area, b"", Kind::Password), Err(KeyAreaError::WrongSecret));
     let secrets = ["one", "two", "", "four", "five", "six", "seven", "eight"];
@@ -342,7 +388,7 @@ fn each_slot_opens_with_its_own_secret_and_no_other() {
     }
     assert_eq!(add(&mut area, ANNA, b"nine"), Err(KeyAreaError::Full));
     let copy = written(&mut area);
-    let area = KeyArea::read(&copy, &copy).unwrap();
+    let area = read(&copy, &copy).unwrap();
     for (number, secret) in secrets.iter().enumerate() {
         let (kind, other) = match number % 3 {
             2 => (Kind::RecoveryKey, Kind::Password),
@@ -353,9 +399,46 @@ fn each_slot_opens_with_its_own_secret_and_no_other() {
         assert_eq!(open(&area, secret.as_bytes(), other), Err(KeyAreaError::WrongSecret));
     }
     assert_eq!(open(&area, b"nine", Kind::Password), Err(KeyAreaError::WrongSecret));
-    // Too little memory is no wrong password.
-    let error = area.open(b"one", Kind::Password, &mut [Block::new(); 7]).unwrap_err();
-    assert_eq!(error, KeyAreaError::Password(PasswordError::TooLittleMemory));
+}
+
+#[test]
+fn a_slot_there_is_no_memory_for_keeps_nobody_from_the_others() {
+    // The first slot asks for more than the others, as if it was made in a larger computer.
+    let mut area = KeyArea::new([9; 16], PARTITION).unwrap();
+    let much = Strength { memory_kib: 64, rounds: 3 };
+    let middle = Strength { memory_kib: 32, rounds: 1 };
+    let random = [0x5A; SLOT_RANDOM];
+    for (secret, kind, strength) in [
+        (&b"large"[..], Kind::Password, much),
+        (b"middle", Kind::Password, middle),
+        (b"small", Kind::Password, LITTLE),
+        (b"key", Kind::RecoveryKey, LITTLE),
+    ] {
+        area.add(Slot { kind, user: 0, name: "" }, secret, &volume_key(), &random, strength, &mut memory(strength)).unwrap();
+    }
+    let with = |secret: &[u8], kind, most_kib: usize| {
+        let mut asked = Vec::new();
+        let opened = area.open(secret, kind, |bytes| {
+            asked.push(bytes / 1024);
+            if bytes / 1024 > most_kib { None } else { Wiped::of(bytes) }
+        });
+        (opened.map(|(slot, _)| slot), asked)
+    };
+    // The cheap ones first, and no more than are needed.
+    assert_eq!(with(b"small", Kind::Password, 64), (Ok(2), vec![8]));
+    assert_eq!(with(b"middle", Kind::Password, 64), (Ok(1), vec![8, 32]));
+    assert_eq!(with(b"large", Kind::Password, 64), (Ok(0), vec![8, 32, 64]));
+    assert_eq!(with(b"wrong", Kind::Password, 64), (Err(KeyAreaError::WrongSecret), vec![8, 32, 64]));
+    // One there is no memory for is passed over. Whether this was its password nobody knows, and
+    // that is no wrong one.
+    let nobody_knows = KeyAreaError::Password(PasswordError::TooLittleMemory);
+    assert_eq!(with(b"small", Kind::Password, 8), (Ok(2), vec![8]));
+    assert_eq!(with(b"middle", Kind::Password, 32), (Ok(1), vec![8, 32]));
+    assert_eq!(with(b"large", Kind::Password, 32), (Err(nobody_knows), vec![8, 32, 64]));
+    assert_eq!(with(b"wrong", Kind::Password, 32), (Err(nobody_knows), vec![8, 32, 64]));
+    // The recovery key asks for the least there is.
+    assert_eq!(with(b"key", Kind::RecoveryKey, 8), (Ok(3), vec![8]));
+    assert_eq!(with(b"wrong", Kind::RecoveryKey, 8), (Err(KeyAreaError::WrongSecret), vec![8]));
 }
 
 #[test]
@@ -381,7 +464,7 @@ fn a_password_that_is_taken_away_opens_nothing_and_the_last_one_stays() {
     // The power goes between the two copies: the newer one counts, wherever
     // it is, and it is known that the old password is still in the other.
     for (copy_1, copy_2) in [(old, new), (new, old)] {
-        let area = KeyArea::read(&copy_1, &copy_2).unwrap();
+        let area = read(&copy_1, &copy_2).unwrap();
         assert!(area.has_to_be_written());
         assert_eq!(open(&area, b"secret", Kind::Password), Err(KeyAreaError::WrongSecret));
         assert_eq!(open(&area, b"new", Kind::Password), Ok(2));
@@ -401,7 +484,7 @@ fn the_only_good_copy_is_written_last() {
         assert_eq!(area.has_to_be_written(), takes < 2);
         places
     }
-    let [first, second] = COPIES;
+    let [first, second] = places(PARTITION).unwrap();
     let mut area = area();
     let old = written(&mut area);
     let new = written(&mut area);
@@ -413,7 +496,7 @@ fn the_only_good_copy_is_written_last() {
         (&old, &new, [first, second]),
         (&bad, &new, [first, second]),
     ] {
-        let read = || KeyArea::read(copy_1, copy_2).unwrap();
+        let read = || read(copy_1, copy_2).unwrap();
         let mut area = read();
         assert_eq!(order(&mut area, 2), expected);
         // Both are good now, and remain so in either order.
@@ -429,7 +512,7 @@ fn the_only_good_copy_is_written_last() {
         assert_eq!(order(&mut area, 1), expected);
         assert_eq!(order(&mut area, 2), [expected[1], expected[0]]);
     }
-    assert_eq!(order(&mut KeyArea::new([0; 16], DATA).unwrap(), 2), [second, first]);
+    assert_eq!(order(&mut KeyArea::new([0; 16], PARTITION).unwrap(), 2), [second, first]);
 }
 
 #[test]
@@ -441,7 +524,7 @@ fn the_disk_can_be_opened_however_often_the_power_goes() {
     let mut disk = [written(&mut area()); 2];
     let mut cuts = [0; 2];
     for round in 1..=5000 {
-        let mut area = KeyArea::read(&disk[0], &disk[1]).unwrap();
+        let mut area = read(&disk[0], &disk[1]).unwrap();
         // What a cut has left is put in order first, and that is cut as often.
         if !area.has_to_be_written() {
             area.set_label(&round.to_string());
@@ -450,7 +533,7 @@ fn the_disk_can_be_opened_however_often_the_power_goes() {
         let cut = dice.below(3);
         let mut done = 0;
         let _ = area.write(|place, copy| {
-            let old = &mut disk[COPIES.iter().position(|copy| *copy == place).unwrap()];
+            let old = &mut disk[places(PARTITION).unwrap().iter().position(|copy| *copy == place).unwrap()];
             if done == cut {
                 cuts[done] += 1;
                 for (old, new) in old.chunks_mut(SECTOR).zip(copy.chunks(SECTOR)) {
@@ -464,7 +547,7 @@ fn the_disk_can_be_opened_however_often_the_power_goes() {
             done += 1;
             Ok(())
         });
-        let left = KeyArea::read(&disk[0], &disk[1]).unwrap_or_else(|error| panic!("round {round}: {error}"));
+        let left = read(&disk[0], &disk[1]).unwrap_or_else(|error| panic!("round {round}: {error}"));
         assert_eq!(left.slots().collect::<Vec<_>>(), [(0, ANNA), (1, RECOVERY)]);
         if done > 0 {
             // One copy with the change is there, so the change holds.
@@ -472,7 +555,7 @@ fn the_disk_can_be_opened_however_often_the_power_goes() {
         }
     }
     assert!(cuts.iter().all(|cuts| *cuts > 1000), "{cuts:?}");
-    let area = KeyArea::read(&disk[0], &disk[1]).unwrap();
+    let area = read(&disk[0], &disk[1]).unwrap();
     assert_eq!(open(&area, b"secret", Kind::Password), Ok(0));
 }
 
@@ -481,12 +564,12 @@ fn the_generations_go_round() {
     let mut last = written(&mut area());
     last[12..16].fill(0xFF);
     let last = with_sum(last);
-    let mut area = KeyArea::read(&last, &last).unwrap();
+    let mut area = read(&last, &last).unwrap();
     area.set_label("later");
     let next = written(&mut area);
     assert_eq!(next[12..16], [0; 4]);
     for (copy_1, copy_2) in [(last, next), (next, last)] {
-        assert_eq!(KeyArea::read(&copy_1, &copy_2).unwrap().label(), "later");
+        assert_eq!(read(&copy_1, &copy_2).unwrap().label(), "later");
     }
 }
 
@@ -500,20 +583,21 @@ fn every_wrong_bit_is_noticed_and_the_other_copy_takes_over() {
         let mut damaged = newer;
         damaged[bit / 8] ^= 1 << (bit % 8);
         let expected = if bit < 64 { KeyAreaError::NoKeyArea } else { KeyAreaError::Damaged };
-        assert_eq!(KeyArea::read(&damaged, &[]).unwrap_err(), expected, "bit {bit}");
-        assert_eq!(KeyArea::read(&[], &damaged).unwrap_err(), expected, "bit {bit}");
+        assert_eq!(read(&damaged, &[]).unwrap_err(), expected, "bit {bit}");
+        assert_eq!(read(&[], &damaged).unwrap_err(), expected, "bit {bit}");
         if bit % 97 == 0 {
             for (copy_1, copy_2) in [(&damaged, &good), (&good, &damaged)] {
-                let area = KeyArea::read(copy_1, copy_2).unwrap();
+                let area = read(copy_1, copy_2).unwrap();
                 assert!(area.has_to_be_written());
                 assert_eq!(area.label(), "Disk of Anna — è");
             }
         }
     }
-    // What follows the sum says nothing.
+    // What follows the sum says nothing. NTFS has a copy of its boot sector in the last sector
+    // of a partition: a whole one at the end is still one after a disk was formatted that way.
     let mut rest = good;
     rest[2208..].fill(0xEE);
-    assert!(!KeyArea::read(&rest, &good).unwrap().has_to_be_written());
+    assert!(!read(&rest, &good).unwrap().has_to_be_written());
 }
 
 #[test]
@@ -521,11 +605,11 @@ fn a_piece_of_an_area_is_none() {
     let good = written(&mut area());
     for length in 0..2208 {
         let expected = if length < 8 { KeyAreaError::NoKeyArea } else { KeyAreaError::Damaged };
-        assert_eq!(KeyArea::read(&good[..length], &[0; AREA_BYTES]).unwrap_err(), expected, "{length} bytes");
-        assert!(KeyArea::read(&good[..length], &good).is_ok());
+        assert_eq!(read(&good[..length], &[0; AREA_BYTES]).unwrap_err(), expected, "{length} bytes");
+        assert!(read(&good[..length], &good).is_ok());
     }
-    assert!(KeyArea::read(&good[..2208], &[]).is_ok());
-    assert_eq!(KeyArea::read(&[0; AREA_BYTES], &[0xFF; AREA_BYTES]).unwrap_err(), KeyAreaError::NoKeyArea);
+    assert!(read(&good[..2208], &[]).is_ok());
+    assert_eq!(read(&[0; AREA_BYTES], &[0xFF; AREA_BYTES]).unwrap_err(), KeyAreaError::NoKeyArea);
 }
 
 #[test]
@@ -536,15 +620,21 @@ fn what_this_version_does_not_know_is_not_opened_by_it() {
         let mut other = good;
         other[at..at + 4].copy_from_slice(&value.to_le_bytes());
         let other = with_sum(other);
-        assert_eq!(KeyArea::read(&other, &[]).unwrap_err(), KeyAreaError::Unknown, "{value} at {at}");
-        assert_eq!(KeyArea::read(&[], &other).unwrap_err(), KeyAreaError::Unknown);
-        // The other copy is as good as ever.
-        assert!(KeyArea::read(&other, &good).is_ok());
+        assert_eq!(read(&other, &[]).unwrap_err(), KeyAreaError::Unknown, "{value} at {at}");
+        assert_eq!(read(&[], &other).unwrap_err(), KeyAreaError::Unknown);
+        // The other copy is out of date: a later version was cut off between the two. Nobody
+        // opens the disk with it, and nobody writes it over the later one.
+        assert_eq!(read(&other, &good).unwrap_err(), KeyAreaError::Unknown);
+        assert_eq!(read(&good, &other).unwrap_err(), KeyAreaError::Unknown);
+        // One that is damaged and only looks as if it was from later is a damaged one.
+        let mut damaged = other;
+        damaged[100] ^= 1;
+        assert!(read(&damaged, &good).unwrap().has_to_be_written());
     }
     // A slot of a kind from later is left as it is, and is not in the way.
     let mut later = good;
     later[128 + 2 * 256] = 3;
-    let mut area = KeyArea::read(&with_sum(later), &[]).unwrap();
+    let mut area = read(&with_sum(later), &[]).unwrap();
     assert_eq!(area.slots().count(), 2);
     assert_eq!(add(&mut area, ANNA, b"next"), Ok(3));
     assert_eq!(written(&mut area)[128 + 2 * 256], 3);
@@ -555,45 +645,70 @@ fn what_this_version_does_not_know_is_not_opened_by_it() {
 }
 
 #[test]
-fn the_data_are_behind_the_area_and_in_whole_pieces() {
+fn the_data_are_between_the_copies_and_in_whole_pieces() {
     let piece = u64::from(UNIT_BYTES);
-    assert!(COPIES.iter().all(|copy| copy + AREA_BYTES as u64 <= DATA_START));
-    let last = u64::MAX / piece * piece;
-    let good = [DATA_START..DATA_START + piece, 2 * DATA_START..last];
-    let bad = [
-        0..DATA_START,
-        DATA_START - piece..2 * DATA_START,
-        DATA_START..DATA_START,
-        Range { start: 2 * DATA_START, end: DATA_START },
-        DATA_START + 512..2 * DATA_START,
-        DATA_START..2 * DATA_START + 512,
-        DATA_START..u64::MAX,
-    ];
-    for data in good {
-        let copy = written(&mut KeyArea::new([0; 16], data.clone()).unwrap());
-        assert_eq!(KeyArea::read(&copy, &copy).unwrap().data(), data);
+    let last = |partition| places(partition).map(|[first, second]| (first, second));
+    assert_eq!(last(PARTITION), Some((0, DATA.end)));
+    // What is no whole piece at the end of the partition is left alone.
+    for more in [0, 512, piece - 512] {
+        assert_eq!(last(DATA_START + 2 * piece + more), Some((0, DATA_START + piece)));
+        let area = KeyArea::new([0; 16], DATA_START + 2 * piece + more).unwrap();
+        assert_eq!((area.data(), area.places()), (DATA_START..DATA_START + piece, [0, DATA_START + piece]));
     }
-    for data in bad {
-        assert_eq!(KeyArea::new([0; 16], data.clone()).unwrap_err(), KeyAreaError::Range, "{data:?}");
+    for small in [0, 512, piece, DATA_START, DATA_START + 2 * piece - 1] {
+        assert_eq!(last(small), None, "{small}");
+        assert_eq!(KeyArea::new([0; 16], small).unwrap_err(), KeyAreaError::Range, "{small}");
+        assert_eq!(KeyArea::read(small, &[], &[]).unwrap_err(), KeyAreaError::NoKeyArea, "{small}");
     }
-    // Nor does one that was read say so.
+    let whole = u64::MAX / piece * piece - piece;
+    assert_eq!(KeyArea::new([0; 16], u64::MAX).unwrap().data(), DATA_START..whole);
+
+    // Nor does one that was read say that they are elsewhere: over the copy at the end, for one.
     let good = written(&mut area());
     let long = |value: u64| value.to_le_bytes();
-    for (begin, length) in [(0, piece), (DATA_START, 0), (DATA_START, u64::MAX), (last, piece), (DATA_START, 100)] {
+    let with = |begin: u64, length: u64| {
         let mut other = good;
         other[40..48].copy_from_slice(&long(begin));
         other[48..56].copy_from_slice(&long(length));
-        assert_eq!(KeyArea::read(&with_sum(other), &[]).unwrap_err(), KeyAreaError::Damaged, "{length} at {begin}");
+        read(&with_sum(other), &[]).map(|area| area.data())
+    };
+    let all = DATA.end - DATA.start;
+    assert_eq!(with(DATA_START, all), Ok(DATA));
+    assert_eq!(with(2 * DATA_START, piece), Ok(2 * DATA_START..2 * DATA_START + piece));
+    for (begin, length) in [
+        (0, piece),
+        (DATA_START - piece, piece),
+        (DATA_START, 0),
+        (DATA_START, u64::MAX),
+        (DATA_START, all + piece),
+        (u64::MAX / piece * piece, piece),
+        (DATA_START, 100),
+        (DATA_START + 512, piece),
+    ] {
+        assert_eq!(with(begin, length), Err(KeyAreaError::Damaged), "{length} at {begin}");
     }
+    // A partition that was made smaller has no room for them any more, and one that was made
+    // larger has the second copy at another place from the next change on.
+    assert_eq!(KeyArea::read(PARTITION - piece, &good, &good).unwrap_err(), KeyAreaError::Damaged);
+    let mut larger = KeyArea::read(PARTITION + 8 * piece, &good, &[]).unwrap();
+    let mut written_to = Vec::new();
+    larger.write(|place, _| {
+        written_to.push(place);
+        Ok::<(), ()>(())
+    })
+    .unwrap();
+    assert_eq!((larger.data(), written_to), (DATA, vec![DATA.end + 8 * piece, 0]));
 }
 
 #[test]
 fn a_slot_opens_only_where_it_was_made_and_as_it_was_made() {
     let good = written(&mut area());
     let opens = |copy: [u8; AREA_BYTES]| {
-        let area = KeyArea::read(&with_sum(copy), &[]).unwrap();
+        let Ok(area) = read(&with_sum(copy), &[]) else {
+            return false;
+        };
         // With the memory it had, so that nobody asks for more.
-        match area.open(b"secret", Kind::Password, &mut [Block::new(); 64]) {
+        match area.open(b"secret", Kind::Password, |bytes| Wiped::of(bytes.min(64 * 1024))) {
             Ok((_, key)) => {
                 assert!(key[..] == volume_key()[..]);
                 true
@@ -603,11 +718,19 @@ fn a_slot_opens_only_where_it_was_made_and_as_it_was_made() {
     };
     assert!(opens(good));
     // Each byte of the slot changes something, but for the name and the zeros
-    // behind it; and so does the id of the volume.
-    for at in (16..32).chain(128..384) {
+    // behind it; and so does what says how and where the disk is encrypted.
+    // What is in front of the slots besides changes without a password.
+    for at in 8..384 {
         let mut other = good;
         other[at] ^= 0x10;
-        assert_eq!(opens(other), at >= 128 + 152, "byte {at}");
+        assert_eq!(opens(other), (12..16).contains(&at) || (56..128).contains(&at) || at >= 128 + 152, "byte {at}");
+    }
+    // Data that begin a whole piece later, or end one earlier, are data that could be there.
+    for begin in [DATA_START, DATA_START + 4096] {
+        let mut other = good;
+        other[40..48].copy_from_slice(&begin.to_le_bytes());
+        other[48..56].copy_from_slice(&(DATA.end - DATA_START - 4096).to_le_bytes());
+        assert!(read(&with_sum(other), &[]).is_ok() && !opens(other), "from {begin}");
     }
     // Another user, by which somebody would be signed in as him.
     let mut other = good;
@@ -629,7 +752,7 @@ fn a_slot_cannot_ask_for_everything_and_does_not_hide_the_others() {
     for (at, value) in [(132, u32::MAX), (132, 0), (136, u32::MAX), (136, 0), (140, 0), (140, 2)] {
         let mut other = good;
         other[at..at + 4].copy_from_slice(&value.to_le_bytes());
-        let area = KeyArea::read(&with_sum(other), &[]).unwrap();
+        let area = read(&with_sum(other), &[]).unwrap();
         assert_eq!(area.memory_needed(Kind::Password), LITTLE.memory_bytes());
         assert_eq!(open(&area, b"third", Kind::Password), Ok(2));
         assert_eq!(open(&area, b"secret", Kind::Password), Err(KeyAreaError::WrongSecret));
@@ -654,28 +777,28 @@ fn names_that_are_too_long_end_with_a_whole_letter() {
     // One that is no text any more ends where it stops being one.
     let mut copy = written(&mut area);
     copy[64..70].copy_from_slice(b"ab\xFFcd\0");
-    assert_eq!(KeyArea::read(&with_sum(copy), &[]).unwrap().label(), "ab");
+    assert_eq!(read(&with_sum(copy), &[]).unwrap().label(), "ab");
 }
 
 #[test]
 fn an_area_of_dice_gives_errors_and_no_panic() {
     let mut dice = Rng(0x9E37_79B9_7F4A_7C15);
     let good = written(&mut area());
-    let mut read = 0;
+    let mut readable = 0;
     for _ in 0..3000 {
         let mut copy = good;
         for _ in 0..1 + dice.below(40) {
             let at = dice.below(2176);
             copy[at] = [0, 0xFF, dice.next() as u8][dice.below(3)];
         }
-        let Ok(mut area) = KeyArea::read(&with_sum(copy), &[]) else {
+        let Ok(mut area) = read(&with_sum(copy), &[]) else {
             continue;
         };
-        read += 1;
+        readable += 1;
         let _ = (area.data(), area.label().len(), area.layout(), area.language(), area.slots().count());
         for kind in [Kind::Password, Kind::RecoveryKey] {
             assert!(area.memory_needed(kind) <= 256 * 1024 * 1024);
-            let _ = area.open(b"secret", kind, &mut [Block::new(); 64]);
+            let _ = area.open(b"secret", kind, |bytes| Wiped::of(bytes.min(64 * 1024)));
         }
         let _ = add(&mut area, ANNA, b"more");
         for number in 0..SLOTS {
@@ -683,9 +806,9 @@ fn an_area_of_dice_gives_errors_and_no_panic() {
         }
         assert!(area.slots().count() >= 1);
         let copy = written(&mut area);
-        assert!(KeyArea::read(&copy, &copy).is_ok());
+        assert!(read(&copy, &copy).is_ok());
     }
-    assert!(read > 1000, "only {read} could be read");
+    assert!(readable > 1000, "only {readable} could be read");
 }
 
 #[test]

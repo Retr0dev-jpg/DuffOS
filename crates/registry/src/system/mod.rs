@@ -1,12 +1,12 @@
 //! The settings of the system, as the registry holds them.
 //!
 //! The kernel acts on some values of the branch `system`. They are in groups, each in a file of its
-//! own: the screen, the taskbar, the desktop, the menus and the keyboard, the mouse, the windows, the
-//! notices, what things look like, the language, the processors, the memory, the power, the sound, and
-//! the disks. This module is where they are named, read into the one structure the kernel works with
-//! ([`Settings`]), and turned back into values when a setting changes. The kernel uses it to build its
-//! view of the branch, and the Settings program to show that view and to change it: both read the same
-//! values in the same way.
+//! own: the screen, the taskbar, the desktop, the menus and the keyboard, the mouse, the touchpad, the
+//! windows, the notices, what things look like, the language, the processors, the memory, the power, the
+//! sound, the disks, and Bluetooth. This module is where they are named, read into the one structure the
+//! kernel works with ([`Settings`]), and turned back into values when a setting changes. The kernel uses
+//! it to build its view of the branch, and the Settings program to show that view and to change it: both
+//! read the same values in the same way.
 //!
 //! A value that is not what its key is for (a colour that does not exist, a
 //! text where yes or no belongs) stays in the registry as it is, and what
@@ -28,6 +28,8 @@
 //! are not among these: they are in [`crate::network`].)
 
 mod appearance;
+mod backup;
+mod bluetooth;
 mod desktop;
 pub mod security;
 mod display;
@@ -41,6 +43,7 @@ mod processors;
 mod sound;
 mod storage;
 mod taskbar;
+mod touchpad;
 mod windows;
 
 use alloc::format;
@@ -48,14 +51,17 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+pub use duffos_kcore::mouse::Speed;
 pub use duffos_kcore::settings::{
-    AUTOMATIC, Accent, Backdrop, DeviceName, Language, PowerAction, Scale, Settings, Sound, Theme,
+    AUTOMATIC, Accent, Backdrop, DeviceName, Language, Pace, PowerAction, Scale, Settings, Sound, Theme, Touchpad,
 };
 
 use crate::{Value, key};
 
 // The keys, for those who read or write a single one.
 pub use appearance::*;
+pub use backup::*;
+pub use bluetooth::*;
 pub use desktop::*;
 pub use display::*;
 pub use keyboard::*;
@@ -69,6 +75,7 @@ pub use security::*;
 pub use sound::*;
 pub use storage::*;
 pub use taskbar::*;
+pub use touchpad::*;
 pub use windows::*;
 
 /// One value of the branch, and how it goes into the settings and comes out
@@ -87,12 +94,13 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 14] = [
+const GROUPS: [&[Setting]; 16] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
     keyboard::SETTINGS,
     mouse::SETTINGS,
+    touchpad::SETTINGS,
     windows::SETTINGS,
     notifications::SETTINGS,
     appearance::SETTINGS,
@@ -102,6 +110,7 @@ const GROUPS: [&[Setting]; 14] = [
     power::SETTINGS,
     sound::SETTINGS,
     storage::SETTINGS,
+    bluetooth::SETTINGS,
 ];
 
 fn all() -> impl Iterator<Item = &'static Setting> {
@@ -109,8 +118,13 @@ fn all() -> impl Iterator<Item = &'static Setting> {
 }
 
 /// What each user has for himself, below the branch: folders of keys, and keys.
-const PERSONAL: [&str; 10] = [
+const PERSONAL: [&str; 16] = [
     "appearance",
+    "backup/every",
+    "backup/folders",
+    "backup/id",
+    "backup/name",
+    "backup/target",
     "desktop",
     "keyboard",
     "language",
@@ -119,6 +133,7 @@ const PERSONAL: [&str; 10] = [
     "power/battery percentage",
     "sound",
     "taskbar",
+    "touchpad",
     "windows",
 ];
 
@@ -201,7 +216,6 @@ mod tests {
 
     use duffos_kcore::display::Size;
     use duffos_kcore::keyboard::layout::{Choice, Others, by_id};
-    use duffos_kcore::mouse::Speed;
 
     use super::*;
 
@@ -278,7 +292,8 @@ mod tests {
 
     #[test]
     fn a_user_has_a_place_of_his_own_for_what_is_a_matter_of_taste() {
-        let for_all = [SCREEN_SIZE, SCALE, PROCESSORS, SWAP, POWER_BUTTON, LID, BRIGHTNESS, OPEN_REMOVABLE_DISKS];
+        let for_all =
+            [SCREEN_SIZE, SCALE, PROCESSORS, SWAP, POWER_BUTTON, LID, BRIGHTNESS, PROCESSOR, OPEN_REMOVABLE_DISKS, BLUETOOTH_ON];
         for Setting { key, .. } in all() {
             let own = personal(key);
             assert_eq!(own.is_none(), for_all.contains(key), "{key}");
@@ -290,7 +305,11 @@ mod tests {
         // The names of folders are whole names, and written in any way.
         assert_eq!(personal("System/Mouse/Speed").as_deref(), Some("user/Mouse/Speed"));
         assert_eq!(personal("system/appearance/wallpaper").as_deref(), Some("user/appearance/wallpaper"));
-        for other in ["system/mousepad", "system/network/address", "types/mouse/speed", "system", "user/mouse/speed"] {
+        for key in [BACKUP_TARGET, BACKUP_EVERY, BACKUP_FOLDERS, BACKUP_NAME, BACKUP_ID] {
+            assert_eq!(personal(key), Some(key.replacen("system/", "user/", 1)));
+        }
+        // When the computer was last backed up is no choice of anybody.
+        for other in ["system/backup/last", "system/mousepad", "system/network/address", "types/mouse/speed", "system", "user/mouse/speed"] {
             assert_eq!(personal(other), None, "{other}");
         }
         for other in ["user/security/lock after", "user/update/last check", "system/mouse/speed", "user"] {
@@ -419,6 +438,7 @@ mod tests {
             show_notices: false,
             mouse_speed: Speed::FASTEST,
             left_handed: true,
+            touchpad: Touchpad { speed: Speed::SLOWEST, tap: false, natural: false, ignore_while_typing: false },
             scale: Scale::from_percent(125),
             theme: Theme::Dark,
             accent: Accent::Graphite,
@@ -428,6 +448,7 @@ mod tests {
             lid: PowerAction::ShutDown,
             battery_percentage: true,
             brightness: Some(60),
+            pace: Pace::Saving,
             sound: Sound {
                 volume: 0,
                 headphones: 5,
@@ -435,6 +456,7 @@ mod tests {
                 output: DeviceName::new("Headphones of Intel HD Audio (2)"),
             },
             open_removable_disks: false,
+            bluetooth: false,
             ..before
         };
         let mut values = BTreeMap::new();

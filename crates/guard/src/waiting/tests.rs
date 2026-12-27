@@ -7,7 +7,7 @@ use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 
 use super::*;
 use crate::asks::Asks;
-use crate::panel::{Panel, PanelUser, Step, Whose};
+use crate::panel::{Panel, PanelUser, Secret, Step};
 use crate::testing::Chance;
 
 const ENTER: KeyEvent = KeyEvent {
@@ -103,7 +103,7 @@ fn an_answer_is_taken_once_and_judged() {
 #[test]
 fn another_question_can_take_the_place_of_the_first() {
     let mut waiting = Waiting::new();
-    let number = waiting.ask(Question::Disk { label: "DuffOS".into() }).unwrap();
+    let number = waiting.ask(Question::Disk { label: "DuffOS".into(), bluetooth_waits: false }).unwrap();
     waiting.answer(number, Answer::UseRecoveryKey);
     waiting.take_answer(number);
     waiting.judge(number, Verdict::Ask(Question::RecoveryKey));
@@ -157,6 +157,11 @@ fn password_of(user: u16) -> Answer {
     }
 }
 
+/// The answer of somebody who has typed the present password and twice a new one.
+fn new_password(old: &str, new: &str) -> Answer {
+    Answer::NewPassword { old: Some(Secret::from_text(old)), new: Secret::from_text(new) }
+}
+
 #[test]
 fn who_has_to_wait_waits_on_when_the_question_comes_back_or_is_asked_anew() {
     let mut waiting = Waiting::new();
@@ -187,10 +192,33 @@ fn a_wrong_present_password_is_a_matter_of_its_own_question() {
     wrong(&mut waiting, number, Answer::OtherUser, 6000);
     assert_eq!(waiting.waits(number), [(0, 6000)]);
     // And hers is nothing to the disk, nor to Eve.
-    let disk = waiting.ask(Question::Disk { label: "DuffOS".into() }).unwrap();
+    let disk = waiting.ask(Question::Disk { label: "DuffOS".into(), bluetooth_waits: false }).unwrap();
     assert_eq!(waiting.waits(disk), [(0, 4000)]);
     let other = waiting.ask(new("Eve")).unwrap();
     assert_eq!(waiting.waits(other), [(0, 0)]);
+}
+
+/// What opens the disk is asked for by several questions, and whoever leaves one of them and
+/// comes back by another one does not have to find out that it is too early.
+#[test]
+fn the_wait_for_the_disk_goes_on_whatever_is_asked_about_it() {
+    let mut waiting = Waiting::new();
+    let new = |old| Question::NewPassword { whose: Whose::Disk, old };
+    let first = waiting.ask(new(true)).unwrap();
+    wrong(&mut waiting, first, new_password("Quark-7-Zebr", "marble-stairs"), 8000);
+    assert_eq!(waiting.waits(first), [(0, 8000)]);
+    waiting.withdraw(first);
+    for question in [new(true), Question::NewRecoveryKey, Question::Volume { name: "SAFE".into(), by_key: false }] {
+        let number = waiting.ask(question).unwrap();
+        assert_eq!(waiting.waits(number), [(0, 8000)]);
+        waiting.withdraw(number);
+    }
+    // The first wrong password for a stick costs nothing, and takes nothing off that wait.
+    let stick = waiting.ask(Question::Volume { name: "SAFE".into(), by_key: false }).unwrap();
+    wrong(&mut waiting, stick, password_of(0), 3000);
+    assert_eq!(waiting.waits(stick), [(0, 8000)]);
+    wrong(&mut waiting, stick, password_of(0), 9000);
+    assert_eq!(waiting.waits(stick), [(0, 9000)]);
 }
 
 #[test]
@@ -236,7 +264,8 @@ fn whatever_happens_the_answers_find_the_one_who_asked() {
             match chance.below(6) {
                 0 | 1 => {
                     let full = chance.below(4) == 0;
-                    let question = if full { Question::Disk { label: format!("{step}") } } else { permission("knock") };
+                    let disk = || Question::Disk { label: format!("{step}"), bluetooth_waits: false };
+                    let question = if full { disk() } else { permission("knock") };
                     let others = asked.iter().filter(|(_, full, _)| !full).count();
                     let number = waiting.ask(question);
                     assert_eq!(number.is_some(), full || others < AT_ONCE);

@@ -14,6 +14,7 @@
 //!   of pixels, clipped to its bounds.
 //! * [`font`]: the one font, in two weights, and the files with the letters
 //!   that are not built in.
+//! * [`glyphs`]: finished letters, kept for the next time.
 //! * [`grid`]: the measures of a grid of characters, as a terminal shows.
 //! * [`painter`]: the canvas in the terms of the look: surfaces, lines,
 //!   shadows, text in the colours of [`theme`].
@@ -24,6 +25,11 @@
 //!   when they are first needed.
 //! * [`controls`]: buttons, switches, text fields, scroll bars, and what a
 //!   panel is made of.
+//! * [`scene`]: things that lie over each other, painted with as little work as they need: what
+//!   [`damage`] says has to be painted, below the [`pointer`] of the mouse.
+//! * [`screen`]: the memory of the screen, which is only written to, and [`scroll`]: lines of
+//!   text that move up on it all the same.
+//! * [`frame`]: what the desktop puts around the picture of a window.
 //! * [`window`]: what happens to a window, as its program is told, and how
 //!   that crosses the border between the kernel and a program.
 //! * [`inbox`]: what of that waits for the program, and what is given up if it
@@ -40,15 +46,22 @@ extern crate alloc;
 pub mod canvas;
 pub mod color;
 pub mod controls;
+pub mod damage;
 mod extra;
 pub mod font;
+pub mod frame;
+pub mod glyphs;
 pub mod grid;
 pub mod icons;
 pub mod inbox;
 pub mod menu;
 mod once;
 pub mod painter;
+pub mod pointer;
 pub mod resize;
+pub mod scene;
+pub mod screen;
+pub mod scroll;
 pub mod theme;
 pub mod view;
 pub mod window;

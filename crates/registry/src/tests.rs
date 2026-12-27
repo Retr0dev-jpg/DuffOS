@@ -1219,3 +1219,22 @@ fn what_belongs_together_is_stored_whole_or_not_at_all() {
     assert_eq!(registry.set_together(three(), &["user/x/may".into()]), Ok(Some("user".into())));
     assert_eq!(registry.get("user/x/may").unwrap().unwrap().value, text("c"));
 }
+
+#[test]
+fn nothing_is_left_of_a_value_that_is_wiped() {
+    let mut lines = Value::List(vec!["key 0011".into(), "name Lab".into()]);
+    lines.wipe();
+    assert_eq!(lines, Value::List(vec![String::new(), String::new()]));
+    let mut word = text("0011");
+    word.wipe();
+    assert_eq!(word, text(""));
+    // A secret can be replaced and taken away like everything else.
+    let mut registry = Registry::new();
+    let key = "secret/bluetooth/one";
+    for (value, change) in [("a", Change::Added), ("a", Change::Unchanged), ("b", Change::Replaced)] {
+        assert_eq!(registry.set(key, text(value)), Ok((change, "secret".into())));
+        assert_eq!(registry.get(key).unwrap().unwrap().value, text(value));
+    }
+    assert_eq!(registry.remove(key), Ok(Some("secret".into())));
+    assert_eq!(registry.get(key).unwrap(), None);
+}

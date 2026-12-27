@@ -192,6 +192,33 @@ impl PowerAction {
     }
 }
 
+/// What matters more in the processors: that work is done soon, or that it costs little.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pace {
+    Saving,
+    #[default]
+    Balanced,
+    Fast,
+}
+
+impl Pace {
+    pub const ALL: [Pace; 3] = [Pace::Saving, Pace::Balanced, Pace::Fast];
+
+    /// What it is called in the registry.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Pace::Saving => "saving",
+            Pace::Balanced => "balanced",
+            Pace::Fast => "fast",
+        }
+    }
+
+    /// The one with this name, written with large or small letters.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|pace| pace.name().eq_ignore_ascii_case(text))
+    }
+}
+
 /// The bytes a language takes in what programs are told, zeros included.
 pub const LANGUAGE_BYTES: usize = 16;
 
@@ -348,6 +375,19 @@ impl Sound {
     }
 }
 
+/// What a touchpad makes of the fingers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Touchpad {
+    /// How far the pointer goes when a finger moves.
+    pub speed: Speed,
+    /// Touching the pad for a moment is a click.
+    pub tap: bool,
+    /// What is in a window goes the way two fingers go; if not, the view does.
+    pub natural: bool,
+    /// It does nothing while somebody types.
+    pub ignore_while_typing: bool,
+}
+
 /// Everything the user can set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -383,6 +423,7 @@ pub struct Settings {
     pub mouse_speed: Speed,
     /// The mouse lies in the left hand: its two buttons change places.
     pub left_handed: bool,
+    pub touchpad: Touchpad,
     /// Light or dark.
     pub theme: Theme,
     /// The colour that stands out.
@@ -405,10 +446,14 @@ pub struct Settings {
     /// How bright the screen is to be, in per cent of the brightest; `None`
     /// leaves it as the firmware has made it.
     pub brightness: Option<u8>,
+    /// How fast the processors are to be, where that can be chosen.
+    pub pace: Pace,
     /// How loud it is, and what it comes out of.
     pub sound: Sound,
     /// The volumes on a disk that is plugged in are opened at once.
     pub open_removable_disks: bool,
+    /// An adapter for Bluetooth is used, if there is one.
+    pub bluetooth: bool,
 }
 
 impl Settings {
@@ -426,6 +471,7 @@ impl Settings {
         show_notices: true,
         mouse_speed: Speed::AS_IT_COMES,
         left_handed: false,
+        touchpad: Touchpad { speed: Speed::AS_IT_COMES, tap: true, natural: true, ignore_while_typing: true },
         theme: Theme::Light,
         accent: Accent::Blue,
         language: Language::ENGLISH,
@@ -435,8 +481,10 @@ impl Settings {
         lid: PowerAction::Nothing,
         battery_percentage: false,
         brightness: None,
+        pace: Pace::Balanced,
         sound: Sound { volume: 60, headphones: 60, muted: false, output: None },
         open_removable_disks: true,
+        bluetooth: true,
     };
 }
 
@@ -563,12 +611,14 @@ mod tests {
         assert_eq!(defaults.language.tag(), "en");
         assert_eq!((defaults.processors, defaults.swap), (0, true));
         assert_eq!((defaults.power_button, defaults.lid), (PowerAction::ShutDown, PowerAction::Nothing));
-        assert_eq!((defaults.battery_percentage, defaults.brightness), (false, None));
+        assert_eq!((defaults.battery_percentage, defaults.brightness, defaults.pace), (false, None, Pace::default()));
         let Sound { volume, headphones, muted, output } = defaults.sound;
         assert_eq!((volume, headphones, muted, output), (60, 60, false, None));
         assert!(defaults.open_removable_disks);
         assert_eq!((defaults.keyboard.layout.id, defaults.keyboard.next()), ("us", None));
         assert_eq!((defaults.mouse_speed, defaults.left_handed), (Speed::default(), false));
+        let Touchpad { speed, tap, natural, ignore_while_typing } = defaults.touchpad;
+        assert_eq!((speed, tap, natural, ignore_while_typing), (Speed::default(), true, true, true));
     }
 
     #[test]
@@ -606,6 +656,17 @@ mod tests {
         }
         for nothing in ["", "shutdown", "sleep", "no"] {
             assert_eq!(PowerAction::parse(nothing), None, "{nothing:?}");
+        }
+    }
+
+    #[test]
+    fn a_pace_is_found_by_its_name() {
+        for pace in Pace::ALL {
+            assert_eq!(Pace::parse(pace.name()), Some(pace));
+            assert_eq!(Pace::parse(&pace.name().to_ascii_uppercase()), Some(pace));
+        }
+        for nothing in ["", "slow", "balance", "fast "] {
+            assert_eq!(Pace::parse(nothing), None, "{nothing:?}");
         }
     }
 

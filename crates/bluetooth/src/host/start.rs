@@ -153,7 +153,8 @@ impl Host {
             // Bluetooth 2.0 has. What came later would go unheard, so it is not
             // switched on.
             Err(_) if step == Step::Events => {
-                self.features = self.features.without(Features::EXTENDED_INQUIRY).without(Features::SIMPLE_PAIRING);
+                let later = [Features::EXTENDED_INQUIRY, Features::SIMPLE_PAIRING, Features::LOW_ENERGY];
+                self.features = later.into_iter().fold(self.features, Features::without);
             }
             // What an adapter does not have to be able to do it may refuse.
             Err(_) if !step.is_needed() => {}

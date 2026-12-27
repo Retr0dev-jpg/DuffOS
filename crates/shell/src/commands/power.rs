@@ -1,5 +1,5 @@
-//! `power`: the battery, the plug, the temperature, and the brightness of the
-//! screen.
+//! `power`: the battery, the plug, the temperature, what the processors go by, and the
+//! brightness of the screen.
 
 use alloc::format;
 use alloc::string::String;
@@ -54,6 +54,9 @@ fn show(status: &Status, batteries: &[Battery], output: &mut Output<'_>) {
         ),
         (Some(now), None) => row(output, tr("Temperature"), &now),
         (None, _) => {}
+    }
+    if let Some(speed) = status.speed {
+        row(output, tr("Processor"), &Word(speed.word()));
     }
 }
 

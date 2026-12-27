@@ -20,8 +20,8 @@ wait-log "Started desktop (1280x800, 2 windows)" 20
 # would keep it waiting.
 mouse-to 45 779
 mouse-click
-wait-serial "desktop| menu at 8 358: Notepad | File Explorer | Command Prompt | Calculator | Player | Settings" 10
-mouse-to 90 526
+wait-serial "desktop| menu at 8 302: Notepad | File Explorer | Command Prompt | Calculator | Player | Camera | Settings" 10
+mouse-to 90 498
 mouse-click
 wait-serial "Started settings (window 3)" 10
 wait-serial "settings| Display: screen size automatic, now 1280x800" 10
@@ -97,11 +97,23 @@ wait-idle
 shot d8-settings-12-date-time
 # Below it are Power and Sound, which have scenarios of their own, and the last ones.
 key end
+wait-serial "settings| Bluetooth: on yes, adapter None, devices none, marked nothing, looking no, keyboard on Pages; " 10
+wait-idle
+shot d8-settings-32-bluetooth
+key up
+wait-serial "settings| Encryption: none, keyboard on Pages" 10
+wait-idle
+shot d8-settings-32-encryption
+key up
 wait-serial "settings| Users: no accounts, keyboard on Pages" 10
 wait-idle
 shot d8-settings-30-users
 key up
 wait-serial "settings| Permissions: programs: ; marked nothing, keyboard on Pages" 10
+key up
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, no touchpad, keyboard on Pages" 10
+wait-idle
+shot d8-settings-32-pointer
 key up
 wait-serial "settings| Start: without the boot manager, offers usual safe recovery choices firmware check; next usual, on usual, keyboard on Pages" 10
 wait-idle
@@ -256,11 +268,23 @@ wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 
 wait-idle
 shot d8-settings-26-dark-date-time
 key end
+wait-serial "settings| Bluetooth: on yes, adapter None, devices none, marked nothing, looking no, keyboard on Pages; " 10
+wait-idle
+shot d8-settings-33-dark-bluetooth
+key up
+wait-serial "settings| Encryption: none, keyboard on Pages" 10
+wait-idle
+shot d8-settings-33-dark-encryption
+key up
 wait-serial "settings| Users: no accounts, keyboard on Pages" 10
 wait-idle
 shot d8-settings-31-dark-users
 key up
 wait-serial "settings| Permissions: programs: ; marked nothing, keyboard on Pages" 10
+key up
+wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, no touchpad, keyboard on Pages" 10
+wait-idle
+shot d8-settings-33-dark-pointer
 key up
 wait-serial "settings| Start: without the boot manager, offers usual safe recovery choices firmware check; next usual, on usual, keyboard on Pages" 10
 wait-idle

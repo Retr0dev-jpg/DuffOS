@@ -16,6 +16,8 @@
 //! - [`echo`]: one for programs, which gives back what it gets;
 //! - [`printer`]: one of several printers;
 //! - [`headset`]: something that plays, and has a clock of its own;
+//! - [`camera`]: one of several cameras, which films bars and counts;
+//! - [`bluetooth`]: an adapter for Bluetooth, with keyboards, mice and strangers around it;
 //! - [`reader`]: a card reader, whose cards are further disks of the machine;
 //! - [`liar`]: a device that is not as it should be, in one of many ways.
 //!
@@ -30,6 +32,8 @@
 //!
 //! A new device is a file with a [`Device`] in it and a line in [`DEVICES`].
 
+mod bluetooth;
+mod camera;
 mod descriptors;
 mod echo;
 mod headset;
@@ -85,6 +89,9 @@ trait Device: Send {
     /// An interface is in this setting from now on.
     fn choose(&mut self, _interface: u8, _setting: u8) {}
 
+    /// An endpoint is to forget that it has refused something, whether it has or not.
+    fn endpoint_begins_anew(&mut self, _endpoint: u8) {}
+
     /// Takes bytes over a bulk endpoint. After [`Answer::Nothing`] it is asked again soon, until
     /// the machine does not want to wait any more.
     fn take(&mut self, _endpoint: u8, _data: &[u8]) -> Answer {
@@ -96,12 +103,21 @@ trait Device: Send {
         Answer::Stall
     }
 
+    /// Takes a report over an interrupt endpoint. What is worth a line in the lab's log goes to `said`.
+    fn be_told(&mut self, _endpoint: u8, _report: &[u8], _said: &mut Vec<String>) {}
+
     /// Takes a packet of a stream, over an isochronous endpoint.
     fn hear(&mut self, _endpoint: u8, _packet: &[u8]) {}
 
     /// Gives the next packet of a stream, if its time has come.
     fn speak(&mut self, _endpoint: u8) -> Option<Vec<u8>> {
         None
+    }
+
+    /// Whether a packet of a stream without bytes is one that was lost on the way. For most devices
+    /// it is one that says that there is nothing to say.
+    fn loses_packets(&self) -> bool {
+        false
     }
 
     /// The machine does not wait any more for these bytes to be taken, or for some to be given.
@@ -145,6 +161,8 @@ const DEVICES: &[Kind] = &[
     (echo::NAME, || Box::new(echo::Echo::new())),
     (printer::NAME, || Box::new(printer::Printer::new())),
     (headset::NAME, || Box::new(headset::Headset::new())),
+    (camera::NAME, || Box::new(camera::Camera::new())),
+    (bluetooth::NAME, || Box::new(bluetooth::Bluetooth::new())),
     (reader::NAME, || Box::new(reader::Reader::new())),
     (liar::NAME, || Box::new(liar::Liar::new())),
 ];
@@ -469,6 +487,9 @@ impl Port {
                 let mut said = Vec::new();
                 let answer = self.device.descriptors().answer(setup);
                 let answer = answer.unwrap_or_else(|| self.device.control(setup, &data, &mut said));
+                if setup.what() == descriptors::FORGET_HALT {
+                    self.device.endpoint_begins_anew(setup.index as u8);
+                }
                 if answer == Answer::Stall {
                     let Setup { request_type, request, value, index, .. } = setup;
                     said.push(format!("refused: request {request_type:02x} {request:02x}, value {value:04x}, index {index:04x}"));
@@ -479,6 +500,11 @@ impl Port {
                 } else {
                     Reply::Control(setup, &answer).write(number, &mut self.out);
                 }
+            }
+            Request::Interrupt { endpoint, data } => {
+                let mut said = Vec::new();
+                self.device.be_told(endpoint, &data, &mut said);
+                said.iter().for_each(|line| self.say(line));
             }
             Request::Bulk { .. } => self.waiting.push(Waiting { number, what: request }),
             Request::Cancel => {
@@ -529,7 +555,9 @@ impl Port {
     fn speak(&mut self) {
         for &endpoint in &self.streams {
             while let Some(packet) = self.device.speak(endpoint) {
-                Reply::Packet(endpoint, &packet).write(0, &mut self.out);
+                let is_lost = packet.is_empty() && self.device.loses_packets();
+                let reply = if is_lost { Reply::LostPacket(endpoint) } else { Reply::Packet(endpoint, &packet) };
+                reply.write(0, &mut self.out);
             }
         }
     }
@@ -561,6 +589,7 @@ impl Port {
         self.device.go_on(now, &mut said);
         said.iter().for_each(|line| self.say(line));
         self.go_on();
+        self.speak();
         while self.asked
             && let Some(report) = self.device.report(now)
         {

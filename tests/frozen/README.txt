@@ -10,8 +10,9 @@ them against it; by hand:
 
     cd tests/frozen && sha256sum --check SHA256SUMS
 
-(The same sources built in another folder give files with other sums: the
-names of the functions in a program hold a sum over the place of the sources.)
+(Until version 0.6.0 the same sources built in another folder gave files with
+other sums: the names of the functions in a program held a sum over the place of
+the sources.)
 
 0.6.0   hello.app, faults.app and notepad.app, against version 1 of the
         contract. Built with Rust 1.98.1 from the programs' commit 42ace44

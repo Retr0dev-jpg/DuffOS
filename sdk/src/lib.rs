@@ -44,6 +44,7 @@
 extern crate alloc;
 
 pub mod appearance;
+pub mod bluetooth;
 #[cfg(feature = "gui")]
 pub mod boot;
 #[cfg(feature = "catalogue")]
@@ -53,6 +54,8 @@ pub mod clipboard;
 pub mod cpu;
 #[cfg(feature = "gui")]
 pub mod disk;
+#[cfg(feature = "disk-lock")]
+pub mod disklock;
 pub mod drag;
 pub mod env;
 #[cfg(feature = "gui")]
@@ -73,6 +76,7 @@ pub mod packages;
 #[cfg(feature = "permissions")]
 pub mod permissions;
 pub mod pick;
+pub mod poll;
 pub mod power;
 #[cfg(feature = "gui")]
 pub mod print;
@@ -84,6 +88,7 @@ pub mod rights;
 #[cfg(any(target_os = "none", all(feature = "float", target_env = "musl")))]
 pub mod rt;
 pub mod sound;
+pub mod stream;
 #[cfg(any(test, all(feature = "float", target_env = "musl")))]
 mod support;
 pub mod sync;
@@ -138,6 +143,9 @@ impl Termination for i32 {
 /// One that is told secrets, such as a password, says `share: "no"`: then no
 /// copy of it can find out, by measuring how fast its own code is there, which part of it
 /// another one has just used.
+///
+/// A program that writes lines and reads what is typed asks for no window and says `prompt: "yes"`: then
+/// it can be packed and installed like one with a window, and opening it opens a Command Prompt in which it runs.
 ///
 /// One of these lines is `asks`: the permissions the program needs, with commas between them, as in
 /// `asks: "network, documents"`. There are

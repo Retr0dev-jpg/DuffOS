@@ -1,0 +1,68 @@
+# The other kind of laptop: the I2C controller is a function of a PCI device, and the touchpad
+# has an interrupt line that ends at the I/O APIC. The controller interrupts by message, and in
+# this machine none arrives, for it is only played (see b-i2c-touchpad): it is looked at instead,
+# and its queues are shorter than what goes over the bus. The touchpad is one of the forgetful:
+# it sleeps through the first question, never says that it has begun anew, and says nothing at all
+# where it should say that there is no news.
+option features test-mirror,start-windows,played-i2c
+option acpi-table touchpad-line
+option qemu -device edu,addr=0x15
+wait-serial "shell? /> " 120
+wait-log "[ WARN ] I2C controller at 00:15.0 — an interrupt by MSI that it was asked for did not arrive; it is looked at again and again instead" 20
+wait-log "[  OK  ] Initialized I2C controller at 00:15.0 (DesignWare, 400 kHz, no interrupt)" 20
+wait-log "[  OK  ] Started touchpad driver for TEST0671 on I2C (3 fingers, 102 x 70 mm, one button, interrupts by line 7)" 20
+
+wait-idle
+monitor "o /b 0xe1 100"
+monitor "o /b 0xe2 60"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 100 x 60 mm" 20
+monitor "o /b 0xe3 9"
+monitor "o /b 0xe1 5"
+monitor "o /b 0xe2 5"
+wait-serial "The played hand has 1 fingers at 5 x 5 mm" 20
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 5 x 5 mm" 20
+wait-idle
+monitor "o /b 0xe1 10"
+monitor "o /b 0xe2 10"
+monitor "o /b 0xe3 1"
+wait-serial "The played hand has 1 fingers at 10 x 10 mm" 20
+monitor "o /b 0xe1 52"
+monitor "o /b 0xe2 35"
+wait-serial "The played hand has 1 fingers at 52 x 35 mm" 40
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 52 x 35 mm" 20
+monitor "o /b 0xe3 0x11"
+wait-serial "desktop| press Left at 32{n} 19{n}: Client(1)" 20
+
+# The line breaks. The driver notices that there is news without an interrupt, and asks from then
+# on. No movement is lost by that.
+monitor "o /b 0xe0 0x43"
+monitor "o /b 0xe1 60"
+monitor "o /b 0xe3 1"
+wait-serial "[ INFO ] The interrupt of the I2C input device TEST0671 (line 7) does not arrive; it is read again and again instead" 20
+monitor "o /b 0xe1 92"
+wait-serial "The played hand has 1 fingers at 92 x 35 mm" 40
+monitor "o /b 0xe3 0"
+wait-serial "The played hand has 0 fingers at 92 x 35 mm" 20
+monitor "o /b 0xe3 0x12"
+wait-serial "desktop| press Right at 57{n} 19{n}: " 20
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# Somebody holds the bus from now on. The computer goes on without the touchpad.
+monitor "o /b 0xe0 0x53"
+wait-serial "[ INFO ] The I2C input device TEST0671 does not work any more: the bus does not get free. It is started anew" 40
+wait-serial "[ WARN ] I2C input device TEST0671 — the bus does not get free; if it is the touchpad, a USB mouse is needed" 20
+
+key alt-tab
+wait-serial "desktop| focus 2 Command Prompt" 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped I2C controller at 00:15.0 ({n} transfers)" 60
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "Stopped touchpad driver"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

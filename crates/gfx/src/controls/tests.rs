@@ -327,6 +327,22 @@ fn a_masked_field_shows_a_dot_for_each_character() {
 }
 
 #[test]
+fn a_masked_field_can_show_what_it_holds() {
+    let place = Rect::new(10, 10, 100, theme::CONTROL_HEIGHT);
+    for text in ["HPTMP-X9ZA6", "HPTMP-X9ZA6-J1VSY-MQJ0C"] {
+        let mut secret = TextField::new("").masked(true).readable();
+        let mut open = TextField::new("");
+        for field in [&mut secret, &mut open] {
+            field.place(place);
+            field.set_text(text);
+        }
+        // It looks like any other field, and is still one that nothing gets out of.
+        assert_eq!(drawn(|painter| secret.paint(painter)), drawn(|painter| open.paint(painter)));
+        assert_eq!((secret.text().as_str(), secret.secret()), ("", Some(text)));
+    }
+}
+
+#[test]
 fn keys_on_the_screen_write_into_a_field() {
     let mut field = TextField::new("");
     field.place(Rect::new(0, 0, 200, 28));
@@ -405,7 +421,8 @@ fn the_keys_of_a_slider_go_in_steps() {
     slider.set(Rect::new(0, 0, 100, Slider::HEIGHT), 63, 100);
     let keys = [Key::Right, Key::Up, Key::Left, Key::Down, Key::PageUp, Key::PageDown, Key::Home, Key::End, Key::Enter];
     let values = keys.map(|pressed| slider.key(&key(pressed, PLAIN), 5));
-    assert_eq!(values, [Some(65), Some(65), Some(60), Some(60), Some(80), Some(45), Some(0), Some(100), None]);
+    assert_eq!(values, [Some(65), Some(70), Some(65), Some(60), Some(80), Some(60), Some(0), Some(100), None]);
+    assert_eq!(slider.value(), 100, "it stands where the last key has brought it");
 }
 
 #[test]

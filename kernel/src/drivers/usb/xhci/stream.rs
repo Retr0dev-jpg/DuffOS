@@ -17,7 +17,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use duffos_kcore::xhci::{self as layout, BcdVersion, Bursts, EndpointKind, Packet, Packets, StreamCounters, Trb};
+use duffos_kcore::xhci::{self as layout, BcdVersion, Bursts, EndpointKind, Packet, Packets, StreamCounters, Trb, completion};
 
 use crate::mm::dma::DmaBuffer;
 
@@ -331,10 +331,15 @@ impl Stream {
     /// Copies the next packet that has arrived into `buffer`, as far as there is
     /// room, and gives its place back. `None` if there is none yet. The value is its
     /// length, or why it has not got through: then an isochronous stream goes on by
-    /// itself, and any other with the next [`Stream::start`].
+    /// itself, and any other with the next [`Stream::start`]. Where something had come
+    /// for which all places were taken there is such an error as well, in front of the
+    /// packet that came next.
     pub fn pop(&mut self, buffer: &mut [u8]) -> Result<Option<Result<usize, UsbError>>, UsbError> {
         self.with_endpoint(|endpoint, version| {
             let queue = endpoint.queue_of_stream()?;
+            if queue.packets.take_gap() {
+                return Ok((Some(Err(UsbError::Transfer(completion::RING_OVERRUN))), false));
+            }
             let Some((place, result)) = queue.packets.take() else {
                 return Ok((None, false));
             };

@@ -5,20 +5,22 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use duffos_abi::volume as abi;
-use duffos_abi::{Error, VolumeRecord, access, call};
+use duffos_abi::{DateTime, Error, VolumeRecord, access, call};
 use duffos_fs::access::FIRST_USER;
 use duffos_fs::probe::Content;
-use duffos_fs::{Access, FsError, VolumeKind, words};
+use duffos_fs::{Access, FsError, Timestamp, VolumeKind, words};
 use duffos_guard::asks::Word;
 use duffos_guard::rules::Need;
+use duffos_net::time::Date;
 
 use super::Outcome;
 use super::files::{failed, path_for, take_to};
 use crate::boot::origin;
 use crate::drivers::disk;
-use crate::{fs, rights, users};
-use crate::user::Process;
-use crate::user::access::{copy_out, path_in, text_out, unused};
+use crate::room::NoMemory;
+use crate::{disklock, fs, rights, users};
+use crate::user::{Process, files};
+use crate::user::access::{copy_in, copy_out, path_in, text_out, unused};
 use crate::volumes::{self, At, Info};
 
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
@@ -26,6 +28,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::FS_SYNC => fs_sync(process, a[0], a[1]),
         call::FS_REPLACE => take_to(process, [a[0], a[1], a[2], a[3]], |files, from, to| files.replace(from, to)),
         call::FS_VOLUME => unused(&a[4..]).and_then(|()| fs_volume(process, a[0], a[1], a[2], a[3])),
+        call::FS_SET_TIME => unused(&a[3..]).and_then(|()| fs_set_time(process, a[0], a[1], a[2])),
         call::FS_ACCESS => unused(&a[4..]).and_then(|()| fs_access(process, a[0], a[1], a[2], a[3])),
         call::VOLUME_LIST => unused(&a[2..]).and_then(|()| volume_list(process, a[0], a[1])),
         call::VOLUME_CONTROL => unused(&a[2..]).and_then(|()| volume_control(process, a[0], a[1])),
@@ -40,6 +43,21 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
 fn fs_sync(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
     path_for(process, &path, Need::See, |_, path| fs::sync(path))?;
+    Ok(0)
+}
+
+/// Says of a file or folder when it was changed last. That is a change to it like any other.
+fn fs_set_time(process: &Process, path: u64, path_len: u64, time: u64) -> Result<u64, Error> {
+    let path = path_in(process, path, path_len)?;
+    let mut bytes = [0u8; size_of::<DateTime>()];
+    copy_in(process, time, &mut bytes)?;
+    let time: DateTime = duffos_abi::from_bytes(&bytes).ok_or(Error::BadArgument)?;
+    let DateTime { year, month, day, hour, minute, second, .. } = time;
+    if time.valid == 0 || !(Date { year, month, day, hour, minute, second }).is_valid() {
+        return Err(Error::BadArgument);
+    }
+    let time = Timestamp { year, month, day, hour, minute, second };
+    path_for(process, &path, Need::Write, |files, path| files.set_modified(path, time))?;
     Ok(0)
 }
 
@@ -104,9 +122,9 @@ const _: () = {
 };
 
 /// Adds the record of a volume to `bytes`.
-fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) {
+fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) -> Result<(), NoMemory> {
     let is_open = info.path.is_some();
-    let is_encrypted = matches!(info.content, Content::Encrypted | Content::BitLocker | Content::Luks);
+    let is_encrypted = info.is_encrypted || matches!(info.content, Content::BitLocker | Content::Luks);
     let flags = [
         (is_root, abi::ROOT),
         (is_open, abi::OPEN),
@@ -116,6 +134,7 @@ fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) {
         (info.progress.is_some(), abi::BUSY),
         (info.is_system, abi::SYSTEM),
         (is_encrypted, abi::ENCRYPTED),
+        (info.content == Content::Encrypted, abi::LOCKED),
         (info.is_write_protected, abi::WRITE_PROTECTED),
     ];
     let path = info.path.as_deref().unwrap_or("");
@@ -134,11 +153,14 @@ fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) {
         name_len: info.name.len() as u16,
         path_len: path.len() as u16,
     };
-    let end = bytes.len() + VolumeRecord::record_len(info.name.len() + path.len());
+    let length = VolumeRecord::record_len(info.name.len() + path.len());
+    let end = bytes.len() + length;
+    bytes.try_reserve(length)?;
     bytes.extend_from_slice(duffos_abi::bytes_of(&header));
     bytes.extend_from_slice(info.name.as_bytes());
     bytes.extend_from_slice(path.as_bytes());
     bytes.resize(end, 0);
+    Ok(())
 }
 
 /// The volume that the system runs from. It is not in the table of the others.
@@ -152,6 +174,7 @@ fn root() -> Result<Info, FsError> {
         disk: number,
         partition: origin.map_or(0, |root| root.partition),
         content: if kind == VolumeKind::Duff { Content::Duff } else { Content::Fat32 },
+        is_encrypted: disklock::is_root_encrypted(),
         name: info.label,
         path: Some("/".into()),
         is_removable: disk::open(number).is_some_and(|disk| disk.can_be_taken_out()),
@@ -180,15 +203,16 @@ fn hand_out(process: &Process, bytes: &[u8], buffer: u64, buffer_len: u64) -> Re
 
 fn volume_list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let known = disk::registered();
+    let no_memory = |NoMemory| Error::NoMemory;
     let mut bytes = Vec::new();
     match root() {
-        Ok(root) => push_record(&mut bytes, &root, true),
+        Ok(root) => push_record(&mut bytes, &root, true).map_err(no_memory)?,
         // If that one cannot be used, the others are all there is.
         Err(FsError::NotMounted) => {}
         Err(error) => return Err(failed(process, error)),
     }
-    for info in volumes::list() {
-        push_record(&mut bytes, &info, false);
+    for info in volumes::list().map_err(no_memory)? {
+        push_record(&mut bytes, &info, false).map_err(no_memory)?;
     }
     let length = hand_out(process, &bytes, buffer, buffer_len)?;
     if length <= buffer_len {
@@ -207,7 +231,7 @@ fn fs_volume(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_le
         At::PulledOut => Err(volumes::PULLED_OUT),
     })?;
     let mut bytes = Vec::new();
-    push_record(&mut bytes, &info, is_root);
+    push_record(&mut bytes, &info, is_root).map_err(|NoMemory| Error::NoMemory)?;
     hand_out(process, &bytes, buffer, buffer_len)
 }
 
@@ -223,7 +247,8 @@ fn other_than_root(id: u64) -> Result<u32, FsError> {
 
 /// Whoever may use the files on the volumes may open and close them, as the user may, and have
 /// one looked at. A repair may cost files, everybody's, so an administrator says whether; and
-/// to look at the disks again is for whoever may write to them.
+/// to look at the disks again is for whoever may write to them. If a program has a file on the
+/// volume open, whoever is refused for that is told its name.
 fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
     if matches!(what, abi::CONTROL_REPAIR | abi::CONTROL_LOOK_AGAIN) && !process.is_system() {
         return Err(failed(process, FsError::NotAllowed(words::ONLY_BY_THE_SYSTEM)));
@@ -236,7 +261,10 @@ fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
     }
     let done = match what {
         abi::CONTROL_OPEN if id == 0 => Ok(()),
-        abi::CONTROL_OPEN => other_than_root(id).and_then(volumes::open),
+        abi::CONTROL_OPEN => match other_than_root(id).and_then(volumes::open) {
+            Err(FsError::Locked) => return open_encrypted(process, id as u32),
+            opened => opened,
+        },
         abi::CONTROL_EJECT => other_than_root(id).and_then(volumes::eject),
         abi::CONTROL_CLOSE => other_than_root(id).and_then(volumes::close),
         abi::CONTROL_CHECK => other_than_root(id).and_then(|id| volumes::check(id, false)),
@@ -247,8 +275,24 @@ fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
         }
         _ => return Err(Error::BadArgument),
     };
-    done.map_err(|error| failed(process, error))?;
+    done.map_err(|error| {
+        // A check does not mind what is open, and is only kept waiting by another one.
+        let minds = matches!(what, abi::CONTROL_EJECT | abi::CONTROL_CLOSE | abi::CONTROL_REPAIR);
+        let program = u32::try_from(id).ok().filter(|id| minds && !volumes::is_busy(*id)).and_then(files::open_on);
+        rights::refused_by(process, error, program)
+    })?;
     Ok(0)
+}
+
+/// Opens an encrypted volume. The user is asked for its password, and the program hears only
+/// what came of it.
+fn open_encrypted(process: &Process, id: u32) -> Result<u64, Error> {
+    match volumes::unlock(id, &|| process.is_killed()) {
+        Ok(true) => Ok(0),
+        Ok(false) if process.is_killed() => Err(Error::Interrupted),
+        Ok(false) => Err(Error::Cancelled),
+        Err(error) => Err(failed(process, error)),
+    }
 }
 
 /// It names the files that are damaged.

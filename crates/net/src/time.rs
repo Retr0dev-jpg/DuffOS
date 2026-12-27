@@ -2,9 +2,10 @@
 //!
 //! A time server says the time as seconds since the start of 1970, in UTC.
 //! The clock of a computer says a date and a time of day, usually of the
-//! place the computer stands in. DuffOS has no time zones: it takes what
-//! the clock of the computer is ahead of UTC, to the quarter of an hour,
-//! as the zone, and goes on showing the time of that zone.
+//! place the computer stands in. Where nobody has said which place that is,
+//! what the clock of the computer is ahead of UTC, to the quarter of an hour,
+//! is taken for the zone. What the places have, and when it changes there, is
+//! in [`crate::places`] and [`crate::summer`].
 
 use core::fmt;
 
@@ -21,7 +22,7 @@ pub struct Date {
 
 /// The number of the day `year-month-day`, counted from 1970-01-01, by the
 /// calendar in use today. Works for every year that can be written.
-const fn days_from_date(year: i64, month: i64, day: i64) -> i64 {
+pub(crate) const fn days_from_date(year: i64, month: i64, day: i64) -> i64 {
     // The year begins in March here, so that the day a leap year adds is
     // its last one.
     let year = if month <= 2 { year - 1 } else { year };

@@ -1,7 +1,7 @@
 # Phase 7, step 5.6: nobody can tell any more who uses this computer: both copies of the list of
 # users are damaged. That is never taken for a computer without accounts. The panel says
-# what can be done, no key and no click leads past it, no program is started, and the
-# files stay where they are.
+# that nobody can sign in and that the files are still there, no key and no click leads
+# past it, no program is started, and the files stay where they are.
 option features test-mirror,crash-test,start-windows
 option users Anna:Quark-7-Zebra Bruno::standard
 option add-file tests/files/users-damaged.txt /System/Users/users.txt

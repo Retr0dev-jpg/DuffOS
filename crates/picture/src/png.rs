@@ -27,8 +27,8 @@ use crate::{Picture, PictureError, Size, memory};
 pub const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1A\n";
 /// The head of the picture is always the first chunk and always as long.
 const HEAD_BYTES: usize = 13;
-/// How a PNG ends, for the decoder.
-const END: &[u8] = b"\0\0\0\0IEND\xAE\x42\x60\x82";
+/// How a PNG ends.
+pub const END: &[u8] = b"\0\0\0\0IEND\xAE\x42\x60\x82";
 
 /// What the pixels are, by the numbers PNG has for that.
 #[derive(Clone, Copy, PartialEq, Eq)]

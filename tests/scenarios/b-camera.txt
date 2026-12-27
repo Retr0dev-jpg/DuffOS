@@ -1,0 +1,110 @@
+# Camera, with the camera of the USB lab, which films coloured bars and counts its pictures below
+# them. From the Menu: the picture is there as large as there is room, on every size that the camera
+# has and in every form that it sends, like in a mirror or not. While it is on the taskbar says so, and
+# by whom. A picture that is taken is in Pictures, and the program Pictures shows it. When the
+# window is closed the camera is off.
+option features test-mirror,start-windows
+option usb-lab camera
+wait-serial "[  OK  ] Found a camera on USB port {n:port}: Lab Camera [1209:0020], full-speed" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: " 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+reject-serial "camera sign"
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Camera" 10
+wait-aside "[ INFO ] Camera (program {n:program}) has opened the camera on USB port {n:port}: Lab Camera [1209:0020]" 30
+wait-aside "desktop| camera sign: The camera is on: Camera" 20
+wait-usb "camera: is to send MJPEG, 320 x 240, 10 a second" 20
+wait-usb "camera: on" 10
+wait-serial "camera| shows Lab Camera, 320 x 240" 20
+sleep 1000
+shot b-camera-01-mirror
+key m
+wait-serial "camera| like in a mirror: no" 10
+sleep 1000
+shot b-camera-02-as-it-is
+
+# What the sign says, to the pointer and to a click.
+mouse-to 1063 779
+wait-serial "desktop| camera sign says: The camera is on: Camera" 20
+sleep 500
+shot b-camera-03-sign
+mouse-click
+wait-serial "desktop| camera sign: says who it is" 10
+wait-serial "desktop| camera sign says: The camera is on: Camera" 20
+mouse-to 640 400
+
+# The other sizes: 640 x 480 are photographs as well, 176 x 144 is NV12 and 160 x 120 YUY2.
+key equal
+wait-usb "camera: off after {n} pictures" 20
+wait-usb "camera: is to send MJPEG, 640 x 480, 5 a second" 20
+wait-serial "camera| shows Lab Camera, 640 x 480" 20
+sleep 1000
+shot b-camera-04-large
+key minus
+wait-serial "camera| shows Lab Camera, 320 x 240" 20
+key minus
+wait-usb "camera: is to send NV12, 176 x 144, 10 a second" 20
+wait-serial "camera| shows Lab Camera, 176 x 144" 20
+sleep 1000
+shot b-camera-05-nv12
+key minus
+wait-usb "camera: is to send YUY2, 160 x 120, 10 a second" 20
+wait-serial "camera| shows Lab Camera, 160 x 120" 20
+sleep 1000
+shot b-camera-06-yuy2
+# There is no smaller one.
+key minus
+sleep 500
+
+key spc
+wait-serial "camera| kept /Home/Pictures/Camera " 30
+sleep 1000
+shot b-camera-07-kept
+key f10
+wait-serial "desktop| menu at {n} {n}: Take a picture | Lab Camera | Size of the picture | Like in a mirror" 10
+sleep 500
+shot b-camera-08-menu
+key esc
+wait-serial "desktop| menu closed" 10
+# While the camera is on, no menu opens over the taskbar, whatever place the program asks for.
+key meta_l-up
+sleep 1000
+mouse-to 1000 750
+mouse-right-click
+wait-serial "desktop| menu at {n} {n}: Take a picture | Lab Camera | " 10
+sleep 500
+wait-pixel 1055 779 d6494a 10
+shot b-camera-09-menu-at-the-taskbar
+key esc
+wait-serial "desktop| menu closed" 10
+
+# Closed, it is off, and the sign is gone.
+key alt-f4
+wait-usb "camera: off after {n} pictures" 20
+wait-aside "[ INFO ] Camera (program {n:program}) has let go of the camera on USB port {n:port}" 20
+wait-aside "desktop| camera sign: gone" 20
+wait-aside "desktop| focus 2" 20
+line "/System/Apps/pictures.app /Home/Pictures/Camera*.png"
+wait-serial "pictures| /Home/Pictures/Camera " 60
+wait-serial ".png, 160x120, Png, fitted at 100 %" 10
+wait-idle
+shot b-camera-10-picture
+key alt-f4
+# What was chosen is remembered.
+wait-aside "desktop| focus 2" 20
+line "reg apps/camera"
+wait-serial "mirror = no" 20
+wait-serial "size = 160x120" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
