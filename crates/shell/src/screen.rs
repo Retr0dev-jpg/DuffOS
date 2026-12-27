@@ -175,6 +175,14 @@ impl Screen {
         self.scroll = 0;
     }
 
+    /// Ends the typing without a line: what stands there is gone, and output goes on where it was.
+    pub fn drop_input(&mut self) {
+        self.input.clear();
+        self.cursor = 0;
+        self.input_shown = false;
+        self.scroll = 0;
+    }
+
     /// Number of characters on the last row of output and, if it is shown,
     /// the line being typed.
     fn tail_length(&self) -> usize {

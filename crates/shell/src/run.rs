@@ -883,6 +883,7 @@ fn watch(output: &mut Output<'_>, tested: bool) -> i32 {
         match output.env().read_program(&mut buffer) {
             ProgramRead::Bytes(count) => output.bytes(&buffer[..count.min(PROGRAM_READ_BYTES)]),
             ProgramRead::Nothing => {}
+            ProgramRead::Typed => output.was_typed(),
             ProgramRead::Ended(end) => break end,
         }
         // Ctrl+C, or a file that takes no more of what the program writes.

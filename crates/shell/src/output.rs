@@ -217,6 +217,11 @@ impl<'a> Output<'a> {
         read.unwrap_or_else(|lost| self.unreadable(lost))
     }
 
+    /// The user has typed a line for the program whose output this is.
+    pub fn was_typed(&mut self) {
+        self.state.at_line_start = true;
+    }
+
     /// Whether somebody is there who can answer a question: what runs was
     /// typed at the prompt, and stands in no script.
     pub fn can_ask(&self) -> bool {

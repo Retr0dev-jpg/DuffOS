@@ -129,6 +129,8 @@ pub enum Step {
     Write(Vec<u8>),
     /// It writes nothing for a moment.
     Quiet,
+    /// It reads, and the user types this line for it.
+    Reads(&'static str),
     /// It writes nothing until it is ended from outside.
     Hang,
     /// It is over.
@@ -361,6 +363,11 @@ impl Env for TestEnv {
                 ProgramRead::Bytes(count)
             }
             Some(Step::Quiet) => ProgramRead::Nothing,
+            Some(Step::Reads(line)) => {
+                self.screen.push_str(line);
+                self.screen.push('\n');
+                ProgramRead::Typed
+            }
             Some(Step::Hang) => {
                 steps.push_front(Step::Hang);
                 ProgramRead::Nothing

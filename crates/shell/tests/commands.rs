@@ -887,6 +887,27 @@ impl Env for SlowToEnd<'_> {
     }
 }
 
+/// What the user types for a program ends with a new line in the terminal, which the program knows
+/// nothing of. The shell does not begin another one.
+#[test]
+fn a_line_that_is_typed_for_a_program_ends_the_line_in_the_terminal() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    env.put("/ask.app", EXECUTABLE);
+    let asks = || Step::Write(b"Your name? ".to_vec());
+    let end = |code| Step::End(ProgramEnd::Exited(code));
+    env.script = vec![asks(), Step::Reads("Anna"), end(0)];
+    assert_eq!(env.run(&mut shell, "ask.app"), "Your name? Anna\n");
+    env.script = vec![asks(), Step::Reads("Anna"), end(1)];
+    assert_eq!(env.run(&mut shell, "ask.app"), "Your name? Anna\nask.app: ended with code 1\n");
+    // Without an answer the question is a line that nobody has ended.
+    env.script = vec![asks(), end(0)];
+    assert_eq!(env.run(&mut shell, "ask.app"), "Your name? \n");
+    // Ctrl+C while the line was being typed.
+    env.script = vec![asks(), Step::Reads("Anna"), Step::Hang];
+    env.interrupt_after = Some(3);
+    assert_eq!(env.run(&mut shell, "ask.app"), "Your name? Anna\n^C\n");
+}
+
 #[test]
 fn the_end_of_a_program_is_told_when_it_is_not_a_good_one() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());

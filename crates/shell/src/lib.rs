@@ -182,11 +182,13 @@ pub trait Env {
     /// becomes the folder of the program: paths it is given that do not
     /// begin at the root are read from there. The shell runs one program at
     /// a time and stays with it until [`Env::read_program`] says that it is
-    /// over. The error is a sentence that says why it could not be started.
+    /// over. What the program reads is what the user types for it. The error
+    /// is a sentence that says why it could not be started.
     fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String>;
 
     /// Takes what the program has written since the last call, waiting a
-    /// moment for something to come if there is nothing.
+    /// moment for something to come if there is nothing. If the program wants
+    /// to read, the user can type a line for it meanwhile.
     fn read_program(&mut self, buffer: &mut [u8]) -> ProgramRead;
 
     /// Asks for the program to be ended. It is over when
@@ -346,6 +348,9 @@ pub enum ProgramRead {
     Bytes(usize),
     /// Nothing came in time. The program still runs.
     Nothing,
+    /// The user has typed a line for the program, or has ended what it reads.
+    /// What comes next begins a line of its own in the terminal.
+    Typed,
     /// The program is over, and everything it wrote has been read.
     Ended(ProgramEnd),
 }
