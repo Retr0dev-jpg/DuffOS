@@ -307,7 +307,7 @@ impl fmt::Display for Described {
 /// asked for before the program makes another call.
 pub fn describe(error: Error) -> Described {
     let detail = match error {
-        Error::Corrupt | Error::Unsupported | Error::NotAllowed => error_detail(),
+        Error::Corrupt | Error::Unsupported | Error::ReadOnlyVolume | Error::NotAllowed => error_detail(),
         _ => String::new(),
     };
     Described { error, detail }

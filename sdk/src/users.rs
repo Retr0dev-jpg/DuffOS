@@ -145,7 +145,7 @@ pub fn remove(number: u32, files: Files) -> Result<(), Error> {
 pub fn describe(error: Error) -> String {
     match error {
         // Something about the volume, which goes behind the words of the error.
-        Error::Corrupt | Error::Unsupported => format!("{}", shown(&crate::fs::describe(error))),
+        Error::Corrupt | Error::Unsupported | Error::ReadOnlyVolume => format!("{}", shown(&crate::fs::describe(error))),
         _ => match crate::fs::error_detail() {
             nothing if nothing.is_empty() => format!("{}", shown(&error)),
             words => String::from(tr_name(&words)),
