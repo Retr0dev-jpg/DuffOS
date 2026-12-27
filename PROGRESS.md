@@ -9357,12 +9357,38 @@ Found when the lines were put together:
 
 ## Final checks (phase 7, wave 7)
 
-All on 26 December 2026, under Linux (Ubuntu 24.04, four processors, QEMU 8.2.2
-without an accelerator, Rust 1.98.1), on a computer that did other work at the same
-time. **The complete suite runs on GitHub, on what is published**; its numbers and
-those of the tests of the build machine are put in here when it is through.
+On 26 and 27 December 2026, under Linux (Ubuntu 24.04, four processors, QEMU 8.2.2
+without an accelerator, Rust 1.98.1). **The complete suite ran on GitHub, on what is
+published** (DuffOS `7df95f9`, DuffOS Apps `6e01861`):
 
-On the merged source, with the sixth wave as it was published:
+| What | How it went |
+|---|---|
+| `cargo test` in both repositories | 4,077 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 70 are run by hand, or are examples that are only read |
+| Clippy with `-D warnings`, the eight calls | pass |
+| `scripts/check-images.sh`, `cargo xtask dist`, and the start of what a release would have | pass |
+| the 811 scenarios with one processor | 795 pass, 14 fail, 2 are left out |
+| the 811 scenarios with four processors | 798 pass, 11 fail, 2 are left out |
+
+They are fifteen scenarios, ten of which failed with both. Six were known from the wave
+before: `m7-memory-51m`, `-52m`, `-53m`, `-64m`, `n-random-seed` and `e-events-cpu`,
+whose corrections come with the eighth wave. Of the nine that are new, eight had not
+followed the system: they counted the texts in `/docs` (`s2-vol-4k`, `-explorer`,
+`-full`, `-stick`), filled the disk with files that have no room any more
+(`p5-bin-full`), looked for a value that an update does not bring any more
+(`s2-fat-update-2`), or asked for one order of two programs (`a9-backup-closed`,
+`s5-admin-install-2`). They were corrected on 27 December and passed after that, with
+one processor and with four, where the waves are put together; the runs there, below,
+had been of what was thought to be touched, and these were not among them.
+
+**One is a fault of DuffOS**, and is open: in `k-swap-too-large` with one processor the
+memory keeper ended a program that had 0.4 MiB in memory and the rest of its 66 MiB on
+the disk, because a file of 17 MiB was opened while two programs exchanged their pages.
+There was room on the disk, and the program lost its work for nothing. The scenario
+passed with four processors, and twice in the wave before. (`TESTING.md`, section 4, has
+the whole table.)
+
+Before that, here, on the merged source with the sixth wave as it was published, on a
+computer that did other work at the same time:
 
 | What | Result |
 |---|---|
@@ -9416,6 +9442,9 @@ Run along the way, on the parts, and not again on the merged source:
 * **Nothing of it has run on a real computer, under Windows or in VMware.** What to try
   is in `TESTING.md`, section 6, step by step: a camera, a backup onto a real stick, the
   clock beside a Windows, the guide, and how long a picture of the desktop takes.
+* **With swap, a program can be ended although there is room on the disk**, when a large
+  file is opened while others exchange their pages (`k-swap-too-large`, once in three
+  complete runs). Step 10.35 is about that.
 * **Not one picture of a real camera has been seen.** Not run either: thirty pictures a
   second, 1280x720, USB 3, a camera behind a hub, and any of the hundreds that other
   systems treat in a way of their own. H.264, the settings of a camera, its button and
