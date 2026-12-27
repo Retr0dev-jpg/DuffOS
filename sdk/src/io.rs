@@ -45,10 +45,15 @@ impl Stdin {
     /// Reads what is there, and waits only as long as that is nothing. Zero is the end. If
     /// somebody types it, that is a line at a time.
     pub fn read(&self, buffer: &mut [u8]) -> Result<usize, Error> {
+        self.read_timeout(buffer, FOREVER)
+    }
+
+    /// The same, but [`Error::TimedOut`] if nothing came in so many milliseconds.
+    pub fn read_timeout(&self, buffer: &mut [u8], timeout_ms: u64) -> Result<usize, Error> {
         let mut behind = BEHIND.lock();
         if behind.is_empty() {
             drop(behind);
-            return stream::read(INPUT, CURRENT, buffer, FOREVER);
+            return stream::read(INPUT, CURRENT, buffer, timeout_ms);
         }
         let count = behind.len().min(buffer.len());
         buffer[..count].copy_from_slice(&behind[..count]);
@@ -128,6 +133,13 @@ impl Written {
     pub fn write_all(&self, data: &[u8]) -> Result<(), Error> {
         let _writing = WRITING.lock();
         stream::write_all(self.handle, data)
+    }
+
+    /// Writes only what there is room for in so many milliseconds, and returns how much that was. It can
+    /// be nothing. [`Error::BrokenPipe`] if nobody reads it any more.
+    pub fn write_timeout(&self, data: &[u8], timeout_ms: u64) -> Result<usize, Error> {
+        let _writing = WRITING.lock();
+        stream::write(self.handle, CURRENT, data, timeout_ms)
     }
 }
 

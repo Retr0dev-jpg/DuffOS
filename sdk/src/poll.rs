@@ -104,8 +104,9 @@ impl<'a> Wait<'a> {
         Self::new(thing, 0)
     }
 
-    /// Until somebody wants to read at the other end of this pipe, and finds nothing.
-    pub fn to_be_asked(writer: &'a crate::stream::Writer) -> Self {
+    /// Until somebody wants to read at the other end of this pipe, and finds nothing. Only the end that is
+    /// written to can be asked: anything else has failed.
+    pub fn to_be_asked(writer: &'a impl Awaited) -> Self {
         Self::new(writer, poll::ASKED)
     }
 
@@ -126,6 +127,11 @@ impl<'a> Wait<'a> {
     /// Whether somebody wants to read what nobody has written yet.
     pub fn is_asked(&self) -> bool {
         self.has(poll::ASKED)
+    }
+
+    /// Whether anything of it has happened.
+    pub fn has_happened(&self) -> bool {
+        self.happened != 0
     }
 
     /// Whether it is over. There can still be something to read.
@@ -154,5 +160,5 @@ pub fn wait(things: &mut [Wait<'_>], timeout_ms: u64) -> Result<usize, Error> {
     for (thing, record) in things.iter_mut().zip(records) {
         thing.happened = record.happened | thing.is_ahead();
     }
-    Ok(things.iter().filter(|thing| thing.happened != 0).count())
+    Ok(things.iter().filter(|thing| thing.has_happened()).count())
 }
