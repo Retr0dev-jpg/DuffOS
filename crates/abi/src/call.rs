@@ -15,7 +15,8 @@
 pub const EXIT: u64 = 0;
 /// `(bytes)`: writes to the output of the program, which is what its handle 1
 /// stands for. Answers the number of bytes taken, which is all of them unless the
-/// program is being ended.
+/// program is being ended. If that handle is a file or a pipe, it is as with
+/// [`HANDLE_WRITE`].
 pub const WRITE: u64 = 1;
 /// `()`: milliseconds since the system started.
 pub const UPTIME: u64 = 2;
