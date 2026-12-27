@@ -110,6 +110,7 @@ fn a_switch_changes_one_permission_and_nothing_before_it_is_said() {
         place: identity.place(),
         name: String::from("Knock"),
         from: Some(String::from("/Home/knock.app")),
+        id: None,
         own: None,
         common: None,
     };
@@ -175,15 +176,20 @@ fn installing_is_agreeing_to_what_is_new() {
     assert!(!Agreed::to(Asks::NONE, None).is_something());
 }
 
+/// What was written down about a program in this file before an id was.
+fn known(file: &str) -> Option<Unsigned<'_>> {
+    Some(Unsigned { file, id: "" })
+}
+
 #[test]
 fn what_was_said_about_the_file_before_goes_when_another_one_is_there() {
     let file = "/Apps/Knock/knock.app";
     let [before, now, other] = [1, 2, 3].map(|sum| Identity::File([sum; 32]).place());
     let mut registry = Vec::new();
     let agreed = Agreed::to(asks("network"), None);
-    write(&mut registry, &agreed.values(&before, "Knock", Some(file)));
-    write(&mut registry, &agreed.values(&other, "Other", Some("/Apps/Other/other.app")));
-    write(&mut registry, &agreed.values(&now, "Knock", Some(file)));
+    write(&mut registry, &agreed.values(&before, "Knock", known(file)));
+    write(&mut registry, &agreed.values(&other, "Other", known("/Apps/Other/other.app")));
+    write(&mut registry, &agreed.values(&now, "Knock", known(file)));
     // What a user has said himself is his own, and goes on in another way.
     write(&mut registry, &held(&[("user/permissions/files/0000/may", "none"), ("user/permissions/files/0000/from", file)]));
     let gone = gone_with(&[file], &now, &registry);
@@ -191,7 +197,7 @@ fn what_was_said_about_the_file_before_goes_when_another_one_is_there() {
     assert!(gone_with(&["/Apps/Nobody/nobody.app"], &now, &registry).is_empty());
     // The new version has another name, so it lies elsewhere.
     let file_now = "/Apps/Knock Knock/knock.app";
-    write(&mut registry, &agreed.values(&now, "Knock Knock", Some(file_now)));
+    write(&mut registry, &agreed.values(&now, "Knock Knock", known(file_now)));
     assert_eq!(gone_with(&[file_now, file], &now, &registry), keys_of(Whose::Computer, &before));
 }
 
@@ -200,19 +206,19 @@ fn what_the_user_has_said_holds_for_the_version_that_is_installed_over_it() {
     let file = "/Apps/Knock/knock.app";
     let place = |sum: u8| Identity::File([sum; 32]).place();
     let own = |place: &str, about: &str, may: &str, from: &str| {
-        values_at(Whose::User, place, answered(about, may), "Knock", Some(from))
+        values_at(Whose::User, place, answered(about, may), "Knock", known(from))
     };
     let mut registry = Vec::new();
     // An administrator has agreed to all of it, for everybody. This user has said no to a part since.
-    write(&mut registry, &Agreed::to(asks("network, camera"), None).values(&place(1), "Knock", Some(file)));
+    write(&mut registry, &Agreed::to(asks("network, camera"), None).values(&place(1), "Knock", known(file)));
     write(&mut registry, &own(&place(1), "network", "nothing", file));
     write(&mut registry, &own(&place(3), "network", "nothing", "/Home/other.app"));
     // The next version, known by its file as well, and one that is known by who has signed it.
     let signed = Identity::Signed { id: String::from("knock"), key: [9; 32] }.place();
     for (now, from) in [(place(2), Some(file)), (signed, None)] {
         let mut registry = registry.clone();
-        write(&mut registry, &Agreed::to(asks("network, camera"), None).values(&now, "Knock", from));
-        let TakenOver { values, gone } = taken_over(&[file], &now, from, &registry).unwrap();
+        write(&mut registry, &Agreed::to(asks("network, camera"), None).values(&now, "Knock", from.and_then(known)));
+        let TakenOver { values, gone } = taken_over(&[file], "knock", &now, from, &registry).unwrap();
         write(&mut registry, &values);
         registry.retain(|(key, _)| !gone.contains(key));
         let all = records(&registry);
@@ -223,15 +229,77 @@ fn what_the_user_has_said_holds_for_the_version_that_is_installed_over_it() {
         // Of the one before what was said for everybody is left, which the Installer removes; of any other all.
         assert_eq!((find(&place(1)).unwrap().own, find(&place(3)).unwrap().own), (None, Some(answered("network", "nothing"))));
         // Once is enough.
-        assert_eq!(taken_over(&[file], &now, from, &registry), None);
+        assert_eq!(taken_over(&[file], "knock", &now, from, &registry), None);
     }
     // Where the user has said something about the new one itself, that holds. And where nothing was said, nothing is.
-    write(&mut registry, &own(&place(2), "network", "network", "/tmp/knock.app"));
-    assert_eq!(taken_over(&[file], &place(2), Some(file), &registry), None);
-    assert_eq!(taken_over(&["/Apps/Nobody/nobody.app"], &place(4), Some(file), &registry), None);
+    let itself = Unsigned { file: "/tmp/knock.app", id: "knock" };
+    write(&mut registry, &values_at(Whose::User, &place(2), answered("network", "network"), "Knock", Some(itself)));
+    assert_eq!(taken_over(&[file], "knock", &place(2), Some(file), &registry), None);
+    assert_eq!(taken_over(&["/Apps/Nobody/nobody.app"], "nobody", &place(4), Some(file), &registry), None);
     // Two records about one place, which the kernel does not leave behind: a no in one of them is a no.
     write(&mut registry, &own(&place(5), "network, camera", "network, camera", file));
-    let TakenOver { values, gone } = taken_over(&[file], &place(4), Some(file), &registry).unwrap();
+    let TakenOver { values, gone } = taken_over(&[file], "knock", &place(4), Some(file), &registry).unwrap();
     assert!(values.contains(&(format!("user/{}/may", place(4)), String::from("camera"))), "{values:?}");
-    assert_eq!(gone.len(), 8);
+    // With them goes the one that had this id and was in no such place: there he has refused nothing.
+    assert_eq!(gone.len(), 15);
+}
+
+/// The next version may be in another folder, or be called something else. Whoever comes later than the one who has
+/// installed it knows it by its id.
+#[test]
+fn a_no_is_found_again_in_another_folder() {
+    let place = |sum: u8| Identity::File([sum; 32]).place();
+    let own = |place: &str, about: &str, may: &str, file: &str, id: &str| {
+        values_at(Whose::User, place, answered(about, may), "Knock", Some(Unsigned { file, id }))
+    };
+    let (before, now) = ("/Apps/Knock/knock.app", "/Apps/Knock Knock/knocker.app");
+    let mut registry = Vec::new();
+    write(&mut registry, &own(&place(1), "network, camera, documents", "camera", before, "knock"));
+    write(&mut registry, &own(&place(2), "network", "none", "/Apps/Other/other.app", "other"));
+    write(&mut registry, &own(&place(3), "network", "none", before, ""));
+    let TakenOver { values, gone } = taken_over(&[now], "Knock", &place(4), Some(now), &registry).unwrap();
+    // What he has refused, and nothing of what he has allowed: that was about a program that may be of
+    // somebody else.
+    write(&mut registry, &values);
+    registry.retain(|(key, _)| !gone.contains(key));
+    let all = records(&registry);
+    let find = |sum: u8| all.iter().find(|record| record.place == place(sum));
+    let record = find(4).unwrap();
+    assert_eq!(record.own, Some(answered("network, documents", "none")));
+    assert_eq!((record.from.as_deref(), record.id.as_deref()), (Some(now), Some("Knock")));
+    // The one before is no more. The one with another id and one that was never installed are still there.
+    assert_eq!((find(1), find(2).is_some(), find(3).is_some()), (None, true, true));
+    assert_eq!(taken_over(&[now], "knock", &place(4), Some(now), &registry), None);
+
+    // The version that he has answered about where the one before was: that is the same program, and all of it holds.
+    let mut registry = own(&place(1), "network, camera", "camera", before, "knock");
+    write(&mut registry, &own(&place(5), "documents, camera", "documents", "/Apps/Knock Old/knock.app", "knock"));
+    let TakenOver { values, gone } = taken_over(&[before], "knock", &place(4), Some(before), &registry).unwrap();
+    assert!(values.contains(&(format!("user/{}/may", place(4)), String::from("none"))), "{values:?}");
+    assert!(values.contains(&(format!("user/{}/asks", place(4)), String::from("network, camera"))), "{values:?}");
+    assert_eq!(gone.len(), 10);
+
+    // With nothing but a yes about the one elsewhere he is asked again, and what is of no use any more goes.
+    let registry = own(&place(1), "network", "network", before, "knock");
+    let taken = taken_over(&[now], "knock", &place(4), Some(now), &registry).unwrap();
+    assert_eq!((taken.values, taken.gone.len()), (Vec::new(), 5));
+    // A signed one takes the no over too, and needs neither a file nor an id.
+    let registry = own(&place(1), "network", "none", before, "knock");
+    let signed = Identity::Signed { id: String::from("knock"), key: [9; 32] }.place();
+    let TakenOver { values, .. } = taken_over(&[now], "knock", &signed, None, &registry).unwrap();
+    assert_eq!(values.iter().map(|(key, _)| key.rsplit('/').next().unwrap()).collect::<Vec<_>>(), ["asks", "name", "may"]);
+}
+
+/// A record from before an id was written down gets it, so that the version after this one finds it.
+#[test]
+fn a_record_without_an_id_gets_one() {
+    let file = "/Apps/Knock/knock.app";
+    let place = Identity::File([1; 32]).place();
+    let mut registry = values_at(Whose::User, &place, answered("network", "none"), "Knock", known(file));
+    let TakenOver { values, gone } = taken_over(&[file], "knock", &place, Some(file), &registry).unwrap();
+    assert_eq!((values.len(), gone.len()), (1, 0));
+    write(&mut registry, &values);
+    let record = &records(&registry)[0];
+    assert_eq!((record.id.as_deref(), record.own), (Some("knock"), Some(answered("network", "none"))));
+    assert_eq!(taken_over(&[file], "knock", &place, Some(file), &registry), None);
 }

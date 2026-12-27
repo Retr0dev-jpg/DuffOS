@@ -9,7 +9,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::asks::{Answered, Asks, Word};
-use crate::identity::{ASKS, FILES, FROM, MAKERS, MAY, MOST_PATH_BYTES, NAME, PERMISSIONS, Whose, kept, values_at};
+use crate::identity::{
+    ASKS, FILES, FROM, ID, MAKERS, MAY, MOST_PATH_BYTES, NAME, PERMISSIONS, Unsigned, Whose, kept, values_at,
+};
 
 /// A program about which something was said.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +23,8 @@ pub struct Record {
     pub name: String,
     /// Where its file was. Nothing for one that is known by who has signed it.
     pub from: Option<String>,
+    /// The id that it was installed with, if it was, and is known by its file.
+    pub id: Option<String>,
     /// What the user has said, for himself.
     pub own: Option<Answered>,
     /// What an administrator has said, for everybody.
@@ -57,6 +61,10 @@ pub fn stand(own: Option<Answered>, common: Option<Answered>, word: Word) -> Sta
 impl Record {
     pub fn stand(&self, word: Word) -> Stand {
         stand(self.own, self.common, word)
+    }
+
+    fn unsigned(&self) -> Option<Unsigned<'_>> {
+        Some(Unsigned { file: self.from.as_deref()?, id: self.id.as_deref().unwrap_or_default() })
     }
 
     /// What one of the two has said.
@@ -124,6 +132,7 @@ pub fn records(held: &[(String, String)]) -> Vec<Record> {
                 .or_else(|| either(place, FROM))
                 .unwrap_or_else(|| String::from(place.rsplit('/').next().unwrap_or(place))),
             from: either(place, FROM),
+            id: either(place, ID),
             own: said(Whose::User, place),
             common: said(Whose::Computer, place),
         })
@@ -139,7 +148,7 @@ pub fn records(held: &[(String, String)]) -> Vec<Record> {
 pub fn change(whose: Whose, record: &Record, word: Word, on: bool) -> Vec<(String, String)> {
     let before = record.said_by(whose).unwrap_or_default();
     let after = before.with(word, on);
-    let mut values = values_at(whose, &record.place, after, &record.name, record.from.as_deref());
+    let mut values = values_at(whose, &record.place, after, &record.name, record.unsigned());
     if !before.may.beyond(after.may).is_empty() {
         // Less than before: that comes first.
         values.rotate_right(1);
@@ -149,8 +158,8 @@ pub fn change(whose: Whose, record: &Record, word: Word, on: bool) -> Vec<(Strin
 
 /// The keys of a record, for whoever takes back all that it says. With the first one gone nothing is
 /// said any more.
-pub fn keys_of(whose: Whose, place: &str) -> [String; 4] {
-    [MAY, ASKS, NAME, FROM].map(|what| format!("{}/{place}/{what}", whose.branch()))
+pub fn keys_of(whose: Whose, place: &str) -> [String; 5] {
+    [MAY, ASKS, NAME, FROM, ID].map(|what| format!("{}/{place}/{what}", whose.branch()))
 }
 
 /// What the user agrees to when he installs a program.
@@ -183,8 +192,8 @@ impl Agreed {
     }
 
     /// The keys and the texts for the program at this place, in the order in which they are written.
-    pub fn values(&self, place: &str, name: &str, file: Option<&str>) -> Vec<(String, String)> {
-        values_at(Whose::Computer, place, self.answered, name, file)
+    pub fn values(&self, place: &str, name: &str, unsigned: Option<Unsigned<'_>>) -> Vec<(String, String)> {
+        values_at(Whose::Computer, place, self.answered, name, unsigned)
     }
 }
 
@@ -216,20 +225,38 @@ pub struct TakenOver {
     pub gone: Vec<String>,
 }
 
-/// What the user has said for himself about the program that was in one of these `files` until now, for the one
-/// at `place` that was installed over it. So what he has refused stays refused, as it does with a program that
-/// is known by who has signed it. `file` is where the new one is, if that is what it is known by.
+/// What the user has said for himself about the version before of the program at `place`, which was
+/// installed with this `id`. So what he has refused stays refused, as it does with a program that is known by
+/// who has signed it. `file` is where the new one is, if that is what it is known by.
 ///
-/// `None` if he has said nothing, or has said something about the new one already.
-pub fn taken_over(files: &[&str], place: &str, file: Option<&str>, held: &[(String, String)]) -> Option<TakenOver> {
-    let is_new = |record: &Record| record.own.is_some() && record.place.eq_ignore_ascii_case(place);
-    if records(held).iter().any(is_new) {
-        return None;
+/// The version before is the one that was in one of these `files` until now. It can have been in
+/// another folder, or under another name, and whoever comes later than the one who has replaced it knows nothing
+/// of that: then it is the one with the same id. That one may have been removed long ago, and this be a program of somebody
+/// else with its id. So of what was said about it only a no holds, and about the rest the user is asked again.
+///
+/// `None` if he has said nothing about any of them, or has said something about the new one already.
+pub fn taken_over(files: &[&str], id: &str, place: &str, file: Option<&str>, held: &[(String, String)]) -> Option<TakenOver> {
+    let of_user = |record: &Record| record.own.is_some();
+    let is_it = |record: &Record| record.place.eq_ignore_ascii_case(place);
+    let mut others: Vec<Record> = records(held).into_iter().filter(of_user).collect();
+    if let Some(record) = others.iter().find(|record| is_it(record)) {
+        // One that was written down before an id was. The version after this one is to find it.
+        let lacks_it = file.is_some() && record.id.is_none();
+        let value = (format!("{}/{place}/{ID}", Whose::User.branch()), String::from(id));
+        return lacks_it.then(|| TakenOver { values: Vec::from([value]), gone: Vec::new() });
     }
-    let before: Vec<Record> = before(files, place, held).filter(|record| record.own.is_some()).collect();
-    let said = before.iter().filter_map(|record| record.own).reduce(Answered::and)?;
-    let values = values_at(Whose::User, place, said, &before.first()?.name, file);
-    Some(TakenOver { values, gone: before.iter().flat_map(|record| keys_of(Whose::User, &record.place)).collect() })
+    let here: Vec<Record> = before(files, place, held).filter(of_user).collect();
+    others.retain(|record| {
+        let has_id = record.id.as_deref().is_some_and(|known| known.eq_ignore_ascii_case(id));
+        has_id && !here.iter().any(|known| known.place == record.place)
+    });
+    let said = here.iter().filter_map(|record| record.own);
+    let refused = others.iter().filter_map(|record| record.own).map(Answered::only_refused);
+    let name = &here.iter().chain(&others).next()?.name;
+    let said = said.chain(refused).reduce(Answered::and)?;
+    let unsigned = file.map(|file| Unsigned { file, id });
+    let values = if said.about.is_empty() { Vec::new() } else { values_at(Whose::User, place, said, name, unsigned) };
+    Some(TakenOver { values, gone: here.iter().chain(&others).flat_map(|record| keys_of(Whose::User, &record.place)).collect() })
 }
 
 #[cfg(test)]

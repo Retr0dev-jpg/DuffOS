@@ -15,13 +15,18 @@ fn said(about: &str, may: &str) -> Answered {
     Answered { about: Asks::read(about), may: Asks::read(may) }
 }
 
+/// A program that was started from this file and never installed.
+fn loose(file: &str) -> Unsigned<'_> {
+    Unsigned { file, id: "" }
+}
+
 /// A registry with what an answer about each of these left in it.
 #[derive(Default)]
 struct Registry(BTreeMap<String, String>);
 
 impl Registry {
     fn keep(&mut self, identity: &Identity, answered: Answered, file: &str) {
-        self.0.extend(identity.values(answered, "Knock", file));
+        self.0.extend(identity.values(answered, "Knock", loose(file)));
     }
 
     fn answered(&self, identity: &Identity) -> Option<Answered> {
@@ -40,7 +45,7 @@ fn a_record_has_keys_the_registry_can_have() {
     for round in 0..200 {
         let sum: [u8; 32] = std::array::from_fn(|at| (round * 7 + at * 31) as u8);
         for identity in [Identity::File(sum), Identity::Signed { id: "a-very-long-id-of-32-characters-".into(), key: sum }] {
-            for (key, _) in identity.values(said("network", "none"), "Knock", "/tmp/knock.app") {
+            for (key, _) in identity.values(said("network", "none"), "Knock", Unsigned { file: "/tmp/knock.app", id: "knock" }) {
                 assert_eq!(duffos_registry::key::normalize(&key).as_ref(), Ok(&key));
                 assert!(duffos_registry::key::place(&key).is_ok_and(|(branch, _)| branch == "user"));
             }
@@ -60,25 +65,34 @@ fn a_record_has_keys_the_registry_can_have() {
 #[test]
 fn an_answer_is_found_again() {
     let mut registry = Registry::default();
-    let loose = Identity::File([1; 32]);
-    assert_eq!(registry.answered(&loose), None);
+    let program = Identity::File([1; 32]);
+    assert_eq!(registry.answered(&program), None);
     for (about, may) in [("network", "network"), ("network, files", "none"), ("files", "documents"), ("nothing", "nothing")] {
-        registry.keep(&loose, said(about, may), "/tmp/knock.app");
-        assert_eq!(registry.answered(&loose), Some(said(about, may)));
+        registry.keep(&program, said(about, may), "/tmp/knock.app");
+        assert_eq!(registry.answered(&program), Some(said(about, may)));
     }
-    let record = loose.record(Whose::User);
+    let record = program.record(Whose::User);
     let values: Vec<&str> = registry.0.keys().map(|key| key.strip_prefix(&record).unwrap()).collect();
     assert_eq!(values, ["/asks", "/from", "/may", "/name"]);
+    // One that was installed has its id as well, by which its next version is known, and what holds comes last. Of
+    // one that is known by who has signed it neither is of any use.
+    let installed = Unsigned { file: "/Apps/Knock/knock.app", id: "knock" };
+    let names = |identity: &Identity| {
+        let values = identity.values(said("network", "none"), "Knock", installed);
+        values.into_iter().map(|(key, _)| String::from(key.rsplit('/').next().unwrap())).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&program), ["asks", "name", "from", "id", "may"]);
+    assert_eq!(names(&clock(KEY)), ["asks", "name", "may"]);
     // The word for no is one that is read.
-    registry.keep(&loose, said("network", "none"), "/tmp/knock.app");
+    registry.keep(&program, said("network", "none"), "/tmp/knock.app");
     assert_eq!(registry.0[&format!("{record}/may")], "none");
     // Somebody has taken the answer away, and left the rest.
     registry.0.remove(&format!("{record}/may"));
-    assert_eq!(registry.answered(&loose), None);
+    assert_eq!(registry.answered(&program), None);
     // Or has typed in no more than what it may.
     registry.0.clear();
     registry.0.insert(format!("{record}/may"), "camera, nonsense".into());
-    assert_eq!(registry.answered(&loose), Some(Answered { about: Asks::ALL, may: Asks::read("camera") }));
+    assert_eq!(registry.answered(&program), Some(Answered { about: Asks::ALL, may: Asks::read("camera") }));
 }
 
 /// Another byte in the file, another key, another id: it is another program, for which nothing
@@ -190,7 +204,7 @@ fn no_name_keeps_an_answer_out_of_the_registry() {
     let long = "\u{e8} un nome ".repeat(1000);
     for name in [long.as_str(), "", "a bell \u{7}\u{85}, \"quotes\" and \\"] {
         let file = format!("/Home/{name}/x.app");
-        let values = program.values(said("network", "none"), name, &file);
+        let values = program.values(said("network", "none"), name, loose(&file));
         for (key, text) in &values {
             assert_eq!(duffos_registry::Value::Text(text.clone()).check(), Ok(()), "{key}");
         }
@@ -202,6 +216,6 @@ fn no_name_keeps_an_answer_out_of_the_registry() {
         assert_eq!(Identity::File([2; 32]).to_forget("/Home/other.app", &registry.files()).len(), 0);
     }
     // All there can be, each as long as it can be, is a file that the registry still reads.
-    let most: usize = program.values(said("files, network", "none"), &long, &long).iter().map(|(key, text)| key.len() + 2 * text.len() + 8).sum();
+    let most: usize = program.values(said("files, network", "none"), &long, Unsigned { file: &long, id: &long }).iter().map(|(key, text)| key.len() + 2 * text.len() + 8).sum();
     assert!(most * MOST_FILES < duffos_registry::MAX_FILE_BYTES / 2, "{most}");
 }
