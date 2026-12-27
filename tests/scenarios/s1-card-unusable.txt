@@ -1,0 +1,34 @@
+# The card that is in the reader when it is plugged in is broken. That says nothing about the
+# reader: the next card is opened like any other, also after another one that is broken, and
+# when the reader does not say in between that it was empty.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:FIRST card
+option usb-lab card-reader unusable
+wait-serial "[FAILED] USB storage device on port {n:port} — it did not become ready: device reports medium error (sense 3/30/00)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-lab card target
+wait-serial "[  OK  ] Detected USB disk on port {n:port} as disk 1 (Lab Card Reader 1, 48.0 MiB, 98304 sectors)" 20
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 20
+line "cat /Volumes/FIRST/hello.txt"
+wait-serial "shell| Hello from FIRST." 20
+wait-serial "shell? /> " 20
+usb-lab card out
+wait-serial "[ WARN ] Disk 1 — its medium was taken out; what was not written to it yet is lost" 20
+usb-lab card unusable
+sleep 3000
+usb-lab card target
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 20
+
+# The same when the reader comes while the system runs.
+usb-lab unplug
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 20
+usb-lab plug unusable
+wait-serial "[FAILED] USB storage device on port {n:port} — it did not become ready: device reports medium error (sense 3/30/00)" 20
+usb-lab card target
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "kernel panic"
