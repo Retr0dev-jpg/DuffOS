@@ -10,14 +10,14 @@ use duffos_lang::{Plain, Word, said, t};
 use duffos_net::time::Date;
 
 use super::rm::{self, RemoveError};
-use super::{Command, More, ended};
+use super::{Command, More, by_name, ended};
 use crate::glob::{Letters, Pattern};
 use crate::memory::{NO_MEMORY, Room, size_of_words};
 use crate::options::{Told, count, failed, lacks_a_value, wrong};
 use crate::output::{FAILED, Output};
 use crate::run::{Leave, Request};
 use crate::walk::{Thing, Walk};
-use crate::{Shell, names_a_program};
+use crate::{Shell, file_to_run};
 
 pub(super) const FIND: Command = Command {
     name: "find",
@@ -275,7 +275,9 @@ impl Reader<'_, '_> {
         let once = self.words[end] == "+";
         let words = self.words[..if once { end - 1 } else { end }].to_vec();
         self.words = &self.words[end + 1..];
-        let is_program = !self.shell.functions.contains_key(&words[0]) && names_a_program(&words[0]);
+        let is_program = !self.shell.functions.contains_key(&words[0])
+            && by_name(&words[0]).is_none()
+            && file_to_run(self.shell, &words[0], self.output.env()).is_some();
         self.commands.push(ForEach {
             words,
             once,

@@ -25,7 +25,7 @@ use crate::script::{self, is_script};
 use crate::stack::{Stack, TOO_DEEP};
 use crate::syntax::{self, Join, Kind, Move, Node, Simple, SyntaxError, Tree, What};
 use crate::vars::{Arguments, Variable};
-use crate::{Env, Outcome, ProgramEnd, ProgramRead, Shell, names_a_program};
+use crate::{Env, Outcome, ProgramEnd, ProgramRead, Shell, file_to_run};
 
 /// What a program writes is taken in pieces of this size.
 const PROGRAM_READ_BYTES: usize = 1024;
@@ -670,12 +670,11 @@ impl Run<'_> {
         if let Some(command) = commands::by_name(name) {
             return Ok(Found::Command(command));
         }
-        if !names_a_program(name) {
+        let Some(file) = file_to_run(self.shell, name, self.env) else {
             return Err((NOT_FOUND, said!("unknown command (type \"help\" for the list)")));
-        }
+        };
         // Whether the file is a program at all is for the system to say.
-        let found = self.shell.resolve(name).and_then(|path| commands::stored_path(self.env, &path));
-        match found {
+        match file.and_then(|path| commands::stored_path(self.env, &path)) {
             Ok((_, true)) => Err((NOT_STARTED, Said::of(&FsError::IsAFolder))),
             Ok((path, false)) if is_script(name) => Ok(Found::Script(path)),
             Ok((path, false)) => Ok(Found::Program(path)),

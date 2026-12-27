@@ -373,11 +373,18 @@ fn has_ending(name: &str, wanted: &str) -> bool {
     ending.is_some_and(|ending| ending.eq_ignore_ascii_case(wanted))
 }
 
-/// Whether the first word of a command line names a file to run instead of
-/// a command: it is a path, or it has the ending of an executable or of a
-/// script.
-fn names_a_program(word: &str) -> bool {
-    word.contains('/') || has_ending(word, PROGRAM_ENDING) || has_ending(word, SCRIPT_ENDING)
+/// The file that the first word of a command line names to be run, where it is
+/// neither a function nor a command: it is a path, or it has the ending of an
+/// executable or of a script, or it is the id of a program that was installed. (None of
+/// those has the id of a program of the system: the Installer refuses that.) `None` if it names
+/// nothing that could be run.
+fn file_to_run(shell: &Shell, word: &str, env: &mut dyn Env) -> Option<Result<String, FsError>> {
+    if word.contains('/') || has_ending(word, PROGRAM_ENDING) || has_ending(word, SCRIPT_ENDING) {
+        return Some(shell.resolve(word));
+    }
+    let installed = env.installed().into_iter().find(|program| program.id.eq_ignore_ascii_case(word))?;
+    // The registry may not say any more where its file is.
+    Some(installed.program).filter(|file| !file.is_empty()).map(Ok)
 }
 
 /// What the caller has to do after a command line was executed.

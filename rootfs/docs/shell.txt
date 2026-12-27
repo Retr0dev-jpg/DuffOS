@@ -290,6 +290,17 @@ Programs:
   /System/Apps/archive.app -x /Home/photos.zip /Home/Pictures
                                       unpack an archive; see archive.txt
 
+  A program that you have installed is started by its short name in any
+  folder, unless a command is called the same. It is the name that the
+  package begins with, and that "uninstall" takes as well:
+
+  clock                               start it
+  which clock                         where it is: /Apps/Clock/clock.app
+
+  A program that has no window of its own, but writes lines and reads
+  what you type, can be in the Menu too. There it opens a prompt in which
+  it runs, and which stays when it is over.
+
   A program that wants to read something waits for a line that you type,
   as you type one for the prompt; the arrow keys bring back those that
   you have typed for it before. Ctrl+D says that no more comes. What you

@@ -173,9 +173,9 @@ pub(crate) fn in_quotes(text: &str) -> String {
 const NOT_WITHOUT_QUOTES: &str = " \t\n'\"\\$`|&;<>()*?[";
 
 /// A path the way it is typed on a command line: as it is, or in quotes if
-/// it would not stay one word that means itself.
+/// it would not stay one word that means itself. The same goes for any other word.
 pub fn typed_path(path: &str) -> String {
-    if !path.contains(|ch| NOT_WITHOUT_QUOTES.contains(ch)) {
+    if !path.is_empty() && !path.contains(|ch| NOT_WITHOUT_QUOTES.contains(ch)) {
         return path.into();
     }
     let mut typed = String::from("\"");
