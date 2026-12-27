@@ -9788,9 +9788,22 @@ Found when the lines were put together:
 
 All on 26 and 27 December 2026, under Linux (Ubuntu 24.04, four processors, QEMU
 8.2.2 without an accelerator, Rust 1.98.1), on a computer that did other work at
-the same time. **The complete suite runs on GitHub, on what is published**; its
-numbers and those of the tests of the build machine are put in here when it is
-through.
+the same time. **The complete suite ran on GitHub, on what is published**
+(DuffOS `97abfe0`, DuffOS Apps `93ba826`):
+
+| What | How it went |
+|---|---|
+| `cargo test` in both repositories | 4,311 pass: 4,092 in DuffOS, 40 of them once more with the forms of the ciphers that DuffOS has, and 179 in DuffOS Apps; 70 are run by hand, or are examples that are only read |
+| Clippy with `-D warnings`, the eight calls | pass |
+| `scripts/check-images.sh`, `cargo xtask dist`, and the start of what a release would have | pass |
+| the 876 scenarios with one processor | 869 pass, 5 fail, 2 are left out |
+| the 876 scenarios with four processors | 871 pass, 3 fail, 2 are left out |
+
+They are five scenarios, three of which failed with both, and in none of them did DuffOS do
+anything wrong: `s2-disks`, `i5-catalogue-many-it`, `b-touchpad-scroll`, `p4-install` and
+`d8-swap-it` had old or too narrow expectations. They were corrected and have passed since,
+with one processor and with four. `TESTING.md`, section 4, has why each failed. What failed
+there in the waves before and was to be corrected with this one passed.
 
 On the merged source, with the seventh wave as it was published, Bluetooth and the
 touchpads first:
@@ -9880,14 +9893,14 @@ Run along the way, on the parts, and not again on the merged source:
 * **Somebody who opens the disk with the wrong layout** can go through the
   layouts with a button, and the sentence there does not say that this is what
   may be wrong.
-* **The live system needs a little more than 112 MiB of memory now**, by what
-  the log says on a smaller computer; the limit itself was not tried again. Of the
-  43.3 MiB of its volume 4.7 are free, and 5.5 were before this wave: below 2.2 it
-  says that the disk is nearly full.
+* **The live system needs 114 MiB of memory to start now**, and 128 for its programs and
+  the icons. Of the 43.3 MiB of its volume 4.5 are free, and 5.5 were before this wave:
+  below 2.2 it says that the disk is nearly full.
 * **What was open after the seventh wave and is not named above is open still**,
   among it the length of the jobs on Windows, the Menu that does not scroll, and
-  the keys of DuffOS. Of the corrections 10.1 to 10.34 one is there, the last; the
-  others come as they are finished.
+  the keys of DuffOS. Of the corrections 10.1 to 10.35 two are there, 10.27 and
+  10.34; the others come as they are finished. 10.35 is the fault that
+  `k-swap-too-large` has found: a program is ended although there is room on the disk.
 * **The scenarios of too little memory have not run with QEMU 11.1**, whose
   firmware is another one again. `m7-memory-no-task` has the least room, 112 KiB on
   both sides: whoever changes the stacks of the tasks or the test of the heap
