@@ -1,0 +1,79 @@
+# Step 9.32: a program in C on DuffOS. It calls every function of the library for such programs, in
+# all of its groups, and says what is not as it should be: texts, memory that comes and goes three hundred
+# thousand times, printf, files with a hundred thousand lines, setjmp, dates. It runs the Command Prompt, which needs a
+# permission, and has copies of itself end in the ways that C has. Then it asks for names at the prompt.
+option features test-mirror,start-windows
+option port libc/tests/every /samples/every.app
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/every.app"
+wait-serial "shell| every: texts: good" 60
+wait-serial "shell| every: characters: good" 60
+wait-serial "shell| every: memory: good" 60
+wait-serial "shell| every: sorting: good" 60
+wait-serial "shell| every: whole numbers: good" 60
+wait-serial "shell| every: floating-point numbers: good" 60
+wait-serial "shell| every: printf: good" 60
+wait-serial "shell| every: the output is a file as well" 60
+wait-serial "shell| every: what perror says: Numerical argument out of domain" 20
+wait-serial "shell| every: stderr has 5 words" 20
+wait-serial "shell| every: files: good" 20
+wait-serial "shell| every: jumping: good" 20
+wait-serial "shell| every: signals: good" 20
+wait-serial "shell| every: dates: good" 20
+# Now it runs the Command Prompt.
+wait-serial "guard| permission: Every (programs)" 60
+wait-idle
+shot a9-c-library-1-permission
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Every (program {n}): " 20
+wait-serial "shell| every: this is the prompt" 60
+wait-serial "shell| main.c:{n}: end_early: Assertion `mistakes == 1' failed." 60
+wait-serial "shell| free: this memory did not come from malloc, or was given back before" 60
+wait-serial "shell| every: what surrounds the program: good" 60
+wait-serial "shell| every: {n} checks, 0 mistakes" 20
+wait-serial "shell| every: at the end the functions for it are called." 20
+wait-serial "shell| every: and this is the last line." 20
+wait-serial "shell? /> " 20
+wait-idle
+shot a9-c-library-2-every
+
+# The variables that somebody gives to it.
+line "/samples/every.app given"
+wait-serial "shell| every: EVER is \"nothing\", EVERY is \"nothing\"" 20
+wait-serial "shell? /> " 20
+line "/samples/faults.app with 'EVERY=one of them' /samples/every.app given"
+wait-serial "the other one says: every: EVER is \"nothing\", EVERY is \"one of them\"" 60
+wait-serial "shell? /> " 20
+
+# At the prompt it asks for names, a line at a time, and Ctrl+D says that there are no more.
+line "/samples/every.app listen"
+wait-serial "shell| What is your name? " 20
+type "Anna"
+key ret
+wait-serial "shell! Anna" 20
+wait-serial "shell| Hello Anna, you are number 1." 20
+wait-serial "shell| And yours? " 20
+type "Bruno"
+key ret
+wait-serial "shell| Hello Bruno, you are number 2." 20
+wait-serial "shell| And yours? " 20
+key ctrl-d
+wait-serial "shell! ^D" 20
+wait-serial "shell| Those were 2." 20
+wait-serial "shell? /> " 20
+# How it ended is for the prompt to know.
+line "/samples/every.app exit; echo it said $?"
+wait-serial "shell| it said 7" 20
+wait-serial "shell? /> " 20
+# Nothing of it is left.
+line "ls /tmp | wc -l"
+wait-serial "shell| 0" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot a9-c-library-3-listen
+reject-serial "NOT AS IT SHOULD BE"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
