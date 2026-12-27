@@ -24,6 +24,7 @@ pub mod root;
 pub mod storage;
 pub mod swap;
 pub mod user;
+mod waiting;
 
 /// What the firmware phase passes on to the rest of the boot sequence.
 pub struct Handoff {

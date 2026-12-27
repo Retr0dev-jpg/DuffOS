@@ -6,7 +6,10 @@
 //! repaired as far as nothing has to be guessed, and a report of that is left in the
 //! folder `/Recovered`, in the language of the user. **DuffFS** has a journal: opening it
 //! completes what was under way, and that is all there is to do after a power cut. It is
-//! only checked, and repaired, if damage was found, now or by an earlier start.
+//! only checked, and repaired, if damage was found, now or by an earlier start. What that has
+//! cost somebody is in a report in `/Recovered` as well.
+//!
+//! Both can take minutes on a large disk, and the screen says so ([`Waiting`]).
 //!
 //! Somebody can have asked for a check at this start (`duffos_boot::options`). Then the
 //! whole volume is looked at also if it says of itself that it is in order, and what was
@@ -21,7 +24,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use duffos_desk::notices::Kind;
 use duffos_desk::standard;
@@ -34,6 +37,7 @@ use duffos_guard::view::{HOMES, KEPT, KEPT_REGISTRY};
 use duffos_kcore::settings::Language;
 use duffos_lang::{ENGLISH, Loaded, locale, shown, tf, tr};
 
+use super::waiting::Waiting;
 use crate::boot::origin;
 use crate::fs::open::{self, Device, Opened};
 use crate::gui::desktop::{self, Notification};
@@ -61,11 +65,13 @@ const NEWER_UNREADABLE: u8 = 32;
 const CUT_OFF: u8 = 64;
 /// Something has another name now.
 const RENAMED: u8 = 128;
+/// Why it could not be repaired: it is too full for that.
+static IS_TOO_FULL: AtomicBool = AtomicBool::new(false);
 
 /// The folder that a repair has made for what has lost its own, and the report in it: there
 /// may have been no room for that.
 static RECOVERED_IN: Mutex<Option<(String, Option<String>)>> = Mutex::new("report of a repair", None);
-/// Where a repair of DuffFS says what it has done, or one that had no room for a report.
+/// Where a repair says what it has done if it had no room for a report.
 const LOG: &str = "/System/Logs/log.txt";
 
 /// What the check has found that somebody has asked for.
@@ -157,7 +163,12 @@ pub fn tell_the_user() {
     } else if has(NEWER) {
         (tr("The disk was made by a newer version of DuffOS"), String::from(read_only))
     } else if has(DAMAGED) {
-        (tr("The disk is damaged"), format!("{read_only} {}", tr("Copy them to another disk.")))
+        let advice = if IS_TOO_FULL.load(Ordering::Relaxed) {
+            tr("There is no room on it for a repair. Recovery can have the disk checked: then damaged files may be deleted to make room.")
+        } else {
+            tr("Copy them to another disk.")
+        };
+        (tr("The disk is damaged"), format!("{read_only} {advice}"))
     } else if has(REPAIRED | SOME_LOST | RECOVERED | CUT_OFF | RENAMED) {
         let (folder, report) = RECOVERED_IN.lock().take().unwrap_or((String::from("/Recovered"), None));
         let report = report.unwrap_or_else(|| String::from(LOG));
@@ -248,7 +259,8 @@ pub fn open(mut device: Device, declared: Guid, first: u64, language: Language) 
                 is_check_wanted()
             };
             let mend = |volume: &mut _, damage| Some(repair_fat32(volume, damage, language));
-            let mut opened = open::open_fat32(device, open::ROOT, look, mend)?;
+            let mut waiting = Waiting::for_a_check(language);
+            let mut opened = open::open_fat32(device, open::ROOT, look, &mut |now| waiting.is_at(now), mend)?;
             if is_check_wanted()
                 && let Some(result) = opened.checked.take()
             {
@@ -266,7 +278,7 @@ pub fn open(mut device: Device, declared: Guid, first: u64, language: Language) 
                     "Root file system — its partition does not begin at a multiple of 4096 bytes: writing is slow, and a power cut may damage more than it should"
                 );
             }
-            open_duff(device)
+            open_duff(device, language)
         }
     }
 }
@@ -280,7 +292,9 @@ fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Lang
     let locale = loaded.as_ref().map_or(&ENGLISH, Loaded::locale);
     let when = lang::date_and_time(locale);
     let tr = |text: &'static str| loaded.as_ref().map_or(text, |loaded| loaded.tr(text));
-    let repair = match volume.repair(damage, &|repair| report_text(repair, &when, &tr), &mut |_| {}) {
+    let mut waiting = Waiting::for_a_repair(language);
+    let write_report = |repair: &Repair| report_text(repair, &when, &tr);
+    let repair = match volume.repair(damage, &write_report, &mut |now| waiting.is_at(now)) {
         Ok(repair) => repair,
         Err(error) => {
             log_fail!("Root file system check — {error}; it was not repaired");
@@ -308,7 +322,7 @@ fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Lang
     Ok(repair)
 }
 
-fn open_duff(device: Device) -> Result<Opened, FsError> {
+fn open_duff(device: Device, language: Language) -> Result<Opened, FsError> {
     let mut volume = open::open_duff(device, open::ROOT).inspect_err(|error| {
         if *error == TOO_NEW {
             hear(NEWER_UNREADABLE);
@@ -320,7 +334,7 @@ fn open_duff(device: Device) -> Result<Opened, FsError> {
     look_around(&mut volume);
     let why = volume.wants_repair();
     let is_to_be_looked_at = why.is_some() || is_check_wanted();
-    let was_damaged = (is_to_be_looked_at && repair(&mut volume, why)) | volume.superblock_restored();
+    let was_damaged = (is_to_be_looked_at && repair(&mut volume, why, language)) | volume.superblock_restored();
     if volume.superblock_restored() {
         open::log_superblock(open::ROOT);
     }
@@ -343,8 +357,9 @@ fn open_duff(device: Device) -> Result<Opened, FsError> {
 }
 
 /// Repairs a volume that says it is damaged, and why, or that somebody wants to be looked
-/// at. The result is whether something was wrong and is in order again.
-fn repair(volume: &mut Duff<Device>, why: Option<&str>) -> bool {
+/// at. What it says to the user is in `language`. The result is whether something was wrong and
+/// is in order again.
+fn repair(volume: &mut Duff<Device>, why: Option<&str>, language: Language) -> bool {
     let was_cut_off = volume.is_in_repair();
     match why {
         _ if was_cut_off => log_warn!(
@@ -353,10 +368,17 @@ fn repair(volume: &mut Duff<Device>, why: Option<&str>) -> bool {
         Some(why) => log_warn!("Root file system — it is damaged ({why}); repairing it"),
         None => log_info!("Root file system — somebody has asked for a check of it"),
     }
-    let report = match volume.check(true, &mut |_| {}) {
+    if is_check_wanted() {
+        // Whoever asks for it is told that this may be, and what is deleted stands in the
+        // report. A start that nobody has asked for that deletes nothing.
+        volume.may_leave_out();
+    }
+    let mut waiting = if why.is_some() { Waiting::for_a_repair(language) } else { Waiting::for_a_check(language) };
+    let report = match volume.check(true, &mut |now| waiting.is_at(now)) {
         Ok(report) => report,
         Err(error) => {
             log_fail!("Root file system check — {error}; it was not repaired");
+            IS_TOO_FULL.store(error == FsError::NoSpace, Ordering::Relaxed);
             if is_check_wanted() {
                 note(Err(error));
             }
@@ -366,8 +388,20 @@ fn repair(volume: &mut Duff<Device>, why: Option<&str>) -> bool {
     if was_cut_off {
         hear(CUT_OFF);
     }
-    let (lost, recovered) = (report.shortened.count + report.lost.count, report.recovered.count);
+    let lost = report.shortened.count + report.lost.count + report.left_out.count;
+    let (recovered, renamed) = (report.recovered.count, report.renamed.count);
     let found_nothing = report.damage.is_none();
+    if !found_nothing {
+        let loaded = lang::read_from(volume, language);
+        let when = lang::date_and_time(loaded.as_ref().map_or(&ENGLISH, Loaded::locale));
+        let tr = |text: &'static str| loaded.as_ref().map_or(text, |loaded| loaded.tr(text));
+        let left = open::leave_report(volume, &report, was_cut_off, &when, &tr);
+        if let Some(path) = &left {
+            log_ok!("Wrote a report of the repair ({path})");
+        }
+        let folder = report.folder.clone().unwrap_or_else(|| String::from("/Recovered"));
+        *RECOVERED_IN.lock() = Some((folder, left));
+    }
     let findings = Findings::Duff { report, is_repaired: true };
     open::log_findings(&findings, open::ROOT, open::has_users(volume));
     if is_check_wanted() {
@@ -382,6 +416,9 @@ fn repair(volume: &mut Duff<Device>, why: Option<&str>) -> bool {
     }
     if recovered > 0 {
         hear(RECOVERED);
+    }
+    if renamed > 0 {
+        hear(RENAMED);
     }
     true
 }

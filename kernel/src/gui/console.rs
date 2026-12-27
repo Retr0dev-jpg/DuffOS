@@ -9,6 +9,9 @@
 //! ([`duffos_gfx::screen`]). Until there is a heap for them ([`remember`]) a full screen begins
 //! again at the top.
 //!
+//! Something can be said there that is no part of the log, for whoever sits in front of the
+//! computer and waits ([`say`]).
+//!
 //! The log has the console in its hands, and draws a line with it when it shows
 //! the line elsewhere too ([`klog`]). Drawing one takes long when everything
 //! above has to move up, so it is not done under a lock that masks interrupts.
@@ -31,9 +34,12 @@ const OK: Color = Color::hex(0x40C040);
 const FAILED: Color = Color::hex(0xF04040);
 const WARN: Color = Color::hex(0xE0C020);
 const INFO: Color = Color::hex(0x50A0F0);
+const SAID: Color = Color::hex(0xFFFFFF);
 
 /// The colours of the letters. A letter is remembered with the number of its colour.
-const COLORS: [Color; 6] = [TEXT, BRACKET, OK, FAILED, WARN, INFO];
+const COLORS: [Color; 7] = [TEXT, BRACKET, OK, FAILED, WARN, INFO, SAID];
+/// The number of the one of what is not in the log.
+const IS_SAID: u8 = 6;
 
 /// The number of the colour of the letter that is number `index` in a line. The status tag is
 /// eight characters: "[", six of status, "]".
@@ -52,6 +58,8 @@ struct BootConsole {
     fb: FramebufferInfo,
     lines: Lines,
     active: bool,
+    /// The row of what was said last, as long as nothing else was drawn after it.
+    said: Option<usize>,
     styles: [TextStyle; COLORS.len()],
 }
 
@@ -63,6 +71,7 @@ impl BootConsole {
             fb,
             lines: Lines::new(columns, rows),
             active: false,
+            said: None,
             styles: COLORS.map(|color| TextStyle::new(color, BACKGROUND)),
         }
     }
@@ -87,11 +96,35 @@ impl BootConsole {
         let mut screen = unsafe { Screen::from_raw(fb.base as *mut u32, fb.width, fb.height, fb.stride) };
         screen.clear(BACKGROUND.to_native());
         self.lines.clear();
+        self.said = None;
     }
 
     /// Draws one log line, wrapping at the right edge and scrolling as needed.
     fn draw_line(&mut self, line: &str) {
         let level = Level::from_line(line);
+        self.draw_letters(line, |index| color_of(level, index));
+        self.said = None;
+    }
+
+    /// Draws a line that is not in the log: `instead` of the last one, if that is still the last
+    /// line on the screen, and it fits into one.
+    fn draw_said(&mut self, text: &str, instead: bool) {
+        let columns = self.lines.columns();
+        let row = match self.said.filter(|_| instead && text.chars().count() <= columns) {
+            Some(row) => {
+                let mut draw = Self::drawer(&self.fb, &self.styles);
+                for (column, ch) in text.chars().chain(core::iter::repeat(' ')).take(columns).enumerate() {
+                    self.lines.put(column, row, ch, IS_SAID, &mut draw);
+                }
+                row
+            }
+            None => self.draw_letters(text, |_| IS_SAID),
+        };
+        self.said = Some(row);
+    }
+
+    /// Draws the letters of a line, each in its colour, and returns the row of the last ones.
+    fn draw_letters(&mut self, line: &str, color: impl Fn(usize) -> u8) -> usize {
         let mut draw = Self::drawer(&self.fb, &self.styles);
         let mut column = 0;
         let mut row = self.lines.take_row(&mut draw);
@@ -100,9 +133,10 @@ impl BootConsole {
                 column = 0;
                 row = self.lines.take_row(&mut draw);
             }
-            self.lines.put(column, row, ch, color_of(level, index), &mut draw);
+            self.lines.put(column, row, ch, color(index), &mut draw);
             column += 1;
         }
+        row
     }
 
     /// Clears the screen and draws the most recent log lines. Those that have
@@ -156,6 +190,17 @@ pub fn remember() {
         if let Some(console) = place.0.as_mut() {
             console.lines.remember(cells);
             console.redraw_from_log();
+        }
+    });
+}
+
+/// Shows something that is not in the log, if the console has the screen: how far something is
+/// that takes long. `instead` puts it in the place of what was said last, unless the log has
+/// gone on meanwhile.
+pub fn say(text: &str, instead: bool) {
+    klog::with_console(|place| {
+        if let Some(console) = place.0.as_mut().filter(|console| console.active) {
+            console.draw_said(text, instead);
         }
     });
 }
