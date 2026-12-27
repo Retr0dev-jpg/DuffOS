@@ -31,6 +31,12 @@
 //! the disk is not connected any more, for the programs that were working there: that it was
 //! never there would be wrong.
 //!
+//! Whoever is in the middle of copying a thousand files there may go on with the next one after
+//! each error. All cards of a camera are called the same, and have files with the same names. So a
+//! volume that comes does not get the name of another one that is gone while somebody still asks for
+//! that one, or did so a moment ago: it is called `CARD 2`, as if both were there. If it is the same
+//! one again it has its name back ([`Part::is_same_volume`]).
+//!
 //! A disk may come from anywhere. What its tables and volumes say is checked where it is
 //! read ([`duffos_fs::parts`], and both file systems).
 //!
@@ -93,6 +99,9 @@ const CLOSE_TIMEOUT_MS: u64 = 30_000;
 
 /// How many of the volumes that were pulled out are remembered.
 const REMEMBERED: usize = 8;
+/// So long after somebody has asked for something on a volume that is gone he may still be at
+/// work, and no other volume gets its name. What he copies next may have to be read first.
+const AT_WORK_MS: u64 = 5_000;
 
 /// What there is on the disks.
 struct Table {
@@ -112,6 +121,9 @@ struct Table {
 struct PulledOut {
     id: u32,
     name: String,
+    part: Part,
+    /// When somebody has asked for something there last, before it was pulled out or since.
+    asked_ms: Option<u64>,
 }
 
 static TABLE: Mutex<Table> = Mutex::new(
@@ -153,6 +165,15 @@ impl Table {
         self.looked_at.iter().find(|(serial, _)| *serial == disk.serial()).map(|(_, result)| *result)
     }
 
+    /// Whether somebody who was at work on a volume that is gone may still ask for it by this
+    /// name, and it is not the one in `part`.
+    fn is_asked_for(&self, name: &str, part: &Part) -> bool {
+        let now = time::uptime_ms();
+        let is_at_work = |gone: &PulledOut| gone.asked_ms.is_some_and(|asked| now.saturating_sub(asked) < AT_WORK_MS);
+        let mut gone = self.pulled_out.iter().filter(|gone| names_equal(&gone.name, name));
+        gone.any(|gone| is_at_work(gone) && !gone.part.is_same_volume(part))
+    }
+
     /// Nobody has looked at the disk from here on.
     fn forget(&mut self, disk: &DiskRef) {
         self.looked_at.retain(|(serial, _)| *serial != disk.serial());
@@ -187,8 +208,9 @@ pub fn find(path: &str) -> At {
         return if are_open() { At::Folder } else { At::Reserved };
     };
     let volume = {
-        let table = TABLE.lock();
-        if table.pulled_out.iter().any(|gone| names_equal(&gone.name, name)) {
+        let mut table = TABLE.lock();
+        if let Some(gone) = table.pulled_out.iter_mut().find(|gone| names_equal(&gone.name, name)) {
+            gone.asked_ms = Some(time::uptime_ms());
             return At::PulledOut;
         }
         table.volumes.iter().find(|volume| volume.is_open() && names_equal(&volume.name, name)).cloned()
@@ -315,7 +337,9 @@ fn add(disk: &DiskRef, found: Vec<Part>, result: Result<(), FsError>) {
             continue;
         }
         let is_taken = |name: &str| {
-            names_equal(root_label, name) || table.volumes.iter().any(|volume| names_equal(&volume.name, name))
+            names_equal(root_label, name)
+                || table.volumes.iter().any(|volume| names_equal(&volume.name, name))
+                || table.is_asked_for(name, &part)
         };
         let name = parts::name_of(&part.label, number, part.partition, is_taken);
         table.volumes.push(Arc::new(Volume::new(disk.clone(), part, name)));
@@ -435,7 +459,13 @@ fn disk_went(disk: &DiskRef) {
         for volume in &volumes {
             if volume.is_open.swap(false, Ordering::AcqRel) {
                 OPEN.fetch_sub(1, Ordering::Release);
-                table.pulled_out.push(PulledOut { id: volume.id, name: volume.name.clone() });
+                let used_ms = volume.used_ms.load(Ordering::Acquire);
+                table.pulled_out.push(PulledOut {
+                    id: volume.id,
+                    name: volume.name.clone(),
+                    part: volume.part.clone(),
+                    asked_ms: (used_ms > 0).then_some(used_ms),
+                });
             }
         }
         let is_any_open = table.pulled_out.len() > before;
@@ -452,6 +482,14 @@ fn disk_went(disk: &DiskRef) {
     }
     // What was said about them can wait until their closing was arranged for.
     paths.iter().for_each(|path| desktop::withdraw_about(path));
+}
+
+/// Somebody was told right now that the disk of this volume is gone, and may go on with the
+/// next thing there.
+fn note_work_on(id: u32) {
+    if let Some(gone) = TABLE.lock().pulled_out.iter_mut().find(|gone| gone.id == id) {
+        gone.asked_ms = Some(time::uptime_ms());
+    }
 }
 
 /// Opens a volume. It is no error if it is open already.

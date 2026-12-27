@@ -88,6 +88,15 @@ impl Geometry {
     }
 }
 
+/// The number that whoever made the volume has put into its boot sector, to tell it from others.
+/// Some leave zeros there, or say that the field is not used, and some put the same number into
+/// every one: that is no better than none.
+pub fn serial(sector: &[u8; SECTOR_SIZE]) -> Option<u32> {
+    const OF_EVERY_ONE: u32 = 0x1234_5678;
+    let is_there = matches!(sector[66], 0x28 | 0x29);
+    is_there.then(|| u32_at(sector, 67)).filter(|&serial| !matches!(serial, 0 | OF_EVERY_ONE))
+}
+
 /// Validates a boot sector and derives the volume geometry from it.
 /// `device_sectors` is the size of the partition that holds the volume.
 ///

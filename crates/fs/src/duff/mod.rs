@@ -858,10 +858,10 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option
     Ok((copy, Some((SUPERBLOCK, block))))
 }
 
-/// The name of the volume on a device, read without opening it. `None` if there is no
-/// superblock to tell.
-pub(crate) fn label_of<D: BlockDevice>(device: &mut D) -> Option<String> {
-    read_superblock(device).ok().map(|(superblock, _)| superblock.label)
+/// The name of the volume on a device and the number it was given when it was made, read without
+/// opening it. `None` if there is no superblock to tell.
+pub(crate) fn label_and_id_of<D: BlockDevice>(device: &mut D) -> Option<(String, [u8; 16])> {
+    read_superblock(device).ok().map(|(superblock, _)| (superblock.label, superblock.id))
 }
 
 /// Checks a name for something new.

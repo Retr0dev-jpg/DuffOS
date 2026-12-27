@@ -1,0 +1,40 @@
+# Two cards that are called the same, as all cards of a camera are. The first one is changed
+# for the second while a folder is copied to it, thing by thing: what does not get there is no
+# reason for `cp` to leave out the rest. Nothing of the rest may reach the second card, which
+# is called differently as long as somebody asks for the first one.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:CARD card
+option target-disk 48 fat32:CARD card
+option usb-lab card-reader
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "mkdir /many; for n in $(seq 1500); do echo $n > /many/$n.txt; done; echo; echo all made"
+wait-serial "shell| all made\nshell? /> " 300
+usb-lab card target
+wait-serial "[  OK  ] Opened FAT32 volume \"CARD\" as /Volumes/CARD (disk 1, partition 1; " 30
+usb-lab card target2 after 5 writes
+line "clear; cp -r /many/. /Volumes/CARD; echo; echo all over"
+wait-usb "slot 1: target2 instead of target" 60
+wait-aside "[ WARN ] Disk 1 — its medium was changed; what was not written to it yet is lost" 10
+wait-aside "disk error (device is no longer connected)" 10
+wait-aside "[  OK  ] Opened FAT32 volume \"CARD\" as /Volumes/CARD 2 (disk 1, partition 1; " 30
+wait-aside "shell| all over\nshell? /> " 300
+line "clear; ls '/Volumes/CARD 2'"
+wait-serial "hello.txt" 20
+wait-serial "shell? /> " 20
+usb-lab card out
+wait-serial "its medium was taken out; what was not written to it yet is lost" 20
+
+# Nobody asks for either of them any more: the name is free again.
+sleep 5500
+usb-lab card target2
+wait-serial "[  OK  ] Opened FAT32 volume \"CARD\" as /Volumes/CARD (disk 1, partition 1; " 30
+usb-lab card out
+wait-serial "its medium was taken out; what was not written to it yet is lost" 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "kernel panic"
+host-on target2
+host-same

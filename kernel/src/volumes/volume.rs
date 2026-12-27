@@ -4,7 +4,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use duffos_desk::notices::Kind;
 use duffos_fs::block::{BlockError, SECTOR_SIZE};
@@ -15,13 +15,14 @@ use duffos_fs::{FsError, VolumeKind};
 use duffos_lang::{shown, tf, tr};
 
 use super::check::Report;
-use super::{FOLDER, NEXT_ID, OPEN, PULLED_OUT, SETTLES, SYNCS, TABLE, wake_task};
+use super::{FOLDER, NEXT_ID, OPEN, PULLED_OUT, SETTLES, SYNCS, TABLE, note_work_on, wake_task};
 use crate::drivers::disk::DiskRef;
 use crate::fs::open::{self as opening, Called};
 use crate::fs::{self, BUSY_MS, Done, Mounted, WRITE_PROTECTED};
 use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::sync::{Mutex, MutexGuard, SpinLock};
+use crate::time;
 use crate::util::Mib;
 
 /// What is known about a volume without asking its disk.
@@ -48,6 +49,8 @@ pub struct Volume {
     /// Whether it is being checked, and how far that is, in thousandths.
     pub(super) is_busy: AtomicBool,
     pub(super) progress: AtomicU32,
+    /// When somebody has done something with a file on it last, in milliseconds since the start.
+    pub(super) used_ms: AtomicU64,
     facts: SpinLock<Facts>,
     pub(super) report: Mutex<Option<Report>>,
     /// The volume itself, while it is open. The lock is held for as long as somebody uses it.
@@ -90,6 +93,7 @@ impl Volume {
             is_held: AtomicBool::new(false),
             is_busy: AtomicBool::new(false),
             progress: AtomicU32::new(0),
+            used_ms: AtomicU64::new(0),
             facts: SpinLock::new("volume-facts", Facts::default()),
             report: Mutex::new("volume-report", None),
             mounted: Mutex::new("volume", None),
@@ -378,6 +382,11 @@ impl Volume {
         let (result, wake) = f(mounted.as_mut().ok_or(closed)?);
         self.open_anew_if_protected(&mut mounted);
         drop(mounted);
+        self.used_ms.store(time::uptime_ms(), Ordering::Release);
+        // The volume may be out of the table by now, with an older time.
+        if self.disk.is_gone() {
+            note_work_on(self.id);
+        }
         if wake {
             wake_task();
         }

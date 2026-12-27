@@ -15,7 +15,7 @@ use crate::Timestamp;
 use crate::FsError;
 use crate::block::{BlockDevice, BlockError, Partition};
 use crate::duff;
-use crate::fat32::Fat32;
+use crate::fat32::{self, Fat32};
 use crate::gpt::{self, GptError, Guid};
 use crate::mbr::{self, MbrError, PartitionKind};
 use crate::name::{names_equal, validate};
@@ -45,6 +45,9 @@ pub struct Part {
     pub content: Content,
     /// What the volume in it calls itself, if that can be told without opening it.
     pub label: String,
+    /// The number that it was given when it was made, if it has one: another volume with the same
+    /// name has another one.
+    pub id: Option<[u8; 16]>,
     /// Whether it is there for the start of the computer or for another system itself, and
     /// not for anybody's files.
     pub is_system: bool,
@@ -76,6 +79,7 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
         sectors,
         content: Content::Unknown,
         label: String::new(),
+        id: None,
         is_system,
     };
     let whole = vec![new(0, 0, device.sector_count(), false)];
@@ -122,13 +126,27 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
 fn look<D: BlockDevice>(device: &mut D, part: &mut Part) -> Result<(), BlockError> {
     let mut inside = Partition::new(device, part.first, part.sectors)?;
     part.content = probe::look(&mut inside)?;
-    let label = match part.content {
-        Content::Fat32 => Fat32::mount(&mut inside, || Timestamp::EPOCH).ok().map(|volume| volume.label().into()),
-        Content::Duff => duff::label_of(&mut inside),
-        _ => None,
+    let (label, id) = match part.content {
+        Content::Fat32 => {
+            let label = Fat32::mount(&mut inside, || Timestamp::EPOCH).ok().map(|volume| volume.label().into());
+            (label, fat32::serial_of(&mut inside).map(|serial| u128::from(serial).to_le_bytes()))
+        }
+        Content::Duff => duff::label_and_id_of(&mut inside).map_or((None, None), |(label, id)| (Some(label), Some(id))),
+        _ => (None, None),
     };
-    part.label = label.unwrap_or_default();
+    (part.label, part.id) = (label.unwrap_or_default(), id);
     Ok(())
+}
+
+impl Part {
+    /// Whether the volume in it is the one that is in `other`, on whatever disk that is, or was. Two
+    /// that were made without a number of their own are never taken for the same.
+    pub fn is_same_volume(&self, other: &Self) -> bool {
+        self.id.is_some()
+            && self.id == other.id
+            && (self.content, self.sectors) == (other.content, other.sectors)
+            && self.label == other.label
+    }
 }
 
 /// What a volume is called: its label, or else where it is, on disk `disk`. The result can
@@ -159,7 +177,7 @@ mod tests {
     use super::*;
     use crate::block::{MemoryDisk, Whole};
     use crate::gpt::{GptPartition, Table};
-    use crate::{FileSystem, fat32};
+    use crate::FileSystem;
 
     /// 64 MiB, of which each volume gets a part.
     const SECTORS: u64 = 64 * 2048;
@@ -296,6 +314,41 @@ mod tests {
         assert_eq!(seen(&mut disk), [(0, 0, Content::Unknown, "".into(), false)]);
         // A disk without room for a table is none.
         assert_eq!(find(&mut MemoryDisk::new(1)), Err(FsError::Disk(BlockError::OutOfRange)));
+    }
+
+    /// All cards of a camera have the same name, and are not the same.
+    #[test]
+    fn a_volume_is_told_from_others_with_its_name() {
+        let card = |serial| {
+            let mut disk = MemoryDisk::new(SECTORS);
+            let format =
+                fat32::Format { label: "CARD", serial, hidden_sectors: 0, cluster_bytes: Some(512), made: Timestamp::EPOCH };
+            fat32::format(&mut disk, &format, &mut |_, _| {}).unwrap();
+            disk
+        };
+        let only = |disk: &mut MemoryDisk| find(disk).unwrap().remove(0);
+        let first = only(&mut card(1));
+        assert!(!first.is_same_volume(&only(&mut card(2))));
+        // What was done with it meanwhile makes no other of it, whether it was closed or not.
+        let mut volume = Fat32::mount(card(1), || Timestamp::EPOCH).unwrap();
+        volume.create_dir("/New").unwrap();
+        let mut disk = volume.into_device();
+        assert_eq!(disk.as_slice()[0x41] & 1, 1);
+        assert!(first.is_same_volume(&only(&mut disk)));
+        // Some devices make volumes without a number, or with one for all. Then nobody can say.
+        for serial in [0, 0x1234_5678] {
+            assert!(!only(&mut card(serial)).is_same_volume(&only(&mut card(serial))));
+        }
+
+        let duff = |id| {
+            let mut disk = MemoryDisk::new(SECTORS);
+            let format = duff::Format { label: "Card", id: [id; 16], made: Timestamp::EPOCH, owner: 0 };
+            duff::format(&mut disk, &format, &mut |_, _| {}).unwrap();
+            only(&mut disk)
+        };
+        assert!(duff(7).is_same_volume(&duff(7)) && !duff(7).is_same_volume(&duff(8)));
+        let empty = only(&mut MemoryDisk::new(SECTORS));
+        assert!(!empty.is_same_volume(&empty));
     }
 
     /// Whoever gives a disk another table leaves most of what was there.

@@ -211,6 +211,14 @@ impl Directory {
     }
 }
 
+/// The number that the volume on a device was given when it was made. `None` if it has none, or if
+/// that cannot be read.
+pub(crate) fn serial_of<D: BlockDevice>(device: &mut D) -> Option<u32> {
+    let mut sector = [0u8; SECTOR_SIZE];
+    device.read(0, &mut sector).ok()?;
+    bpb::serial(&sector)
+}
+
 /// What a path leads to.
 enum Node {
     Root,
