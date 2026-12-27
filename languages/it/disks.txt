@@ -50,6 +50,15 @@
 "Comparing the disk with the image" = "Confronto del disco con l'immagine"
 "Finishing the disk" = "Completamento del disco"
 "Reading the disk" = "Lettura del disco"
+"Reading once more what could not be read" = "Nuova lettura di quello che non si è potuto leggere"
+
+# --- The list beside an image of a disk that cannot be read whole -----------------
+
+"What is missing in {name}: {missing} of {all}.\n" = "Quello che manca in {name}: {missing} su {all}.\n"
+"Nothing is missing in {name}.\n" = "In {name} non manca niente.\n"
+"The disk could not read these places. In the image there are zeros there." = "Il disco non ha potuto leggere questi punti. Nell'immagine lì ci sono zeri."
+"from byte {byte} on: {bytes} bytes (sectors {first} to {last})" = "dal byte {byte}: {bytes} byte (settori da {first} a {last})"
+"The image ends at byte {byte}. What is behind that on the disk was not read." = "L'immagine finisce al byte {byte}. Quello che viene dopo sul disco non è stato letto."
 
 # --- When something goes wrong ----------------------------------------------------
 

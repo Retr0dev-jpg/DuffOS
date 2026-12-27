@@ -249,6 +249,19 @@ fn fs_write(process: &Process, path: u64, path_len: u64, data: u64, data_len: u6
     Ok(0)
 }
 
+/// Writes over a part of a file.
+pub(super) fn fs_overwrite(process: &Process, [path, path_len, offset, data, data_len]: [u64; 5]) -> Result<u64, Error> {
+    let path = path_in(process, path, path_len)?;
+    // As in `fs_write`.
+    if !process.is_system() {
+        path_for(process, &path, Need::Write, |_, _| Ok(()))?;
+    }
+    let _turn = process.turn_at_long_data()?;
+    let data = bytes_in(process, data, data_len, MAX_WRITE_BYTES)?;
+    path_for(process, &path, Need::Write, |files, path| files.overwrite(path, offset, &data))?;
+    Ok(0)
+}
+
 /// What changes one file or folder, and what takes one to another place.
 type ChangeOne = fn(&Files<'_>, &str) -> Result<(), FsError>;
 type ChangeTwo = fn(&Files<'_>, &str, &str) -> Result<(), FsError>;

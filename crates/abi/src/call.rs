@@ -476,6 +476,10 @@ pub const FS_SET_TIME: u64 = 164;
 /// zero if that is everything, or else the number of the error that says why there may be
 /// more ([`ERROR_DETAIL`] has its words). [`FS_LIST`] answers that error and nothing else.
 pub const FS_LIST_READABLE: u64 = 165;
+/// `(text path, offset, bytes data)`: writes over what is in a file, where that is on the
+/// disk. The file has to reach that far: it stays as long as it is. For what is filled in
+/// afterwards; what a power cut leaves is some of the old and some of the new.
+pub const FS_OVERWRITE: u64 = 166;
 /// `(bytes buffer)`: the volumes the system knows, a record for each, its own
 /// one first. Answers how many bytes they take; if that is more than the
 /// buffer holds, nothing useful was written.

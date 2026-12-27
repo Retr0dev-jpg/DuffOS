@@ -117,6 +117,11 @@ impl Files<'_> {
         self.change(place_for_new(path)?, path, Want::Write, |volume, path| volume.write(path, data, mode))
     }
 
+    /// Writes over a part of a file, where it is on the disk.
+    pub fn overwrite(&self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+        self.change(not_a_volume(volumes::find(path))?, path, Want::Write, |volume, path| volume.overwrite(path, offset, data))
+    }
+
     /// Creates an empty folder. One of those that the system keeps itself in is the system's,
     /// whoever makes it: the first program that is installed makes the one for programs.
     pub fn create_dir(&self, path: &str) -> Result<(), FsError> {

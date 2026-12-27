@@ -154,6 +154,11 @@ pub fn write(path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
     .map_err(error)
 }
 
+/// Writes over what is in a file, which has to reach that far ([`fs::overwrite`]).
+pub fn overwrite(path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+    fs::overwrite(path, offset, data).map_err(error)
+}
+
 /// Creates an empty folder.
 pub fn create_dir(path: &str) -> Result<(), FsError> {
     fs::create_dir(path).map_err(error)

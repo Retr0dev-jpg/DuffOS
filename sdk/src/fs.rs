@@ -196,6 +196,15 @@ pub fn append(path: &str, data: &[u8]) -> Result<(), Error> {
     write_with(path, data, WRITE_APPEND)
 }
 
+/// Writes over what is in a file from the byte `offset` on. The file stays as long as it is,
+/// and has to reach that far: it is for what is filled in afterwards.
+pub fn overwrite(path: &str, offset: u64, data: &[u8]) -> Result<(), Error> {
+    let (path_at, path_len) = sys::span(path.as_bytes());
+    let (data_at, data_len) = sys::span(data);
+    // SAFETY: the kernel only reads the path and the data.
+    unsafe { sys::ask(call::FS_OVERWRITE, [path_at, path_len, offset, data_at, data_len, 0]) }.map(|_| ())
+}
+
 /// The calls that take one path and have nothing to answer.
 fn change(number: u64, path: &str) -> Result<(), Error> {
     let (path_at, path_len) = sys::span(path.as_bytes());

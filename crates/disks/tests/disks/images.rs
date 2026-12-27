@@ -1,11 +1,12 @@
 //! Images go to disks and come from them.
 
 use duffos_disks::{
-    Change, Contents as Kind, Failed, Image, Left, NoImage, Obstacle, Step, Target, Why, Writing, make_image, write_image,
+    Change, Contents as Kind, Failed, Image, Left, Made, Missing, NoImage, Obstacle, Step, Target, Why, Writing, make_image,
+    write_image,
 };
-use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
+use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use duffos_fs::{FsError, VolumeKind, gpt};
-use duffos_setup::{Division, MIB, Refused};
+use duffos_setup::{Division, MIB, Refused, Run};
 
 use super::changes::{partitions, stick};
 use super::disk::{Contents, Event, Fails, Lost, Recorder, Rng, each_cut};
@@ -261,6 +262,8 @@ struct Saved {
     room: Option<usize>,
     finished: bool,
     given_up: bool,
+    keeps_part: bool,
+    list: Option<String>,
 }
 
 impl Target for Saved {
@@ -272,14 +275,31 @@ impl Target for Saved {
         Ok(())
     }
 
-    fn finish(&mut self) -> Result<(), FsError> {
+    fn overwrite(&mut self, at: u64, data: &[u8]) -> Result<(), FsError> {
+        let there = &mut self.bytes[at as usize..][..data.len()];
+        assert!(there.iter().all(|&byte| byte == 0), "something was there already");
+        there.copy_from_slice(data);
+        Ok(())
+    }
+
+    fn finish(&mut self, missing: &Missing) -> Result<(), FsError> {
         self.finished = true;
+        self.list = (!missing.is_nothing()).then(|| missing.list("disk.img"));
         Ok(())
     }
 
     fn give_up(&mut self) {
         self.given_up = true;
     }
+
+    fn keeps_part(&self) -> bool {
+        self.keeps_part
+    }
+}
+
+/// Nothing is missing.
+fn is_whole(result: &Result<Made, Failed>) -> bool {
+    result.as_ref().is_ok_and(|made| made.missing.is_nothing() && made.ended.is_none())
 }
 
 #[test]
@@ -287,8 +307,8 @@ fn a_disk_goes_to_a_file_with_every_byte_or_not_at_all() {
     let mut disk = Recorder::new(small(24, 512));
     let mut saved = Saved::default();
     let (result, steps) = with_tools(&mut || false, |tools| make_image(&mut disk, &mut saved, tools));
-    assert_eq!((result, steps), (Ok(()), vec![Step::Read]));
-    assert!(saved.finished && !saved.given_up && saved.bytes == file_of(&disk.contents).bytes);
+    assert!(is_whole(&result) && steps == [Step::Read]);
+    assert!(saved.finished && saved.list.is_none() && !saved.given_up && saved.bytes == file_of(&disk.contents).bytes);
     assert_eq!((disk.writes(), disk.flushes()), (0, 0));
 
     let mut full = Saved { room: Some(9 << 20), ..Saved::default() };
@@ -305,4 +325,207 @@ fn a_disk_goes_to_a_file_with_every_byte_or_not_at_all() {
     assert_eq!(result, Err(Failed { why: Why::Stopped, left: Left::Untouched }));
     assert!(stopped.given_up && !stopped.finished);
     assert_eq!(stopped.bytes.len(), 7 << 20);
+}
+
+/// A disk that is wearing out.
+struct Worn {
+    sectors: Vec<u8>,
+    native: u32,
+    /// What cannot be read, and what the disk says of it.
+    bad: Vec<(Run, BlockError)>,
+    /// After so many more requests it does not answer any more.
+    left: Option<u32>,
+    /// What it was asked for, and whether it could be read.
+    asked: Vec<(Run, bool)>,
+}
+
+impl Worn {
+    /// Every sector has something else in it, and none of them is all zeros.
+    fn new(mib: u64, native: u32, bad: &[(u64, u64)]) -> Self {
+        let sectors = (0..mib * MIB).flat_map(|sector| [(sector as u32 + 1).to_le_bytes(); SECTOR_SIZE / 4]).flatten().collect();
+        let bad = bad.iter().map(|&(first, sectors)| (Run { first, sectors }, BlockError::DeviceError)).collect();
+        Self { sectors, native, bad, left: None, asked: Vec::new() }
+    }
+
+    /// What an image without anything but these places has in it.
+    fn without(&self, places: &[Run]) -> Vec<u8> {
+        let mut image = self.sectors.clone();
+        for place in places {
+            image[place.first as usize * SECTOR_SIZE..place.end() as usize * SECTOR_SIZE].fill(0);
+        }
+        image
+    }
+}
+
+impl BlockDevice for Worn {
+    fn sector_count(&self) -> u64 {
+        (self.sectors.len() / SECTOR_SIZE) as u64
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.native
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        if self.left == Some(0) {
+            return Err(BlockError::Removed);
+        }
+        self.left = self.left.map(|left| left - 1);
+        let part = Run { first: lba, sectors: (buffer.len() / SECTOR_SIZE) as u64 };
+        let bad = self.bad.iter().find(|(place, _)| place.overlaps(&part));
+        self.asked.push((part, bad.is_none()));
+        if let Some(&(_, error)) = bad {
+            // What the disk has given before it failed is worth nothing.
+            buffer.fill(0xEE);
+            return Err(error);
+        }
+        buffer.copy_from_slice(&self.sectors[lba as usize * SECTOR_SIZE..][..buffer.len()]);
+        Ok(())
+    }
+
+    fn write(&mut self, _: u64, _: &[u8]) -> Result<(), BlockError> {
+        panic!("a disk that is read is written to")
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        panic!("a disk that is read is written to")
+    }
+}
+
+/// All that can be read is in the image, zeros are where the rest is, and the list says it.
+#[test]
+fn an_image_of_a_worn_disk_lacks_only_what_cannot_be_read() {
+    let run = |first, sectors| Run { first, sectors };
+    for (native, bad, missing) in [
+        (512, &[(5000, 1)][..], vec![run(5000, 1)]),
+        // A sector of the disk is lost as a whole.
+        (4096, &[(5003, 1)], vec![run(5000, 8)]),
+        // One place after the other, over the border of two pieces, and at both ends.
+        (512, &[(0, 1), (4095, 2), (4100, 3), (32767, 1)], vec![run(0, 1), run(4095, 2), run(4100, 3), run(32767, 1)]),
+        (512, &[(6000, 9000)], vec![run(6000, 9000)]),
+    ] {
+        let mut disk = Worn::new(16, native, bad);
+        let mut saved = Saved::default();
+        let (result, steps) = with_tools(&mut || false, |tools| make_image(&mut disk, &mut saved, tools));
+        let made = result.unwrap();
+        assert_eq!((made.missing.places(), made.ended), (&missing[..], None));
+        assert_eq!(made.missing.sectors(), missing.iter().map(|place| place.sectors).sum::<u64>());
+        assert_eq!(steps, [Step::Read, Step::Again]);
+        assert!(saved.finished && !saved.given_up);
+        assert!(saved.bytes == disk.without(&missing), "{bad:?}");
+    }
+}
+
+/// The good parts come first, in large pieces, and the places around the damage only then.
+#[test]
+fn a_dying_disk_is_asked_as_little_as_can_be() {
+    let mut disk = Worn::new(64, 512, &[(4 * MIB, 6 * MIB), (40 * MIB + 77, 1)]);
+    let mut saved = Saved::default();
+    let (result, _) = with_tools(&mut || false, |tools| make_image(&mut disk, &mut saved, tools));
+    assert_eq!(result.unwrap().missing.places().len(), 2);
+    let last_large = disk.asked.iter().rposition(|(part, _)| part.sectors == MIB).unwrap();
+    assert!(disk.asked[..last_large].iter().all(|(part, _)| part.sectors == MIB), "the good parts come first");
+    // Six mebibytes in a row are bad. Three of them are asked for, and what is behind each is
+    // passed over: one, two and four mebibytes.
+    let in_vain = disk.asked[..=last_large].iter().filter(|(_, is_there)| !is_there).count();
+    assert_eq!(in_vain, 4, "with the one place that is alone");
+    // And nothing that was there is asked for again.
+    let mut there: Vec<_> = disk.asked.iter().filter(|(_, is_there)| *is_there).map(|(part, _)| *part).collect();
+    there.sort_unstable();
+    assert!(there.windows(2).all(|two| two[0].end() <= two[1].first));
+}
+
+/// Whoever stops it, or whose disk is gone in the middle of it, has what was read until then.
+#[test]
+fn what_was_read_can_be_kept() {
+    for stops in [true, false] {
+        for requests in [1, 6, 14, 20, 25] {
+            let mut disk = Worn::new(16, 512, &[(4100, 1), (9000, 1)]);
+            let mut saved = Saved { keeps_part: true, ..Saved::default() };
+            let mut asked = 0;
+            let mut stop = || {
+                asked += 1;
+                stops && asked > requests
+            };
+            if !stops {
+                disk.left = Some(requests);
+            }
+            let (result, _) = with_tools(&mut stop, |tools| make_image(&mut disk, &mut saved, tools));
+            let made = result.unwrap();
+            let is_so = match made.ended {
+                Some(Why::Stopped) => stops,
+                Some(Why::Disk { error: BlockError::Removed, .. }) => !stops,
+                _ => false,
+            };
+            assert!(is_so, "{:?} after {requests}", made.ended);
+            assert!(saved.finished && !saved.given_up);
+            // The image can be shorter than the disk. What there is of it is right.
+            let whole = disk.without(made.missing.places());
+            assert!(saved.bytes == whole[..saved.bytes.len()]);
+            let short = (whole.len() - saved.bytes.len()) / SECTOR_SIZE;
+            let holes: u64 = made.missing.places().iter().map(|place| place.sectors).sum();
+            assert_eq!(made.missing.sectors(), holes + short as u64);
+            assert!(!made.missing.is_nothing());
+            assert_eq!(saved.list.as_deref().unwrap().contains("The image ends at byte"), short > 0);
+        }
+    }
+    // Whoever does not want it has nothing.
+    let mut disk = Worn::new(16, 512, &[(4100, 1)]);
+    let (mut asked, mut saved) = (0, Saved::default());
+    let mut stop = || {
+        asked += 1;
+        asked > 19
+    };
+    let (result, steps) = with_tools(&mut stop, |tools| make_image(&mut disk, &mut saved, tools));
+    assert_eq!(result, Err(Failed { why: Why::Stopped, left: Left::Untouched }));
+    assert!(steps.contains(&Step::Again) && saved.given_up && !saved.finished);
+}
+
+/// A disk that says nothing takes half a minute to say it. Where that is one place the others
+/// are read; a disk that is silent everywhere is not asked for every one of its places.
+#[test]
+fn a_disk_that_does_not_answer_is_not_asked_for_ever() {
+    let mut disk = Worn::new(64, 512, &[]);
+    disk.bad = vec![(Run { first: 3 * MIB + 5, sectors: 1 }, BlockError::Timeout)];
+    let mut saved = Saved::default();
+    let (result, _) = with_tools(&mut || false, |tools| make_image(&mut disk, &mut saved, tools));
+    let made = result.unwrap();
+    assert_eq!((made.missing.places(), made.ended), (&[Run { first: 3 * MIB + 5, sectors: 1 }][..], None));
+
+    disk.bad = vec![(Run { first: 3 * MIB, sectors: 61 * MIB }, BlockError::Timeout)];
+    disk.asked.clear();
+    let mut saved = Saved::default();
+    let (result, _) = with_tools(&mut || false, |tools| make_image(&mut disk, &mut saved, tools));
+    assert!(matches!(result.unwrap().ended, Some(Why::Disk { error: BlockError::Timeout, .. })));
+    assert_eq!(disk.asked.len(), 3 + 4);
+    assert!(saved.finished && saved.bytes[..3 * (1 << 20)] == disk.sectors[..3 * (1 << 20)]);
+}
+
+/// If nothing at all can be read there is no image.
+#[test]
+fn a_dead_disk_makes_no_image() {
+    for error in [BlockError::DeviceError, BlockError::Timeout, BlockError::Removed] {
+        let mut disk = Worn::new(16, 512, &[]);
+        disk.bad = vec![(Run { first: 0, sectors: 16 * MIB }, error)];
+        let mut saved = Saved::default();
+        let (result, _) = with_tools(&mut || false, |tools| make_image(&mut disk, &mut saved, tools));
+        let failed = result.unwrap_err();
+        assert!(matches!(failed.why, Why::Disk { error: said, .. } if said == error), "{:?}", failed.why);
+        assert!(saved.given_up && !saved.finished);
+    }
+}
+
+#[test]
+fn the_list_says_where_something_is_missing() {
+    let mut disk = Worn::new(16, 512, &[(4100, 1), (9000, 3)]);
+    let mut saved = Saved::default();
+    let (result, _) = with_tools(&mut || false, |tools| make_image(&mut disk, &mut saved, tools));
+    assert!(result.is_ok());
+    assert_eq!(
+        saved.list.unwrap(),
+        "What is missing in disk.img: 2 KB of 16.0 MB.\n\n\
+         The disk could not read these places. In the image there are zeros there.\n\
+         from byte 2099200 on: 512 bytes (sectors 4100 to 4100)\n\
+         from byte 4608000 on: 1536 bytes (sectors 9000 to 9002)\n"
+    );
 }
