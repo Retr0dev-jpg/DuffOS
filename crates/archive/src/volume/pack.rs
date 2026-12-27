@@ -160,9 +160,12 @@ fn gather(work: &Work<'_>, archive: &str, folder: &str, wanted: &[String], done:
     Ok(things)
 }
 
-/// Keeps what is wrong with one file, or gives it back if it ends everything.
+/// Keeps what is wrong with one thing that is to be packed, or gives it back if it ends
+/// everything. A disk that cannot read one place of it may well read the others, and whoever
+/// saves files from it wants those.
 fn note(done: &mut Done, name: &str, failure: Failure) -> Result<(), Failure> {
-    if failure.is_the_end() {
+    let is_of_one_place = matches!(&failure, Failure::Disk(error) if error.is_of_one_place());
+    if failure.is_the_end() && !is_of_one_place {
         return Err(failure);
     }
     done.failed.push((String::from(name), failure));

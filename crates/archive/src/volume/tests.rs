@@ -867,14 +867,17 @@ fn a_volume_that_does_not_answer_lets_nothing_through() {
 #[test]
 fn a_folder_that_is_not_whole_is_packed_and_named() {
     let worn = FsError::Disk(duffos_fs::block::BlockError::DeviceError);
-    let mut disk = Failing(disk(), |what: &str, path: &str| (what == "a part" && path == "/Home/trip").then_some(worn));
+    let mut disk = Failing(disk(), |what: &str, path: &str| {
+        (what == "a part" && path == "/Home/trip" || what == "read" && path == "/Home/trip/b.txt").then_some(worn)
+    });
     for name in ["a.txt", "b.txt", "z.txt"] {
         put(&mut disk.0, &format!("/Home/trip/{name}"), b"x");
     }
     let things = [String::from("/Home/trip")];
     let (done, end) = pack(&mut disk, "/Home/a.zip", "", &things, Zone::UTC, &mut watching(&[]));
-    assert_eq!((end, done.files), (Ok(()), 2));
-    assert_eq!(done.told(9), ["/Home/trip: disk error (device reported an error)"]);
+    assert_eq!((end, done.files), (Ok(()), 1));
+    let why = "disk error (device reported an error)";
+    assert_eq!(done.told(9), [format!("/Home/trip: {why}"), format!("/Home/trip/b.txt: {why}")]);
 }
 
 /// What was not read is not taken for a piece of zeros the next time.
