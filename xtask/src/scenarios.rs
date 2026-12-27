@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use crate::disks::files;
 use crate::qemu::Need;
-use crate::script::{ForAll, PackageToMake, PartOfPort, PortToMake, ScriptOptions};
+use crate::script::{ForAll, PartOfPort, PortToMake, ScriptOptions};
 use crate::secure_boot::Signature;
 use crate::{Output, Paths, Result, disks, image, iso, languages, licences, programs, qemu, script, update};
 
