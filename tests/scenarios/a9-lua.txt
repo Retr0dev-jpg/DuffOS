@@ -85,13 +85,34 @@ wait-serial "shell| 0" 20
 wait-serial "shell? /Home/Documents> " 20
 wait-idle
 shot a9-lua-3-script
-expect-serial "shell| 44 are right, 0 are wrong"
+expect-serial "shell| 47 are right, 0 are wrong"
 reject-serial "NOT AS IT SHOULD BE"
 
 # What it writes goes into the next command.
 line "lua -e 'for n = 1, 3 do print(n / 2 - 1) end' | sort -r | head -n 1"
 wait-serial "shell| 0.5" 30
 wait-serial "shell? /Home/Documents> " 20
+
+# It is a program like any other in a pipeline: a script that comes out of a "|" or out of a file, and what is typed is not for it. A
+# variable that the prompt exports is one of its own.
+line "echo 'print(6 * 7)' | lua"
+wait-serial "shell| 42" 30
+wait-serial "shell? /Home/Documents> " 20
+line "echo 'print(#arg, arg[1], io.read())' > /tmp/one.lua; seq 3 | lua /tmp/one.lua Bruno; lua - Eve < /tmp/one.lua"
+wait-serial "shell| 1Bruno1" 30
+wait-serial "shell| 1Evenil" 30
+wait-serial "shell? /Home/Documents> " 20
+line "export NAME=Anna; lua -e 'print(os.getenv(\"NAME\"))'; NAME=Eve lua -e 'print(os.getenv(\"NAME\"))'"
+wait-serial "shell| Anna" 30
+wait-serial "shell| Eve" 30
+wait-serial "shell? /Home/Documents> " 20
+# What it has the prompt do needs no window, neither for a moment nor at all.
+line "lua -e 'print(os.execute(\"exit 5\")) for line in io.popen(\"seq 3 | sort -r\"):lines() do io.write(line, \"-\") end print()'"
+wait-serial "shell| nilexit5" 30
+wait-serial "shell| 3-2-1-" 30
+wait-serial "shell? /Home/Documents> " 20
+reject-serial "Started command prompt (window 3"
+reject-serial "Started command prompt (window 4"
 
 # Dates go by the clock of the place that is chosen, with its summer time: on both sides of the night on which Rome puts its
 # clocks back, and back again. Noon in July and noon in January are not as far apart as the days between them.

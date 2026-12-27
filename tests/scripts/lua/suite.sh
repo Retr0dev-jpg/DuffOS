@@ -44,9 +44,10 @@ done
 run big -e 'local big = coroutine.wrap(assert(loadfile("big.lua"))) assert(big() == "b") assert(big() == "a")'
 # This one wants a variable PATH, and nobody gives a program variables here. They only look whether it is there.
 path='local get = os.getenv function os.getenv(name) return get(name) or name == "PATH" and "/Apps" or nil end'
-# These two are written for a system like Unix, and stop where DuffOS is none. `files` wants io.popen, a program that runs beside
-# this one, after nearly everything else in it was as it should be; `main` starts Lua again and again with input from a file, and with
-# the program `env`.
+# These two are written for a system like Unix, and stop where DuffOS is none, after most of what is in them was as it should be.
+# `files` wants the "-" of `cat` for what it reads (`cat - > file`), and signals behind that. `main` starts Lua again and again, with
+# input from files and from a "|", and with `env`; then it wants the word "lua" in the place where parts written in C would be, which
+# is /Apps/Lua here.
 run files -e "$path" files.lua
 run main main.lua
 # All of them in one Lua, one after the other, with all that takes long and much memory: a program has 128 MiB on a machine

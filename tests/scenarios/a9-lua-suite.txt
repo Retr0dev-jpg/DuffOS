@@ -22,8 +22,10 @@ wait-serial "shell| suite: heavy: 0" 900
 wait-serial "shell| suite: big: 0" 60
 # These two need what DuffOS does not have, and say what it is. suite.sh has more about it.
 wait-serial "shell| suite: files: 1" 60
-wait-serial "'popen' not supported" 10
-wait-serial "shell| suite: main: 1" 60
+wait-serial "shell| cat: -: no such file or folder" 10
+wait-serial "files.lua:734: " 10
+wait-serial "shell| suite: main: 1" 120
+wait-serial "main.lua:189: assertion failed!" 10
 wait-serial "shell| suite: all: 0" 900
 wait-serial "shell| suite: 31 as they should be, 2 not" 20
 wait-serial "tests> " 20

@@ -91,8 +91,16 @@ os.execute("echo said at the prompt > " .. name)
 is("what it writes", io.open(name):read("a"), "said at the prompt\n")
 os.remove(name)
 is("a variable that nobody has", os.getenv("NOBODY_HAS_THIS"), nil)
--- There is no function for it yet, and Lua says so itself.
-is("popen", select(2, pcall(io.popen, "ls")), "'popen' not supported")
+-- Commands that run beside it: it reads what one of them writes, and writes what the other one reads.
+local command = io.popen("echo said beside it; exit 3")
+is("popen", command:read("a"), "said beside it\n")
+is("the end of that", table.concat({ tostring(command:close()), select(2, io.popen("exit 3"):close()) }, " "), "nil exit 3")
+name = os.tmpname()
+command = io.popen("sort > " .. name, "w")
+command:write("Eve\nAnna\n")
+is("written to it", table.concat({ select(2, command:close()) }, " "), "exit 0")
+is("what it made of that", io.open(name):read("a"), "Anna\nEve\n")
+os.remove(name)
 
 -- Much memory that comes and goes.
 local all = {}
