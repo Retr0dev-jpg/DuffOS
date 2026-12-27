@@ -128,6 +128,8 @@ fn kernel_main() -> ! {
     // stick that is plugged in from then on.
     let question = users::session::begin();
     lang::start();
+    // An adapter may have been found when the disk asked for its password.
+    bluetooth::start();
     start::desktop::start_input(core::mem::take(&mut power_devices.inputs));
     let desktop_task = start::desktop::start_desktop(question);
     start::memory::start_keeper();

@@ -4,8 +4,9 @@
 //! list of users, no file with translations. The language and the layout of the keyboard come from
 //! the copy of the settings on the EFI partition ([`crate::bootfile`]), which everybody can read, and the
 //! words from the kernel itself ([`lang::before_the_volume`]). The keyboard and the mouse are started
-//! for the question, those on I2C buses among them. If the password was made with another layout than the start knows of, there
-//! is a button that goes through all of them.
+//! for the question, those on I2C buses among them. A keyboard by Bluetooth cannot be: the key of its
+//! pairing is on the disk, and the question says so where there is an adapter. If the password was made
+//! with another layout than the start knows of, there is a button that goes through all of them.
 //!
 //! The question waits for as long as it takes. Whoever cannot answer it restarts the computer or switches it off.
 //! There is no desktop without an answer, and no Command Prompt either.
@@ -24,7 +25,7 @@ use crate::klog::{log_info, log_ok};
 use crate::power::{self, Action};
 use crate::start::desktop::start_input;
 use crate::sync::Mutex;
-use crate::{acpi, lang, settings};
+use crate::{acpi, bluetooth, lang, settings};
 
 /// What the volume is called where its password is asked for.
 pub(super) const THE_DISK: &str = "the disk";
@@ -77,7 +78,7 @@ fn ask(locked: &mut Locked, settings: &StartSettings) -> Option<(Opened, Key)> {
     lang::before_the_volume(settings.language);
     start_input(acpi::devices::find_inputs());
     log_info!("The disk is encrypted; waiting for its password");
-    let question = Question::Disk { label: locked.label().to_string() };
+    let question = Question::Disk { label: locked.label().to_string(), bluetooth_waits: bluetooth::is_waiting() };
     let mut kind = Kind::Password;
     let mut opened = None;
     let answer = guard::run_alone(fb, question.clone(), |answer| match answer {

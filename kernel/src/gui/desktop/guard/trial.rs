@@ -39,7 +39,7 @@ fn sign_in() -> Question {
 }
 
 fn disk() -> Question {
-    Question::Disk { label: String::from("DuffOS") }
+    Question::Disk { label: String::from("DuffOS"), bluetooth_waits: false }
 }
 
 /// The question with this number: the order in which the command of the prompt has their

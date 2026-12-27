@@ -103,7 +103,7 @@ fn an_answer_is_taken_once_and_judged() {
 #[test]
 fn another_question_can_take_the_place_of_the_first() {
     let mut waiting = Waiting::new();
-    let number = waiting.ask(Question::Disk { label: "DuffOS".into() }).unwrap();
+    let number = waiting.ask(Question::Disk { label: "DuffOS".into(), bluetooth_waits: false }).unwrap();
     waiting.answer(number, Answer::UseRecoveryKey);
     waiting.take_answer(number);
     waiting.judge(number, Verdict::Ask(Question::RecoveryKey));
@@ -192,7 +192,7 @@ fn a_wrong_present_password_is_a_matter_of_its_own_question() {
     wrong(&mut waiting, number, Answer::OtherUser, 6000);
     assert_eq!(waiting.waits(number), [(0, 6000)]);
     // And hers is nothing to the disk, nor to Eve.
-    let disk = waiting.ask(Question::Disk { label: "DuffOS".into() }).unwrap();
+    let disk = waiting.ask(Question::Disk { label: "DuffOS".into(), bluetooth_waits: false }).unwrap();
     assert_eq!(waiting.waits(disk), [(0, 4000)]);
     let other = waiting.ask(new("Eve")).unwrap();
     assert_eq!(waiting.waits(other), [(0, 0)]);
@@ -264,7 +264,8 @@ fn whatever_happens_the_answers_find_the_one_who_asked() {
             match chance.below(6) {
                 0 | 1 => {
                     let full = chance.below(4) == 0;
-                    let question = if full { Question::Disk { label: format!("{step}") } } else { permission("knock") };
+                    let disk = || Question::Disk { label: format!("{step}"), bluetooth_waits: false };
+                    let question = if full { disk() } else { permission("knock") };
                     let others = asked.iter().filter(|(_, full, _)| !full).count();
                     let number = waiting.ask(question);
                     assert_eq!(number.is_some(), full || others < AT_ONCE);

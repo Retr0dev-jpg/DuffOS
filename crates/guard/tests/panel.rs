@@ -110,7 +110,8 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
         ("new-password", ask(Question::NewPassword { whose: Whose::User("Anna".into()), old: true })),
         ("new-password-first", ask(Question::NewPassword { whose: Whose::User("Bruno".into()), old: false })),
         ("new-password-disk", ask(Question::NewPassword { whose: Whose::Disk, old: false })),
-        ("disk", ask(Question::Disk { label: "DuffOS".into() })),
+        ("disk", ask(Question::Disk { label: "DuffOS".into(), bluetooth_waits: false })),
+        ("disk-bluetooth", ask(Question::Disk { label: "DuffOS".into(), bluetooth_waits: true })),
         ("recovery-key", ask(Question::RecoveryKey)),
         ("damaged", ask(Question::users_damaged())),
     ];
@@ -212,7 +213,7 @@ fn change_language(tag: &str, use_it: &dyn Fn()) {
         [
             Question::Unlock { user: users(1).remove(0) },
             Question::NewPassword { whose: Whose::User("Anna".into()), old: true },
-            Question::Disk { label: "DuffOS".into() },
+            Question::Disk { label: "DuffOS".into(), bluetooth_waits: true },
             Question::RecoveryKey,
         ]
     };

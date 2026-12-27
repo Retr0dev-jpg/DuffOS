@@ -70,6 +70,8 @@ static TASK: Mutex<Option<TaskId>> = Mutex::new("bluetooth-task", None);
 /// Something has come that the task should look at.
 static SIGNAL: Signal = Signal::new();
 static STOPPING: AtomicBool = AtomicBool::new(false);
+/// The registry has been read ([`start`]).
+static HAS_REGISTRY: AtomicBool = AtomicBool::new(false);
 /// The adapters that were found, on their way to the task.
 static FOUND: Mutex<Vec<Adapter>> = Mutex::new("bluetooth-adapters", Vec::new());
 /// What the task and the calls of the programs have in common.
@@ -102,18 +104,39 @@ pub fn add(adapter: Adapter) {
     if STOPPING.load(Ordering::Acquire) {
         return;
     }
-    let started = {
-        let mut task = TASK.lock();
-        FOUND.lock().push(adapter);
-        match *task {
-            Some(_) => Ok(()),
-            None => task::spawn_at("bluetooth", Level::System, run).map(|new| *task = Some(new)),
-        }
-    };
-    match started {
-        Ok(()) => SIGNAL.raise(),
-        Err(error) => log_warn!("Bluetooth — its task cannot be started: {error}"),
+    let mut task = TASK.lock();
+    FOUND.lock().push(adapter);
+    look_after_them(&mut task);
+}
+
+/// Called once the registry has been read. The drivers for input can have found an adapter
+/// before: a disk that is encrypted asks for its password first of all. That adapter has waited,
+/// for only the registry knows who is paired with it and whether Bluetooth is on.
+pub fn start() {
+    let mut task = TASK.lock();
+    HAS_REGISTRY.store(true, Ordering::Release);
+    if !FOUND.lock().is_empty() {
+        look_after_them(&mut task);
     }
+}
+
+/// Whether an adapter was found that waits for the registry. No keyboard behind it works until then.
+pub fn is_waiting() -> bool {
+    !HAS_REGISTRY.load(Ordering::Acquire) && !FOUND.lock().is_empty()
+}
+
+/// Has the task take the adapters that were found, and starts it if there is none yet.
+fn look_after_them(task: &mut Option<TaskId>) {
+    if !HAS_REGISTRY.load(Ordering::Acquire) {
+        return;
+    }
+    if task.is_none() {
+        match task::spawn_at("bluetooth", Level::System, run) {
+            Ok(new) => *task = Some(new),
+            Err(error) => return log_warn!("Bluetooth — its task cannot be started: {error}"),
+        }
+    }
+    SIGNAL.raise();
 }
 
 /// Called by the driver, also in an interrupt: an adapter has said something, or is gone.

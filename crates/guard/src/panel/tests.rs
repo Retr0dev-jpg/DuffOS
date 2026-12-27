@@ -327,7 +327,7 @@ fn a_question_is_refused_by_escape_and_a_full_panel_never() {
     for question in [
         Question::Unlock { user: anna() },
         Question::Unlock { user: person(1, "Anna", false) },
-        Question::Disk { label: "DuffOS".into() },
+        Question::Disk { label: "DuffOS".into(), bluetooth_waits: false },
         Question::RecoveryKey,
         Question::users_damaged(),
     ] {
@@ -388,7 +388,7 @@ fn everybody_waits_for_himself() {
     assert_eq!(click(&mut panel, Part::Button(Button::ShutDown)), Step::Answered(Answer::ShutDown));
     assert_eq!(click(&mut panel, Part::Person(1)), password(2, ""));
     // For a disk it is the same.
-    let mut panel = asked(Question::Disk { label: String::new() });
+    let mut panel = asked(Question::Disk { label: String::new(), bluetooth_waits: false });
     panel.wait(0, LATER + 4000);
     assert_eq!(enter(&mut panel, "x"), Step::Nothing);
     assert_eq!(click(&mut panel, Part::Button(Button::RecoveryKey)), Step::Answered(Answer::UseRecoveryKey));
@@ -682,7 +682,7 @@ fn whatever_happens_there_is_an_order_in_it() {
         3 => elevate(users(2).split_off(chance.below(2)).into_iter().take(1).collect()),
         4 => permission(),
         5 => Question::NewPassword { whose: Whose::User("Anna".into()), old: chance.below(2) == 0 },
-        6 => Question::Disk { label: "DuffOS".into() },
+        6 => Question::Disk { label: "DuffOS".into(), bluetooth_waits: chance.below(2) == 0 },
         7 => Question::RecoveryKey,
         8 => volume(chance.below(2) == 0),
         9 => Question::NewRecoveryKey,
@@ -773,9 +773,21 @@ fn what_came_of_an_answer_is_told() {
     assert!(panel.state().ends_with("\"Anna has unsaved work in Notepad. Only Anna can unlock.\""));
 }
 
+/// Whoever has only a keyboard by Bluetooth types, and nothing comes: he is told why, and nobody else is
+/// bothered with it.
+#[test]
+fn the_disk_says_which_keyboard_works() {
+    for bluetooth_waits in [true, false] {
+        let panel = asked(Question::Disk { label: "DuffOS".into(), bluetooth_waits });
+        let words = texts(&panel).join(" ");
+        assert_eq!(words.contains("A Bluetooth keyboard does not work here yet."), bluetooth_waits, "{words}");
+        assert_eq!(panel.state(), "disk: DuffOS, field empty");
+    }
+}
+
 #[test]
 fn another_question_takes_the_place_of_the_one_before() {
-    let mut panel = asked(Question::Disk { label: "DuffOS".into() });
+    let mut panel = asked(Question::Disk { label: "DuffOS".into(), bluetooth_waits: false });
     panel.set_layout("IT");
     panel.set_time("14:05");
     panel.wait(0, LATER + 5000);

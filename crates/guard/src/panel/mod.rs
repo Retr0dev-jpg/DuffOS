@@ -90,8 +90,9 @@ pub enum Question {
     Permission { program: String, icon: Icon, file: String, maker: Option<String>, asks: Asks },
     /// A new password, typed twice, and the present one before it if `old`.
     NewPassword { whose: Whose, old: bool },
-    /// The password of an encrypted disk with this name. Full.
-    Disk { label: String },
+    /// The password of an encrypted disk with this name. Full. If `bluetooth_waits`, a
+    /// keyboard by Bluetooth may be all there is, and it does not work before the disk is open.
+    Disk { label: String, bluetooth_waits: bool },
     /// Its recovery key. Full.
     RecoveryKey,
     /// What opens an encrypted volume beside that of the system, a stick for
@@ -843,7 +844,7 @@ impl Panel {
             Question::Permission { program, asks, .. } => format!("permission: {program} ({asks})"),
             Question::NewPassword { whose: Whose::User(user), .. } => format!("new password: {user}"),
             Question::NewPassword { whose: Whose::Disk, .. } => String::from("new password: the disk"),
-            Question::Disk { label } => format!("disk: {label}"),
+            Question::Disk { label, .. } => format!("disk: {label}"),
             Question::RecoveryKey => String::from("recovery key"),
             Question::Volume { name, by_key: false } => format!("volume: {name}"),
             Question::Volume { name, by_key: true } => format!("volume: {name}, recovery key"),

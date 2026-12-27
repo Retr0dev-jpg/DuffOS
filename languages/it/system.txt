@@ -255,6 +255,7 @@
 "New password" = "Nuova password"
 "The new password once more" = "Di nuovo la nuova password"
 "This disk is encrypted" = "Questo disco è cifrato"
+"A Bluetooth keyboard does not work here yet. Any other one does." = "Una tastiera Bluetooth qui non funziona ancora. Le altre sì."
 "{name} is encrypted" = "{name} è cifrato"
 "{name} is encrypted and still open" = "{name} è cifrato ed è ancora aperto"
 "Whoever uses this computer can read it. Shut the computer down to close it." = "Chi usa questo computer può leggerlo. Per chiuderlo, spegni il computer."

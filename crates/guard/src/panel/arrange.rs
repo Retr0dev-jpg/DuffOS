@@ -397,8 +397,11 @@ impl Panel {
                 rows.gap();
                 rows.buttons(&[Button::Ok, Button::Cancel]);
             }
-            Question::Disk { label } => {
-                rows.heading(Icon::Lock, tr("This disk is encrypted"), &[(&tidy(label, MAX_NAME), Tone::Muted)]);
+            Question::Disk { label, bluetooth_waits } => {
+                let label = tidy(label, MAX_NAME);
+                let which = tr("A Bluetooth keyboard does not work here yet. Any other one does.");
+                let lines = [(label.as_str(), Tone::Muted), (which, Tone::Muted)];
+                rows.heading(Icon::Lock, tr("This disk is encrypted"), &lines[..1 + usize::from(*bluetooth_waits)]);
                 self.password(&mut rows);
                 rows.gap();
                 rows.buttons(&[Button::Unlock, Button::RecoveryKey]);
