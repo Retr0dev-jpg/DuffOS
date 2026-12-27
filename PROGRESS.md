@@ -4444,7 +4444,8 @@ tagged.
 | 7. A camera; the guided first start, with summer time; Backup; a desktop that paints only what has changed | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 7)" |
 | 8. An encrypted disk; keyboards and mice by Bluetooth; touchpads, on the USB and on the I2C bus of a laptop | done on 27 December 2026; what ran is in "Final checks (phase 7, wave 8)" |
 | 9. Processors that rest, and a clock that does not tick while nobody works; cards that are changed, and write protection; the licences of what others have written | done on 27 December 2026; what ran is in "Final checks (phase 7, wave 9)" |
-| 10 and 11 | in work: files that stay open, pipes and a C library; and the corrections of what was still open, as they are finished. Nothing of it is in this tree yet. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
+| 10. Files that stay open, pipes, programs side by side at the prompt, and a C library with which Lua runs; controllers that were left asleep | done on 27 December 2026; what ran is in "Final checks (phase 7, wave 10)" |
+| 11 | in work: the corrections of what was still open, as they are finished. Nothing of it is in this tree yet. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -10020,3 +10021,109 @@ of QEMU itself.
 * **No real card reader was tried**, nor a real stick with a switch. A reader that does
   not say that its card was changed quickly cannot be found out.
 * **Under which licence DuffOS itself is given away is not said anywhere.** The user decides.
+
+## What was built (phase 7, wave 10)
+
+What the system calls for files, programs and waiting had their numbers for since the first
+wave, what the prompt makes of it, and a library with which programs in C run (9.24, 9.25,
+9.28, 9.32, 9.33); and two corrections of what was still open (10.7, 10.25). Each step was read by
+somebody who had not written it.
+
+**Files that stay open** (9.24)
+
+* **A program opens a file once and reads and writes in it**, at any place, makes it longer or
+  shorter, sets its time, and keeps parts of it from others. The permission is asked for
+  when it is opened, and what is open goes on.
+* **What is open cannot be taken away**: not removed, renamed or replaced, nor the volume
+  closed under it. Whoever tries is told which program has it.
+* Whatever way a program ends, its files are closed, and the log says how many there were.
+
+**Pipes, and waiting for several things** (9.25)
+
+* **A program makes a pipe and gives its ends to the programs it starts**, with a folder and
+  variables of their own. The memory of a pipe counts for whoever made it.
+* **One call waits for pipes, connections, programs, windows and sounds** together, and nobody
+  looks twenty times a second any more: the prompt does not either.
+* **A program at the prompt can ask something.** The line is typed as one for the prompt is.
+
+**The prompt** (9.28)
+
+* **Programs run side by side in a pipeline**, in any order with commands of the shell, read
+  files with `<`, and are ended when nobody reads what they write.
+* **`&`, `jobs`, `fg`, `wait`, `kill %1`** and `env`. What a program in the background writes stands
+  above the line that is being typed.
+* **`prompt.app -c "..."` needs no window** where another program reads what it writes.
+
+**A library for programs in C, and Lua** (9.32, 9.33)
+
+* **296 functions in twelve headers, and `popen` and `pclose`**, written in Rust on the SDK. What is
+  not there is missing when a program is linked; nothing pretends.
+* **`cargo xtask port <name>`** fetches the sources of a program from its authors, holds them against
+  their sum, compiles them with clang and makes a package. Nothing of the sources is in
+  either repository or on the image.
+* **Lua 5.4.7** is the first. A program without a window can be installed now if it says that
+  it belongs into the Command Prompt, and is started there by its short name.
+
+**Controllers and the network** (10.7, 10.25)
+
+* **Controllers for disks, USB and sound that the firmware has left asleep are woken**, and
+  bridges before what is behind them is looked for. Before, such a disk was not there.
+* **A controller whose interrupts stop is looked at**, and the log says it once.
+* **A certificate in `/System/Certificates` is believed only between its days.** Before, one that
+  had run out in 2021 still vouched for a server.
+* **An adapter that could not be started is named with the reason** in the taskbar, in Settings and
+  by `ipconfig`, where it said that the computer has none.
+
+**Scenarios**: 927, of which 22 are new: five for files that stay open, three for pipes, two for
+the prompt, three for C and Lua, eight for controllers, one for the network.
+
+## Decisions that depart from the plan (phase 7, wave 10)
+
+* **There is C in a repository now**, where the rule was that there is none: the headers of the library,
+  because a compiler for C reads nothing else, and the small program `libc/tests/every`, because
+  nothing else shows that C can call the library. Neither is on the image.
+* **`long double` is `double`** in programs in C, which are compiled with the switch for it: Rust
+  knows no number of 80 bits. A header refuses to be compiled without the switch.
+* **No signals.** A program that is ended from outside never runs again, so no handler of its could.
+* **A stick that is pulled out answers "device is no longer connected"** also for a file that was open,
+  and not "not found", after which programs would make the file anew.
+* **Parts of a file that a program keeps are kept from everybody**, also from programs that know
+  nothing of it, where other systems only ask for politeness.
+
+## Found on the way (phase 7, wave 10)
+
+* **DuffFS**: a file that was made shorter inside a block and longer again within one change could have
+  its old bytes back after a power cut; no program could do that before. **FAT32**: a chain that gets
+  shorter has to be ended on the disk before what followed it is free. The tests that cut the power at
+  every write found both.
+* The shell stood still where a command inside `$( )` waited for input that only the shell could write, and
+  one Ctrl+C was not always enough. A test stops 102 pipelines at six moments each now.
+* A register for an address of 64 bits that has none was taken for one at the address 0.
+* The prompt has grown by 74 KiB, and there is one copy of it in the kernel and one on the volume: the live
+  system from the ISO image has 3.5 MiB of room left.
+
+## Final checks (phase 7, wave 10)
+
+All on 27 December 2026, under Linux (Ubuntu 24.04, four processors, QEMU 8.2.2 without an
+accelerator, Rust 1.98.1). **The complete suite ran on GitHub** (DuffOS `eab3ef9`, DuffOS Apps
+`44bbe28`), in 53 minutes: 4,549 tests of the build machine pass, 4,247 in DuffOS, 40 of them once more, and 262
+in DuffOS Apps, 73 of those for the C library; of the 927 scenarios 923 pass with one processor and 922 with four,
+4 are left out each time, and one failed, for a fault of its own (`TESTING.md`, section 4).
+Whoever read the union corrected two lines of the log and a sentence about `popen` after that; the
+scenarios for these, for Lua, for files that stay open and for permissions have passed since with four
+processors, and most of them with one.
+
+The two scenarios with Lua ran where the wave was put together, with one processor and with four: 31 of the
+33 parts of its authors' tests end as they should.
+
+## Missing / open (phase 7, wave 10)
+
+* **Of the 33 parts of the tests that the authors of Lua have made, 31 end as they should.** One wants
+  `cat -`, which the shell does not know, the other the name of a folder that is another one here.
+* **Two scenarios need Lua** and are left out where nobody has fetched it, on GitHub too:
+  `cargo xtask port lua` and `cargo xtask port lua --tests <folder>` fetch it.
+* The library for C has one thread, one locale, no `scanf`, no wide characters but in `printf`, and nothing for
+  the network.
+* **Room on the volume of the live system**: below 2.2 MiB it says that it is nearly full. A larger one
+  does not fit into a computer with 128 MiB of memory.
+* Nothing of this was on a real computer.

@@ -13,12 +13,12 @@ tested on the build machine:
 cargo test
 ```
 
-4179 tests. (Who adds up what `cargo test` prints
+4247 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
-folder, the library that draws PDF and the alarms of Clock have 180 tests of their own (`cargo test`
-in `DuffOS Apps`).
+folder, the library that draws PDF, the C library and the alarms of Clock have 262 tests of their own
+(`cargo test` in `DuffOS Apps`).
 
 69 more are named as ignored. Thirteen are examples in the documentation of
 the SDK, which are written to be read and not run. The other 56 are run by
@@ -206,6 +206,8 @@ a normal build:
 | `stand-in-guards` | takes the processor for one that offers IBRS, IBPB, STIBP and `verw`, which no processor of QEMU does without KVM, and another register for the one that IBRS and STIBP are in: so it can be seen that it is right on every way into the kernel and out of it |
 | `test-unlock` | opens an encrypted disk with the password that stands in `\DUFFOS\OPTIONS.TXT` (`unlock=`, `unlock-key=`), for the scenarios that are about what comes after the question. No build that is given out has it |
 | `played-i2c` | plays an I2C controller and what hangs behind it, a touchpad or a keyboard, since no emulator has either; the tables, the search, the driver and all that comes after it are the real ones. How the hand is moved stands at the top of `kernel/src/drivers/i2c/played.rs` |
+| `sleeping-controllers` | plays that the firmware has left the controllers for disks, USB, sound and the network asleep, and the bridges: in that state nothing but the configuration space answers, and after it everything is forgotten. No controller of QEMU does that by itself |
+| `messages-stop` | loses the interrupts of every PCI device after its first hundred |
 | `check-painting` | the desktop paints every picture of the screen once more, all of it and from the back to the front, and compares it with the one that it has painted with as little work as it needs: a pixel that differs ends in the panic `the picture is wrong at x,y`. `d8-painting-twice` carries it. It is worth a run over other scenarios after a change in how the desktop paints; each picture costs twice as much then |
 | `ask-alone` | asks for the password of a disk before the desktop starts, as an encrypted disk does, on one that is not encrypted; the right one is always the same (`kernel/src/gui/desktop/guard/trial.rs`) |
 | `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (723 of the 869); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
@@ -490,6 +492,8 @@ with the number of the area behind the letter:
 | `b-irq-line-shared`, `-bridge` | three devices on one line, each of which knows its own interrupts; and two controllers behind bridges that have no table of their own, so that the way of the line is worked out |
 | `b-irq-line-nvme` | an NVMe disk and the adapter 82576 by their lines: such a controller pulls its line until its answer was taken, and is told meanwhile to be quiet |
 | `b-irq-line-lost`, `-stray` | a line at which nothing arrives; and one that a device without a driver pulls without end (a table of the scenario has it do so): masked after a thousand interrupts, with a warning. Both times the adapter is looked at instead, and the network goes on |
+| `b-asleep-sata`, `-nvme`, `-usb`, `-bridge` | controllers that the firmware has left asleep, in a build that plays the sleep (`sleeping-controllers`): each is woken and gets back what it has forgotten, and a bridge before anybody looks for what is behind it |
+| `b-irq-disk-stops`, `-nvme-stops`, `-usb-stops`, `-usb-stops-keys` | the interrupts of a controller stop during the start (`messages-stop`): everything goes on, and the log says so once |
 | `s2-nvme`, `-2`, `s2-nvme-two` | an NVMe disk as the only one of the computer: files written and read, the power cut, the check at the next start; two of them, copies of each other, and one with several namespaces: one with blocks of 4096 bytes is used, those DuffOS cannot use are named |
 | `s2-nvme-small`, `-polled`, `-write-error`, `-timeout` | one that takes 8 KiB in a request; one whose interrupts do not arrive; a block that cannot be written; a disk that stops answering, whose controller is reset |
 | `s2-4k`, `-2`, `-3` | the computer starts from an NVMe disk with sectors of 4096 bytes: a program installed, files that begin and end in the middle of a sector, the power cut while one is written; the check, the disk filled and emptied, a panic whose report goes there; everything in its place at the end |
@@ -529,7 +533,7 @@ with the number of the area behind the letter:
 | `s2-stick-silent`, `s2-stick-shutdown`, `s2-stick-locked` | one that does not get on, for the user and for a shutdown, which waits for one answer and no longer; one whose switch against writing is on: it can be read, the notices, the properties and `disks` say why nothing can be saved, and nothing gets to it |
 | `s1-card`, `-slots`, `-unusable`, `-restless` | a card reader that is empty at the start; cards that come, go and are changed for others; two slots, of which each is a disk of its own; a broken card; a reader that says to every read that its card may have been changed |
 | `s1-card-changed-fat32`, `-duff`, `-same-name` | the card is changed in the middle of a copy: the second one is afterwards byte for byte what it was, also if both are called the same |
-| `s1-card-locked`, `-locked-silently`, `s1-disks-locked` | cards whose switch against writing is on, with a reader that says so and one that does not; what is put in order is so in memory alone; the program Disks |
+| `s1-card-locked`, `-locked-silently`, `s1-disks-locked` | cards whose switch against writing is on, with a reader that says so and one that does not; what is put in order is so in memory alone; the program Disks. A program that leaves a hundred files there that it wanted removed does not fill the log |
 | `s1-card-encrypted`, `-encrypted-locked`, `-encrypted-silently` | the same with encrypted cards: the key of the first is forgotten when it is changed, a question that is open for its password goes away, and nobody is asked for a password twice |
 | `s1-root-locked`, `-silently`, `-late` | DuffOS starts from a stick whose switch is on, one that says so at once and one that says it at the first write, also in the middle of a repair |
 | `s1-root-encrypted-silently` | the same with an encrypted disk that keeps its lock to itself: its password is asked for once, though the volume is opened twice |
@@ -570,6 +574,18 @@ with the number of the area behind the letter:
 | `a9-shell-script` | scripts: one the volume has from the start (`tests/scripts/check.sh`), which checks 21 things on the system itself; some that are written at the prompt; `/Home/.profile`; one in a window of its own; what is said when something is wrong with one; and a window that is closed while a script waits for a line |
 | `a9-shell-commands` | every command for files and text once, by `tests/scripts/commands.sh`, which compares what each writes; then, at the prompt, what asks and what waits: the question of `rm -r` with each answer, `tail -f` and `sleep` ended with Ctrl+C; and `zip` and `unzip`, which start Archive |
 | `a9-shell-drop` | files whose names have signs in them that mean something on a command line, let go on the window of the prompt: each stays one word |
+| `a9-shell-pipes` | pipelines with programs in them, next to commands of the shell and in any order: 30,000 lines through three programs and three commands; files in and out; programs without an end, which are ended when nobody reads them; one Ctrl+C for all of it; variables for programs, and `env`; `prompt.app -c` without a window |
+| `a9-shell-jobs` | programs in the background: what one writes while half a line is typed, `jobs`, `fg`, `wait`, `kill`, Ctrl+C for what is in front only, and two that go on when the prompt is closed |
+| `a9-files` | files that stay open: places, lengths, times, parts that are kept from others, threads and a second program with one file, and a program that is ended in the middle of a write; on DuffFS, on FAT32, and in the memory |
+| `a9-files-held`, `-others` | nobody takes away a file, a folder or a volume while a program has a file open there, and is told which program it is: at the prompt, in the File Explorer and in Disks; while a volume is checked no program is named |
+| `a9-files-pulled` | a stick is pulled out while programs have files on it open, also in the middle of a write: each is told at once, and what was open has nothing to do with the stick that comes back |
+| `a9-files-rights` | a permission that is taken back while a program has the file open: what is open goes on, and nothing is opened any more |
+| `a9-pipes` | a program joined to copies of itself in every way: what fits into a pipe, lines, threads at both ends, hundreds of pipes, megabytes that come back as they were, and a wait for each kind of thing there is |
+| `a9-pipes-prompt` | a program that asks something at the prompt: lines with the arrow keys, Ctrl+D, Ctrl+C, and what was typed too early |
+| `a9-pipes-net` | a program that waits for the network and for whoever types at the same time |
+| `a9-c-library` | a program in C that calls every function of the library, 1,236 checks, and copies of it that end in every way C has. Needs clang |
+| `a9-lua` | Lua as a package: installed, started from the Menu and by its name, lines typed for it, scripts, modules, files, the clock with summer time, in a pipeline, `os.execute` and `io.popen`. Needs clang and the sources |
+| `a9-lua-suite` | the tests of the authors of Lua, each file by itself and all in one: 31 end as they should, 2 stop at what DuffOS does not have. Needs clang, the sources and the tests |
 | `a9-calc`, `a9-calc-it` | the Calculator: a term typed, one put together with the keys, what goes on with a result, the memory, the clipboard, the terms before, an error, angles, whole numbers in four bases, and the kind of calculator, which is there again after a restart of the program; in Italian, dark, at 640x480, with a comma on its key |
 | `a9-archive` | archives that other programs have made: unpacked from the menu of the File Explorer, which stays usable, and in the window, all of one or a part; each of the four answers to a name that is taken; the disk looked at from outside at the end |
 | `a9-archive-make` | archives made with the menu of the File Explorer, of one thing and of several, and in the window; one added to. `unzip`, `tar` and `gzip` of the computer that runs the scenario look at each of them |
@@ -704,7 +720,7 @@ with the number of the area behind the letter:
 | `k-forget-pages` | the interrupt with which one processor asks another to forget a page, tried by the first one on itself; programs that come and go without a frame getting lost; how many pages were taken away, in the log of the shutdown |
 | `k-lock-twice`, `k-mutex-twice`, `k-lock-order` | a lock of the kernel taken twice, of both kinds, and two taken in both orders: each a panic that names the lock and the place, and no machine that stands still |
 | `k-log-order` | the test of the log at the start; several programs that write at once, line by line; a panic while one line is half on the serial port and another one waits behind it: both are there before the report |
-| `k-log-loops` | windows, programs, files that are none and things that are not allowed, in loops: the first lines of each kind are in the log, then only how many there were, and what stood there before is there still |
+| `k-log-loops` | windows, programs, files that are none and things that are not allowed, in loops, and a program that starts itself again and again and ends with a file open: the first lines of each kind are in the log, then only how many there were, and what stood there before is there still |
 | `k-registers`, `-fxsave`, `-no-avx`, `-xsave`, `-refused` | the registers for floating-point numbers and vectors on five kinds of processors (all that QEMU has; only the oldest way of saving them; without AVX; with `xsave` and not `xsaveopt`; one that says it has `xsave` and never gets it switched on): a new program finds them clean, keeps what it puts there while others run and while the kernel uses them, and is ended by the calculation it had asked to be stopped for |
 | `k-float`, `k-float-old` | programs built for floating-point numbers: two copies of Curves draw thirty pictures a second beside two programs that fill the same registers with something else, on two processors, and calculate the same number to the last bit each time; the same on a processor without AVX |
 | `k-levels` | typing, moving the pointer and opening a menu while the computer has nothing else to do and then beside three programs that compute without a pause, on one processor: the second may take no more than twice as long and 8 ms. And how the processor is shared out: nearly all for the program in front, and for one behind it once the three have a low priority |
@@ -778,6 +794,7 @@ with the number of the area behind the letter:
 | `n-net-chipset`, `n-net-igb-i210` | what the drivers do for the adapter of a chipset and for an I210 alone, on the adapter of QEMU that comes closest (`force-pch`, `force-i210`): none of it is in the way of one that works, and the log says that this one was never tried on a real machine |
 | `n-net-two-adapters`, `n-net-rtl8139-beside-intel` | two adapters with two drivers: the first with a cable is used, whichever of them has it, and the log says why the other is not; without a cable in either the first one, and the network starts when it is in |
 | `n-net-adapter-fails` | an adapter whose address cannot be used, in its registers and in its EEPROM, and one beside it that is fine: a line with what stands in the registers of the first, and the second used without a wait |
+| `n-net-adapter-only-fails` | the only adapter there is cannot be started: the log, the sign in the taskbar, Settings and `ipconfig` say which it is and why, and not that there is none |
 | `n-net-wifi` | a machine with an adapter of the class of those for Wi-Fi (QEMU's switch "rocker") and no other: named in the log, and the sign of the taskbar, Settings and `ipconfig` say that DuffOS has no driver for Wi-Fi |
 | `n-random` | random numbers of a processor that has a generator, there before the first program; others each time; no file for a seed |
 | `n-random-firmware` | a processor without a generator, and a firmware that has one |
@@ -868,6 +885,12 @@ file: what its owner can do, what the others can, and the number of the owner.
 `option add-file <host> <guest>` puts a file of the build
 machine on the volume before the start; where it is large the image is made larger
 for it, so that the scenario finds the room that it has otherwise.
+`option port <folder> <guest>` makes the program of a port (`ports/lua` in the folder of the
+programs) and puts it there, as a package if `<guest>` ends in `.duff`, and `option port-tests
+<folder> <guest>` puts the tests of its authors there. Both need clang and the archive of the sources,
+which no scenario fetches: before `a9-lua` and `a9-lua-suite` run `cargo xtask port lua` and `cargo
+xtask port lua --tests <folder>` once. Without them, and on Windows, such a scenario is left out
+and says why.
 `option disk-fault <kind> free+<n>`
 makes a sector fail that is counted from the free room of the volume, where the
 files go that the scenario writes: which sector that is changes with every
@@ -1320,7 +1343,7 @@ What the lab is, to the machine:
 | A printer at 10.77.0.9, port 9100 | prints what comes and answers nothing | the same |
 | Echo, port 7 | sends back what it gets, over TCP (four connections at once) and over UDP | |
 | Echo requests | answered (`ping 10.77.0.1`) | |
-| A caller | `lab connect <port> "<text>"`: connects to a port of the machine, sends the text as a line and notes what came back, or that it was refused | |
+| A caller | `lab connect <port> "<text>"`: connects to a port of the machine, sends the text as a line and notes what came back, or that it was refused. With an empty text it connects and says nothing; with `last` behind the text it closes its side after the line, and still hears the answer | |
 
 The same words after `option lab` are told to the lab before the machine
 starts. The lab keeps notes of what it sees (`DHCP: gave 10.77.0.50 to
@@ -1362,8 +1385,8 @@ is in `PROGRESS.md`.
 
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
-fifth, the 112 of the sixth, the 48 of the seventh, the 65 of the eighth and the 29 of the ninth,
-with which there are 905, are there too.
+fifth, the 112 of the sixth, the 48 of the seventh, the 65 of the eighth, the 29 of the ninth and
+the 22 of the tenth, with which there are 927, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -1571,6 +1594,12 @@ The job **Linux** of the third run passed its tests and stopped at `scripts/chec
 did not know the file with the licences yet. All of this was corrected afterwards, and a
 fourth run (`0cf2e15`) had the 337 scenarios around it, all of which passed with one and with four
 processors, and the job **Linux** to its end.
+
+Wave 10 ran on the same day (`eab3ef9`, the programs at `44bbe28`), with its 927 scenarios and 4,549
+tests of the build machine, in 53 minutes. The job **Linux** passed as a whole. Of 1,854 runs 1,845
+passed, 8 were skipped, the two scenarios with Lua among them, and one failed: `i1-panic-6` with four
+processors. It wanted DuffFS to complete a change from its journal after a panic in the middle of a write, and
+this time the change was not that far yet, so there was nothing to complete. The volume was in order.
 
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138

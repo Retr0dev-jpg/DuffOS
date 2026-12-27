@@ -14,6 +14,9 @@ of them can be installed from packages.
 ![The DuffOS desktop](docs/desktop.png)
 
 * Kernel: Rust, `no_std`, no C. Assembly only where the CPU leaves no choice.
+  Everything else that runs is Rust as well. The one place with C in it is the
+  library for programs that others have written in C: its headers, and a program
+  that tests it, both in the folder of the programs.
 * Boot: the kernel is itself the UEFI application; an image starts without a
   boot loader. A disk that DuffOS is installed on has a small boot manager,
   which goes back to the version before by itself if a new one does not get to
@@ -118,7 +121,11 @@ of them can be installed from packages.
 * A command prompt with the language of `sh`: pipes, patterns for the names of
   files, variables, decisions, loops, functions and scripts, and the usual
   commands for files and text, from `cp` and `mv` to `find`, `grep`, `sort` and
-  `zip`.
+  `zip`. Programs run side by side in a pipeline, or in the background.
+* Programs that others have written in C can be brought to DuffOS, with a C
+  library of its own. The first is the language Lua. It is **not part of
+  DuffOS**: whoever wants it makes its package, with one command (see
+  [Programs](#programs)).
 * Safe mode: whoever holds F8 down while the computer starts can choose a
   start with a basic screen, without the network and with the programs of the
   system alone, to put something right. While the system runs, the page *Start*
@@ -2297,10 +2304,21 @@ at the end. A line that is not finished goes on at the prompt `>`.
 * `echo $?` says how the last command ended: 0 for well, 1 for not, 2 for a
   command that was called the wrong way, 126 and 127 for a program that could
   not be started, 130 after Ctrl+C.
-* What is in a pipeline runs one after the other, and what goes from one
-  command to the next is kept in memory, 16 MiB at the most. A program can
-  write into a `|` and cannot read from one yet. Nothing runs in the background
-  (`&`).
+* **Programs in a pipeline run at the same time**, and what one writes the next
+  one reads: `first.app | second.app | sort > file`. The commands of the shell
+  between them run one after the other, in their turn; what waits for one is
+  kept in memory, 16 MiB at the most. `<` gives a program a file to read. One
+  that writes for nobody any more is ended.
+* **`&` at the end of a line leaves programs running in the background**, and the
+  prompt is there again: `curl http://machine/file > file &`. `jobs` lists them,
+  `fg` brings one to the front, `wait` waits for them, and `kill %1` ends one. When
+  one is over a line says so before the next prompt. Ctrl+C is for what is in front
+  only. Commands of the shell cannot run there.
+* A program that asks something can be answered: a line is typed for it as one is for
+  the prompt, and Ctrl+D says that no more comes.
+* `export NAME=value` is for programs too, and `env NAME=value program.app` starts one
+  with a variable that nothing else gets.
+* An installed program is started by its short name, from any folder: `clock`.
 * Names of files are compared without regard to large and small letters, as the
   volume does.
 * **What a command tells the user is in the language of the system**: help,
@@ -2658,6 +2676,14 @@ do the same. What it keeps (12 or 24 hours, the seconds, the dial, the
 alarms) is in `apps/clock`.
 
 ![Clock: an alarm that rings](docs/clock-alarm.png)
+
+**Programs in C, and Lua.** What others have written in C can be made into a package on
+the computer that builds DuffOS: `cargo xtask port lua`, in the folder of the programs, fetches the
+sources of Lua 5.4.7 from its authors (www.lua.org), compiles them with clang and makes
+`lua-5.4.7.duff`. It is installed like any other package. `lua` at the Command Prompt then waits for lines
+and `lua sums.lua` runs a script; chosen in the Menu it opens a prompt in which it runs. **Nothing
+of Lua is in these repositories, nor on an image.** What a program in C finds here, and what is not like elsewhere,
+is in the readme of [DuffOS Apps](https://github.com/Retr0dev-jpg/DuffOS-Apps#programs-in-c).
 
 **Uninstalling.** Settings, on the page **Apps**, lists what was
 installed, each program with its version and with what its files hold on
@@ -3801,7 +3827,7 @@ has three drivers:
 |--------|-------------------------|-----------------------------------------------|
 | `e1000` | Intel 82540EM (the `e1000` of QEMU), 82545EM (the `e1000` of VMware, `e1000-82545em` in QEMU), 82574L (the `e1000e` of both) | Intel 82571, 82572, 82573, 82574LA and 82583V, on boards and cards; 82577, 82578, 82579, I217, I218 and I219, in the chipset of a PC |
 | `igb` | Intel 82576 (the `igb` of QEMU) | Intel 82576NS, 82580, I350, I210 and I211; I225 and I226, for 2.5 Gb/s |
-| `realtek` | Realtek RTL8139C+ (the `rtl8139` of QEMU) | Realtek RTL810xE, RTL8111 and RTL8168; RTL8125, for 2.5 Gb/s |
+| `realtek` | Realtek RTL8139C+ (the `rtl8139` of QEMU) | Realtek RTL810xE, RTL8111 and RTL8168, and as Killer E2500B and E2600; RTL8125, for 2.5 Gb/s, and as Killer E3000 |
 
 The log says so of an adapter that has never been tried, after the line that
 it was found: `The driver for the Intel I219-V Gigabit Ethernet has not been
@@ -3845,7 +3871,10 @@ whose messages are not to be trusted. Where such a line ends only the tables of
 the firmware say, so in safe mode, and wherever an interrupt turns out not to
 arrive, the adapter is looked at 100 times a second instead, and the line says
 so: `polled 100 times a second; no interrupt line`. An adapter that the
-firmware, or a system that ran before, has left asleep is woken first.
+firmware, or a system that ran before, has left asleep is woken first, and so is
+every controller for disks, USB, sound and I2C, and a bridge that others are behind.
+An adapter that could not be started is named with the reason, in the
+taskbar, in Settings and by `ipconfig`.
 
 Without an adapter the one line is `[ INFO ] No network adapter found;
 the network is not used`; an adapter DuffOS has no driver for is named with
@@ -3974,7 +4003,8 @@ for another name, that it has run out. Trusted is whom the browser Firefox
 trusts, about 120 in all, from a list that is part of the system; and whoever
 has a certificate in `/System/Certificates`, one in each file with the ending
 `.der`, for the server of a company or of one's own (`readme.txt` there says
-how). Only the user and the programs of the system can put one there. The clock
+how). Only the user and the programs of the system can put one there. Such a
+certificate counts only between the two days that stand in it. The clock
 of the computer has to be right to the day.
 
 What to know before relying on it:
@@ -5295,6 +5325,13 @@ responding.
 * **What a program writes** with `println!` goes to whoever started it,
   through a pipe of 16 KiB: the window of the prompt, or a file. Without
   a reader it is thrown away.
+* **Files that stay open, and pipes.** A program has 64 handles, for files that it
+  has opened, for the ends of pipes, and for what it reads and writes from its start. The
+  permission is asked for when a file is opened, and what is open is right from then on:
+  nobody can remove or replace it, or close its volume, and whoever tries is told which
+  program has it. A pipe holds 64 KiB, which count for the program that has made it. One call
+  (`POLL`) waits for pipes, connections, programs, windows and sounds together. Handles are given
+  to another program only when it is started. However a program ends, all it had is closed.
 * **Windows.** A program has a window from its start if its note asks for one,
   and can open more while it runs: eight at once, and all programs together 24
   besides their first ones. The first one is its main window, and the program
@@ -7726,8 +7763,9 @@ and DuffFS, which waits as a library. What was decided in it:
   they have elsewhere. It could have had a nicer language, which nobody would
   know; what others have written about `sh` holds here, and 322 scripts give
   the same in `dash`, 537 calls the same as with the programs of GNU.
-* **A pipeline runs one command after the other, in memory**, until programs
-  can read what others write. It says so where it is too much for that.
+* **The commands of a pipeline run one after the other, in memory**, for there is
+  one shell. It says so where it is too much for that. Programs run at the same
+  time since the tenth wave, and nothing goes through the shell between two of them.
 * **`rm -r` asks**, at the prompt and nowhere else, because what it takes is
   gone: there is no bin behind it. A script is not asked, and `-f` says that
   the user has thought about it.
@@ -8667,6 +8705,7 @@ How far each part could be run:
 | Network adapters of Intel that the driver `igb` knows, but for the 82576 with one adapter on the card: 82576NS, 82580, I350, I210, I211, I225, I226 | written from documents, **never run**, nor their interrupts, which the I225 and the I226 have in other registers. What is for the I210 alone was run in QEMU against an 82576, in the same way; what puts the clock of an I210 or I211 right is tested against a made-up adapter |
 | Realtek's network adapters on PCI Express (RTL810xE, RTL8111, RTL8168) | written from what other systems do, **never run** on one: QEMU has the RTL8139C+ only. Their steps were run against a made-up chip on the build machine. No Realtek was ever heard to interrupt by message; if the message does not come, the log warns and the adapter is looked at instead |
 | Realtek's RTL8125 (2.5 Gb/s) | written from what other systems do, **never run**; the part with the least behind it. If it does not work on a real computer it is taken out again |
+| A controller for disks, USB or sound that was left asleep (D3), and a bridge | the sleep is played in QEMU by a test build, for its controllers have none that would forget anything; **never seen** on a real computer |
 | A network adapter that was left asleep (D3); keeping the link to one from going to sleep (ASPM) | waking is run in QEMU; what a real adapter forgets in its sleep was not seen. That the setting of the link changes was **never** seen: QEMU's is read only |
 | A link at 10 or 100 Mb/s or at half duplex; a network adapter that does not come out of its reset | written, **never run**: the adapters of QEMU and VMware report 1000 Mb/s, full duplex |
 | An adapter whose registers hold no address, so that its EEPROM is read | read once, in QEMU, from an 82540EM whose EEPROM holds no address that can be used either; an adapter that got its address from there was **never** seen |
@@ -8778,7 +8817,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 4179 tests of the hardware-independent crates, of the SDK and
+* `cargo test`: 4247 tests of the hardware-independent crates, of the SDK and
   of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
   among them the FAT32 driver against an independent implementation, with power
   loss and disk failures at every single write (renaming included); the text
@@ -8900,10 +8939,10 @@ In short:
   step and up to no good; and an encrypted disk whose key lies in two places,
   each cut, damaged and unreadable in turn; the ciphers with the examples of
   their standards; and whatever reads a file or an answer from outside fed with
-  damaged data. (`cargo test` counts 4219, because 40 of them, for the ciphers, run
+  damaged data. (`cargo test` counts 4287, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 905 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 927 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -9697,11 +9736,11 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   kernel an amount of free memory and not the machine a size.) 128 MiB or more
   is recommended.
   Memory used by the firmware's boot services is not reclaimed.
-* **Shell**: nothing runs in the background (no `&`, no `jobs`), and a program
-  that is started at the prompt holds the prompt until it ends. The commands of
-  a pipeline run one after the other. A program can write into a `|` or a file
-  and cannot be given anything to read, and it is not told the variables, which
-  reach scripts only. Of the language there are no lists, no `local` and no
+* **Shell**: only programs run in the background, and no commands of the shell; there
+  is no Ctrl+Z. The commands of a pipeline run one after the other, so a group
+  without an end in front of a command (`(yes.app) | head -n 1`) runs until 16 MiB are
+  full. A program that reads what is typed gets whole lines, and none of the keys by
+  themselves, and at most eight programs run from one prompt. Of the language there are no lists, no `local` and no
   `getopts`. `zip` and `unzip` are the program Archive, and there is no command
   for tar and gzip alone: `/System/Apps/archive.app` takes them. `cp`, and `mv`
   to another volume, give a copy the time of now. A line that is typed is at
@@ -9771,8 +9810,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   asked for another size or interval. `arp` says when a machine last announced
   itself on the cable (ARP), not when it last sent anything.
 * **HTTPS**: TLS 1.3 and 1.2, as a client. Most of the cryptography was never
-  audited. A certificate that was taken back is not noticed, one of
-  `/System/Certificates` for signing others is believed also after its day,
+  audited. A certificate that was taken back is not noticed,
   and those with Ed25519 or P-521 are refused. The clock has to be right to
   the day. Nothing keeps a connection for the next time, and a program with a
   window stands still for the moment in which two agree on a key.
