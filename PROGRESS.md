@@ -9693,6 +9693,12 @@ Found when the lines were put together:
   other rights** by an administrator with `rights`, which one of the lines had
   closed to reading and the other had just made possible. It is closed to that
   as well.
+* **The key of a paired keyboard was left in the memory of the kernel.** The
+  text of the closed branch of the registry is overwritten when it has been
+  written to the disk, but it had grown while it was made, and the pieces that
+  had become too small were given back with the key in them. A search of the
+  whole memory of the machine found it, with one processor. The text is one
+  piece from the beginning now.
 
 ## Final checks (phase 7, wave 8)
 
@@ -9708,7 +9714,8 @@ touchpads first:
 | What | Result |
 |---|---|
 | `cargo xtask build`, with all programs, and `cargo xtask words` | pass |
-| 49 scenarios with four processors: the 17 new ones of Bluetooth and the touchpads, and those around USB, input, Settings, the registry and the permissions | 47 pass; `d8-registry-it` and `d8-settings-scroll` counted a branch and two pages too few. They are corrected, and pass |
+| 65 scenarios with four processors: the 17 new ones of Bluetooth and the touchpads, those around USB, input, Settings, the registry and the permissions, the live system, and the pictures that are painted twice | 64 pass, three of them after they were corrected: `d8-registry-it`, `d8-editors-it-640x480` and `d8-settings-scroll` counted a branch of the registry or two pages too few. `s5-permissions-page` ran without the correction that the seventh wave was published with, and does not know yet that another page stands behind *Users* |
+| the 17 new ones and `b-usb-lab-touchpad` with one processor | 18 pass; `b-bluetooth-pair` after what it had found was corrected (above, the key that was left in the memory), three times then |
 
 And with the encrypted disk on top of that:
 
