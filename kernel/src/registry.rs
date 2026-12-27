@@ -191,7 +191,8 @@ fn save_for(whose: &Whose, branch: &str, path: &mut String) -> Result<(), FsErro
     *path = format!("{folder}/{}", key::file_of_branch(branch));
     let (mut text, values) = {
         let registry = REGISTRY.lock();
-        (room::text(|text| registry.write_branch(branch, text))?, registry.count_in(branch))
+        // In one piece, for it is wiped below if there are keys in it.
+        (room::text_in_one_piece(|text| registry.write_branch(branch, text))?, registry.count_in(branch))
     };
     if values == 0 {
         remove_if_there(path)?;
