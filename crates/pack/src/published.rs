@@ -15,7 +15,9 @@
 //! ```
 //!
 //! The sum is that of the head of the package, which holds the sums of all its files, as it is
-//! when nobody has signed it: a package has the same one before and after. A dash stands for a
+//! when nobody has signed it: a package has the same one before and after. It says whether the
+//! same thing was built because the same sources make the same program in whatever folder they lie
+//! (`host::build_alike`), with the same version of the compiler. A dash stands for a
 //! package whose sum nobody has written down: its number is used up, whatever is in it.
 
 use std::path::Path;
@@ -109,6 +111,11 @@ impl List {
         let file = programs.join(FILE);
         let text = fs::read_to_string(&file).map_err(|error| format!("cannot read {}: {error}", file.display()))?;
         Self::parse(&text)
+    }
+
+    /// Whether anything of this program was ever published.
+    pub fn names(&self, id: &str) -> bool {
+        self.0.iter().any(|published| published.id == id)
     }
 
     /// What was published under this number. `1.2` and `1.2.0` are the same one, as they are
@@ -212,6 +219,7 @@ mod tests {
         assert_eq!(List::parse("peek 0.6.0 -").unwrap().of("peek", "0.6.0").unwrap().to_string(), "peek 0.6.0 -");
         assert_eq!(list.of("clock", "2.2"), list.of("clock", "2.2.0"));
         assert_eq!((list.of("clock", "2.2.1"), list.of("peek", "2.2.0")), (None, None));
+        assert!(list.names("clock") && !list.names("peek"));
     }
 
     #[test]

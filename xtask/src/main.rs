@@ -740,6 +740,10 @@ fn run() -> Result<()> {
 }
 
 fn main() -> ExitCode {
+    // Cargo calls this tool in the place of the compiler when it builds the programs.
+    if let Some(code) = duffos_pack::host::stand_in_for_the_compiler() {
+        return code;
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

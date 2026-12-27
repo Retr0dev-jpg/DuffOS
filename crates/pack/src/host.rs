@@ -13,15 +13,21 @@
 //! names, so that the same files always make the same package. Behind them
 //! come the texts of the program in other languages, from the folder where the
 //! repository has them for all its programs.
+//!
+//! The program itself has to come out the same as well, or nobody could say whether a
+//! package has what was published in it (`published`). [`build_alike`] sees to that: the same
+//! sources make the same program to the last byte, in whatever folder they lie.
 
-use std::fs;
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Component, Path};
+use std::process::{Command, ExitCode};
+use std::{env, fs};
 
 use duffos_exe::Places;
 use duffos_lang::files;
 
 use crate::needs::Need;
-use crate::{Description, MAX_FOLDERS, PROGRAM_ENDING, build};
+use crate::{Description, MAX_FOLDERS, PROGRAM_ENDING, Sha256, build};
 
 /// A package that was made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,6 +159,12 @@ pub const SYSTEM_FOLDER: &str = "DuffOS";
 /// lie on the machine that built it.
 pub const SOURCES_IN_PROGRAMS: &str = "duffos";
 
+/// The variable that tells a build tool that it was started in the place of the compiler
+/// ([`stand_in_for_the_compiler`]), and for the programs of which folder.
+const COMPILES_FOR: &str = "DUFFOS_COMPILES_FOR";
+/// How the argument of the compiler begins that tells crates of one name apart.
+const TELLS_APART: &str = "metadata=";
+
 /// The places a compiler may name the sources of the system by when it
 /// builds the programs of the folder `apps`. It names a file by the folder
 /// it was started in: as that folder was named to it, or as the system
@@ -186,9 +198,10 @@ pub fn places_of_the_system(apps: &Path) -> Vec<String> {
 /// system by their whole path: the name of a user and of every folder
 /// above the sources would be in each program, and the size of a program
 /// would change with the length of that path. What is left of the place
-/// after this is a sum over it in the names of the functions, which moves
-/// the size of a program by a few bytes from one folder to another.
-pub fn hide_the_place(apps: &Path, target: &str) -> Option<String> {
+/// after this is a sum over it in the names of the functions, which
+/// [`stand_in_for_the_compiler`] sees to. The last option is one word more for
+/// that sum: so Cargo does not take what it has built without that for the same.
+fn hide_the_place(apps: &Path, target: &str) -> Option<String> {
     let places = places_of_the_system(apps);
     if places.is_empty() {
         return None;
@@ -199,8 +212,105 @@ pub fn hide_the_place(apps: &Path, target: &str) -> Option<String> {
             let quoted = place.replace('\\', "\\\\").replace('"', "\\\"");
             format!("\"--remap-path-prefix={quoted}={SOURCES_IN_PROGRAMS}\"")
         })
+        .chain([format!("\"-C{TELLS_APART}{SOURCES_IN_PROGRAMS}\"")])
         .collect();
     Some(format!("target.{target}.rustflags=[{}]", options.join(", ")))
+}
+
+/// Has this call of Cargo, which builds programs of the folder `apps` for `target`, make the same
+/// programs from the same sources wherever they lie. The build tool that calls this stands in for
+/// the compiler then, and asks [`stand_in_for_the_compiler`] before it does anything else. (If the
+/// environment names somebody else for that, he is left out.)
+///
+/// What else is built in the same call can change a program too: Cargo builds a library with
+/// everything that one of the programs wants of it. So what is packed is built in a call of its own.
+pub fn build_alike(cargo: &mut Command, apps: &Path, target: &str) -> Result<(), String> {
+    let this_tool = env::current_exe().map_err(|error| format!("this tool does not know where it is: {error}"))?;
+    // Cargo starts the compiler in many folders.
+    let apps = std::path::absolute(apps).map_err(|error| format!("{} is no folder: {error}", apps.display()))?;
+    if let Some(hidden) = hide_the_place(&apps, target) {
+        cargo.args(["--config", &hidden]);
+    }
+    cargo.env("RUSTC_WRAPPER", this_tool).env(COMPILES_FOR, apps);
+    Ok(())
+}
+
+/// For the first line of a build tool: if Cargo has started it in the place of the compiler
+/// ([`build_alike`]), this calls the compiler and answers how that ended.
+///
+/// Cargo tells crates apart with a sum over the folder each of them lies in. The compiler has it
+/// in the name of every function and lays the functions out in the order of their names, so that a
+/// program is another one in every folder. A crate of the two repositories gets a sum here over
+/// where it lies in them ([`sum_of_a_crate`]). The crates of others have come from a registry,
+/// and their sums are the same everywhere.
+pub fn stand_in_for_the_compiler() -> Option<ExitCode> {
+    let apps = env::var_os(COMPILES_FOR)?;
+    let mut given = env::args_os().skip(1);
+    let compiler = given.next()?;
+    let mut args: Vec<OsString> = given.collect();
+    let crate_folder = env::var("CARGO_MANIFEST_DIR").ok();
+    if let Some(place) = crate_folder.and_then(|folder| place_in_the_repositories(Path::new(&folder), Path::new(&apps))) {
+        let sum = sum_of_a_crate(&place, &env::var("CARGO_PKG_VERSION").unwrap_or_default(), &args);
+        name_after(&mut args, &sum);
+    }
+    let status = Command::new(&compiler).args(args).env_remove(COMPILES_FOR).status();
+    Some(match status {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(status) => {
+            // Whatever it had to say it has said, unless something else has ended it.
+            if status.code().is_none() {
+                eprintln!("error: the compiler was ended: {status}");
+            }
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("error: {} cannot be started: {error}", Path::new(&compiler).display());
+            ExitCode::FAILURE
+        }
+    })
+}
+
+/// Where a crate lies in the repository of the system or in that of the programs, `apps`: the
+/// same words on every machine. `None` for a crate that is in neither.
+fn place_in_the_repositories(folder: &Path, apps: &Path) -> Option<String> {
+    let system = places_of_the_system(apps).into_iter().map(|place| (place.into(), "system"));
+    let programs = [std::path::absolute(apps).ok(), fs::canonicalize(apps).ok()];
+    let programs = programs.into_iter().flatten().map(|place| (place, "programs"));
+    system.chain(programs).find_map(|(place, name)| {
+        let inside = folder.strip_prefix(place).ok()?;
+        let names = inside.components().filter_map(|part| match part {
+            Component::Normal(name) => name.to_str(),
+            _ => None,
+        });
+        Some([name].into_iter().chain(names).collect::<Vec<_>>().join("/"))
+    })
+}
+
+/// The sum that tells a crate of the two repositories from every other one, and from itself where
+/// it is built with other parts of it or for another target.
+fn sum_of_a_crate(place: &str, version: &str, args: &[OsString]) -> String {
+    let mut words = vec![place, version];
+    for pair in args.windows(2) {
+        if let [Some(name @ ("--crate-name" | "--crate-type" | "--cfg" | "--target")), Some(value)] =
+            [pair[0].to_str(), pair[1].to_str()]
+        {
+            words.extend([name, value]);
+        }
+    }
+    let sum = Sha256::of(words.join("\n").as_bytes());
+    sum[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Puts this sum in the place of the one that Cargo gives the compiler.
+fn name_after(args: &mut [OsString], sum: &str) {
+    for arg in args {
+        // Cargo gives it behind a `-C` of its own; [`hide_the_place`] has both in one.
+        for start in ["", "-C"] {
+            if arg.to_str().and_then(|arg| arg.strip_prefix(start)).is_some_and(|arg| arg.starts_with(TELLS_APART)) {
+                *arg = format!("{start}{TELLS_APART}{sum}").into();
+            }
+        }
+    }
 }
 
 /// The place of the system's sources that a built program carries after
@@ -440,7 +550,7 @@ mod tests {
         // One option of the compiler for each place, as a list Cargo reads.
         let argument = hide_the_place(&apps, "x86_64-unknown-none").unwrap();
         assert!(argument.starts_with("target.x86_64-unknown-none.rustflags=[\"--remap-path-prefix="), "{argument}");
-        assert!(argument.ends_with("=duffos\"]"), "{argument}");
+        assert!(argument.ends_with("=duffos\", \"-Cmetadata=duffos\"]"), "{argument}");
         assert_eq!(argument.matches("--remap-path-prefix=").count(), places.len(), "{argument}");
         assert_eq!(argument.matches('\\').count(), 2 * places.iter().map(|place| place.matches('\\').count()).sum::<usize>());
         // A program that names a place is found out; one that names the
@@ -453,5 +563,48 @@ mod tests {
         // A folder that is not there has a place all the same: its name.
         assert!(hide_the_place(&folder.join("missing").join("DuffOS Apps"), "x86_64-unknown-none").is_some());
         fs::remove_dir_all(&folder).unwrap();
+    }
+    #[test]
+    fn a_crate_has_the_same_sum_wherever_the_repositories_lie() {
+        let one = scratch("alike-one");
+        let other = scratch("alike-other").join("with").join("a longer name");
+        let args = |sum: &str, features: &[&str]| -> Vec<OsString> {
+            let mut args = vec!["--crate-name", "duffos_sdk", "sdk/src/lib.rs", "--crate-type", "lib", "-C", "opt-level=2"];
+            for feature in features {
+                args.extend(["--cfg", feature]);
+            }
+            args.extend(["-C", sum, "-C", "extra-filename=-0123", "--target", "x86_64-unknown-none", "-Cmetadata=duffos"]);
+            args.into_iter().map(OsString::from).collect()
+        };
+        let mut found = Vec::new();
+        for folder in [&one, &other] {
+            let (apps, sdk) = (folder.join("DuffOS Apps"), folder.join("DuffOS").join("sdk"));
+            fs::create_dir_all(&apps).unwrap();
+            fs::create_dir_all(&sdk).unwrap();
+            assert_eq!(place_in_the_repositories(&sdk, &apps).as_deref(), Some("system/sdk"));
+            assert_eq!(place_in_the_repositories(&apps.join("clock").join("alarms"), &apps).as_deref(), Some("programs/clock/alarms"));
+            // The one beside it that only begins with the same words, and a crate of others.
+            assert_eq!(place_in_the_repositories(&folder.join("DuffOS Apps 2").join("clock"), &apps), None);
+            assert_eq!(place_in_the_repositories(&folder.join("registry").join("syn-3.0.10"), &apps), None);
+            let mut given = args(&format!("metadata={}", folder.display()), &["feature=\"gui\""]);
+            let sum = sum_of_a_crate("system/sdk", "0.7.0", &given);
+            name_after(&mut given, &sum);
+            let named = [format!("metadata={sum}"), format!("-Cmetadata={sum}")];
+            assert_eq!([given[10].to_str().unwrap(), given[15].to_str().unwrap()], named.each_ref().map(String::as_str));
+            // Nothing else is touched.
+            let same: Vec<usize> = (0..given.len()).filter(|at| given[*at] == args("", &["feature=\"gui\""])[*at]).collect();
+            assert_eq!(same.len(), given.len() - 2);
+            found.push(sum);
+        }
+        assert_eq!(found[0], found[1]);
+        assert_eq!(found[0].len(), 16);
+        // Another one with more parts of it, of another crate, or in another version.
+        for (place, version, features) in
+            [("system/sdk", "0.7.0", &[][..]), ("system/sdk", "0.7.1", &["feature=\"gui\""]), ("system/abi", "0.7.0", &["feature=\"gui\""])]
+        {
+            assert_ne!(sum_of_a_crate(place, version, &args("", features)), found[0], "{place} {version}");
+        }
+        fs::remove_dir_all(&one).unwrap();
+        fs::remove_dir_all(other.parent().unwrap().parent().unwrap()).unwrap();
     }
 }
