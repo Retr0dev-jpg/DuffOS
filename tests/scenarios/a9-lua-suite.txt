@@ -1,0 +1,35 @@
+# Step 9.33: the tests that the authors of Lua have made for it, on DuffOS: numbers, texts, files, dates, memory that runs
+# out, a stack that does. Each of their files is run by itself, and then all of them in one Lua. They are not in the repository,
+# and nothing is fetched for a test: without them (`cargo xtask port lua --tests <folder>` fetches them) this is left out.
+option features test-mirror,start-windows
+option port ports/lua /samples/lua-5.4.7.duff
+option port-tests ports/lua /Home
+option add-file tests/scripts/lua/suite.sh /Home/suite.sh
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 5 items" 20
+line "/System/Apps/installer.app /samples/lua-5.4.7.duff"
+wait-serial "installer| asks: Install Lua 5.4.7?" 40
+wait-idle
+key ret
+wait-serial "installer| says: Lua 5.4.7 is installed." 60
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 20
+wait-serial "shell? /> " 20
+line "cd /Home/lua-5.4.7-tests; ../suite.sh lua"
+wait-serial "shell| suite: api: 0" 60
+wait-serial "shell| suite: heavy: 0" 900
+wait-serial "shell| suite: big: 0" 60
+# These two need what DuffOS does not have, and say what it is. suite.sh has more about it.
+wait-serial "shell| suite: files: 1" 60
+wait-serial "'popen' not supported" 10
+wait-serial "shell| suite: main: 1" 60
+wait-serial "shell| suite: all: 0" 900
+wait-serial "shell| suite: 31 as they should be, 2 not" 20
+wait-serial "tests> " 20
+wait-idle
+shot a9-lua-suite
+reject-serial "guard| permission"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

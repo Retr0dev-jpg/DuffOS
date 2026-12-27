@@ -1,0 +1,192 @@
+# Step 9.33: Lua 5.4.7, a program that others have written in C, as a package like any other. It has no
+# window, and its note says that it belongs into the Command Prompt: the Installer takes it, the Menu and the
+# desktop show it, and choosing it there opens a prompt with Lua running in it, which stays when Lua is over. At the prompt
+# it is started by its name. Lines are typed for it with the arrow keys and all, and Ctrl+D ends them; it runs scripts, which
+# find modules beside themselves, files, the clock and the Command Prompt.
+option features test-mirror,start-windows
+option port ports/lua /samples/lua-5.4.7.duff
+option port ports/lua /samples/lua.app
+option add-file tests/scripts/lua/words.lua /samples/words.lua
+option add-file tests/scripts/lua/checks.lua /Home/Documents/checks.lua
+option add-file tests/scripts/lua/words.lua /Home/Documents/words.lua
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+# Before it is installed nothing is allowed to it, and it needs nothing: not for sums, nor for a module beside it.
+line "lua -v"
+wait-serial "shell| lua: unknown command" 20
+wait-serial "shell? /> " 20
+line "cd /samples"
+wait-serial "shell? /samples> " 20
+line "/samples/lua.app -e 'for word, times in pairs(require(\"words\").count(\"so so\")) do print(word, times) end'"
+wait-serial "shell| so2" 30
+wait-serial "shell? /samples> " 20
+reject-serial "guard| permission"
+# Files of the user are another matter: he is asked. (With one more byte in its file it is another program than the one that is
+# installed below: what is refused to a program stays refused.)
+line "cp lua.app /tmp/other.app; echo . >> /tmp/other.app"
+wait-serial "shell? /samples> " 20
+line "/tmp/other.app -e 'print(io.open(\"/Home/Documents/words.lua\"))'"
+wait-serial "guard| permission: Lua (files, programs)" 30
+wait-idle
+shot a9-lua-1-permission
+key ret
+wait-serial "guard| closed" 20
+# (The log leaves out what stands between them, a tabulator. The window does not.)
+wait-serial "shell| nil/Home/Documents/words.lua: Permission denied13" 20
+wait-serial "shell? /samples> " 20
+line "cd /"
+wait-serial "shell? /> " 20
+
+# The package.
+line "/System/Apps/installer.app /samples/lua-5.4.7.duff"
+wait-serial "installer| /samples/lua-5.4.7.duff holds Lua 5.4.7 (lua), 2 files, for /Apps/Lua" 30
+wait-serial "installer| the program asks for: files, programs; new are: files, programs" 20
+wait-serial "installer| asks: Install Lua 5.4.7?" 20
+wait-idle
+shot a9-lua-2-installer
+key ret
+wait-serial "installer| installed lua 5.4.7 in /Apps/Lua" 60
+wait-serial "installer| put lua on the desktop as Lua.link" 20
+wait-serial "installer| says: Lua 5.4.7 is installed. It is in the Menu and on the desktop now. [Close]" 20
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 20
+wait-serial "shell? /> " 20
+line "cat /Apps/Lua/licence.txt | head -n 1"
+wait-serial "shell| Copyright (C) 1994-2024 Lua.org, PUC-Rio." 20
+wait-serial "shell? /> " 20
+
+# Its name is enough now, but it is in the place of nothing that the prompt has.
+line "which lua echo"
+wait-serial "shell| /Apps/Lua/lua.app" 20
+wait-serial "shell| echo: " 20
+wait-serial "shell? /> " 20
+line "lua -v"
+wait-serial "shell| Lua 5.4.7  Copyright (C) 1994-2024 Lua.org, PUC-Rio" 30
+wait-serial "shell? /> " 20
+
+# A script, with a module beside it and with arguments.
+line "cd /Home/Documents; lua checks.lua one 'two words'; echo $?"
+wait-serial "are right, {n} are wrong" 200
+wait-serial "shell| 0" 20
+wait-serial "shell? /Home/Documents> " 20
+wait-idle
+shot a9-lua-3-script
+expect-serial "shell| 44 are right, 0 are wrong"
+reject-serial "NOT AS IT SHOULD BE"
+
+# What it writes goes into the next command.
+line "lua -e 'for n = 1, 3 do print(n / 2 - 1) end' | sort -r | head -n 1"
+wait-serial "shell| 0.5" 30
+wait-serial "shell? /Home/Documents> " 20
+
+# From the Menu: a prompt with Lua in it.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Lua | Settings | " 20
+wait-idle
+shot a9-lua-4-menu
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Lua" 20
+wait-aside "Started command prompt (window {n}, opening /Apps/Lua/lua.app)" 30
+wait-serial "shell? /> " 30
+wait-serial "shell! /Apps/Lua/lua.app" 20
+wait-serial "shell| Lua 5.4.7  Copyright (C) 1994-2024 Lua.org, PUC-Rio" 30
+wait-serial "shell| > " 20
+type "name = 'Eve'"
+key ret
+wait-serial "shell| > " 20
+type "name .. ' is ' .. 2^0.5"
+key ret
+wait-serial "shell| Eve is 1.4142135623731" 20
+wait-serial "shell| > " 20
+# The line from before again, with another beginning.
+key up
+key home
+type "#"
+key ret
+wait-serial "shell| 3 is 1.4142135623731" 20
+wait-serial "shell| > " 20
+# One that goes on.
+type "for n = 1, 2 do"
+key ret
+wait-serial "shell| >> " 20
+type "print(n / 4) end"
+key ret
+wait-serial "shell| 0.25" 20
+wait-serial "shell| 0.5" 20
+wait-serial "shell| > " 20
+type "io.read('n') + 1"
+key ret
+type "41"
+key ret
+wait-serial "shell| 42" 20
+wait-serial "shell| > " 20
+wait-idle
+shot a9-lua-5-lines
+key ctrl-d
+wait-serial "shell! ^D" 20
+wait-serial "shell? /> " 20
+line "echo still here"
+wait-serial "shell| still here" 20
+wait-serial "shell? /> " 20
+# Ctrl+C ends a script that never does.
+line "lua -e 'while true do end'"
+sleep 1500
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot a9-lua-6-stays
+
+line "exit"
+wait-serial "desktop| window {n} closed" 20
+wait-serial "desktop| focus 2" 20
+line "exit"
+wait-serial "desktop| window 2 closed" 20
+
+# From its icon on the desktop. What Lua ends with is said, and the prompt is still there.
+mouse-to 1216 676
+mouse-double-click
+wait-serial "desktop| icon Lua opened" 20
+wait-serial "shell! /Apps/Lua/lua.app" 40
+wait-serial "shell| > " 30
+type "os.exit(5)"
+key ret
+wait-serial "ended with code 5" 20
+wait-serial "shell? /> " 20
+line "exit"
+wait-serial "desktop| window {n} closed" 20
+
+# From the File Explorer.
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 20
+key backspace
+wait-serial "explorer| /: " 20
+type "samples"
+key ret
+key ret
+wait-serial "explorer| /samples: " 20
+type "lua.app"
+key ret
+wait-serial "explorer| kind of lua.app: " 20
+key ret
+wait-serial "shell! /samples/lua.app" 40
+wait-serial "shell| > " 30
+wait-idle
+shot a9-lua-7-explorer
+key ctrl-d
+wait-serial "shell? /> " 20
+line "exit"
+wait-serial "desktop| window {n} closed" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
