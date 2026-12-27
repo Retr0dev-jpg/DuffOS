@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-3768 tests, 254 of them in the four crates that were written ahead for phases to
+3880 tests, 254 of them in the four crates that were written ahead for phases to
 come, of which three are in use now. (Who adds up what `cargo test` prints
 finds 33 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
@@ -1385,8 +1385,8 @@ The serial logs and screenshots of the scenarios are kept with each run, as
 keeps the commit of the programs it ran with, as `programs-windows-<k>`,
 for 90 days.
 
-**The scenarios on Linux** have run in the CI twice, both times on 26 December 2026
-and started by hand. The first run was on the second part of wave 5 (commit
+**The scenarios on Linux** have run in the CI three times, on 26 and 27 December
+2026, each time started by hand. The first run was on the second part of wave 5 (commit
 `5fa0ceb`) with its 651 scenarios. It took 35 minutes from the start to the end: 17 to 24 minutes for a job with one
 processor, 26 to 35 for one with four. Of 1,298 runs 1,280 passed (`m4-whpx` and
 `m7-x2apic` were skipped, with one processor and with four). These 18 failed:
@@ -1413,6 +1413,27 @@ and 10 failed:
 | `n-random-seed`, `e-events-cpu`, with one processor | too little chance on a fast computer without a generator (below) |
 
 What had failed in the first run and was corrected passed.
+
+The third run was on wave 7 (commit `7df95f9`, the programs at `6e01861`) with its
+811 scenarios, and took 78 minutes, an hour of which one job waited for a line that
+did not come: with `--patience 4` a wait of 900 seconds is one of 3,600. The other
+jobs took 23 to 30 minutes with one processor and 32 to 49 with four. The job
+**Linux** passed as a whole, in 36 minutes, with 4,077 tests of the build machine. Of
+1,622 runs 1,593 passed, 4 were skipped, and 25 failed:
+
+| Scenario | Why, and what became of it |
+|---|---|
+| `m7-memory-51m`, `-52m`, `-53m`, `-64m`, each twice; `n-random-seed` and `e-events-cpu` with one processor | as in the second run |
+| `k-swap-too-large`, with one processor | **a fault of DuffOS**: while two programs exchanged their pages with the disk and a large file was opened, the memory keeper ended one of them, although there was room on the disk. It passed with four processors, and in both runs before. Not corrected yet |
+| `s2-vol-4k`, `-explorer`, `-full`, `-stick`, each twice | they counted the texts in `/docs`, which are two more since the seventh wave. They compare with what is there now |
+| `p5-bin-full`, twice | the files with which it fills the disk had no room any more, because the system has grown. They are smaller now |
+| `s2-fat-update-2`, twice | it looked for a value in the registry that an update does not bring any more |
+| `a9-backup-closed` with one processor, `s5-admin-install-2` with four | two programs write a line each, and the scenario asked for one order. Corrected |
+
+The last four rows were corrected after the run and have passed since where the waves are
+put together, with one processor and with four; the runs before it on that computer had
+been of the new scenarios and of those that the wave could have touched, and these had
+been overlooked.
 
 **`n-random-seed` still fails there now and then**, and with it whatever wants a log
 without a warning. Without a generator the start reads a
@@ -3504,7 +3525,7 @@ it gets, and then go on without it.
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
 - What came with phase 7 anywhere but under Linux with QEMU 8.2.2 and 10.1.0:
-  its 667 scenarios have not run under Windows or with QEMU 11.1,
+  its 811 scenarios have not run under Windows or with QEMU 11.1,
   and nothing of phase 7 has been started in VMware. The Windows jobs of the CI
   run every file in `tests/scenarios`, so they will run them;
   `i6-secure-boot-unsigned` is skipped there, because the keys for tests are
