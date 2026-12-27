@@ -6040,7 +6040,7 @@ Physical memory:
   window, a file that a program writes in one go) has pages of its own, and they
   are free again in the moment it is given back. The heap, where everything
   smaller goes, keeps what it has grown by, and uses it again.
-* The kernel image is about 5.6 MiB, the copy of the Command Prompt in it
+* The kernel image is about 6.1 MiB, the copy of the Command Prompt in it
   included. After boot on a machine with 512 MiB, about 458 MiB are free
   before the first program is started.
 * A program's memory is page frames of its own: the parts of its file, its
