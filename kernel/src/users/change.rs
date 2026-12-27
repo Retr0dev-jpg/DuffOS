@@ -27,7 +27,9 @@ use duffos_guard::view::{HOME, KEPT_REGISTRY, View, kept_of};
 use duffos_lang::{Plain, Say, Speaker, say, tr};
 
 use super::volume::StepByStep;
-use super::{CHANGE, Checked, MOVES, STATE, Session, all, check, finish, session, set_delay, set_session, set_users};
+use super::{
+    CHANGE, Checked, FILES, MOVES, STATE, Session, all, check, clear_away, finish, session, set_delay, set_session, set_users,
+};
 use crate::fs;
 use crate::gui::desktop::guard;
 use crate::klog::{log_ok, log_warn};
@@ -136,6 +138,7 @@ pub fn create(process: &Process, name: &str, kind: Kind, picture: u8) -> Result<
     let allowed_by = rights::allow_for_users(process, &Wish::Create(name))?;
     let password = new_password(process, name, None)?;
 
+    let _files = FILES.lock();
     let _change = CHANGE.lock();
     // Without accounts nobody had to allow this. Another program may have made the first user
     // since then. (A yes for this one change gives the program no rights, so it is not looked for
@@ -165,7 +168,7 @@ pub fn create(process: &Process, name: &str, kind: Kind, picture: u8) -> Result<
 struct Moving;
 
 impl Moving {
-    /// For whoever holds [`CHANGE`]. Fails if somebody is signing out: his programs end, and the
+    /// For whoever holds [`FILES`] and [`CHANGE`]. Fails if somebody is signing out: his programs end, and the
     /// one that wants this is among them. From here on nobody signs out until it has moved.
     fn begin() -> Result<Self, Error> {
         let state = STATE.lock();
@@ -301,7 +304,8 @@ pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     users.leave(number, as_it_seems).map_err(|error| no(process, error))?;
     let allowed_by = rights::allow_for_users(process, &Wish::Remove(&name))?;
 
-    let _change = CHANGE.lock();
+    let _files = FILES.lock();
+    let change = CHANGE.lock();
     // While the administrator was asked, others may have come. The files of somebody who is
     // signed in and not the only one any more are not to go.
     let (mut users, signed_in) = all();
@@ -315,9 +319,11 @@ pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     }
     homes::change(&mut StepByStep, &mut users, |users| users.leave(number, files))
         .map_err(|failure| refused(process, failure))?;
-    // What cannot be done now the next start does.
-    let _ = finish(&mut users);
+    // He is no user any more, also after a power cut. His files may take a while, and nobody is to wait
+    // for them.
     set_users(users);
+    drop(change);
+    clear_away(number);
     log_ok!("Removed the user {name}");
     Ok(())
 }

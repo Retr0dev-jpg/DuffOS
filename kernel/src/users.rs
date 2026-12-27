@@ -29,7 +29,10 @@
 //! # Locks
 //!
 //! `users-change` is held by whoever changes the list, also while that goes to the disk and
-//! files are moved. `users` is held for a moment only, and nothing is taken meanwhile.
+//! files are moved. `users-files` is held by whoever makes or clears away the folders of users,
+//! and taken before the other: the files of somebody who goes can be very many, and while they are
+//! deleted the list can be changed all the same. Whoever types a wrong password then waits for
+//! nobody. `users` is held for a moment only, and nothing is taken meanwhile.
 
 pub mod change;
 pub mod session;
@@ -85,6 +88,8 @@ struct State {
 /// system does of itself.
 static STATE: Mutex<State> =
     Mutex::new("users", State { users: None, session: Session::NoUsers, delays: Vec::new(), is_unfinished: false });
+/// Held by whoever makes or clears away the folders of users: one after the other.
+static FILES: Mutex<()> = Mutex::new("users-files", ());
 /// Held by whoever changes the list.
 static CHANGE: Mutex<()> = Mutex::new("users-change", ());
 /// Held by whoever looks at a password: one after the other, or somebody could try many at
@@ -265,9 +270,40 @@ pub fn load() {
     set_session(Session::SignedOut, View::of_nobody());
 }
 
-/// Does on the disk what follows from the list. Returns whether all of it is done.
+/// Does on the disk what follows from the list, for whoever holds [`FILES`] and [`CHANGE`]. Returns
+/// whether all of it is done.
 fn finish(users: &mut Users) -> bool {
-    let done = homes::finish(&mut StepByStep, users, |did| match did {
+    let done = homes::finish(&mut StepByStep, users, tell);
+    if let Err(error) = done {
+        tell_unfinished(error);
+    }
+    done.is_ok()
+}
+
+/// Clears away what somebody has left who is no user any more, and takes him out of the list. For
+/// whoever holds [`FILES`] and not [`CHANGE`], which others may need while that takes.
+fn clear_away(number: u16) {
+    let (users, _) = all();
+    let Some(user) = users.going().find(|user| user.number == number) else {
+        return;
+    };
+    let cleared = homes::take_files(&mut StepByStep, &users, user).and_then(|did| {
+        let _change = CHANGE.lock();
+        let (mut users, _) = all();
+        homes::forget(&mut StepByStep, &mut users, number)?;
+        set_users(users);
+        Ok(did)
+    });
+    match cleared {
+        Ok(did) => tell(did),
+        // What cannot be done now the next start does.
+        Err(error) => tell_unfinished(error),
+    }
+}
+
+/// Says in the log what was done with the files of a user.
+fn tell(did: Did) {
+    match did {
         Did::Moved { home, .. } => log_ok!("Moved the home folder to its user ({HOME} to {home})"),
         Did::Removed { name, kept: Some(folder) } => log_ok!("Moved the files of {name}, who is no user any more (to {folder})"),
         Did::Removed { name, kept: None } => log_ok!("Deleted the files of {name}, who is no user any more"),
@@ -278,7 +314,10 @@ fn finish(users: &mut Users) -> bool {
     if let Err(error) = done {
         log_warn!("Users — not all files of the users are in their places ({error}); the next start goes on from there");
     }
-    done.is_ok()
+}
+
+fn tell_unfinished(error: FsError) {
+    log_warn!("Users — not all files of the users are in their places ({error}); the next start goes on from there");
 }
 
 /// What came of looking at a password.

@@ -317,6 +317,11 @@ impl Users {
         self.list.iter().filter(|user| user.leaving.is_none())
     }
 
+    /// Those who are no users any more, and whose files are still being cleared away.
+    pub fn going(&self) -> impl Iterator<Item = &User> {
+        self.list.iter().filter(|user| user.leaving.is_some())
+    }
+
     /// Whether this computer is used without accounts.
     pub fn is_empty(&self) -> bool {
         self.iter().next().is_none()
