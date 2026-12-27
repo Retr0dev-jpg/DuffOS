@@ -532,7 +532,7 @@ pub fn fit_in_a_folder<'a>(names: impl Iterator<Item = &'a str>) -> bool {
 }
 
 /// The short name of the entry that leads from a folder to itself.
-const DOT: [u8; 11] = *b".          ";
+pub const DOT: [u8; 11] = *b".          ";
 /// The short name of the entry that leads from a folder to its parent.
 pub const DOT_DOT: [u8; 11] = *b"..         ";
 

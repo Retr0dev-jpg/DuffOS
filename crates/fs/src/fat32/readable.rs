@@ -76,8 +76,10 @@ impl<D: BlockDevice> Fat32<D> {
             done += length;
         }
         let mut directory = Directory::new(clusters, raw)?;
-        // A folder begins with an entry for itself. Without it that whole part is zeros.
-        if first_cluster != self.geometry.root_cluster && dir::links(&directory.raw).0 != Some(first_cluster) {
+        // A folder has an entry for itself at its beginning. Without it that whole part is
+        // zeros. Some systems give even this one a long name, which stands in front of it.
+        let mut dots = directory.entries.iter().filter(|entry| entry.short_name == dir::DOT);
+        if first_cluster != self.geometry.root_cluster && dots.all(|dot| dot.first_cluster != first_cluster) {
             missing.get_or_insert(FsError::Corrupt("folder without an entry for its parent"));
         }
         if let Some(found) = self.entries_behind(first_cluster, &directory)? {

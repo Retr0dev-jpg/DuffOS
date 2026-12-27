@@ -227,7 +227,8 @@ fn a_chain_takes_no_more_than_what_it_is_for() {
     let (most, _) = measure("a folder that is too large", || {
         assert_eq!(volume.list("/FOLDER"), Err(FsError::Corrupt("folder is too large")));
     });
-    assert!(most < 200, "{most} KiB");
+    // As much of it is looked at as a folder can have, which is 2 MiB: there may be files in it.
+    assert!(most < 2200, "{most} KiB");
     // What a file can have at the most are eight million clusters.
     let (most, _) = measure("a file with more than a file can have", || {
         assert_eq!(volume.read_at("/FILE", 0, &mut [0; 100]), Err(loops));

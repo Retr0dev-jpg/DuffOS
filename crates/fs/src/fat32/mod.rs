@@ -333,14 +333,22 @@ impl<D: BlockDevice> Fat32<D> {
     fn read_label(&mut self) -> Result<(), FsError> {
         // The label entry in the root folder takes precedence over the copy
         // in the boot sector, which many tools never update.
-        let root = match self.load_dir(self.geometry.root_cluster) {
-            // The rest of the volume can be saved, if a part of its first folder can be read.
-            Err(FsError::Disk(BlockError::DeviceError)) => self.load_readable(self.geometry.root_cluster)?.0,
-            root => root?,
-        };
+        let root = self.load_dir(self.geometry.root_cluster)?;
+        self.take_label(&root);
+        Ok(())
+    }
+
+    /// The same if the disk cannot read a part of that folder: whatever else is on the volume
+    /// can still be saved.
+    fn read_label_left(&mut self) -> Result<(), FsError> {
+        let root = self.load_readable(self.geometry.root_cluster)?.0;
+        self.take_label(&root);
+        Ok(())
+    }
+
+    fn take_label(&mut self, root: &Directory) {
         let label = root.volume_label.unwrap_or(self.geometry.label);
         self.label = String::from_utf8_lossy(&label).trim_end().into();
-        Ok(())
     }
 
     /// The name of the volume; empty if it has none.
