@@ -64,7 +64,9 @@
 //!                               second one, and mark does nothing else. The names are
 //!                               the short ones of FAT, of eight letters and three. On
 //!                               DuffFS lost takes away what the volume knows of a file
-//!                               or folder, for whoever opens it to find
+//!                               or folder, for whoever opens it to find. And on both
+//!                               names puts zeros in the middle of the names in a folder,
+//!                               which has to have several hundred
 //! option formatted-over         have the partition of the system on the disk image begin and
 //!                               end as a volume of Windows does (NTFS), as if somebody had
 //!                               formatted it there. Needs `option encrypt`
@@ -106,6 +108,8 @@
 //!                               folder of the repository. The file is on the disk
 //!                               image, in the ISO image and on the further disks that
 //!                               hold the system, whichever the machine has
+//! option add-files <host> <folder> <n>  put one file so many times into a folder of the
+//!                               volume of the system: 001.txt, 002.txt and so on
 //! option users <name>[:<password>][:standard] ...  let the system have these users, as
 //!                               Anna:secret Bruno::standard. The first one is an
 //!                               administrator and has the files that are in /Home
@@ -256,6 +260,9 @@
 //! host-same-files "<partition>"  fail unless every file that was on that partition,
 //!                               a FAT volume, when the disk was made is still there
 //!                               and holds the same; there can be more
+//! host-image <disk> "<path>" <n> [part]  fail unless the file is an image of that disk, but
+//!                               for n sectors (of 512 bytes) that are zeros in it and
+//!                               not on the disk. With `part` it is shorter than the disk
 //! host-table <disk> ["<text>" ...]  check the partition table of a disk, both copies
 //!                               of it and where its partitions lie, and fail unless
 //!                               each <text> is in what it says, as "3 partitions". All
@@ -266,12 +273,13 @@
 //!                               the partition of a disk for that, and all are encrypted
 //! ```
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use duffos_boot::volume;
 use duffos_fs::VolumeKind;
+use duffos_fs::block::SECTOR_SIZE;
 
 use crate::disks::recording::{self, Recording};
 use crate::disks::{self, BootChange, Contents, Damage, Newer, Original, Secrets, Sources, cuts, files};
@@ -302,6 +310,7 @@ pub(super) const AREA: Area = Area {
         ("disk-size", disk_size),
         ("zero-sector", zero_sector),
         ("add-file", add_file),
+        ("add-files", add_files),
         ("users", users),
         ("target-disk", target_disk),
         ("boot-files", boot_files),
@@ -322,6 +331,7 @@ pub(super) const AREA: Area = Area {
         ("host-cuts", host_cuts),
         ("host-same-outside", host_same_outside),
         ("host-same-files", host_same_files),
+        ("host-image", host_image),
         ("host-table", host_table),
         ("host-swap", host_swap),
     ],
@@ -568,6 +578,21 @@ fn add_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+/// One file many times in a folder, with a number in each name: a folder with so many names
+/// takes more than one block of the volume.
+fn add_files(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let file = PathBuf::from(words.text(0)?);
+    let folder = names_in(words.text(1)?)?;
+    let count: u32 = words.number(2)?;
+    let ending = file.extension().map(|ending| format!(".{}", ending.display())).unwrap_or_default();
+    options.disk.added.files.extend((1..=count).map(|number| {
+        let mut volume_path = folder.clone();
+        volume_path.push(format!("{number:03}{ending}"));
+        AddedFile { file: file.clone(), volume_path }
+    }));
+    Ok(())
+}
+
 fn users(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     words.text(0)?;
     words.words.iter().try_for_each(|user| accounts::add(&mut options.disk.added.users, user))
@@ -664,8 +689,8 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     }
     for (further, damage) in &disk.damages {
         let has_the_system = further.map_or(media.has_disk_image(), |index| disk.targets[index].contents.is_duffos());
-        if !has_the_system || damage.file_system() != disk.system_is_on() {
-            return Err("damage is about a disk with the system: lost on DuffFS, and the others with option file-system fat32".into());
+        if !has_the_system || !damage.is_one_of(disk.system_is_on()) {
+            return Err("damage is about a disk with the system: lost on DuffFS, names on both, and the others with option file-system fat32".into());
         }
     }
     if disk.file_system.is_some() && media.has_iso() && !media.has_disk_image() && !disk.has_further_system() {
@@ -712,7 +737,7 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     if matches!(words.name.as_str(), "host-synced" | "host-cuts") && !options.config.disks.is_recorded {
         return Err(format!("{} needs option record-writes", words.name).into());
     }
-    if matches!(words.name.as_str(), "host-on" | "host-table" | "host-swap") {
+    if matches!(words.name.as_str(), "host-on" | "host-image" | "host-table" | "host-swap") {
         return knows(options, words.text(0)?);
     }
     Ok(())
@@ -1056,7 +1081,8 @@ fn host_cuts(runner: &mut Runner, words: &Words) -> Result<()> {
 /// on the disk it has started from, after a repair as well, and those with DuffFS on the
 /// further disks. A scenario that damages a disk so that it can start from the second
 /// copy of something, or whose disk does, says itself what is left; so does one with a
-/// volume that this version does not write to.
+/// volume that this version does not write to, or with a folder that somebody only reads
+/// what is left of.
 pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> Result<()> {
     if options.config.disks.fault.is_some() {
         return Ok(());
@@ -1065,10 +1091,13 @@ pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> 
         cuts::is_in_order(file, partition, kind)
             .map_err(|error| format!("what the machine left on the disk {name:?} is not in order: {error}"))
     };
-    let DiskOptions { newer, zero_sectors, .. } = &options.disk;
+    let DiskOptions { newer, zero_sectors, damages, .. } = &options.disk;
     let media = options.config.disks.media;
     let first = options.disk.targets.first().filter(|_| media == Media::Target);
-    let is_damaged = !zero_sectors.is_empty() || newer.is_some() || first.is_some_and(|disk| !disk.zero_sectors.is_empty());
+    let is_damaged = !zero_sectors.is_empty()
+        || newer.is_some()
+        || damages.iter().any(|(_, damage)| matches!(damage, Damage::Names(_)))
+        || first.is_some_and(|disk| !disk.zero_sectors.is_empty());
     let kind = options.root_is_on();
     // With FAT32 there is a system on other disks that is not the one that has run, or
     // that is not complete: one on a live medium, one that is just being installed.
@@ -1113,6 +1142,35 @@ fn host_same_files(runner: &mut Runner, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn host_image(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (path, wanted, is_part) = (words.text(1)?, words.number::<usize>(2)?, words.words.get(3).is_some_and(|word| word == "part"));
+    let disk = fs::read(file_of(runner, words.text(0)?)?)?;
+    let (own, partition) = looked_at(runner)?;
+    let image = disks::read_guest_file(own, partition, path)?;
+    if is_part != (image.len() < disk.len()) || image.len() > disk.len() {
+        return Err(format!("{path} has {} bytes, the disk {}", image.len(), disk.len()).into());
+    }
+    let missing = missing_sectors(&image, &disk)?;
+    runner.say(&format!("  sectors of the disk that are missing in {path}: {missing:?} (it has {} bytes)", image.len()));
+    if missing.len() == wanted { Ok(()) } else { Err(format!("{wanted} sectors were to be missing").into()) }
+}
+
+/// The sectors that are zeros in the image and not on the disk. Whatever else is not the same
+/// is an error: a wrong image is worse than one with a hole.
+fn missing_sectors(image: &[u8], disk: &[u8]) -> Result<Vec<usize>> {
+    let mut missing = Vec::new();
+    for (sector, (there, wanted)) in image.chunks(SECTOR_SIZE).zip(disk.chunks(SECTOR_SIZE)).enumerate() {
+        if there == wanted {
+            continue;
+        }
+        if there.iter().any(|byte| *byte != 0) {
+            return Err(format!("sector {sector} of the image is not that of the disk").into());
+        }
+        missing.push(sector);
+    }
+    Ok(missing)
+}
+
 fn host_table(runner: &mut Runner, words: &Words) -> Result<()> {
     let table = disks::describe(file_of(runner, words.text(0)?)?)?;
     says_all(runner, "the partition table", &table, &words.words[1..])
@@ -1142,6 +1200,19 @@ mod tests {
 
     fn options(script: &str) -> ScriptOptions {
         parse(script).unwrap_or_else(|error| panic!("{script:?}: {error}")).0
+    }
+
+    #[test]
+    fn an_image_can_have_holes_but_nothing_wrong() {
+        let disk = [[1; SECTOR_SIZE], [0; SECTOR_SIZE], [2; SECTOR_SIZE], [3; SECTOR_SIZE]].concat();
+        assert_eq!(missing_sectors(&disk[..1024], &disk).unwrap(), []);
+        let mut image = disk.clone();
+        image[1024..1536].fill(0);
+        assert_eq!(missing_sectors(&image, &disk).unwrap(), [2]);
+        image[512] = 1;
+        assert!(missing_sectors(&image, &disk).is_err());
+        assert!(parse("option target-disk 40\nhost-image target /a.img 0\n").is_ok());
+        assert!(parse("host-image target /a.img 0\n").is_err());
     }
 
     #[test]

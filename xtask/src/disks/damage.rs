@@ -39,6 +39,9 @@ pub enum Damage {
     Mark,
     /// On DuffFS: there are zeros where it says what this file or folder is.
     Lost(String),
+    /// There are zeros in the middle of the names of this folder. The volume does not say that
+    /// it was in use: whoever looks into the folder finds it.
+    Names(String),
 }
 
 impl Damage {
@@ -51,13 +54,18 @@ impl Damage {
             ["crossed", file, other] => Self::Crossed(file.into(), other.into()),
             ["mark"] => Self::Mark,
             ["lost", path] => Self::Lost(path.into()),
+            ["names", folder] => Self::Names(folder.into()),
             _ => return None,
         })
     }
 
-    /// The file system that it is about.
-    pub fn file_system(&self) -> VolumeKind {
-        if matches!(self, Self::Lost(_)) { VolumeKind::Duff } else { VolumeKind::Fat32 }
+    /// Whether it is one that this file system can have.
+    pub fn is_one_of(&self, kind: VolumeKind) -> bool {
+        match self {
+            Self::Names(_) => true,
+            Self::Lost(_) => kind == VolumeKind::Duff,
+            _ => kind == VolumeKind::Fat32,
+        }
     }
 
     /// Does it to the volume of the system on a disk. Returns which bytes of the disk are
@@ -65,8 +73,12 @@ impl Damage {
     pub fn apply(&self, image: &Path) -> Result<Vec<Range<u64>>> {
         let partition = partition_named(image, SYSTEM_PARTITION)?;
         let mut disk = ImageFile::open_to_change(image)?;
-        if let Self::Lost(path) = self {
-            let sector = node_sector(disk.contents(&partition)?, path)?;
+        let sector = match self {
+            Self::Lost(path) => Some(node_sector(disk.contents(&partition)?, path)?),
+            Self::Names(folder) => Some(names_sector(disk.contents(&partition)?, folder)?),
+            _ => None,
+        };
+        if let Some(sector) = sector {
             return Ok(vec![zero_sector(image, partition.first_lba + sector)?]);
         }
         let mut volume = Volume::new(disk.contents(&partition)?)?;
@@ -94,7 +106,7 @@ impl Damage {
                 let (chain, into) = (volume.chain(volume.first(file)?), volume.chain(volume.first(other)?));
                 volume.set_link(chain[chain.len() / 2], into[into.len() / 2]);
             }
-            Self::Mark | Self::Lost(_) => {}
+            Self::Mark | Self::Lost(_) | Self::Names(_) => {}
         }
         // It was in use when this happened. Nobody would look otherwise.
         volume.bytes[0x41] |= 1;
@@ -102,10 +114,36 @@ impl Damage {
     }
 }
 
+/// What is on a DuffFS volume.
+fn read_duff(volume: Vec<u8>) -> Result<reader::Volume> {
+    let bytes = volume.len() as u64;
+    Ok(reader::read(&mut reader::Part::new(Cursor::new(volume), 0, bytes))?)
+}
+
+/// The sector in the middle of the names of a folder.
+fn names_sector(volume: Vec<u8>, folder: &str) -> Result<u64> {
+    let too_few = || format!("{folder} has too few names for a hole in the middle of them");
+    if volume[82..].starts_with(b"FAT32") {
+        let volume = Volume::new(volume)?;
+        let chain = volume.chain(volume.first(folder)?);
+        let cluster_sectors = volume.cluster_bytes / SECTOR_SIZE;
+        let place = chain.len() * cluster_sectors / 2;
+        let begin = volume.data + (chain[place / cluster_sectors] as usize - 2) * volume.cluster_bytes;
+        let sector = begin / SECTOR_SIZE + place % cluster_sectors;
+        let is_used = |sector: usize| volume.bytes[sector * SECTOR_SIZE] != 0;
+        // Zeros behind the last name would be no damage.
+        return if place > 0 && is_used(sector) && is_used(sector + 1) { Ok(sector as u64) } else { Err(too_few().into()) };
+    }
+    let found = read_duff(volume)?;
+    let node = found.find(folder).ok_or_else(|| format!("there is no {folder} on the volume"))?;
+    let blocks: Vec<u32> = node.extents.iter().flat_map(|&(start, count)| start..start + count).collect();
+    let middle = blocks.get(blocks.len() / 2).filter(|_| blocks.len() > 1).ok_or_else(too_few)?;
+    Ok(u64::from(*middle) * (reader::BLOCK / SECTOR_SIZE) as u64)
+}
+
 /// The sector of a DuffFS volume that says what the file or folder with this path is.
 fn node_sector(volume: Vec<u8>, path: &str) -> Result<u64> {
-    let bytes = volume.len() as u64;
-    let found = reader::read(&mut reader::Part::new(Cursor::new(volume), 0, bytes))?;
+    let found = read_duff(volume)?;
     let node = found.find(path).ok_or_else(|| format!("there is no {path} on the volume"))?.number;
     // A node is as large as a sector.
     Ok(u64::from(found.superblock.node_table) * (reader::BLOCK / SECTOR_SIZE) as u64 + u64::from(node))
@@ -279,6 +317,32 @@ mod tests {
         assert_eq!(Damage::parse(&["crossed", "/one"]), None);
         assert!(begin_repair(sound.clone(), 9).is_err());
         assert!(Volume::new(sound).unwrap().entry("/Home/three.txt").is_err());
+    }
+
+    #[test]
+    fn a_hole_in_the_names_of_a_folder_is_met_by_whoever_lists_it() {
+        for kind in [VolumeKind::Fat32, VolumeKind::Duff] {
+            let mut volume = new_volume(kind, 80 * 2048, 512, "TEST").unwrap();
+            change(&mut volume, |files| {
+                files.put("/Few/one.txt", b"one")?;
+                (1..=600).try_for_each(|number| files.put(&format!("/Many/{number:03}.txt"), b"one"))
+            })
+            .unwrap();
+            assert!(names_sector(volume.clone(), "/Few").is_err());
+            let sector = names_sector(volume.clone(), "/Many").unwrap() as usize;
+            volume[sector * SECTOR_SIZE..][..SECTOR_SIZE].fill(0);
+            let listing = match kind {
+                VolumeKind::Fat32 => {
+                    Fat32::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap().list_readable("/Many")
+                }
+                VolumeKind::Duff => {
+                    Duff::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap().list_readable("/Many")
+                }
+            };
+            let listing = listing.unwrap();
+            assert!(matches!(listing.missing, Some(FsError::Corrupt(_))));
+            assert!((300..600).contains(&listing.entries.len()), "{}", listing.entries.len());
+        }
     }
 
     #[test]

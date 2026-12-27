@@ -1,0 +1,41 @@
+# A folder of a damaged disk has a hole. What can be read of it is in the backup, and the person
+# is told that this is not all: whoever looks for a file later on is not to think that it was
+# deleted, and older backups are not thrown away for one that has less in it.
+option file-system duff
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK
+option clock 2026-12-21 09:00:00
+option add-files tests/files/letter.txt /Home/Post 600
+option damage names /Home/Post
+wait-serial "shell? /> " 180
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key shift-tab
+key ret
+wait-serial "[ WARN ] Backed up {n} files in " 180
+wait-serial "; the disk with the files is damaged, and more of them can be missing" 5
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+wait-idle
+shot a9-backup-partly-01-told
+key ret
+wait-serial "dialog| answer: OK" 10
+key ret
+wait-serial "backup| shows /: Home | Settings | Installed programs" 30
+key alt-f4
+wait-serial "backup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-backup-without "/DuffOS Backup/duffos" "nothing"
