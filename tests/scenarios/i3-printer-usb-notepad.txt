@@ -21,7 +21,7 @@ key ctrl-p
 wait-serial "print| asked for \"Guide.txt\" [Save as PDF]" 10
 wait-serial "print| pages 1 to 3 on A4" 10
 usb-lab plug
-wait-serial "Print — found Lab Laser 500 on USB port 5 (PCL)" 20
+wait-aside "Print — found Lab Laser 500 on USB port 5 (PCL)" 20
 wait-serial "print| now there are [Save as PDF | Lab Laser 500]" 20
 wait-serial "print| pages 1 to 3 on A4, 1 copies, with Lab Laser 500" 10
 wait-idle
@@ -111,7 +111,7 @@ usb-lab plug postscript slow
 wait-serial "USB device on port 5 is not used: Lab Script 20 [1209:0006], full-speed, printer" 20
 key ctrl-p
 wait-serial "print| asked for \"Guide.txt\" [Save as PDF]" 10
-wait-serial "Print — found Lab Script 20 on USB port 5 (PostScript)" 20
+wait-aside "Print — found Lab Script 20 on USB port 5 (PostScript)" 20
 wait-serial "print| now there are [Save as PDF | Lab Script 20]" 20
 wait-serial "print| pages 1 to 3 on A4\n" 10
 key tab

@@ -662,3 +662,27 @@ pub fn wait_for_interrupts(count: u64, timeout_ms: u64) -> u64 {
     }
     seen
 }
+
+/// For test builds: the timers go over from coming once to ticking far more often than they would.
+#[cfg(feature = "crash-test")]
+pub mod test_hooks {
+    use super::*;
+
+    /// How often the timer goes over each time, and the most counts after which it is to come once.
+    const CHANGES: u32 = 64;
+    const MOST_COUNTS: u32 = 8;
+
+    /// Has the timer of this processor come once, almost at once, and tick again right behind that,
+    /// many times over. If it ticks for a moment with the few counts that were meant for once,
+    /// QEMU stands still as a whole within half a minute of this ([`apic::timer_start_periodic`]).
+    /// Not on the first processor, whose timer is the clock. Interrupts must be masked.
+    pub fn change_timer() {
+        if percpu::index() == 0 {
+            return;
+        }
+        for change in 0..CHANGES {
+            apic::timer_start_once(1 + change % MOST_COUNTS);
+            start_on_this_cpu();
+        }
+    }
+}
