@@ -21,7 +21,7 @@ pub(crate) const FOLDER: &str = "PWD";
 /// What a variable takes in memory beyond its name and its value.
 const VARIABLE_BYTES: usize = 128;
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct Variable {
     value: String,
     /// Scripts that are started get it too.
@@ -30,7 +30,7 @@ pub(crate) struct Variable {
 
 /// The variables by their names. Capital and small letters are different
 /// ones, unlike in the names of commands and files.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct Variables {
     all: BTreeMap<String, Variable>,
     /// How much is in them, names included.

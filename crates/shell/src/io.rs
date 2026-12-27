@@ -49,6 +49,22 @@ pub(crate) struct StreamTarget {
     pub stream: Rc<dyn Stream>,
     /// Nobody reads it any more; the rest of the output is thrown away.
     pub is_over: Cell<bool>,
+    pub looks_after: LooksAfter,
+}
+
+/// Which programs that write to a stream the shell looks after: it hands on
+/// itself what they write, and ends one that goes on when nobody reads any more.
+/// The others get the stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LooksAfter {
+    /// None: the stream is for one program alone, and the shell has the other
+    /// end of it ([`crate::jobs::Flow::Watch`]), or it is not known whether it
+    /// can come to that.
+    Nobody,
+    /// The programs in front. Those in the background may still write there when
+    /// the shell is over.
+    InFront,
+    All,
 }
 
 /// A file that output goes to. Several commands can write to one.
@@ -108,8 +124,8 @@ impl Target {
         (Target::Kept(kept.clone()), kept)
     }
 
-    pub fn stream(stream: Rc<dyn Stream>) -> Self {
-        Target::Stream(Rc::new(StreamTarget { stream, is_over: Cell::new(false) }))
+    pub fn stream(stream: Rc<dyn Stream>, looks_after: LooksAfter) -> Self {
+        Target::Stream(Rc::new(StreamTarget { stream, is_over: Cell::new(false), looks_after }))
     }
 
     pub fn is_screen(&self) -> bool {

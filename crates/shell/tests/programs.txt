@@ -139,6 +139,71 @@ y
 y
 y
 
+# Also if it is one of several commands that write to the same place
+%%
+{ yes.app; } | line.app
+echo $?
+(yes.app | cat.app) | line.app
+f() { yes.app; }
+f | line.app
+{ say.app a; yes.app; echo b; } | { line.app; } | cat.app
+while read x; do yes.app; say.app "$x"; done < a.txt | line.app
+echo a | { yes.app; } | line.app
+{ yes.app; } | cat.app < a.txt
+%= 0
+y
+0
+y
+y
+a
+y
+y
+one
+two words
+three
+%%
+{ say.app a & wait; echo b; say.app c; } | cat.app
+i=0
+while [ $i -lt 100 ]; do say.app "line $i"; echo "$i more"; i=$((i + 1)); done | cat.app | count.app
+{ grumble.app a; say.app b; echo c; grumble.app d; } 2>&1 | cat.app
+%= 0
+a
+b
+c
+1580
+a
+b
+c
+d
+
+# Commands in the words of a program read what comes from in front of it
+%%
+echo x | say.app "<$(cat)>"
+echo x | A=$(cat) value.app A
+echo x | cat.app | A=$(cat.app) value.app A | cat.app
+printf '1\n2\n' | say.app "$(line.app)" | count.app
+echo 5 | say.app $((1 + $(cat))) | cat.app
+%= 0
+<x>
+x
+x
+2
+6
+%%
+echo out | say.app a > $(cat)
+cat out
+echo b | cat.app <<END
+a $(cat)
+END
+printf '1\n2\n3\n' | A=$(line.app) cat.app
+yes.app | A=$(line.app) value.app A | cat.app
+%= 0
+a
+a b
+2
+3
+y
+
 # How a pipeline ends
 %%
 exit.app 3 | cat.app
@@ -255,6 +320,60 @@ value.app e
 5
 6
 (none)
+
+# Other variables for one command
+%%
+env a=1 value.app a
+a=1 env b=2 value.app a
+export a=1 b=2
+env -u a value.app a
+env -u a value.app b
+env a=b=c b= value.app a
+env -i | cat.app
+env -i a=3 b= | sort
+a=1 env -u a value.app a | cat.app
+env a=4 env b=5 env value.app a
+env say.app -i -u x
+value.app a
+%= 0
+1
+1
+(none)
+2
+b=c
+a=3
+b=
+(none)
+4
+-i -u x
+1
+%%
+echo x | env a=1 cat.app | env cat
+yes.app | env a=1 cat.app | env -u b line.app
+env a=1 exit.app 3
+echo $?
+env a=1 value.app a &
+wait
+a=2 env b=1 exit.app 4 & wait $!
+echo $?
+env true | env false
+echo $?
+x=1
+env x=2 value.app x
+echo $x
+f() { echo never; }
+env f 2> /dev/null
+echo $?
+%= 0
+x
+y
+3
+1
+4
+1
+2
+1
+127
 
 # A copy of the shell
 %%

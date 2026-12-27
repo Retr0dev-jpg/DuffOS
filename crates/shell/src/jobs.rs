@@ -3,8 +3,9 @@
 //!
 //! Neighbours in a pipeline have a pipe of the system between them, and what
 //! goes through it is none of the shell's business. But what a program writes
-//! for the window, for a file or for a command, and what it reads out of the
-//! memory of the shell, has to be handed on. Each of these is a [`Flow`].
+//! for the window, for a file or for a command, or where others write as well,
+//! and what it reads out of the memory of the shell, has to be handed on. Each of
+//! these is a [`Flow`].
 //! Whenever the shell waits for something, it waits for all of them as well
 //! ([`carry_on`]), so none of the programs waits for one of the others in
 //! vain: it does not matter in which order they read and write.
@@ -19,7 +20,7 @@ use core::mem;
 use duffos_lang::{Plain, Word, said, t, tf, tr};
 
 use crate::Env;
-use crate::io::{Filled, Io, Kept, Lost, Source, Target};
+use crate::io::{Filled, Io, Kept, Lost, Source, StreamTarget, Target};
 use crate::output::{FAILED, Output, Utf8Decoder};
 use crate::programs::{Await, Awaited, Passed, ProgramEnd, Stream, Woken};
 use crate::run::State;
@@ -100,6 +101,17 @@ pub(crate) enum Flow {
         to: Target,
         decoder: Utf8Decoder,
     },
+    /// What the program writes, to a stream that is not for it alone: others
+    /// write there before it or after it, or the shell was given it. If nobody
+    /// reads that any more, the program is ended, as with a `Watch`.
+    Pass {
+        of: usize,
+        /// `None` once all of it was read.
+        from: Option<Rc<dyn Stream>>,
+        to: Rc<StreamTarget>,
+        /// There was no room for this yet.
+        held: Vec<u8>,
+    },
     /// What the program reads, out of the memory of the shell. It gets the
     /// next piece when it asks for it: what it does not want is for whoever
     /// reads after it.
@@ -138,11 +150,19 @@ pub(crate) enum Flow {
 impl Flow {
     /// The end of what a program writes, on its way to a target.
     pub fn out(of: usize, from: Rc<dyn Stream>, to: Target) -> Self {
-        Flow::Out {
-            of,
-            from,
-            to,
-            decoder: Utf8Decoder::default(),
+        match to {
+            Target::Stream(to) => Flow::Pass {
+                of,
+                from: Some(from),
+                to,
+                held: Vec::new(),
+            },
+            to => Flow::Out {
+                of,
+                from,
+                to,
+                decoder: Utf8Decoder::default(),
+            },
         }
     }
 
@@ -160,6 +180,8 @@ impl Flow {
     fn waits_for(&self, programs: &[Program]) -> Option<Await> {
         match self {
             Flow::Out { from, .. } => Some(Await::Read(from.clone())),
+            Flow::Pass { from, held, .. } if held.is_empty() => from.clone().map(Await::Read),
+            Flow::Pass { to, .. } => Some(Await::Write(to.stream.clone())),
             Flow::In { later: Some(stream), .. } => Some(Await::Read(stream.clone())),
             Flow::In { to, .. } => to.clone().map(Await::Question),
             Flow::Place { .. } => None,
@@ -169,6 +191,13 @@ impl Flow {
             }
         }
     }
+}
+
+/// How many pieces of what a program writes are taken at once. What one has
+/// written that is over is all there, and in no more pieces than these: what comes
+/// after them is of somebody who has the end of the pipe from it, and does not count.
+fn pieces_of(program: &Program, is_time: bool) -> usize {
+    if program.runs() { usize::from(is_time) } else { 2 * PIPE_BYTES / PIECE_BYTES }
 }
 
 /// What the flows share while something is handed on.
@@ -193,10 +222,7 @@ impl Carrier<'_> {
         match flow {
             Flow::Out { of, from, to, decoder } => {
                 let program = &mut programs[*of];
-                // What a program has written that is over is all there. Somebody
-                // who has the end of the pipe from it does not count.
-                let pieces = if program.runs() { usize::from(is_time) } else { 2 * PIPE_BYTES / PIECE_BYTES };
-                for _ in 0..pieces {
+                for _ in 0..pieces_of(program, is_time) {
                     match from.read(&mut self.buffer) {
                         Passed::Bytes(count) => self.hand_on(count, to, decoder, program),
                         Passed::Nothing if program.runs() => return true,
@@ -206,7 +232,40 @@ impl Carrier<'_> {
                         }
                     }
                 }
-                true
+                if !program.runs() {
+                    self.end_of_output(to, decoder, program);
+                }
+                program.runs()
+            }
+            Flow::Pass { of, from, to, held } => {
+                let program = &mut programs[*of];
+                if let Some(reads) = from.as_ref().filter(|_| held.is_empty() || !program.runs()) {
+                    let mut is_over = !program.runs();
+                    for _ in 0..pieces_of(program, is_time) {
+                        match reads.read(&mut self.buffer) {
+                            Passed::Bytes(count) => held.extend_from_slice(&self.buffer[..count]),
+                            Passed::Nothing => break,
+                            Passed::Over => {
+                                is_over = true;
+                                break;
+                            }
+                        }
+                    }
+                    if is_over {
+                        *from = None;
+                    }
+                }
+                if !held.is_empty() {
+                    match to.stream.write(held) {
+                        Passed::Bytes(count) => drop(held.drain(..count.min(held.len()))),
+                        Passed::Nothing => {}
+                        Passed::Over => {
+                            program.end(self.env);
+                            return false;
+                        }
+                    }
+                }
+                from.is_some() || !held.is_empty()
             }
             Flow::In { of, from, to, back, later } => {
                 let program = &programs[*of];

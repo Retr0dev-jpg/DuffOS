@@ -270,6 +270,9 @@ Decisions and loops:
                                command; -f: look up no names of files;
                                + in place of - switches it off
   export <name>                hand a variable on to scripts and programs
+  env -u A B=2 <command>       run a command without A and with B (-i: with
+                               B alone); without a command: list what
+                               scripts and programs get
   eval <word>...               run the words as commands
   trap <commands> EXIT         run these at the end, whatever happens
 

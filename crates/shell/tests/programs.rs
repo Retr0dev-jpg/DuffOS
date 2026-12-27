@@ -35,7 +35,7 @@ const WAYS: [(usize, bool); 5] = [(64 * 1024, false), (64 * 1024, true), (4, fal
 fn system() -> (TestEnv, Shell) {
     let mut env = TestEnv::new();
     env.create_dir(FOLDER).unwrap();
-    for name in PROGRAMS.map(|(name, _)| name).iter().chain(&["hang.app", "crash.app"]) {
+    for name in PROGRAMS.map(|(name, _)| name).iter().chain(&["hang.app", "leave.app", "crash.app"]) {
         env.put(&format!("{FOLDER}/{name}"), b"\x7fELF");
     }
     (env, Shell::in_folder(FOLDER))
@@ -89,11 +89,12 @@ fn the_other_shell_agrees() {
 /// Pipelines that nobody has thought of.
 #[test]
 fn any_pipeline_is_as_in_the_other_shell() {
-    const FIRST: [&str; 9] = [
-        "say.app 1 2", "printf '1\\n2\\n3\\n4\\n'", "cat a.txt", "cat.app < long", "cat < long", "yes.app | line.app", "exit.app 3",
+    const FIRST: [&str; 11] = [
+        "{ yes.app; } | line.app", "(cat a.txt; yes.app) | line.app | cat.app", "say.app 1 2", "printf '1\\n2\\n3\\n4\\n'", "cat a.txt", "cat.app < long", "cat < long", "yes.app | line.app", "exit.app 3",
         "{ say.app 1; echo 2; say.app 3; }", "yes.app | cat.app | { line.app; line.app; }",
     ];
-    const NEXT: [&str; 17] = [
+    const NEXT: [&str; 21] = [
+        "env a=1 cat.app", "say.app \"$(cat)\"", "a=$(line.app) cat.app", "{ say.app 1; cat.app; }",
         "cat.app", "cat.app", "cat", "line.app", "count.app", "wc -c", "{ line.app; cat; }", "{ read x; cat.app; echo \"$x\"; }",
         "while read x; do echo \"<$x>\"; done", "while read x; do say.app \"$x\"; line.app; done", "(cat.app; say.app e)", "head -n 2",
         "grep 1", "true", "exit.app 2", "{ line.app; line.app; } 2> /dev/null", "f",
@@ -163,7 +164,9 @@ fn what_is_shown_comes_from_all_of_them() {
         ("cat.app < /", "/: is a folder\n"),
         // What stands in the words is looked up in front of everything.
         ("x=cat.app; say.app a | $x | \"$x\"", "a\n"),
-        ("say.app a | say.app $(cat)", "\n"),
+        ("say.app a | say.app $(cat)", "a\n"),
+        // For what is to run in the background, all that is done before it is there.
+        ("say.app a | say.app \"<$(cat)>\" & wait", "[1] 125\n<>\n[1] done  say.app a | say.app \"<$(cat)>\"\n"),
         // The name of one that is made by a command is that of a program, too.
         ("say.app a | $(echo cat.app) | cat.app", "a\n"),
     ] {
@@ -367,12 +370,63 @@ fn a_shell_with_streams_instead_of_a_terminal() {
         assert_eq!(all_of(&*input), left, "{commands}");
         assert_eq!(std::mem::take(&mut env.screen), "", "{commands}");
     }
-    // Whoever has read its output is gone.
-    let ((input, _), (reads, out), (_, err)) = (env.machine.pipe(), env.machine.pipe(), env.machine.pipe());
-    drop(reads);
-    let mut shell = Shell::new();
-    let outcome = shell.run_commands("while true; do echo a; done", &[], Some([input, out, err]), &mut env);
-    assert_eq!(outcome, Outcome::Exit(1));
+    // Whoever has read its output is gone. A program is ended for that as well.
+    for (commands, code) in [("while true; do echo a; done", 1), ("yes.app", 137), ("yes.app | cat.app", 137), ("f() { yes.app; }; f; exit 5", 5)] {
+        let ((input, _), (reads, out), err) = (env.machine.pipe(), env.machine.pipe(), env.machine.file("/errors", 0));
+        drop(reads);
+        let mut shell = Shell::in_folder(FOLDER);
+        let outcome = shell.run_commands(commands, &[], Some([input, out, err]), &mut env);
+        assert_eq!((outcome, env.machine.runs()), (Outcome::Exit(code), 0), "{commands}");
+    }
+}
+
+/// `env` belongs to the shell here, and knows its commands as well.
+#[test]
+fn other_variables_for_one_command() {
+    let (mut env, mut shell) = system();
+    env.put("/bin/a.sh", b"echo \"[$A] $1\"; cd /; exit 3\n");
+    for (line, shown) in [
+        ("env A=1 ./a.sh b; echo $? $PWD", "[1] b\n3 /bin\n"),
+        ("A=1; ./a.sh; env -i A=2 ./a.sh", "[] \n[2] \n"),
+        ("env -i", ""),
+        ("export A=1; env", "A=1\nHOME=/Home\n"),
+        ("env cd /; env exit 3; echo $? $PWD", "3 /bin\n"),
+        ("env A=1 none.app; echo $?", "none.app: no such file or folder\n127\n"),
+        ("say.app a | env A=1 none.app", "none.app: no such file or folder\n"),
+        ("env 1x=2 say.app a; echo $?", "env: 1x: this cannot be the name of a variable\n1\n"),
+        ("say.app a | env 1x=2 cat.app", "env: 1x: this cannot be the name of a variable\n"),
+        ("env -x; echo $?", "env: unknown option -x (usage: env [-i] [-u <name>] [name=value]... [command])\n2\n"),
+        ("env say.app a &", "[1] 103\n"),
+        ("wait", "a\n[1] done  env say.app a\n"),
+        ("env A=1 echo a & echo $?", "only programs can run in the background, and no commands of the shell\n126\n"),
+        ("env A=1 none.app & echo $?", "none.app: no such file or folder\n127\n"),
+        ("set -x; a=1 env A=2 value.app a & wait", "+ a=1\n+ env A=2 value.app a\n+ value.app a\n[1] 104\n+ wait\n1\n[1] done  a=1 env A=2 value.app a\n"),
+        ("env A=2 value.app A | cat.app; set +x", "+ cat.app\n+ env A=2 value.app A\n+ value.app A\n2\n+ set +x\n"),
+    ] {
+        assert_eq!(env.run(&mut shell, line), shown, "{line}");
+    }
+    // One in the other, and more of them than there is room for.
+    let many = |count: usize| "env ".repeat(count) + "say.app a";
+    assert_eq!(env.run(&mut shell, &many(5)), "a\n");
+    assert_eq!(env.run(&mut shell, &(many(5) + " | cat.app")), "a\n");
+    assert_eq!(env.run(&mut shell, &(many(5000) + "; echo never")), "too many things stand inside of each other: does something start itself?\n");
+    env.check();
+}
+
+/// A program can leave another one behind that has its output from it, and
+/// writes faster than the shell reads.
+#[test]
+fn whoever_goes_on_writing_for_a_program_that_is_over() {
+    let (mut env, mut shell) = system();
+    for (line, shown) in [
+        ("leave.app > out; echo $?", "0\n"),
+        ("leave.app | head -c 2", "bb\n"),
+        ("leave.app | head -c 2; echo a", "bba\n"),
+        ("(leave.app) | count.app > out", ""),
+        ("x=$(leave.app); echo $?", "0\n"),
+    ] {
+        assert_eq!(env.run(&mut shell, line), shown, "{line}");
+    }
 }
 
 #[test]

@@ -36,6 +36,11 @@ pub trait Stream {
     fn place(&self) -> Option<u64> {
         None
     }
+
+    /// Whether it is one end of a pipe, whose other end can be closed.
+    fn is_a_pipe(&self) -> bool {
+        false
+    }
 }
 
 /// The two ends of a pipe: the one that is read from, and the one that is

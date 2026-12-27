@@ -134,6 +134,8 @@
 "[number]" = "[numero]"
 "[name=value]" = "[nome=valore]"
 "[-f] <name>..." = "[-f] <nome>..."
+"[-i] [-u <name>] [name=value]... [command]" = "[-i] [-u <nome>] [nome=valore]... [comando]"
+"-u <name>" = "-u <nome>"
 "<file>" = "<file>"
 "<commands> EXIT" = "<comandi> EXIT"
 "[-p]" = "[-p]"
@@ -214,7 +216,8 @@
 "read a line into variables, one word into each" = "legge una riga in variabili, una parola in ciascuna"
 "list the variables, set $1..., or switch things on" = "elenca le variabili, imposta $1... o attiva opzioni"
 "take $1 away: $2 becomes $1" = "toglie $1: $2 diventa $1"
-"hand variables on to the scripts that are started" = "passa le variabili agli script che vengono avviati"
+"hand variables on to scripts and programs" = "passa le variabili a script e programmi"
+"run something with other variables, or list them" = "esegue qualcosa con altre variabili, o le elenca"
 "take variables away (-f: functions)" = "toglie variabili (-f: funzioni)"
 "end the loop, or so many loops" = "termina il ciclo, o quel numero di cicli"
 "go on with the next turn of the loop" = "passa al giro successivo del ciclo"
@@ -239,6 +242,11 @@
 "is the current folder" = "è la cartella corrente"
 "contains the current folder" = "contiene la cartella corrente"
 "it has to be called by its name" = "va indicato con il suo nome"
+
+# env
+"only with those that are named here" = "solo con quelle indicate qui"
+"without this one" = "senza questa"
+"Without a command it lists the variables that a program started here gets." = "Senza un comando elenca le variabili che riceve un programma avviato qui."
 
 # jobs, fg, wait, kill
 "A job is named by its number in the list (%1), by how it begins (%curl), or by the number of its program ($!). %% is the last one, %- the one before." = "Un lavoro si indica con il suo numero nell'elenco (%1), con il suo inizio (%curl) o con il numero del suo programma ($!). %% è l'ultimo, %- il penultimo."

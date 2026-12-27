@@ -61,8 +61,8 @@ impl Command {
 }
 
 /// The commands that only find out which program does the work, and with which
-/// words ([`start_program`]).
-pub(crate) const PROGRAMS: [&str; 3] = ["curl", "zip", "unzip"];
+/// words ([`start_program`]) or variables ([`Request::With`]).
+pub(crate) const PROGRAMS: [&str; 4] = ["curl", "env", "zip", "unzip"];
 
 /// Has the program at `path` do the work of the command `name`, with these words, once the
 /// command itself is over.
@@ -173,6 +173,7 @@ LANGUAGE {
     read: READ;
     set: SET, SHIFT;
     export: EXPORT, UNSET;
+    env: ENV;
     leave: BREAK, CONTINUE, RETURN, EXIT;
     eval: DOT, SOURCE, EVAL;
     trap: TRAP;

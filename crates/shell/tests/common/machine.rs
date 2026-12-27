@@ -35,6 +35,9 @@ pub enum Step {
     Forever(String),
     /// It writes what a variable of its environment is.
     Variable(String),
+    /// It leaves another one behind that has its output from it, and writes there faster
+    /// than anybody reads. The shell knows nothing of that one.
+    Leave,
     /// It does nothing until it is ended from outside.
     Hang,
     /// It is over.
@@ -66,6 +69,7 @@ fn steps_of(path: &str, arguments: &[String]) -> Option<Vec<Step>> {
         "value.app" => vec![Step::Variable(first())],
         "hang.app" => vec![Step::Hang],
         "exit.app" => vec![Step::Quiet, Step::End(ProgramEnd::Exited(first().parse().unwrap()))],
+        "leave.app" => vec![Step::Leave, Step::Quiet],
         "crash.app" => vec![Step::End(ProgramEnd::Faulted("divided by zero".into()))],
         _ => return None,
     })
@@ -83,6 +87,8 @@ struct Between {
     pipe: RefCell<Pipe<Vec<u8>>>,
     /// So much is written at once, or nothing.
     together: usize,
+    /// Whoever reads finds something, whenever that is.
+    is_flooded: Cell<bool>,
 }
 
 impl Between {
@@ -100,6 +106,10 @@ impl Between {
     }
 
     fn take(&self, buffer: &mut [u8]) -> Passed {
+        if self.is_flooded.get() {
+            buffer.fill(b'b');
+            return Passed::Bytes(buffer.len());
+        }
         let mut pipe = self.pipe.borrow_mut();
         match pipe.look() {
             There::Bytes(_) => Passed::Bytes(pipe.take(buffer).0),
@@ -166,6 +176,10 @@ impl Stream for Opened {
             Thing::File(_, place) => Some(place.get()),
             _ => None,
         }
+    }
+
+    fn is_a_pipe(&self) -> bool {
+        !matches!(self.thing, Thing::File(..))
     }
 }
 
@@ -242,6 +256,11 @@ impl Running {
             Step::Write(bytes) => self.writing = (bytes, 0),
             Step::Complain(text) => self.writing = (text.into_bytes(), 1),
             Step::Quiet => {}
+            Step::Leave => {
+                if let Some(Thing::Writes(end)) = self.outputs[0].as_ref().map(|output| &output.thing) {
+                    end.0.is_flooded.set(true);
+                }
+            }
             Step::Reads(_) | Step::Hang => {
                 self.steps.push_front(step);
                 return false;
@@ -338,6 +357,7 @@ impl Machine {
         let between = Rc::new(Between {
             pipe: RefCell::new(Pipe::new(vec![0; self.pipe_bytes], false)),
             together: (self.pipe_bytes / 4).clamp(1, STEP_BYTES),
+            is_flooded: Cell::new(false),
         });
         self.pipes.push(Rc::downgrade(&between));
         let mut open = |thing| self.keep(thing);
@@ -428,7 +448,9 @@ impl Machine {
         match what {
             Await::End(number) => self.running[number].end.is_some(),
             Await::Read(stream) => match &opened(stream).thing {
-                Thing::Reads(end) => !matches!(end.0.pipe.borrow_mut().look(), There::Nothing { .. }),
+                Thing::Reads(end) => {
+                    end.0.is_flooded.get() || !matches!(end.0.pipe.borrow_mut().look(), There::Nothing { .. })
+                }
                 _ => true,
             },
             Await::Write(stream) => match &opened(stream).thing {

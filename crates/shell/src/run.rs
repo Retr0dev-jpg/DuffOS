@@ -20,7 +20,7 @@ use duffos_fs::FsError;
 use duffos_lang::{self as lang, Plain, Said, Say, said, t};
 
 use crate::commands::{self, Command};
-use crate::io::{self, Given, Io, Kept, MAX_KEPT, NOWHERE, Source, Target};
+use crate::io::{self, Given, Io, Kept, LooksAfter, MAX_KEPT, NOWHERE, Source, Target};
 use crate::jobs::{self, Flow, Jobs, Program};
 use crate::lex::Word;
 use crate::memory::{Memory, NO_MEMORY, Room};
@@ -29,7 +29,7 @@ use crate::programs::{Reads, Start, Stream, Writes};
 use crate::script::{self, is_script};
 use crate::stack::{Stack, TOO_DEEP};
 use crate::syntax::{self, Join, Kind, Move, Node, Simple, SyntaxError, Tree, What};
-use crate::vars::{Arguments, Variable};
+use crate::vars::{Arguments, Variable, Variables};
 use crate::{Env, Outcome, Shell, file_to_run};
 
 /// How a command ended that could not be started, one that is not known, and
@@ -114,6 +114,9 @@ pub(crate) enum Request {
     /// Runs the program at this path, which does the work of the command: the first word
     /// is the name of the command. What went wrong it says itself.
     Program { path: &'static str, words: Vec<String>, _room: Room },
+    /// Runs these words as a command that has these variables, all of them
+    /// exported, and no others.
+    With { variables: Variables, words: Vec<String>, _room: Room },
 }
 
 /// A function, with the script it stands in.
@@ -176,7 +179,7 @@ enum Stage<'t> {
 /// happen.
 struct Prepared<'t> {
     shell: Box<Shell>,
-    simple: &'t Simple,
+    moves: &'t [Move],
     line: u32,
     path: String,
     words: Vec<String>,
@@ -543,7 +546,7 @@ impl Run<'_> {
             let out = match joints.get_mut(index) {
                 None => io.out.clone(),
                 Some(joint) => match joint.writes.take() {
-                    Some(writes) => Target::stream(writes),
+                    Some(writes) => Target::stream(writes, LooksAfter::All),
                     None => {
                         let (out, place) = Target::kept(&self.state.kept, &self.shell.memory);
                         kept = Some(place);
@@ -570,16 +573,19 @@ impl Run<'_> {
     /// Finds out what a part of a pipeline is. With `is_fed`, something else
     /// stands in front of it. What a command is can only be known now if its name
     /// is written there or in a variable, because its words are looked up when it
-    /// runs. But if it `must` be a program, that is told where it is none.
+    /// runs. If commands in its words may read what comes out of the part in front,
+    /// it waits for its turn like a command of the shell: nothing may be written
+    /// yet, and nothing ever would be while the shell waits for that here. But if it
+    /// `must` be a program, everything in it is looked up now and finds nothing to
+    /// read, and it is told where it is none.
     fn look_at<'t>(&mut self, node: &'t Node, is_fed: bool, must: bool, io: &Io) -> Result<Stage<'t>, Leave> {
         let Kind::Simple(simple) = &node.kind else {
             return Ok(Stage::Commands(node));
         };
-        let Some(first) = simple.words.first().filter(|first| must || first.is_harmless()) else {
+        let is_harmless = simple.is_harmless();
+        let Some(first) = simple.words.first().filter(|first| must || is_harmless || !is_fed && first.is_harmless()) else {
             return Ok(Stage::Commands(node));
         };
-        // What is in front of it may not run yet, so nothing in these words can
-        // read it.
         let io = &Io {
             input: if is_fed { Some(Rc::new(RefCell::new(Source::empty()))) } else { io.input.clone() },
             ..io.clone()
@@ -590,32 +596,49 @@ impl Run<'_> {
         self.state.line = node.line;
         self.with(&mut shell, io, |run| {
             // Nothing is to run twice that stands in the words.
-            let at_once = must || simple.words.iter().all(Word::is_harmless);
-            let words = run.words(if at_once { &simple.words } else { core::slice::from_ref(first) }, io)?;
-            match words.first().map(|name| run.find(name)) {
-                Some(Ok(Found::Program(path))) => {
-                    let words = if at_once { words } else { run.words(&simple.words, io)? };
-                    found = Some((path, words, false));
-                }
-                Some(Err((status, reason))) if must => {
-                    run.output(io, None).failure(&About(&words[0], &reason));
-                    run.shell.status = status;
-                }
-                // Some commands only find out which program does it.
-                Some(Ok(Found::Command(command))) if at_once && commands::PROGRAMS.contains(&command.name) => {
-                    // It says for itself what is wrong, if it runs once more.
-                    let (out, err) = if must { (&io.out, &io.err) } else { (&Target::Nowhere, &Target::Nowhere) };
-                    let io = Io { out: out.clone(), err: err.clone(), ..io.clone() };
-                    run.command(command, &words[1..], &io)?;
-                    match run.shell.request.take() {
-                        Some(Request::Program { path, words, _room }) => found = Some((path.into(), words, true)),
-                        _ if must => {}
-                        _ => stage = Some(Stage::Commands(node)),
+            let at_once = must || is_harmless && !run.shell.switches.trace;
+            let mut words = run.words(if at_once { &simple.words } else { core::slice::from_ref(first) }, io)?;
+            let mut has_sets = false;
+            loop {
+                match words.first().map(|name| run.find(name)) {
+                    Some(Ok(Found::Program(path))) => {
+                        let words = if at_once { words } else { run.words(&simple.words, io)? };
+                        if !has_sets {
+                            run.sets(simple, io, &mut Some(&mut Vec::new()))?;
+                        }
+                        found = Some((path, words, false));
                     }
+                    Some(Err((status, reason))) if must => {
+                        run.output(io, None).failure(&About(&words[0], &reason));
+                        run.shell.status = status;
+                    }
+                    // Some commands only find out which program does it.
+                    Some(Ok(Found::Command(command))) if at_once && commands::PROGRAMS.contains(&command.name) => {
+                        if !has_sets {
+                            run.sets(simple, io, &mut Some(&mut Vec::new()))?;
+                            has_sets = true;
+                        }
+                        // It says for itself what is wrong, if it runs once more.
+                        let (out, err) = if must { (&io.out, &io.err) } else { (&Target::Nowhere, &Target::Nowhere) };
+                        let io = Io { out: out.clone(), err: err.clone(), ..io.clone() };
+                        run.command(command, &words[1..], &io)?;
+                        match run.shell.request.take() {
+                            Some(Request::Program { path, words, _room }) => found = Some((path.into(), words, true)),
+                            Some(Request::With { variables, words: behind, _room }) => {
+                                run.look_up()?;
+                                run.trace(&words, &io);
+                                *run.shell = run.shell.with_variables(variables);
+                                words = behind;
+                                continue;
+                            }
+                            _ if must => {}
+                            _ => stage = Some(Stage::Commands(node)),
+                        }
+                    }
+                    _ => stage = Some(Stage::Commands(node)),
                 }
-                _ => stage = Some(Stage::Commands(node)),
+                return Ok(());
             }
-            Ok(())
         })?;
         Ok(match (stage, found) {
             (Some(stage), _) => stage,
@@ -623,7 +646,7 @@ impl Run<'_> {
             (None, Some((path, words, says_it))) => Stage::Program(Box::new(Prepared {
                 says_it,
                 shell,
-                simple,
+                moves: &simple.moves,
                 line: node.line,
                 path,
                 _room: self.shell.memory.hold_words(&words),
@@ -661,7 +684,7 @@ impl Run<'_> {
                 None => io.input.clone(),
             };
             let out = match joints.get_mut(index).and_then(|joint| joint.writes.take()) {
-                Some(writes) => Target::stream(writes),
+                Some(writes) => Target::stream(writes, LooksAfter::Nobody),
                 None => io.out.clone(),
             };
             programs[index] = self.start_stage(prepared, &Io { input, out, ..io.clone() }, io, job)?;
@@ -707,13 +730,12 @@ impl Run<'_> {
         around: &Io,
         job: u32,
     ) -> Result<Option<usize>, Leave> {
-        let Prepared { shell, simple, line, path, words, says_it, .. } = prepared;
+        let Prepared { shell, moves, line, path, words, says_it, .. } = prepared;
         let mut started = None;
         self.state.line = *line;
         let result = self.with(shell, io, |run| {
-            run.sets(simple, io, &mut Some(&mut Vec::new()))?;
             run.trace(words, io);
-            if let Some(new) = run.redirect(&simple.moves, io, None)? {
+            if let Some(new) = run.redirect(moves, io, None)? {
                 // A message about the program is for the user, and not for
                 // whoever reads what it writes.
                 let err = if new.err.is_the_same(&io.out) { &around.err } else { &new.err };
@@ -1077,6 +1099,13 @@ impl Run<'_> {
                 if result == Err(Leave::Return) { Ok(()) } else { result }
             }
             Request::Program { path, words, _room } => self.program(path, &words, io, true),
+            Request::With { variables, words, _room } => {
+                let mut shell = Box::new(self.shell.with_variables(variables));
+                // The command can be the same one again, and so on.
+                let result = self.with(&mut shell, io, |run| run.deeper(io, |run| run.call(&words, &[], io, tested)));
+                self.shell.status = shell.status;
+                result
+            }
         }
     }
 
@@ -1218,13 +1247,15 @@ impl Run<'_> {
         Ok(Writes::To(match target {
             Target::Screen => return Ok(Writes::Shown),
             Target::Nowhere => return Ok(Writes::Nowhere),
-            Target::Stream(to) => to.stream.clone(),
+            Target::Stream(to) if to.looks_after == LooksAfter::Nobody || to.looks_after == LooksAfter::InFront && !in_front => {
+                to.stream.clone()
+            }
             // It may write there when this shell is over.
             Target::File(file) if !in_front => {
                 let file = file.borrow();
                 self.env.open_to_add(&file.path).map_err(|error| Said::of(&About(&file.shown, &error)))?
             }
-            Target::File(_) | Target::Kept(_) => {
+            Target::Stream(_) | Target::File(_) | Target::Kept(_) => {
                 let (reads, writes) = self.env.pipe().map_err(|reason| Said::of(&Plain(reason)))?;
                 flows.push(Flow::out(of, reads, target.clone()));
                 writes

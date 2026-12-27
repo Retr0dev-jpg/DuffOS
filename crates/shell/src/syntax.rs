@@ -126,6 +126,24 @@ impl Move {
             Move::BothTo(_) => None,
         }
     }
+
+    /// The name of the file, or the text.
+    fn word(&self) -> Option<&Word> {
+        match self {
+            Move::From(file) | Move::BothTo(file) | Move::To { file, .. } => Some(file),
+            Move::Here(text) => text.get(),
+            Move::SameAs { .. } => None,
+        }
+    }
+}
+
+impl Simple {
+    /// Whether all its words are harmless ([`Word::is_harmless`]).
+    pub fn is_harmless(&self) -> bool {
+        let sets = self.sets.iter().map(|(_, value)| value);
+        let moves = self.moves.iter().filter_map(Move::word);
+        self.words.iter().chain(sets).chain(moves).all(Word::is_harmless)
+    }
 }
 
 /// Why a text is no command, and in which line of it that was found.

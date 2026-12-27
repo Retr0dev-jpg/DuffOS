@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_abi::handle::{CURRENT, ERRORS, INPUT, OUTPUT};
+use duffos_abi::handle::{self, CURRENT, ERRORS, INPUT, OUTPUT};
 use duffos_abi::{Error, FOREVER, call};
 
 use crate::stream::{self, Stream};
@@ -140,6 +140,11 @@ impl Written {
     pub fn write_timeout(&self, data: &[u8], timeout_ms: u64) -> Result<usize, Error> {
         let _writing = WRITING.lock();
         stream::write(self.handle, CURRENT, data, timeout_ms)
+    }
+
+    /// Whether that is a pipe, which somebody else reads and can stop to read.
+    pub fn is_a_pipe(&self) -> bool {
+        stream::state(self.handle).is_ok_and(|state| matches!(state.kind, handle::PIPE | handle::TERMINAL))
     }
 }
 

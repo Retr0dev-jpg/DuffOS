@@ -82,6 +82,8 @@ pub(crate) struct Options<'a> {
     open: &'a str,
     /// There was a `--`.
     only_words: bool,
+    /// Behind the first word everything is a word, because it belongs to that.
+    only_in_front: bool,
     /// What is no option, in the order it stands there. All of it is there
     /// when the options are over.
     pub words: Vec<&'a str>,
@@ -99,7 +101,17 @@ impl<'a> Options<'a> {
             rest: arguments.iter(),
             open: "",
             only_words: false,
+            only_in_front: false,
             words: Vec::new(),
+        }
+    }
+
+    /// The same for a command with another one behind it, which has options of its
+    /// own.
+    pub fn in_front(arguments: &'a [String], known: &'static str) -> Self {
+        Self {
+            only_in_front: true,
+            ..Self::new(arguments, known)
         }
     }
 
@@ -114,6 +126,7 @@ impl<'a> Options<'a> {
             let is_number = behind.starts_with(|first: char| first.is_ascii_digit() || first == '.');
             if self.only_words || behind.is_empty() || is_number && self.numbers == Numbers::Words {
                 self.words.push(argument);
+                self.only_words |= self.only_in_front;
             } else if behind == "-" {
                 self.only_words = true;
             } else if behind == "-help" {

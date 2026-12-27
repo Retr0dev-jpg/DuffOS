@@ -42,7 +42,7 @@ fn help_lists_every_command() {
         "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "sync", "disks", "eject", "check", "echo", "notepad", "clear",
         "dmesg", "reg", "admin", "ipconfig",
         "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
-        "set", "shift", "export", "unset", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
+        "set", "shift", "export", "unset", "env", "jobs", "fg", "wait", "kill", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
         "mv", "touch", "rights", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
         "seq", "calc", "date", "sleep", "which", "type", "zip", "unzip", "uninstall",
     ] {

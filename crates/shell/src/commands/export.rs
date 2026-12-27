@@ -15,7 +15,7 @@ use crate::{Outcome, Shell};
 pub(super) const EXPORT: Command = Command {
     name: "export",
     arguments: t!("[name=value]"),
-    summary: t!("hand variables on to the scripts that are started"),
+    summary: t!("hand variables on to scripts and programs"),
     more: &[],
     run: export,
 };
@@ -29,7 +29,7 @@ pub(super) const UNSET: Command = Command {
 };
 
 /// What is wrong with a word that is no name.
-const NO_NAME: Word = Word(t!("this cannot be the name of a variable"));
+pub(super) const NO_NAME: Word = Word(t!("this cannot be the name of a variable"));
 
 fn export(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
     if arguments.is_empty() {

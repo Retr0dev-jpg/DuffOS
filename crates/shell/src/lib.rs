@@ -69,7 +69,7 @@ use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::{Ipv4, Status};
 use duffos_pack::install::{Installed, UninstallError};
 
-use io::{Io, Source, Target};
+use io::{Io, LooksAfter, Source, Target};
 pub use jobs::Jobs;
 use memory::{Memory, Room};
 use net::NetError;
@@ -537,6 +537,16 @@ impl Shell {
         }
     }
 
+    /// The shell that runs a command with these variables and no others. Like
+    /// a program it knows nothing of the functions here.
+    fn with_variables(&self, variables: Variables) -> Self {
+        Self {
+            variables: Rc::new(variables),
+            functions: Rc::default(),
+            ..self.copy()
+        }
+    }
+
     /// The current folder.
     pub fn cwd(&self) -> &str {
         &self.cwd
@@ -653,11 +663,16 @@ impl Shell {
         self.arguments = Rc::new(Arguments::new(arguments.to_vec(), &self.memory));
         let io = match streams {
             None => Io::new(),
-            Some([input, out, err]) => Io {
-                input: Some(Rc::new(RefCell::new(Source::given(input)))),
-                out: Target::stream(out),
-                err: Target::stream(err),
-            },
+            Some([input, out, err]) => {
+                // Two pipes can be the same one, in which errors stand where they came. The shell
+                // cannot tell, so it leaves that alone.
+                let is_apart = out.is_a_pipe() && !err.is_a_pipe();
+                Io {
+                    input: Some(Rc::new(RefCell::new(Source::given(input)))),
+                    out: Target::stream(out, if is_apart { LooksAfter::InFront } else { LooksAfter::Nobody }),
+                    err: Target::stream(err, LooksAfter::Nobody),
+                }
+            }
         };
         self.run_to_the_end(env, io, |run, io| run.commands_in(commands, 1, io, false))
     }
