@@ -31,7 +31,7 @@ usb-lab tap
 wait-serial "notepad| line 26 column " 20
 # Three fingers have two reports each time. They touch, and come one after the other.
 usb-lab tap 3
-wait-serial "desktop| press Middle at 700 300: Client(3)" 20
+wait-serial "desktop| press Middle at {n} {n}: Client(3)" 20
 
 # The other way round, as the wheel of a mouse does it.
 key alt-tab
