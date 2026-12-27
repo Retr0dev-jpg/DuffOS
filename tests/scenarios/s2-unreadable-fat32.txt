@@ -7,7 +7,8 @@ option features test-mirror,start-windows
 wait-serial "[ WARN ] Disk 0 — could not read" 120
 wait-serial "[FAILED] Root file system (disk 0, partition 2) — disk error (device reported an error)" 60
 wait-log "[  OK  ] Started desktop (" 60
-wait-serial "desktop| notice: The disk with DuffOS cannot be read. Your files may still be on it. Have them copied before DuffOS is installed on it again." 20
+# With several processors the prompt may be there first.
+wait-log "desktop| notice: The disk with DuffOS cannot be read. Your files may still be on it. Have them copied before DuffOS is installed on it again." 20
 wait-serial "shell? /> " 60
 wait-idle
 shot s2-unreadable-fat32

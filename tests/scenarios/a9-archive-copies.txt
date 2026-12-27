@@ -40,7 +40,7 @@ wait-serial "dialog| answer: " 10
 wait-idle
 
 key ret
-wait-serial "archive| opened /tmp/opened/{n:window}/photos 2/letter.txt with /System/Apps/notepad.app" 20
+wait-aside "archive| opened /tmp/opened/{n:window}/photos 2/letter.txt with /System/Apps/notepad.app" 20
 wait-serial "notepad| opened /tmp/opened/{n:window}/photos 2/letter.txt" 20
 wait-idle
 key ctrl-shift-s
