@@ -43,6 +43,17 @@ line "faults.app pipes fills | $cat | { read x; echo enough; }; faults.app pipes
 wait-serial "shell| enough" 30
 wait-serial "shell| Hello" 30
 wait-serial "shell? /samples> " 30
+# That goes for one that does not notice as well, wherever it stands, and it is gone then.
+line "f() { faults.app pipes goes-on; }; f | hello.app hello.txt | head -n 1; (f; echo) | $cat | faults.app pipes says | grep -c HOME="
+wait-serial "shell| Hello" 30
+wait-serial "shell| 1" 30
+wait-serial "shell? /samples> " 30
+wait-idle 20
+# A command among the words reads what comes from in front, too.
+line "echo it | WORD=$(cat) faults.app pipes says | grep WORD; echo hello.txt | hello.app $(cat) | head -n 1"
+wait-serial "shell| WORD=it" 20
+wait-serial "shell| Hello" 20
+wait-serial "shell? /samples> " 20
 # How it ends: like the last one. What went wrong is told for each of them.
 line "hello.app --exit 3 > /dev/null | $cat; echo code $?; $cat < /tmp/n | hello.app --exit 4 > /dev/null; echo code $?"
 wait-serial "shell| hello.app: ended with code 3" 20
@@ -80,6 +91,20 @@ wait-serial "shell| ^C" 20
 wait-serial "shell? /samples> " 20
 wait-idle 20
 shot a9-shell-pipes
+# Commands of the shell among them hear it the first time, whatever they wait for.
+line "seq 100000 | faults.app pipes stays; echo not here"
+wait-serial "Started Faults (" 20
+wait-idle 20
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /samples> " 20
+line "(f) | faults.app pipes stays; echo not here"
+wait-serial "Started Faults (" 20
+wait-serial "Started Faults (" 20
+wait-idle 20
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /samples> " 20
 
 # What is exported gets to the programs, and what stands in front of one is for that one.
 line "export NAME=Anna; other=Eve; MORE=1 faults.app pipes says | grep =; faults.app pipes says | grep -c ="
@@ -87,6 +112,11 @@ wait-serial "shell| HOME=/Home" 20
 wait-serial "shell| MORE=1" 20
 wait-serial "shell| NAME=Anna" 20
 wait-serial "shell| 2" 20
+wait-serial "shell? /samples> " 20
+line "env NAME=Bruno faults.app pipes says | grep NAME; env -i ONE=1 faults.app pipes says | grep =; env -u NAME | grep -c ="
+wait-serial "shell| NAME=Bruno" 20
+wait-serial "shell| ONE=1" 20
+wait-serial "shell| 1" 20
 wait-serial "shell? /samples> " 20
 
 # The prompt with commands, started by somebody who gives it something or reads it, has no window.
@@ -98,6 +128,12 @@ wait-serial "shell? /samples> " 20
 line "$p -c 'cat < /tmp/n | faults.app pipes passes-on | tail -n 1; cat none; false' 2> /tmp/why; echo code $?; cat /tmp/why"
 wait-serial "shell| 30000" 30
 wait-serial "shell| code 1" 20
+wait-serial "shell| cat: none: no such file or folder" 20
+wait-serial "shell? /samples> " 20
+# Nobody can answer a question there.
+line "$p -c 'cp -i /tmp/n /tmp/why; echo goes on' 2>&1 | $cat; cat /tmp/why"
+wait-serial "cp: replace \"/tmp/why\"? (y/n)" 30
+wait-serial "shell| goes on" 20
 wait-serial "shell| cat: none: no such file or folder" 20
 wait-serial "shell? /samples> " 20
 # One in the other, and both ends of it are pipes.
