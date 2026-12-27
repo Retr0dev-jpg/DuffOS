@@ -48,7 +48,7 @@ use duffos_fs::FsError;
 use duffos_guard::delay::Delay;
 use duffos_guard::homes::{self, Did};
 use duffos_guard::panel::Secret;
-use duffos_guard::users::{User, UserError, Users};
+use duffos_guard::users::{Kind, User, UserError, Users};
 use duffos_guard::view::{HOME, View};
 use duffos_kcore::settings::Language;
 use duffos_lang::tr;
@@ -181,6 +181,12 @@ pub fn signed_in() -> Option<User> {
         Session::SignedIn(number) | Session::Leaving(number) => state.users.as_ref()?.get(number).cloned(),
         _ => None,
     }
+}
+
+/// Whether there is a user with this number who is an administrator.
+pub fn is_administrator(number: u16) -> bool {
+    let state = STATE.lock();
+    state.users.as_ref().and_then(|users| users.get(number)).is_some_and(|user| user.kind == Kind::Administrator)
 }
 
 /// The users there are, and the number of the one who is signed in.
@@ -317,9 +323,6 @@ fn tell(did: Did) {
         Did::WithoutAccounts { name, home } => {
             log_ok!("Moved the home folder of {name} back (to {home}): this computer is used without accounts");
         }
-    });
-    if let Err(error) = done {
-        log_warn!("Users — not all files of the users are in their places ({error}); the next start goes on from there");
     }
 }
 

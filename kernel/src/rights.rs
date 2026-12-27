@@ -10,8 +10,8 @@
 //! Some things concern everybody who uses the computer: its users, its disks, its network,
 //! the settings that hold for all, the files of the system and of others. A program of the
 //! system may change them once an administrator has said so, with his password, and then until
-//! it ends ([`elevate`]). Without accounts there is nobody to be asked, and every program of
-//! the system may.
+//! it ends, or he is no administrator any more ([`elevate`]). Without accounts there is nobody to
+//! be asked, and every program of the system may.
 //!
 //! A change to the users is asked about each time ([`allow_for_users`]): an administrator who
 //! has allowed somebody another size of the screen has not made him one.
@@ -91,7 +91,7 @@ impl<'a> Judge<'a> {
     fn asker(&self) -> Asker<'_> {
         Asker {
             rights: self.rights,
-            elevated: self.process.allowed_by().is_some(),
+            elevated: elevated_by(self.process).is_some(),
             view: self.view,
             grants: &self.grants,
         }
@@ -266,9 +266,15 @@ pub fn with_files<T>(process: &Process, mut what: impl FnMut(&Judge<'_>) -> Resu
     }
 }
 
+/// The administrator whose yes the program has, as long as he is one. The list of the users is looked at each time: with
+/// somebody who was removed, or is a standard user by now, goes what he has allowed.
+fn elevated_by(process: &Process) -> Option<u16> {
+    process.allowed_by().filter(|number| users::is_administrator(*number))
+}
+
 /// What the rules are to know of a program that wants something that is no file.
 fn asker<'a>(process: &Process, view: &'a View) -> Asker<'a> {
-    Asker { rights: process.standing().rights(), elevated: process.allowed_by().is_some(), view, grants: &[] }
+    Asker { rights: process.standing().rights(), elevated: elevated_by(process).is_some(), view, grants: &[] }
 }
 
 /// Fails unless a rule lets the program do something that is not about a file. If the user has to be
@@ -333,7 +339,7 @@ pub fn administrator(process: &Process) -> Result<(), Error> {
 
 /// Has the system ask whether the program may change what is not the user's alone, if nobody
 /// has said so yet. `reason` is what it wants to do, for the one who is asked. The answer
-/// holds until the program ends.
+/// holds until the program ends, or whoever gave it is no administrator any more.
 pub fn elevate(process: &Process, reason: &dyn Say) -> Result<(), Error> {
     if !process.is_system() || rules::administrator(&asker(process, &users::view())) == Verdict::Yes {
         return administrator(process);
@@ -350,7 +356,7 @@ pub fn elevate(process: &Process, reason: &dyn Say) -> Result<(), Error> {
 /// the one change only. Answers the number of the administrator, if there are accounts.
 pub fn allow_for_users(process: &Process, reason: &dyn Say) -> Result<Option<u16>, Error> {
     if !process.is_system() || users::signed_in().is_none_or(|user| user.kind == Kind::Administrator) {
-        return elevate(process, reason).map(|()| process.allowed_by());
+        return elevate(process, reason).map(|()| elevated_by(process));
     }
     let by = ask_an_administrator(process, reason, false)?;
     log_info!("{} may do one thing (allowed by {}: {})", process.name(), by.name, English(reason));

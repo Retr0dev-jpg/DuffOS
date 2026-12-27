@@ -392,7 +392,7 @@ impl Process {
     }
 
     /// The administrator who has said that the program may change what is not the user's
-    /// alone, if one has ([`crate::rights::elevate`]).
+    /// alone, if one has ([`crate::rights::elevate`]). Whether he is still one is not known here.
     pub fn allowed_by(&self) -> Option<u16> {
         self.allowed_by.load(Ordering::Acquire).checked_sub(1).map(|number| number as u16)
     }
