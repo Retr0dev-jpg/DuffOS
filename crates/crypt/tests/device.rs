@@ -336,6 +336,26 @@ fn errors_come_through() {
 }
 
 #[test]
+fn it_is_opened_once_more_without_the_key() {
+    let mut disk = MemoryDisk::new(80);
+    let told = [7; 2 * SECTOR_SIZE];
+    let (cipher, place) = {
+        let mut encrypted = Encrypted::open(&mut disk, &key(), 8192..40960).unwrap();
+        encrypted.write(3, &told).unwrap();
+        (encrypted.cipher(), encrypted.place())
+    };
+    let plain = contents(&mut Encrypted::open(&mut disk, &key(), 8192..40960).unwrap());
+    let mut again = Encrypted::with_cipher(&mut disk, cipher.clone(), place).unwrap();
+    assert_eq!(contents(&mut again), plain);
+    assert_eq!(plain[3 * SECTOR_SIZE..][..told.len()], told);
+    // Another disk may be smaller than the one of before.
+    for place in [(16, 65), (81, 0), (u64::MAX, 2)] {
+        let refused = Encrypted::with_cipher(MemoryDisk::new(80), cipher.clone(), place).map(|_| ());
+        assert_eq!(refused, Err(BlockError::OutOfRange), "{place:?}");
+    }
+}
+
+#[test]
 fn units_from_many_places_are_what_a_long_piece_is() {
     const UNITS: usize = 20;
     let old = Rng(3).bytes(24 * UNIT);
