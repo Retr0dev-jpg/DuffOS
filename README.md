@@ -6564,17 +6564,19 @@ They say what has opened it, and never whose password it was:
 ```
 
 A touchpad, on USB and on the I2C bus of a laptop, says what it can do, and the
-controller it hangs on how it is asked:
+controller it hangs on how it is asked (the first of these is played by the build
+tool, the other two by the kernel of a test):
 
 ```
 [  OK  ] Started touchpad driver for the device on port 5 (5 fingers, 105 x 65 mm, one button)
 ...
-[  OK  ] Initialized I2C controller at 00:15.0 (DesignWare, 400 kHz, interrupts by MSI)
-[  OK  ] Started touchpad driver for ELAN0670 on I2C (5 fingers, 105 x 65 mm, one button, read 100 times a second)
+[  OK  ] Initialized I2C controller at 0xfd6c0000 (DesignWare, 400 kHz, interrupts by line 5)
+[  OK  ] Started touchpad driver for TEST0670 on I2C (3 fingers, 102 x 70 mm, one button, read 100 times a second)
 ```
 
 With an adapter for Bluetooth there are lines for the adapter, for a device that was
-paired, and for one that is turned away. What the devices send is in none of them:
+paired, and for one that is turned away. What the devices send is in none of them
+(these are from the adapter that the build tool plays):
 
 ```
 [  OK  ] Started Bluetooth adapter on port 5 (Bluetooth 4.0, address 00:1A:7D:DA:71:13)
