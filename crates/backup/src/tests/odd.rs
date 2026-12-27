@@ -150,6 +150,9 @@ fn a_backup_of_which_nothing_could_be_read_is_none() {
     let error = back_up(&mut source, &mut target, NOW).unwrap_err();
     assert_eq!(error, BackupError::Source("/Home/1".into(), BROKEN));
     assert_eq!(open(&mut target).snapshots().unwrap(), []);
+    source.unreadable = vec![("/Home".into(), BROKEN)];
+    let error = back_up(&mut source, &mut target, NOW).unwrap_err();
+    assert_eq!(error, BackupError::Source("/Home".into(), BROKEN));
     // Folders without a file are another thing.
     let mut source = Memory::default();
     source.put_folder("/Home/Only a folder", NOW - DAY);
@@ -160,9 +163,13 @@ fn a_backup_of_which_nothing_could_be_read_is_none() {
 #[test]
 fn a_folder_that_cannot_be_listed_is_named() {
     let (mut source, mut target) = (files(), Memory::default());
+    // It is there, and nobody knows how much was in it: it does not pass for one file.
     source.unreadable = vec![("/Home/Texts".into(), BROKEN)];
     let done = back_up(&mut source, &mut target, NOW).unwrap();
-    assert_eq!((done.files, done.unread), (7, vec![("/Home/Texts".to_string(), BROKEN)]));
+    assert_eq!((done.files, done.unread, done.cut), (7, vec![], vec![("/Home/Texts".to_string(), BROKEN)]));
+    source.unreadable = vec![("/Home/Texts".into(), LOCKED)];
+    let done = back_up(&mut source, &mut target, NOW + 1).unwrap();
+    assert_eq!((done.files, done.unread, done.cut), (7, vec![("/Home/Texts".to_string(), LOCKED)], vec![]));
     source.unreadable = vec![("/Home/Texts".into(), REMOVED)];
     let error = back_up(&mut source, &mut target, NOW + DAY).unwrap_err();
     assert_eq!(error, BackupError::Source("/Home/Texts".into(), REMOVED));

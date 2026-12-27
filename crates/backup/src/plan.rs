@@ -118,6 +118,8 @@ pub(crate) fn plan_within(source: &mut dyn FileSystem, what: &What<'_>, mut memo
                 // Somebody has removed it meanwhile.
                 Err(FsError::NotFound) => continue,
                 Err(error) if is_the_end(error) => return Err(BackupError::Source(found.path, error)),
+                // The folder is there, and nobody knows how much was in it.
+                Err(error) if error.is_of_one_place() => found.missing = Some(error),
                 Err(error) => found.is = Err(error),
             }
         }

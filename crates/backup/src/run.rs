@@ -237,7 +237,7 @@ impl<'s, 'a> Run<'s, 'a> {
         say(Progress { step: Step::Copy, done, total: plan.bytes, path: "" });
         // A backup without a single file would look as if everything was in order.
         if self.done.files == 0
-            && let Some((path, error)) = self.done.unread.first()
+            && let Some((path, error)) = self.done.unread.iter().chain(&self.done.cut).next()
         {
             return Err(BackupError::Source(path.clone(), *error));
         }
