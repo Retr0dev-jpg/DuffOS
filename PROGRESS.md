@@ -9747,6 +9747,7 @@ And with the encrypted disk on top of that:
 |---|---|
 | Clippy, the eight calls of the CI, and the kernel with `check-painting` and with `played-i2c` | passes |
 | `cargo xtask words` | 3,552 texts, Italian complete |
+| with four processors `b-bluetooth-encrypted`, `b-i2c-touchpad-encrypted`, `d8-settings-pages`, `d8-settings-scroll`, `i2-install-encrypted`, `-2` and `-3` | 7 pass. The other scenarios of the encrypted disk, and the six of 10.34, were not through on the merged source when this was written; what they did before is below |
 
 Run along the way, on the parts, and not again on the merged source:
 
