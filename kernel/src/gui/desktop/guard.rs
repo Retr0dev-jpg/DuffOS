@@ -19,13 +19,21 @@
 //! `duffos_guard::waiting`. Both are tested without a screen. Here is what the desktop
 //! does with them; the other side, whoever has something to ask, is in `asking`.
 //!
+//! # When it comes and goes
+//!
+//! A program can ask when it likes, and the computer is locked by itself after a while. So the panel comes and goes
+//! under the hands of somebody who means something else. In its first moment no button of it does
+//! anything, and what comes in the moment after the last one still belongs to it:
+//! the second click of a double click on "Allow" is not one for the window that was behind it.
+//! Both are rules of `duffos_guard::panel`, for every question alike.
+//!
 //! # What was typed
 //!
 //! A password stands in one place while it is typed, in the field of the panel, and in
 //! one more on its way to whoever has asked. Both are wiped when they are done with.
 //! The queue of the input keeps nothing of a key that was taken out of it
 //! ([`crate::input`]). A key that belongs to the panel and comes when that has just gone
-//! gets to no window either ([`Guard::keeps`]).
+//! gets to no window either ([`Meant`]).
 
 mod asking;
 #[cfg(any(feature = "crash-test", feature = "ask-alone"))]
@@ -39,12 +47,13 @@ use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_gfx::theme::{SHADOW_OFFSET, SHADOW_SPREAD};
-use duffos_guard::panel::{Answer, Panel, Press, Question, Step, What};
+use duffos_guard::panel::{Answer, MOMENT_MS, Meant, Panel, Press, Question, Step, What};
 use duffos_guard::waiting::{AT_ONCE, Waiting};
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
+use duffos_kcore::mouse::Buttons;
 
 use super::geometry::Hit;
-use super::mouse::Drag;
+use super::mouse::{DOUBLE_CLICK_TICKS, Drag};
 use super::paint::Pointer;
 use super::{Desktop, REDRAW, wake_desktop};
 use crate::gui::canvas::Rect;
@@ -55,6 +64,9 @@ use crate::power::{self, Action};
 use crate::settings;
 use crate::sync::{Mutex, WaitList};
 use crate::time;
+
+/// As long as a click can be the second one of a double click, the panel that has gone keeps it.
+const _: () = assert!(DOUBLE_CLICK_TICKS * time::MS_PER_TICK <= MOMENT_MS);
 
 /// Everything that somebody asks. The lock is held for a moment each time, and no
 /// other lock is taken meanwhile.
@@ -130,11 +142,8 @@ pub(super) fn end() {
 #[derive(Default)]
 pub(super) struct Guard {
     open: Option<Open>,
-    /// The key that went down last while the panel was there, as long as it is
-    /// held.
-    held: Option<Key>,
-    /// The panel has gone, but the picture on the screen still has it.
-    is_leaving: bool,
+    /// Which keys and clicks belong to it, also when it has just gone.
+    meant: Meant,
 }
 
 /// The panel while it is there.
@@ -188,34 +197,23 @@ impl Guard {
         Some(if over_field { Pointer::Text } else { Pointer::Arrow })
     }
 
-    /// Whether a key belongs to the panel and gets to nobody else.
-    ///
-    /// Those do that come while the panel is there, and those that were pressed when it
-    /// had gone already and nobody could see that yet: whoever types on behind a password
-    /// types into no window. The key that has answered may still be held, and its
-    /// repetitions are kept as well.
+    /// Whether a key belongs to the panel and gets to nobody else ([`Meant::keeps_key`]).
     pub(super) fn keeps(&mut self, event: &KeyEvent) -> bool {
-        if self.open.is_some() || self.is_leaving {
-            if event.pressed {
-                self.held = Some(event.key);
-            } else if self.held == Some(event.key) {
-                self.held = None;
-            }
-            return true;
+        self.meant.keeps_key(event)
+    }
+
+    /// Whether what the mouse buttons do still belongs to a panel that has gone.
+    pub(super) fn keeps_buttons(&mut self, at: (i32, i32), before: Buttons, now: Buttons) -> bool {
+        let keeps = self.meant.keeps_buttons(at, before, now, time::uptime_ms());
+        if keeps && now.goes_beyond(before) {
+            tell(format_args!("kept a click at {} {}", at.0, at.1));
         }
-        if self.held == Some(event.key) && event.pressed {
-            return true;
-        }
-        // It was let go, or another one was pressed: only the last one repeats.
-        if event.pressed || self.held == Some(event.key) {
-            self.held = None;
-        }
-        false
+        keeps
     }
 
     /// The screen shows what there is now.
     pub(super) fn is_shown(&mut self) {
-        self.is_leaving = false;
+        self.meant.is_shown(time::uptime_ms());
     }
 }
 
@@ -275,16 +273,17 @@ impl Desktop {
         }
         panel.mouse(self.pointer, Press::Move, time::uptime_ms());
         let told = String::new();
+        self.guard.meant.came();
         self.guard.open = Some(Open { number, panel, is_answered, places: Default::default(), told });
         self.tick_guard();
     }
 
     /// Takes the panel off the screen, and what was typed with it.
     fn close_guard(&mut self) {
-        if self.guard.open.take().is_none() {
+        let Some(open) = self.guard.open.take() else {
             return;
-        }
-        self.guard.is_leaving = true;
+        };
+        self.guard.meant.went(open.places, self.buttons);
         // Its release is not to open the Menu, nor is the next click to be the second of
         // two.
         self.system_key.used();

@@ -306,9 +306,74 @@ fn whoever_is_typing_when_a_question_comes_answers_nothing() {
     assert_eq!(panel.key(&event(Key::Enter, false), 1300), Step::Nothing);
     assert_eq!(panel.key(&event(Key::Enter, false), 1800), password(1, "x"));
 
-    // Nobody types into anything else at the sign-in.
+    // On a full panel the Enter behind a password is meant, however fast it was typed. Without a field Enter is the
+    // button alone.
+    let mut panel = Panel::new(Question::Unlock { user: anna() }, SCREEN, 1000);
+    assert_eq!(panel.key(&event(Key::Character('x'), false), 1001), Step::Redraw);
+    assert_eq!(panel.key(&event(Key::Enter, false), 1002), password(1, "x"));
     let mut panel = Panel::new(Question::SignIn { users: vec![person(2, "Bruno", false)], chosen: 0 }, SCREEN, 1000);
-    assert_eq!(panel.key(&event(Key::Enter, false), 1001), password(2, ""));
+    assert_eq!(panel.key(&event(Key::Enter, false), 1001), Step::Nothing);
+    assert_eq!(panel.key(&event(Key::Enter, false), 1501), password(2, ""));
+}
+
+/// The panel comes by itself over whatever somebody is doing: the computer is locked after a while, and a program asks
+/// when it likes. A click that was on its way is for no button of it, wherever that is.
+#[test]
+fn no_button_takes_a_click_in_the_first_moment() {
+    let without_password = person(2, "Bruno", false);
+    for question in [
+        Question::SignIn { users: vec![anna(), without_password.clone()], chosen: 0 },
+        Question::SignIn { users: vec![without_password.clone()], chosen: 0 },
+        Question::Unlock { user: anna() },
+        Question::Unlock { user: without_password },
+        elevate(vec![anna()]),
+        permission(),
+        Question::NewPassword { whose: Whose::User("Bruno".into()), old: true },
+        Question::Disk { label: "DuffOS".into() },
+        Question::RecoveryKey,
+        Question::users_damaged(),
+    ] {
+        let parts: Vec<Part> = Panel::new(question.clone(), SCREEN, 1000).layout().iter().filter_map(|item| item.part).collect();
+        assert!(!parts.is_empty());
+        for part in parts {
+            // It went down in that moment, and is let go later: that is no click either.
+            for up in [1003, 1000 + MOMENT_MS + 100] {
+                let mut panel = Panel::new(question.clone(), SCREEN, 1000);
+                let at = place(&panel, part);
+                panel.mouse(at, Press::Down { clicks: 1 }, 1000 + MOMENT_MS - 1);
+                let step = panel.mouse(at, Press::Up, up);
+                assert!(!matches!(step, Step::Answered(_) | Step::NextLayout), "{part:?} of {question:?}: {step:?}");
+            }
+            // The next one is.
+            let mut panel = Panel::new(question.clone(), SCREEN, 1000);
+            let at = place(&panel, part);
+            panel.mouse(at, Press::Down { clicks: 1 }, 1000 + MOMENT_MS);
+            let step = panel.mouse(at, Press::Up, 1001 + MOMENT_MS);
+            if matches!(part, Part::Button(Button::Restart | Button::ShutDown)) {
+                assert!(matches!(step, Step::Answered(Answer::Restart | Answer::ShutDown)), "{part:?}: {step:?}");
+            }
+        }
+    }
+    // Into the field somebody can go at once: that is no answer.
+    let mut panel = Panel::new(Question::NewPassword { whose: Whose::User("Bruno".into()), old: true }, SCREEN, 1000);
+    panel.mouse(place(&panel, Part::Field(1)), Press::Down { clicks: 1 }, 1001);
+    assert_eq!(panel.focus, Some(Part::Field(1)));
+}
+
+/// Nor is a key that was on its way for a button, on a panel where a button has the keyboard.
+#[test]
+fn a_key_that_was_on_its_way_shuts_nothing_down() {
+    let mut panel = Panel::new(Question::users_damaged(), SCREEN, 1000);
+    assert_eq!(panel.focus, Some(Part::Button(Button::Restart)));
+    for (at, key) in [(1001, Key::Enter), (1400, Key::Character(' ')), (1800, Key::Tab), (2200, Key::Enter)] {
+        assert_eq!(panel.key(&event(key, false), at), Step::Nothing, "{at}");
+    }
+    assert_eq!(panel.key(&event(Key::Enter, false), 2700), Step::Answered(Answer::Restart));
+    // The Tab key goes from the field to what is beside it at once, and nothing happens there.
+    let mut panel = Panel::new(Question::Unlock { user: anna() }, SCREEN, 1000);
+    assert_eq!(panel.key(&event(Key::Tab, false), 1001), Step::Redraw);
+    assert!(!matches!(panel.focus, Some(Part::Field(_))));
+    assert_eq!(panel.key(&event(Key::Enter, false), 1002), Step::Nothing);
 }
 
 #[test]

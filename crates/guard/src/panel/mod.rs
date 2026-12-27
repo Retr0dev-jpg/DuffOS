@@ -9,10 +9,16 @@
 //! each answer ([`Panel::busy`]) and is told what came of it
 //! ([`Panel::wrong`], [`Panel::say`]), or is taken away.
 //!
+//! A window that somebody works in is suddenly behind the panel when it comes, and
+//! suddenly there when it goes. So in the first moment the panel takes nothing for
+//! an answer ([`MOMENT_MS`]), and in the moment after the last one it still has the
+//! keys and clicks that were meant for it ([`Meant`]).
+//!
 //! There are two forms. A **question** stands over what is on the screen, which
 //! is darkened. A **full** panel is all there is: nobody is signed in, or nobody
 //! is to see what is behind it.
 
+mod after;
 mod arrange;
 mod paint;
 
@@ -31,14 +37,19 @@ use zeroize::Zeroizing;
 use crate::asks::Asks;
 use crate::users::{User, Users};
 
+pub use after::Meant;
 pub use arrange::{Item, STRIP, Tone, What};
 
-/// How long a question is on the screen before it can be answered, in
-/// milliseconds: whoever was typing when it came has answered nothing. The time
-/// begins again with each key that comes too early and could be an answer, so
-/// nobody types on into it, and a key that is held does nothing until it was
-/// let go.
-const TOO_EARLY_MS: u64 = 500;
+/// How long the panel is on the screen before one of its buttons does anything,
+/// in milliseconds, whatever it asks: whoever was typing or clicking when it came
+/// has answered nothing, and has not shut the computer down. The time begins again
+/// with each key that comes too early and could be an answer, so nobody types on
+/// into it, and a key that is held does nothing until it was let go.
+///
+/// It is the time of a double click as well. So the second click of one on a
+/// button of the panel is not for what is there when the panel has gone
+/// ([`Meant`]).
+pub const MOMENT_MS: u64 = 500;
 /// A password with fewer characters is accepted, with a word about it.
 const SHORT: usize = 8;
 
@@ -516,8 +527,9 @@ impl Panel {
 
     // --- What the user does ----------------------------------------------------
 
+    /// Whether the panel is so new that nobody can have meant it.
     fn is_early(&self) -> bool {
-        !self.question.is_full() && self.now_ms < self.since_ms + TOO_EARLY_MS
+        self.now_ms < self.since_ms + MOMENT_MS
     }
 
     /// Whether a part can be used now.
@@ -589,12 +601,12 @@ impl Panel {
         if key.modifiers.alt || key.modifiers.ctrl && !is_for_field {
             return Step::Nothing;
         }
-        if self.is_early() {
-            // What goes into the field answers nothing by itself.
-            if !is_for_field {
-                self.since_ms = now_ms;
-                return Step::Nothing;
-            }
+        // What goes into the field answers nothing by itself. And whoever has typed a password into the
+        // field of a full panel, where there is nothing else to be seen, does mean the Enter behind it.
+        let is_meant = is_for_field || in_field && self.question.is_full();
+        if self.is_early() && !is_meant {
+            self.since_ms = now_ms;
+            return Step::Nothing;
         }
         let has_people = self.question.people().len() > 1;
         match key.key {
@@ -760,7 +772,8 @@ impl Panel {
                 _ => Step::Nothing,
             },
             Press::Down { clicks } => {
-                self.pressed = under.filter(|part| self.works(*part) && !self.is_early());
+                let is_early = self.is_early();
+                self.pressed = under.filter(|part| self.works(*part) && (!is_early || matches!(part, Part::Field(_))));
                 match self.pressed {
                     Some(Part::Field(index)) => {
                         self.set_focus(self.pressed);
