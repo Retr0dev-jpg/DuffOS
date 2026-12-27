@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 
 use duffos_abi::{DateTime, Error, user};
 use duffos_fs::block::BlockError;
-pub use duffos_fs::{Access, FsError, Metadata, Timestamp, VolumeInfo, WriteMode, path};
+pub use duffos_fs::{Access, FsError, Listing, Metadata, Timestamp, VolumeInfo, WriteMode, path};
 
 use crate::sync::Mutex;
 use crate::{fs, time};
@@ -99,9 +99,16 @@ pub fn clock() -> Timestamp {
     time::now().map_or(Timestamp::EPOCH, timestamp)
 }
 
-/// Lists a folder.
+/// Lists a folder: all of it, or an error.
 pub fn list(path: &str) -> Result<Vec<Metadata>, FsError> {
     Ok(fs::list(path).map_err(error)?.into_iter().map(entry).collect())
+}
+
+/// Lists what can be read of a folder, and says why there may be more in it
+/// ([`fs::list_readable`]).
+pub fn list_readable(path: &str) -> Result<Listing, FsError> {
+    let listing = fs::list_readable(path).map_err(error)?;
+    Ok(Listing { missing: listing.missing.map(error), entries: listing.entries.into_iter().map(entry).collect() })
 }
 
 /// Describes one file or folder.

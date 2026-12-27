@@ -13,7 +13,7 @@ use duffos_guard::asks::Word;
 use duffos_guard::rules::Need;
 
 use super::Outcome;
-use super::files::{failed, path_for, take_to};
+use super::files::{failed, fs_list_readable, path_for, take_to};
 use crate::boot::origin;
 use crate::drivers::disk;
 use crate::{disklock, fs, rights, users};
@@ -27,6 +27,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::FS_REPLACE => take_to(process, [a[0], a[1], a[2], a[3]], |files, from, to| files.replace(from, to)),
         call::FS_VOLUME => unused(&a[4..]).and_then(|()| fs_volume(process, a[0], a[1], a[2], a[3])),
         call::FS_ACCESS => unused(&a[4..]).and_then(|()| fs_access(process, a[0], a[1], a[2], a[3])),
+        call::FS_LIST_READABLE => unused(&a[5..]).and_then(|()| fs_list_readable(process, [a[0], a[1], a[2], a[3], a[4]])),
         call::VOLUME_LIST => unused(&a[2..]).and_then(|()| volume_list(process, a[0], a[1])),
         call::VOLUME_CONTROL => unused(&a[2..]).and_then(|()| volume_control(process, a[0], a[1])),
         call::VOLUME_REPORT => unused(&a[3..]).and_then(|()| volume_report(process, a[0], a[1], a[2])),

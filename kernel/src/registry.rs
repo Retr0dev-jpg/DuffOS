@@ -43,7 +43,7 @@ use alloc::vec::Vec;
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use duffos_fs::{FsError, Metadata, WriteMode};
+use duffos_fs::{FsError, Listing, Metadata, WriteMode};
 use duffos_kcore::keyboard::layout::{Choice, Layout};
 use duffos_registry::system::KEYBOARD_LAYOUT;
 use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, key, old_settings, reset, system};
@@ -516,7 +516,17 @@ fn load_branch(folder: &str, branch: &str) -> Option<usize> {
 /// were passed over.
 fn load_personal(folder: &str) -> usize {
     let mut ignored = [key::TYPES, key::USER].iter().filter_map(|branch| load_branch(folder, branch)).sum();
-    for entry in fs::list(&format!("{folder}/{}", key::APPS)).unwrap_or_default() {
+    let programs = format!("{folder}/{}", key::APPS);
+    let found = match fs::list_readable(&programs) {
+        Ok(Listing { entries, missing }) => {
+            if let Some(why) = missing {
+                log_warn!("Registry — {programs}: settings of programs may be missing ({why})");
+            }
+            entries
+        }
+        Err(_) => Vec::new(),
+    };
+    for entry in found {
         let branch = key::branch_of_file(&format!("{}/{}", key::APPS, entry.name));
         if let Some(branch) = branch.filter(|_| !entry.is_dir) {
             ignored += load_branch(folder, &branch).unwrap_or(0);

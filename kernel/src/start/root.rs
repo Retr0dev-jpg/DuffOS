@@ -117,7 +117,8 @@ fn look_around(volume: &mut impl FileSystem) {
         let _ = volume.list(folder);
     }
     for (folder, inside) in FOLDERS_OF_USERS {
-        for user in volume.list(folder).unwrap_or_default().into_iter().filter(|entry| entry.is_dir) {
+        let users = volume.list_readable(folder).map(|listing| listing.entries).unwrap_or_default();
+        for user in users.into_iter().filter(|entry| entry.is_dir) {
             let own = path::join(folder, &user.name);
             let _ = volume.list(&own);
             let _ = volume.list(&path::join(&own, inside));

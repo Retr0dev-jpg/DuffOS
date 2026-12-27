@@ -30,6 +30,7 @@ use alloc::vec::Vec;
 
 use duffos_abi::user;
 use duffos_fs::FsError;
+use duffos_fs::block::BlockError;
 use duffos_fs::words::PROTECTED;
 use duffos_gfx::controls::panel_over;
 use duffos_lang::{english, t, tr};
@@ -83,6 +84,7 @@ fn plain_words(error: FsError) -> &'static str {
         FsError::NoMemory => t!("There is not enough memory."),
         FsError::Corrupt(_) => t!("The disk holds something that makes no sense. It may be damaged."),
         FsError::Unsupported(_) => t!("The disk is of a kind that cannot be used."),
+        FsError::Disk(BlockError::DeviceError) => t!("The disk reports an error where this is. It may be wearing out."),
         FsError::Disk(_) => t!("The disk did not answer. It may have been taken out."),
         FsError::NotMounted => t!("There is no disk to keep files on."),
         FsError::OtherVolume => t!("That cannot be done from one disk to another."),

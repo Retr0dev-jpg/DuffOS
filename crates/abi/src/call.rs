@@ -471,6 +471,11 @@ pub const FS_ACCESS: u64 = 163;
 /// `(text path, time)`: changes when a file or folder is said to have been
 /// changed last.
 pub const FS_SET_TIME: u64 = 164;
+/// `(text path, bytes buffer, *mut u64 why)`: like [`FS_LIST`], but where a part of the
+/// folder is damaged, or the disk cannot read a part of it, the rest is listed. `why` is
+/// zero if that is everything, or else the number of the error that says why there may be
+/// more ([`ERROR_DETAIL`] has its words). [`FS_LIST`] answers that error and nothing else.
+pub const FS_LIST_READABLE: u64 = 165;
 /// `(bytes buffer)`: the volumes the system knows, a record for each, its own
 /// one first. Answers how many bytes they take; if that is more than the
 /// buffer holds, nothing useful was written.

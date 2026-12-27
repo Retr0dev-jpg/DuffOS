@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 
 use duffos_fs::access::{self, SYSTEM, Want, Who};
 use duffos_fs::name::names_equal;
-use duffos_fs::{Access, FsError, Metadata, VolumeKind, WriteMode, path, words};
+use duffos_fs::{Access, FsError, Listing, Metadata, VolumeKind, WriteMode, path, words};
 
 use super::{AnyVolume, modifying, not_a_volume, place_for_new, reading, IN_THE_FOLDER_OF_VOLUMES};
 use crate::volumes::{self, At, PULLED_OUT};
@@ -76,18 +76,24 @@ impl Files<'_> {
         }
     }
 
-    /// Lists a folder. While there are other volumes than the root, the folder they are in
-    /// is at its top.
+    /// Lists a folder, or says why something in it may be missing from the list. While there
+    /// are other volumes than the root, the folder they are in is at its top.
     pub fn list(&self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        self.list_readable(path)?.all()
+    }
+
+    /// Lists what can be read of a folder, and says why there may be more in it
+    /// ([`FileSystem::list_readable`]).
+    pub fn list_readable(&self, path: &str) -> Result<Listing, FsError> {
         if let At::Folder = volumes::find(path) {
-            return Ok(volumes::names().into_iter().map(folder).collect());
+            return Ok(Listing::whole(volumes::names().into_iter().map(folder).collect()));
         }
-        let mut entries = self.read(path, Want::Read, |volume, path| volume.list(path))?;
+        let mut listing = self.read(path, Want::Read, |volume, path| volume.list_readable(path))?;
         if path::components(path).next().is_none() && volumes::are_open() {
-            entries.retain(|entry| !names_equal(&entry.name, volumes::FOLDER));
-            entries.push(folder(volumes::FOLDER.into()));
+            listing.entries.retain(|entry| !names_equal(&entry.name, volumes::FOLDER));
+            listing.entries.push(folder(volumes::FOLDER.into()));
         }
-        Ok(entries)
+        Ok(listing)
     }
 
     /// Describes one file or folder.
