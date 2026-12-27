@@ -178,6 +178,13 @@ impl Word {
         }
     }
 
+    /// Whether nobody notices when it is looked up twice what the word stands
+    /// for: it runs no command and changes no variable.
+    pub fn is_harmless(&self) -> bool {
+        let is_harmless = |part: &Part| matches!(part, Part::Plain(_) | Part::Quoted(_) | Part::Value { how: How::Plain, .. });
+        self.parts.iter().all(is_harmless)
+    }
+
     /// The text of a word in which nothing is to be put in, and whether any
     /// of it was in quotes.
     pub fn fixed(&self) -> Option<(String, bool)> {

@@ -2,18 +2,22 @@
 //!
 //! What stands between two commands of a pipeline is kept in memory: the
 //! first one runs to its end before the second one begins. All that is kept
-//! like that at one time has a limit ([`MAX_KEPT`]).
+//! like that at one time has a limit ([`MAX_KEPT`]). Between a command and a
+//! program is a pipe of the system ([`Stream`]). Nothing here waits for the
+//! other end of it: that is for [`crate::output`], which carries on everything
+//! else meanwhile.
 
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::mem;
 use core::ops::Range;
 
 use duffos_fs::{FsError, WriteMode};
 
 use crate::memory::{Memory, Room};
+use crate::programs::{Passed, Stream};
 use crate::{Env, Shell};
 
 /// The most that stands in memory between commands, in bytes.
@@ -34,14 +38,23 @@ pub(crate) enum Target {
     Screen,
     File(Rc<RefCell<FileTarget>>),
     Kept(Rc<RefCell<Kept>>),
+    /// Somebody else, such as a program that reads it.
+    Stream(Rc<StreamTarget>),
     /// [`NOWHERE`].
     Nowhere,
+}
+
+/// A stream that output goes to.
+pub(crate) struct StreamTarget {
+    pub stream: Rc<dyn Stream>,
+    /// Nobody reads it any more; the rest of the output is thrown away.
+    pub is_over: Cell<bool>,
 }
 
 /// A file that output goes to. Several commands can write to one.
 pub(crate) struct FileTarget {
     /// Normalized absolute path.
-    path: String,
+    pub path: String,
     /// The path as it was typed, for error messages.
     pub shown: String,
     buffer: Vec<u8>,
@@ -55,7 +68,7 @@ pub(crate) struct Kept {
     /// Among all that is kept like this, and among all the shell holds.
     rooms: [Room; 2],
     /// There was no room for all of it; what came later is not there.
-    failed: bool,
+    pub failed: bool,
 }
 
 impl Kept {
@@ -95,8 +108,23 @@ impl Target {
         (Target::Kept(kept.clone()), kept)
     }
 
+    pub fn stream(stream: Rc<dyn Stream>) -> Self {
+        Target::Stream(Rc::new(StreamTarget { stream, is_over: Cell::new(false) }))
+    }
+
     pub fn is_screen(&self) -> bool {
         matches!(self, Target::Screen)
+    }
+
+    /// Whether what is written to either of them comes to the same place.
+    pub fn is_the_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Target::Screen, Target::Screen) | (Target::Nowhere, Target::Nowhere) => true,
+            (Target::File(one), Target::File(other)) => Rc::ptr_eq(one, other),
+            (Target::Kept(one), Target::Kept(other)) => Rc::ptr_eq(one, other),
+            (Target::Stream(one), Target::Stream(other)) => Rc::ptr_eq(one, other),
+            _ => false,
+        }
     }
 
     /// Whether what is written goes nowhere, because an earlier part of it
@@ -105,14 +133,16 @@ impl Target {
         match self {
             Target::File(file) => file.borrow().failed,
             Target::Kept(kept) => kept.borrow().failed,
+            Target::Stream(to) => to.is_over.get(),
             Target::Screen | Target::Nowhere => false,
         }
     }
 
-    /// Writes bytes. The window is not for here: it takes text.
+    /// Writes bytes. The window is not for here: it takes text. Neither is a
+    /// stream, which can have no room for them yet.
     pub fn write(&self, mut data: &[u8], env: &mut dyn Env) -> Result<(), Lost> {
         match self {
-            Target::Screen | Target::Nowhere => Ok(()),
+            Target::Screen | Target::Stream(_) | Target::Nowhere => Ok(()),
             Target::Kept(kept) => {
                 let kept = &mut *kept.borrow_mut();
                 if kept.failed {
@@ -170,8 +200,33 @@ pub(crate) struct Source {
     buffer: Vec<u8>,
     at: usize,
     file: Option<FileSource>,
+    /// What comes behind the buffer, as long as somebody may write to it.
+    stream: Option<Rc<dyn Stream>>,
+    /// The stream was there before this shell, and others go on reading where
+    /// it ends: no more is taken from it than somebody has asked for.
+    is_shared: bool,
     /// The room the buffer takes, if it is more than a piece of a file.
     _rooms: Vec<Room>,
+}
+
+/// What a source has at the moment.
+pub(crate) enum Filled {
+    /// Something that can be handed out.
+    Something,
+    /// Nothing, and nothing comes any more.
+    End,
+    /// Nothing yet. It comes from here.
+    Later(Rc<dyn Stream>),
+}
+
+/// How a program is given what a source has.
+pub(crate) enum Given {
+    Nothing,
+    Stream(Rc<dyn Stream>),
+    /// A file, by its path and its name, from a place on.
+    File { path: String, shown: String, place: u64 },
+    /// It has to be handed over piece by piece.
+    Pieces,
 }
 
 /// A file that input comes from.
@@ -193,7 +248,25 @@ impl Source {
             buffer: Vec::new(),
             at: 0,
             file: None,
+            stream: None,
+            is_shared: false,
             _rooms: Vec::new(),
+        }
+    }
+
+    /// What comes out of a stream.
+    pub fn stream(stream: Rc<dyn Stream>) -> Self {
+        Self {
+            stream: Some(stream),
+            ..Self::empty()
+        }
+    }
+
+    /// What was given to the shell itself.
+    pub fn given(stream: Rc<dyn Stream>) -> Self {
+        Self {
+            is_shared: true,
+            ..Self::stream(stream)
         }
     }
 
@@ -206,12 +279,14 @@ impl Source {
         }
     }
 
-    /// What another command has left in memory.
-    pub fn kept(kept: &RefCell<Kept>) -> Self {
+    /// What another command has left in memory, or a program so far. What still
+    /// comes of that is in the stream.
+    pub fn kept(kept: &RefCell<Kept>, stream: Option<Rc<dyn Stream>>) -> Self {
         let kept = &mut *kept.borrow_mut();
         Self {
             buffer: mem::take(&mut kept.bytes),
             _rooms: kept.rooms.iter_mut().map(|room| room.split(room.taken())).collect(),
+            stream,
             ..Self::empty()
         }
     }
@@ -248,45 +323,92 @@ impl Source {
         }
     }
 
-    /// Hands out bytes. Zero says that there are no more. The error comes
-    /// with the name of the file.
-    pub fn read(&mut self, target: &mut [u8], env: &mut dyn Env) -> Result<usize, (String, FsError)> {
-        self.fill(env)?;
-        let there = &self.buffer[self.at..];
-        let count = there.len().min(target.len());
-        target[..count].copy_from_slice(&there[..count]);
-        self.at += count;
-        Ok(count)
-    }
-
-    /// Hands out bytes up to the end of the line and with it, at most
-    /// `most` of them. Nothing says that there are no more.
-    pub fn read_line(&mut self, most: usize, env: &mut dyn Env) -> Result<Vec<u8>, (String, FsError)> {
-        let mut line = Vec::new();
-        while line.len() < most && line.last() != Some(&b'\n') {
-            self.fill(env)?;
-            let there = &self.buffer[self.at..];
-            let end = there.iter().position(|&byte| byte == b'\n').map_or(there.len(), |end| end + 1);
-            let count = end.min(most - line.len());
-            if count == 0 {
-                break;
+    /// How a program that reads next is given this.
+    pub fn for_a_program(&self) -> Given {
+        let is_empty = self.at == self.buffer.len();
+        match (&self.stream, &self.file) {
+            (Some(stream), _) if is_empty => Given::Stream(stream.clone()),
+            (None, None) if is_empty => Given::Nothing,
+            (None, Some(file)) => {
+                let place = file.offset - (self.buffer.len() - self.at) as u64;
+                if place == file.size {
+                    return Given::Nothing;
+                }
+                Given::File { path: file.path.clone(), shown: file.shown.clone(), place }
             }
-            line.extend_from_slice(&there[..count]);
-            self.at += count;
+            _ => Given::Pieces,
         }
-        Ok(line)
     }
 
-    /// Reads the next piece of the file if the last one was handed out.
-    fn fill(&mut self, env: &mut dyn Env) -> Result<(), (String, FsError)> {
-        let Some(file) = &mut self.file else {
-            return Ok(());
-        };
-        let wanted = (file.size - file.offset).min(READ_BYTES as u64) as usize;
-        if self.at < self.buffer.len() || wanted == 0 {
-            return Ok(());
+    /// Goes on at this place of the file: somebody else has read up to there.
+    pub fn go_to(&mut self, place: u64) {
+        if let Some(file) = &mut self.file {
+            file.offset = place.min(file.size);
+            self.at = self.buffer.len();
+        }
+    }
+
+    /// Puts something in front of what there is.
+    pub fn give_back(&mut self, mut bytes: Vec<u8>) {
+        if !bytes.is_empty() {
+            bytes.extend_from_slice(&self.buffer[self.at..]);
+            (self.buffer, self.at) = (bytes, 0);
+        }
+    }
+
+    /// Offers what there is, and takes out as many bytes as `takes` says.
+    pub fn offer(&mut self, takes: impl FnOnce(&[u8]) -> usize) {
+        let there = &self.buffer[self.at..];
+        self.at += takes(&there[..there.len().min(READ_BYTES)]).min(there.len());
+    }
+
+    /// Hands out bytes of what there is.
+    pub fn take(&mut self, target: &mut [u8]) -> usize {
+        let mut count = 0;
+        self.offer(|there| {
+            count = there.len().min(target.len());
+            target[..count].copy_from_slice(&there[..count]);
+            count
+        });
+        count
+    }
+
+    /// Adds what there is to `line`, up to the end of the line and with it, at
+    /// most `most` bytes.
+    pub fn take_line(&mut self, most: usize, line: &mut Vec<u8>) {
+        let there = &self.buffer[self.at..];
+        let end = there.iter().position(|&byte| byte == b'\n').map_or(there.len(), |end| end + 1);
+        let count = end.min(most);
+        line.extend_from_slice(&there[..count]);
+        self.at += count;
+    }
+
+    /// Gets the next piece if the last one was handed out. The error comes with
+    /// the name of the file.
+    pub fn fill(&mut self, for_a_line: bool, env: &mut dyn Env) -> Result<Filled, (String, FsError)> {
+        if self.at < self.buffer.len() {
+            return Ok(Filled::Something);
         }
         self.at = 0;
+        if let Some(stream) = self.stream.take() {
+            // Where a line ends is known when its end was read.
+            self.buffer.resize(if for_a_line && self.is_shared { 1 } else { READ_BYTES }, 0);
+            let read = stream.read(&mut self.buffer);
+            self.buffer.truncate(if let Passed::Bytes(count) = read { count } else { 0 });
+            if read == Passed::Over {
+                return Ok(Filled::End);
+            }
+            self.stream = Some(stream.clone());
+            return Ok(if read == Passed::Nothing { Filled::Later(stream) } else { Filled::Something });
+        }
+        self.buffer.clear();
+        let Some(file) = &mut self.file else {
+            return Ok(Filled::End);
+        };
+        let wanted = (file.size - file.offset).min(READ_BYTES as u64) as usize;
+        if wanted == 0 {
+            return Ok(Filled::End);
+        }
         self.buffer.resize(wanted, 0);
         let result = env.read_at(&file.path, file.offset, &mut self.buffer);
         let count = *result.as_ref().unwrap_or(&0);
@@ -294,7 +416,11 @@ impl Source {
         // Nothing comes when the file has become shorter in the meantime.
         // After an error, whoever goes on reading would get it again.
         file.offset = if count == 0 { file.size } else { file.offset + count as u64 };
-        result.map(|_| ()).map_err(|error| (file.shown.clone(), error))
+        match result {
+            Ok(0) => Ok(Filled::End),
+            Ok(_) => Ok(Filled::Something),
+            Err(error) => Err((file.shown.clone(), error)),
+        }
     }
 }
 
@@ -306,9 +432,6 @@ pub(crate) struct Io {
     pub input: Option<Rc<RefCell<Source>>>,
     pub out: Target,
     pub err: Target,
-    /// Whether the input was meant for this very command, by a `|` in front
-    /// of it or a `<` behind it, and not for a loop or a script it is in.
-    pub fed: bool,
 }
 
 impl Io {
@@ -318,7 +441,6 @@ impl Io {
             input: None,
             out: Target::Screen,
             err: Target::Screen,
-            fed: false,
         }
     }
 }

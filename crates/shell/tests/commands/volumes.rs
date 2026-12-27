@@ -4,7 +4,7 @@ use super::common::{ TestEnv, writes};
 use duffos_fs::block::BlockError;
 use duffos_fs::probe::Content;
 use duffos_fs::{FileSystem, FsError, Metadata, WriteMode, words};
-use duffos_shell::{Env, ProgramRead, Shell, Volume};
+use duffos_shell::{Awaited, Env, ProgramEnd, Shell, Start, Started, Volume, Woken};
 
 const STICK: &str = "/Volumes/STICK";
 
@@ -223,15 +223,17 @@ impl Env for Two {
         }
         self.report.clone().ok_or(FsError::NotFound)
     }
-    fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
-        let (volume, path) = self.at(path).map_err(|error| error.to_string())?;
-        volume.start_program(path, arguments, folder)
+    fn start(&mut self, start: &Start<'_>) -> Result<Started, String> {
+        let (volume, path) = self.at(start.path).map_err(|error| error.to_string())?;
+        let (input, output, errors) = (start.input.clone(), start.output.clone(), start.errors.clone());
+        volume.start(&Start { path, input, output, errors, ..*start })
     }
-    fn read_program(&mut self, buffer: &mut [u8]) -> ProgramRead {
-        if self.stick.running.is_some() { self.stick.read_program(buffer) } else { self.root.read_program(buffer) }
+    // Only programs on the stick are started here.
+    fn how_it_ended(&mut self, program: u32) -> Option<ProgramEnd> {
+        self.stick.how_it_ended(program)
     }
-    fn end_program(&mut self) {
-        self.root.end_program();
+    fn wait(&mut self, things: &mut [Awaited], waits: bool) -> Woken {
+        self.stick.wait(things, waits)
     }
     fn registry_list(&mut self, _: &str) -> Result<Vec<(String, String)>, String> {
         Ok(Vec::new())

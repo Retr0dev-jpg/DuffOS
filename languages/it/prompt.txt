@@ -26,15 +26,18 @@
 "\"{text}\" cannot be a name" = "\"{text}\" non può essere un nome"
 "the commands of a function stand between {{ and }}" = "i comandi di una funzione stanno tra {{ e }}"
 "only 0, 1 and 2 can stand in front of < and >, not {number}" = "davanti a < e > possono stare solo 0, 1 e 2, non {number}"
-"nothing can run in the background yet" = "per ora niente può girare in secondo piano"
+"only programs can run in the background, and no commands of the shell" = "in secondo piano possono girare solo i programmi, non i comandi della shell"
 "too many things stand inside of each other: does something start itself?" = "troppe cose una dentro l'altra: c'è qualcosa che avvia se stesso?"
 "this takes more memory than there is for it" = "serve più memoria di quella che c'è"
 
 "unknown command (type \"help\" for the list)" = "comando sconosciuto (scrivi \"help\" per l'elenco)"
-"a program cannot be given input yet" = "per ora a un programma non si può dare un ingresso"
 "ended with code {code}" = "terminato con il codice {code}"
 "the system ended it: {reason}" = "il sistema l'ha terminato: {reason}"
 "was ended from outside" = "è stato terminato dall'esterno"
+# How a program in the background is, in the list and when it is over. What is above says it, too.
+"running" = "in corso"
+"done" = "finito"
+"was ended" = "è stato terminato"
 "is too long for a script (more than 1 MiB)" = "è troppo lungo per uno script (più di 1 MiB)"
 "is no text, so it is no script" = "non è un testo, e quindi non è uno script"
 
@@ -133,6 +136,10 @@
 "[-f] <name>..." = "[-f] <nome>..."
 "<file>" = "<file>"
 "<commands> EXIT" = "<comandi> EXIT"
+"[-p]" = "[-p]"
+"[job]" = "[lavoro]"
+"[job]..." = "[lavoro]..."
+"<job>..." = "<lavoro>..."
 
 # --- The list that "help" shows ---------------------------------------------------
 
@@ -217,6 +224,10 @@
 "the same as \".\"" = "lo stesso di \".\""
 "run the words as commands" = "esegue le parole come comandi"
 "run commands when the script ends (-: not any more)" = "esegue comandi alla fine dello script (-: non più)"
+"list the programs in the background" = "elenca i programmi in secondo piano"
+"wait for a job as if it had no \"&\"" = "aspetta un lavoro come se non avesse \"&\""
+"wait until jobs are over, or all of them" = "aspetta la fine di alcuni lavori, o di tutti"
+"end jobs, such as %1" = "termina dei lavori, per esempio %1"
 
 # --- More about one command, and what it says -------------------------------------
 
@@ -228,6 +239,15 @@
 "is the current folder" = "è la cartella corrente"
 "contains the current folder" = "contiene la cartella corrente"
 "it has to be called by its name" = "va indicato con il suo nome"
+
+# jobs, fg, wait, kill
+"A job is named by its number in the list (%1), by how it begins (%curl), or by the number of its program ($!). %% is the last one, %- the one before." = "Un lavoro si indica con il suo numero nell'elenco (%1), con il suo inizio (%curl) o con il numero del suo programma ($!). %% è l'ultimo, %- il penultimo."
+"only the numbers of the programs" = "solo i numeri dei programmi"
+"A program is started in the background with a \"&\" behind it. Commands of the shell cannot run there." = "Un programma si avvia in secondo piano con \"&\" alla fine. I comandi della shell lì non possono girare."
+"Ctrl+C ends it then." = "Ctrl+C allora lo termina."
+"It ends like the last of them. Ctrl+C ends only the wait." = "Finisce come l'ultimo di loro. Ctrl+C interrompe solo l'attesa."
+"there is no such job" = "questo lavoro non esiste"
+"missing job" = "manca il lavoro"
 
 # reg
 "a value is stored with \"reg set <key> = <value>\"" = "un valore si scrive con \"reg set <chiave> = <valore>\""

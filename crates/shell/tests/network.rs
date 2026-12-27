@@ -7,7 +7,7 @@ use duffos_net::peers::{Neighbour, Pong, SocketInfo, SocketKind, SocketState};
 use duffos_net::status::{Clock, Counters, Link};
 use duffos_net::{Ipv4, Mac, Source, State, Status, Unused};
 use duffos_shell::net::NetError;
-use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
+use duffos_shell::{Env, Outcome, ProgramEnd, Shell, Start, Started};
 
 const OWN: Ipv4 = Ipv4::new(10, 77, 0, 50);
 const GATEWAY: Ipv4 = Ipv4::new(10, 77, 0, 1);
@@ -191,16 +191,14 @@ impl Env for Lab {
         Ok(())
     }
 
-    fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
-        self.started.push(format!("{path} {arguments:?} in {folder}"));
-        Ok(())
+    fn start(&mut self, start: &Start<'_>) -> Result<Started, String> {
+        self.started.push(format!("{} {:?} in {}", start.path, start.arguments, start.folder));
+        Ok(Started { program: 1, shown: None })
     }
 
-    fn read_program(&mut self, _: &mut [u8]) -> ProgramRead {
-        ProgramRead::Ended(ProgramEnd::Exited(1))
+    fn how_it_ended(&mut self, _: u32) -> Option<ProgramEnd> {
+        Some(ProgramEnd::Exited(1))
     }
-
-    fn end_program(&mut self) {}
 
     fn registry_list(&mut self, _: &str) -> Result<Vec<(String, String)>, String> {
         Ok(Vec::new())

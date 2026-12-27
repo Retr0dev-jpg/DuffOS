@@ -60,6 +60,10 @@ impl Command {
     }
 }
 
+/// The commands that only find out which program does the work, and with which
+/// words ([`start_program`]).
+pub(crate) const PROGRAMS: [&str; 3] = ["curl", "zip", "unzip"];
+
 /// Has the program at `path` do the work of the command `name`, with these words, once the
 /// command itself is over.
 fn start_program<'a>(
@@ -172,6 +176,7 @@ LANGUAGE {
     leave: BREAK, CONTINUE, RETURN, EXIT;
     eval: DOT, SOURCE, EVAL;
     trap: TRAP;
+    jobs: JOBS, FG, WAIT, KILL;
 }
 }
 

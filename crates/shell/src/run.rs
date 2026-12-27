@@ -1,9 +1,12 @@
 //! Runs the tree of commands that [`crate::syntax`] has made of a text.
 //!
-//! Everything runs one after the other: the first command of a pipeline to
-//! its end before the second one begins, with what is between them in
-//! memory. `( )`, `$( )` and the commands of a pipeline work on a copy of
-//! the shell, so that nothing they change stays.
+//! The commands of the shell run one after the other: the first one of a
+//! pipeline to its end before the second one begins, with what is between
+//! them in memory. The programs of a pipeline are all started before the
+//! first command begins, and run at the same time. Whenever a command has to
+//! wait for one of them, or the shell for the last of them, all of them get
+//! what they wait for ([`crate::jobs`]). `( )`, `$( )` and the parts of a
+//! pipeline work on a copy of the shell, so that nothing they change stays.
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -17,27 +20,23 @@ use duffos_fs::FsError;
 use duffos_lang::{self as lang, Plain, Said, Say, said, t};
 
 use crate::commands::{self, Command};
-use crate::io::{self, Io, MAX_KEPT, NOWHERE, Source, Target};
+use crate::io::{self, Given, Io, Kept, MAX_KEPT, NOWHERE, Source, Target};
+use crate::jobs::{self, Flow, Jobs, Program};
 use crate::lex::Word;
 use crate::memory::{Memory, NO_MEMORY, Room};
 use crate::output::{About, FAILED, Output, WRONG_CALL};
+use crate::programs::{Reads, Start, Stream, Writes};
 use crate::script::{self, is_script};
 use crate::stack::{Stack, TOO_DEEP};
 use crate::syntax::{self, Join, Kind, Move, Node, Simple, SyntaxError, Tree, What};
 use crate::vars::{Arguments, Variable};
-use crate::{Env, Outcome, ProgramEnd, ProgramRead, Shell, file_to_run};
+use crate::{Env, Outcome, Shell, file_to_run};
 
-/// What a program writes is taken in pieces of this size.
-const PROGRAM_READ_BYTES: usize = 1024;
-
-/// How a command ended that could not be started, one that is not known,
-/// one that was stopped with Ctrl+C, and a program that was ended by
-/// somebody else or by the system. The numbers are those of other shells.
+/// How a command ended that could not be started, one that is not known, and
+/// one that was stopped with Ctrl+C. The numbers are those of other shells.
 const NOT_STARTED: i32 = 126;
-const NOT_FOUND: i32 = 127;
-const INTERRUPTED: i32 = 130;
-const KILLED: i32 = 137;
-const FAULTED: i32 = 139;
+pub(crate) const NOT_FOUND: i32 = 127;
+pub(crate) const INTERRUPTED: i32 = 130;
 
 /// What everything that runs for one line of the prompt has in common.
 pub(crate) struct State {
@@ -59,20 +58,24 @@ pub(crate) struct State {
     pub substituted: bool,
     /// How much output is kept in memory.
     pub kept: Memory,
+    /// The programs that run.
+    pub jobs: Jobs,
 }
 
 impl State {
-    pub fn new(stack: Stack) -> Self {
+    /// To be called where a line begins.
+    pub fn new(jobs: Jobs) -> Self {
         Self {
             at_line_start: true,
             interrupted: false,
             typed: false,
             file: None,
             line: 1,
-            stack,
+            stack: Stack::new(),
             loops: 0,
             substituted: false,
             kept: Memory::with_most(MAX_KEPT),
+            jobs,
         }
     }
 }
@@ -158,6 +161,37 @@ enum Found {
     /// The file of a program or of a script, by its path.
     Program(String),
     Script(String),
+}
+
+/// A part of a pipeline.
+enum Stage<'t> {
+    /// Commands of the shell, or a script.
+    Commands(&'t Node),
+    Program(Box<Prepared<'t>>),
+    /// It did not come to run, which has been told, and this is how it ended.
+    Over(i32),
+}
+
+/// A program that is about to be started, with the shell in which that is to
+/// happen.
+struct Prepared<'t> {
+    shell: Box<Shell>,
+    simple: &'t Simple,
+    line: u32,
+    path: String,
+    words: Vec<String>,
+    _room: Room,
+    /// See [`Program::says_it`].
+    says_it: bool,
+}
+
+/// What stands between two parts of a pipeline: a pipe if one of them is a
+/// program, and else what the first of them has left in memory.
+#[derive(Default)]
+struct Joint {
+    reads: Option<Rc<dyn Stream>>,
+    writes: Option<Rc<dyn Stream>>,
+    kept: Option<Rc<RefCell<Kept>>>,
 }
 
 /// A variable that a command has another value of: its name, what it was
@@ -260,6 +294,7 @@ impl Run<'_> {
                     return Ok(());
                 }
             }
+            Kind::Background { body, text } => self.background(body, text, io)?,
             // The commands in these have been looked at when they ended.
             Kind::List(list) => return self.list(list, io, tested),
             Kind::If { arms, other } => return self.choose(arms, other.as_deref(), io, tested),
@@ -457,33 +492,319 @@ impl Run<'_> {
         }
     }
 
-    fn pipe(&mut self, stages: &[Node], io: &Io, tested: bool) -> Result<(), Leave> {
-        if let [only] = stages {
+    fn pipe(&mut self, nodes: &[Node], io: &Io, tested: bool) -> Result<(), Leave> {
+        if let [only] = nodes {
             return self.node(only, io, tested);
         }
-        let mut input = io.input.clone();
+        let job = self.state.jobs.begin(None);
+        let result = self.stages(nodes, io, tested, job);
+        if result.is_err() {
+            // The rest of it does not come any more.
+            self.state.jobs.end(job, self.env);
+        }
+        self.wait_for_job(job, tested, *result.as_ref().unwrap_or(&None));
+        self.look_up_after(result.map(|_| ()))
+    }
+
+    /// Runs the parts of a pipeline, but does not wait for the programs among
+    /// them. Answers which program of the job is the last part, if that is one.
+    fn stages(&mut self, nodes: &[Node], io: &Io, tested: bool, job: u32) -> Result<Option<usize>, Leave> {
+        let mut stages = Vec::with_capacity(nodes.len());
+        for (index, node) in nodes.iter().enumerate() {
+            stages.push(self.look_at(node, index > 0, false, io)?);
+        }
+        let mut joints = Vec::new();
+        let programs = self.start_programs(&mut stages, &mut joints, io, job)?;
         for (index, stage) in stages.iter().enumerate() {
-            let mut kept = None;
-            let mut stage_io = Io {
-                input: input.take(),
-                fed: index > 0 && matches!(stage.kind, Kind::Simple(_)),
-                ..io.clone()
-            };
-            if index + 1 < stages.len() {
-                let (out, place) = Target::kept(&self.state.kept, &self.shell.memory);
-                stage_io.out = out;
-                kept = Some(place);
-            }
-            self.apart(stage, &stage_io, tested)?;
-            if let Some(kept) = kept {
-                if stage_io.out.failed() {
-                    self.shell.status = FAILED;
-                    return Err(Leave::Failed);
+            let node = match stage {
+                Stage::Commands(node) => node,
+                Stage::Program(_) => continue,
+                Stage::Over(status) => {
+                    self.shell.status = *status;
+                    continue;
                 }
-                input = Some(Rc::new(RefCell::new(Source::kept(&kept))));
+            };
+            // What is still to come from the program in front of it.
+            let mut stream = None;
+            let input = match index.checked_sub(1).map(|before| &mut joints[before]) {
+                None => io.input.clone(),
+                Some(joint) => {
+                    stream = joint.reads.take().filter(|stream| self.state.jobs.drop_flow(job, stream));
+                    if joint.kept.as_ref().is_some_and(|kept| kept.borrow().failed) {
+                        // There was too much of it, which was told.
+                        self.shell.status = FAILED;
+                        return Err(Leave::Failed);
+                    }
+                    let source = joint.kept.take().map_or_else(Source::empty, |kept| Source::kept(&kept, stream.clone()));
+                    Some(Rc::new(RefCell::new(source)))
+                }
+            };
+            let mut kept = None;
+            let out = match joints.get_mut(index) {
+                None => io.out.clone(),
+                Some(joint) => match joint.writes.take() {
+                    Some(writes) => Target::stream(writes),
+                    None => {
+                        let (out, place) = Target::kept(&self.state.kept, &self.shell.memory);
+                        kept = Some(place);
+                        out
+                    }
+                },
+            };
+            let stage_io = Io { input, out, ..io.clone() };
+            let result = self.apart(node, &stage_io, tested);
+            if let Some(from) = stream
+                && let Some(of) = programs[index - 1]
+            {
+                self.state.jobs.add_flow(job, Flow::watch(of, from, None));
+            }
+            result?;
+            if let Some(kept) = kept {
+                self.wait_for_all_of(&kept)?;
+                joints[index].kept = Some(kept);
             }
         }
+        Ok(programs.last().copied().flatten())
+    }
+
+    /// Finds out what a part of a pipeline is. With `is_fed`, something else
+    /// stands in front of it. What a command is can only be known now if its name
+    /// is written there or in a variable, because its words are looked up when it
+    /// runs. But if it `must` be a program, that is told where it is none.
+    fn look_at<'t>(&mut self, node: &'t Node, is_fed: bool, must: bool, io: &Io) -> Result<Stage<'t>, Leave> {
+        let Kind::Simple(simple) = &node.kind else {
+            return Ok(Stage::Commands(node));
+        };
+        let Some(first) = simple.words.first().filter(|first| must || first.is_harmless()) else {
+            return Ok(Stage::Commands(node));
+        };
+        // What is in front of it may not run yet, so nothing in these words can
+        // read it.
+        let io = &Io {
+            input: if is_fed { Some(Rc::new(RefCell::new(Source::empty()))) } else { io.input.clone() },
+            ..io.clone()
+        };
+        let mut shell = Box::new(self.shell.copy());
+        let mut stage = None;
+        let mut found = None;
+        self.state.line = node.line;
+        self.with(&mut shell, io, |run| {
+            // Nothing is to run twice that stands in the words.
+            let at_once = must || simple.words.iter().all(Word::is_harmless);
+            let words = run.words(if at_once { &simple.words } else { core::slice::from_ref(first) }, io)?;
+            match words.first().map(|name| run.find(name)) {
+                Some(Ok(Found::Program(path))) => {
+                    let words = if at_once { words } else { run.words(&simple.words, io)? };
+                    found = Some((path, words, false));
+                }
+                Some(Err((status, reason))) if must => {
+                    run.output(io, None).failure(&About(&words[0], &reason));
+                    run.shell.status = status;
+                }
+                // Some commands only find out which program does it.
+                Some(Ok(Found::Command(command))) if at_once && commands::PROGRAMS.contains(&command.name) => {
+                    // It says for itself what is wrong, if it runs once more.
+                    let (out, err) = if must { (&io.out, &io.err) } else { (&Target::Nowhere, &Target::Nowhere) };
+                    let io = Io { out: out.clone(), err: err.clone(), ..io.clone() };
+                    run.command(command, &words[1..], &io)?;
+                    match run.shell.request.take() {
+                        Some(Request::Program { path, words, _room }) => found = Some((path.into(), words, true)),
+                        _ if must => {}
+                        _ => stage = Some(Stage::Commands(node)),
+                    }
+                }
+                _ => stage = Some(Stage::Commands(node)),
+            }
+            Ok(())
+        })?;
+        Ok(match (stage, found) {
+            (Some(stage), _) => stage,
+            (None, None) => Stage::Over(shell.status),
+            (None, Some((path, words, says_it))) => Stage::Program(Box::new(Prepared {
+                says_it,
+                shell,
+                simple,
+                line: node.line,
+                path,
+                _room: self.shell.memory.hold_words(&words),
+                words,
+            })),
+        })
+    }
+
+    /// Starts all programs of a pipeline, and makes what is between its parts.
+    /// Answers for each part which program of the job it is.
+    fn start_programs(
+        &mut self,
+        stages: &mut [Stage<'_>],
+        joints: &mut Vec<Joint>,
+        io: &Io,
+        job: u32,
+    ) -> Result<Vec<Option<usize>>, Leave> {
+        for pair in stages.windows(2) {
+            let mut joint = Joint::default();
+            if pair.iter().any(|stage| matches!(stage, Stage::Program(_))) {
+                match self.env.pipe() {
+                    Ok((reads, writes)) => (joint.reads, joint.writes) = (Some(reads), Some(writes)),
+                    Err(reason) => return Err(self.fail(io, &Plain(reason))),
+                }
+            }
+            joints.push(joint);
+        }
+        let mut programs = alloc::vec![None; stages.len()];
+        for index in 0..stages.len() {
+            let Stage::Program(prepared) = &mut stages[index] else {
+                continue;
+            };
+            let input = match index.checked_sub(1).and_then(|before| joints[before].reads.clone()) {
+                Some(reads) => Some(Rc::new(RefCell::new(Source::stream(reads)))),
+                None => io.input.clone(),
+            };
+            let out = match joints.get_mut(index).and_then(|joint| joint.writes.take()) {
+                Some(writes) => Target::stream(writes),
+                None => io.out.clone(),
+            };
+            programs[index] = self.start_stage(prepared, &Io { input, out, ..io.clone() }, io, job)?;
+            if programs[index].is_none() {
+                stages[index] = Stage::Over(self.shell.status);
+            }
+        }
+        for (index, joint) in joints.iter_mut().enumerate() {
+            let is_command = matches!(stages[index + 1], Stage::Commands(_));
+            let Some(of) = programs[index] else {
+                // Only the program behind it has this end now, so a command
+                // notices when that does not read any more.
+                joint.reads = None;
+                if !matches!(stages[index], Stage::Commands(_)) {
+                    joint.writes = None;
+                }
+                continue;
+            };
+            let Some(from) = joint.reads.clone() else {
+                continue;
+            };
+            // Until the command begins that reads it, it is kept in memory:
+            // whatever runs before that may be waiting for this program.
+            let flow = if is_command {
+                let (to, kept) = Target::kept(&self.state.kept, &self.shell.memory);
+                joint.kept = Some(kept);
+                Flow::out(of, from, to)
+            } else {
+                joint.reads = None;
+                Flow::watch(of, from, programs[index + 1])
+            };
+            self.state.jobs.add_flow(job, flow);
+        }
+        Ok(programs)
+    }
+
+    /// Starts a program that is a part of a pipeline, with these streams.
+    /// `around` are those of the whole pipeline.
+    fn start_stage(
+        &mut self,
+        prepared: &mut Prepared<'_>,
+        io: &Io,
+        around: &Io,
+        job: u32,
+    ) -> Result<Option<usize>, Leave> {
+        let Prepared { shell, simple, line, path, words, says_it, .. } = prepared;
+        let mut started = None;
+        self.state.line = *line;
+        let result = self.with(shell, io, |run| {
+            run.sets(simple, io, &mut Some(&mut Vec::new()))?;
+            run.trace(words, io);
+            if let Some(new) = run.redirect(&simple.moves, io, None)? {
+                // A message about the program is for the user, and not for
+                // whoever reads what it writes.
+                let err = if new.err.is_the_same(&io.out) { &around.err } else { &new.err };
+                started = run.start(path, words, &new, err, job);
+                if *says_it && let Some(place) = started {
+                    run.state.jobs.says_it(job, place);
+                }
+            }
+            Ok(())
+        });
+        if started.is_none() {
+            self.shell.status = shell.status;
+        }
+        result.map(|()| started)
+    }
+
+    /// Starts programs that nobody waits for.
+    fn background(&mut self, body: &Node, text: &Rc<str>, io: &Io) -> Result<(), Leave> {
+        let nodes = match &body.kind {
+            Kind::Pipe { stages, not: false } => &stages[..],
+            _ => core::slice::from_ref(body),
+        };
+        let mut stages = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            let stage = self.look_at(node, true, true, io)?;
+            match stage {
+                Stage::Program(_) => stages.push(stage),
+                Stage::Over(status) => {
+                    self.shell.status = status;
+                    return Ok(());
+                }
+                Stage::Commands(_) => {
+                    self.output(io, None).failure(&lang::Word(t!(
+                        "only programs can run in the background, and no commands of the shell"
+                    )));
+                    self.shell.status = NOT_STARTED;
+                    return Ok(());
+                }
+            }
+        }
+        // What is typed is for the prompt.
+        let io = &Io {
+            input: Some(Rc::new(RefCell::new(Source::empty()))),
+            ..io.clone()
+        };
+        let job = self.state.jobs.begin(Some((self.shell.number(), text)));
+        let result = self.start_programs(&mut stages, &mut Vec::new(), io, job);
+        let Some(number) = self.state.jobs.program(job) else {
+            self.state.jobs.remove(job);
+            return result.map(|_| ());
+        };
+        self.shell.status = match stages.last() {
+            Some(Stage::Over(status)) => *status,
+            _ => 0,
+        };
+        self.shell.last_started = Some(number);
+        if let Some(place) = self.state.jobs.number_of(job)
+            && self.output(io, None).can_ask()
+        {
+            self.output(io, None).remark(&format!("[{place}] {number}\n"));
+        }
+        result.map(|_| ())
+    }
+
+    /// Waits for the programs of a job in front, and takes the end of the one
+    /// at this place as that of the whole.
+    fn wait_for_job(&mut self, job: u32, tested: bool, last: Option<usize>) {
+        jobs::wait_until_over(job, true, self.env, self.state);
+        let ends = jobs::close(job, tested, self.env, self.state);
+        if let Some(status) = last.and_then(|last| ends.get(last)) {
+            self.shell.status = *status;
+        }
+    }
+
+    /// Waits until all is there that programs in the background write to a place
+    /// in memory.
+    pub fn wait_for_all_of(&mut self, kept: &Rc<RefCell<Kept>>) -> Result<(), Leave> {
+        while self.state.jobs.fills(kept) {
+            jobs::carry_on(None, true, self.env, self.state);
+            self.look_up()?;
+        }
         Ok(())
+    }
+
+    /// What comes of something that may have been stopped with Ctrl+C.
+    fn look_up_after(&mut self, result: Result<(), Leave>) -> Result<(), Leave> {
+        if self.state.interrupted && result.is_ok() {
+            self.shell.status = INTERRUPTED;
+            return Err(Leave::Stopped);
+        }
+        result
     }
 
     /// Something other than a simple command whose streams go elsewhere.
@@ -491,8 +812,6 @@ impl Run<'_> {
         let Some(io) = self.redirect(moves, io, None)? else {
             return Ok(());
         };
-        // That is for a command that stands alone.
-        let io = Io { fed: false, ..io };
         let result = self.node(body, &io, tested);
         self.flush(&io, None, None);
         result
@@ -526,7 +845,6 @@ impl Run<'_> {
                     match io::open_input(self.shell, &shown, self.env) {
                         Ok(source) => {
                             new.input = Some(Rc::new(RefCell::new(source)));
-                            new.fed = true;
                             continue;
                         }
                         Err(error) => (shown, error),
@@ -538,7 +856,6 @@ impl Run<'_> {
                         None => String::new(),
                     };
                     new.input = Some(Rc::new(RefCell::new(Source::text(text, &self.shell.memory))));
-                    new.fed = true;
                     continue;
                 }
                 Move::To { stream, file, append } => {
@@ -676,18 +993,25 @@ impl Run<'_> {
         // Whether the file is a program at all is for the system to say.
         match file.and_then(|path| commands::stored_path(self.env, &path)) {
             Ok((_, true)) => Err((NOT_STARTED, Said::of(&FsError::IsAFolder))),
-            Ok((path, false)) if is_script(name) => Ok(Found::Script(path)),
+            // A script can do without the ending if its first line says what
+            // it is.
+            Ok((path, false)) if is_script(name) || script::says_so(&path, self.env) => Ok(Found::Script(path)),
             Ok((path, false)) => Ok(Found::Program(path)),
             Err(error) => Err((NOT_FOUND, Said::of(&error))),
+        }
+    }
+
+    /// Shows a command before it runs, if that was asked for.
+    fn trace(&mut self, words: &[String], io: &Io) {
+        if self.shell.switches.trace {
+            self.output(io, None).remark(&format!("+ {}\n", words.join(" ")));
         }
     }
 
     /// Runs a command that stands alone: its name and its arguments.
     fn call(&mut self, words: &[String], moves: &[Move], io: &Io, tested: bool) -> Result<(), Leave> {
         let name = &words[0];
-        if self.shell.switches.trace {
-            self.output(io, None).remark(&format!("+ {}\n", words.join(" ")));
-        }
+        self.trace(words, io);
         // It is looked up before the output file is touched, so that a
         // misspelled command does not empty a file.
         let found = match self.find(name) {
@@ -723,11 +1047,7 @@ impl Run<'_> {
         if !moves.is_empty() {
             self.flush(&io, command, Some(name));
         }
-        if self.state.interrupted && result.is_ok() {
-            self.shell.status = INTERRUPTED;
-            return Err(Leave::Stopped);
-        }
-        result
+        self.look_up_after(result)
     }
 
     fn command(&mut self, command: &'static Command, arguments: &[String], io: &Io) -> Result<(), Leave> {
@@ -744,7 +1064,6 @@ impl Run<'_> {
 
     /// Does what a command of the language has asked for.
     fn carry_out(&mut self, request: Request, io: &Io, tested: bool) -> Result<(), Leave> {
-        let io = &Io { fed: false, ..io.clone() };
         match request {
             Request::Leave(leave) => Err(leave),
             Request::Commands(text) => self.commands_in(&text, self.state.line, io, tested),
@@ -762,7 +1081,6 @@ impl Run<'_> {
     }
 
     fn function(&mut self, function: &Function, words: &[String], io: &Io, tested: bool) -> Result<(), Leave> {
-        let io = &Io { fed: false, ..io.clone() };
         let arguments = Arguments::new(words[1..].to_vec(), &self.shell.memory);
         let arguments = mem::replace(&mut self.shell.arguments, Rc::new(arguments));
         let file = mem::replace(&mut self.state.file, function.file.clone());
@@ -790,7 +1108,6 @@ impl Run<'_> {
     /// Runs a script in a shell of its own, which gets the folder of this
     /// one and the variables that are exported.
     pub fn script(&mut self, path: &str, words: &[String], io: &Io) -> Result<(), Leave> {
-        let io = &Io { fed: false, ..io.clone() };
         let Some(text) = self.read_script(path, &words[0], io) else {
             return Ok(());
         };
@@ -807,28 +1124,112 @@ impl Run<'_> {
     /// Runs the program at `path` to its end. What it writes goes where the
     /// output of a command goes; Ctrl+C ends it.
     fn program(&mut self, path: &str, words: &[String], io: &Io, tested: bool) -> Result<(), Leave> {
-        let name = &words[0];
-        if io.fed {
-            self.output(io, None).error(name, &lang::Word(t!("a program cannot be given input yet")));
-            self.shell.status = NOT_STARTED;
-            return Ok(());
-        }
-        // The program may read a file that was just written.
-        self.flush(io, None, None);
-        if let Err(reason) = self.env.start_program(path, &words[1..], &self.shell.cwd) {
-            // A script can do without the ending if its first line says what
-            // it is. That is only looked up where nothing else has worked.
-            if script::says_so(path, self.env) {
-                return self.script(path, words, io);
-            }
-            self.output(io, None).error(name, &Plain(reason));
-            self.shell.status = NOT_STARTED;
-            return Ok(());
-        }
-        let mut output = self.output(io, None);
-        output.of_program(name);
-        self.shell.status = watch(&mut output, tested);
+        let job = self.state.jobs.begin(None);
+        let place = self.start(path, words, io, &io.err, job);
+        self.wait_for_job(job, tested, place);
         Ok(())
+    }
+
+    /// Starts the program at `path` as the next one of a job, and answers its
+    /// place there. What becomes of it is told where `err` goes. `None` if it
+    /// was not started, which has been told then.
+    fn start(&mut self, path: &str, words: &[String], io: &Io, err: &Target, job: u32) -> Option<usize> {
+        let name = &words[0];
+        // The program may read a file that was just written, and the system
+        // has room for more when it knows that others are over.
+        self.flush(io, None, None);
+        jobs::carry_on(None, false, self.env, self.state);
+        let place = self.state.jobs.next_place(job);
+        let in_front = self.state.jobs.number_of(job).is_none();
+        let mut flows = Vec::new();
+        let started = self.streams(io, place, in_front, &mut flows).and_then(|(input, output, errors)| {
+            let variables: Vec<_> = self.shell.variables.iter().filter(|(_, _, exported)| *exported).collect();
+            let variables: Vec<_> = variables.into_iter().map(|(name, value, _)| (name, value)).collect();
+            let start = Start {
+                path,
+                arguments: &words[1..],
+                folder: &self.shell.cwd,
+                variables: &variables,
+                input,
+                output,
+                errors,
+            };
+            self.env.start(&start).map_err(|reason| Said::of(&Plain(reason)))
+        });
+        let started = match started {
+            Ok(started) => started,
+            Err(reason) => {
+                self.output(io, None).error(name, &reason);
+                self.shell.status = NOT_STARTED;
+                return None;
+            }
+        };
+        flows.extend(started.shown.map(|shown| Flow::out(place, shown, Target::Screen)));
+        // What a job in the background comes to stands in the list.
+        let err = if in_front { err.clone() } else { Target::Screen };
+        self.state.jobs.add(job, Program::new(started.program, name, err), flows);
+        Some(place)
+    }
+
+    /// What a program gets for its three streams, and what this shell has to
+    /// hand on for that.
+    fn streams(
+        &mut self,
+        io: &Io,
+        of: usize,
+        in_front: bool,
+        flows: &mut Vec<Flow>,
+    ) -> Result<(Reads, Writes, Writes), Said> {
+        let input = match &io.input {
+            None if in_front => Reads::Typed,
+            None => Reads::Nothing,
+            Some(source) => self.reads(source, of, flows)?,
+        };
+        let output = self.writes(&io.out, of, in_front, flows)?;
+        let errors = if io.err.is_the_same(&io.out) { output.clone() } else { self.writes(&io.err, of, in_front, flows)? };
+        Ok((input, output, errors))
+    }
+
+    fn reads(&mut self, source: &Rc<RefCell<Source>>, of: usize, flows: &mut Vec<Flow>) -> Result<Reads, Said> {
+        let given = source.borrow().for_a_program();
+        Ok(Reads::From(match given {
+            Given::Nothing => return Ok(Reads::Nothing),
+            Given::Stream(stream) => stream,
+            Given::File { path, shown, place } => {
+                let file = self.env.open_to_read(&path, place).map_err(|error| Said::of(&About(&shown, &error)))?;
+                flows.push(Flow::Place { of, file: file.clone(), source: source.clone() });
+                file
+            }
+            Given::Pieces => {
+                let (reads, writes) = self.env.pipe().map_err(|reason| Said::of(&Plain(reason)))?;
+                flows.push(Flow::In {
+                    of,
+                    from: source.clone(),
+                    to: Some(writes),
+                    back: reads.clone(),
+                    later: None,
+                });
+                reads
+            }
+        }))
+    }
+
+    fn writes(&mut self, target: &Target, of: usize, in_front: bool, flows: &mut Vec<Flow>) -> Result<Writes, Said> {
+        Ok(Writes::To(match target {
+            Target::Screen => return Ok(Writes::Shown),
+            Target::Nowhere => return Ok(Writes::Nowhere),
+            Target::Stream(to) => to.stream.clone(),
+            // It may write there when this shell is over.
+            Target::File(file) if !in_front => {
+                let file = file.borrow();
+                self.env.open_to_add(&file.path).map_err(|error| Said::of(&About(&file.shown, &error)))?
+            }
+            Target::File(_) | Target::Kept(_) => {
+                let (reads, writes) = self.env.pipe().map_err(|reason| Said::of(&Plain(reason)))?;
+                flows.push(Flow::out(of, reads, target.clone()));
+                writes
+            }
+        }))
     }
 }
 
@@ -842,7 +1243,6 @@ pub(crate) fn run_inside(
     state: &mut State,
     io: &Io,
 ) -> Result<i32, Leave> {
-    let io = &Io { fed: false, ..io.clone() };
     let mut copy = Box::new(shell.copy());
     let _room = copy.memory.hold_words(words);
     let loops = mem::take(&mut state.loops);
@@ -870,44 +1270,4 @@ fn goes_on(turn: Result<(), Leave>) -> Result<bool, Leave> {
         Err(Leave::Continue(loops)) => Err(Leave::Continue(loops - 1)),
         Err(leave) => Err(leave),
     }
-}
-
-/// Stays with the program that was started until it is over, and answers
-/// how it ended.
-fn watch(output: &mut Output<'_>, tested: bool) -> i32 {
-    let mut buffer = [0u8; PROGRAM_READ_BYTES];
-    // Whether this prompt has asked for the program to be ended.
-    let mut told_to_end = false;
-    let end = loop {
-        match output.env().read_program(&mut buffer) {
-            ProgramRead::Bytes(count) => output.bytes(&buffer[..count.min(PROGRAM_READ_BYTES)]),
-            ProgramRead::Nothing => {}
-            ProgramRead::Typed => output.was_typed(),
-            ProgramRead::Ended(end) => break end,
-        }
-        // Ctrl+C, or a file that takes no more of what the program writes.
-        if !told_to_end && output.stopped() {
-            told_to_end = true;
-            output.env().end_program();
-        }
-    };
-    output.end_of_bytes();
-    match end {
-        ProgramEnd::Exited(0) => return output.status(),
-        ProgramEnd::Exited(code) => {
-            // Whoever asks how it ended gets the number.
-            if !tested {
-                output.failure(&said!("ended with code {code}", code = Plain(code)));
-            }
-            return code;
-        }
-        ProgramEnd::Faulted(reason) => {
-            output.failure(&said!("the system ended it: {reason}", reason = Plain(reason)));
-            return FAULTED;
-        }
-        // What was asked for here needs no words.
-        ProgramEnd::Killed if told_to_end => {}
-        ProgramEnd::Killed => output.failure(&lang::Word(t!("was ended from outside"))),
-    }
-    KILLED
 }

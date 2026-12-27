@@ -150,7 +150,7 @@ fn mistakes_are_told_with_words() {
         ("(echo) x", "\"x\" is not expected here"),
         ("f() echo", "the commands of a function stand between { and }"),
         ("case x y", "\"y\" is not expected here"),
-        ("sleep 1 &", "nothing can run in the background yet"),
+        ("&", "\"&\" is not expected here"),
         ("echo 3> a", "only 0, 1 and 2 can stand in front of < and >, not 3"),
         ("echo 0> a", "\"0>\" is not expected here"),
         ("cat <", "missing file name after <"),
@@ -357,16 +357,15 @@ fn programs_and_commands_work_together() {
     // What the user types for it is nothing that it writes.
     env.script = vec![Step::Reads("Anna"), Step::Write(b"Hello Anna\n".to_vec()), Step::End(ProgramEnd::Exited(0))];
     assert_eq!(env.run(&mut shell, "x=$(a.app); echo \"[$x]\""), "Anna\n[Hello Anna]\n");
-    // It cannot be given anything to read yet, and is not started then.
-    let refused = "a.app: a program cannot be given input yet\n";
-    let started = env.started.len();
-    assert_eq!(env.run(&mut shell, "echo x | a.app"), refused);
-    assert_eq!(env.run(&mut shell, "a.app < a.app; echo $?"), format!("{refused}126\n"));
-    assert_eq!(env.started.len(), started);
-    // The input of a loop around it is not meant for it.
-    env.script = writes("ran\n", 0);
-    assert_eq!(env.run(&mut shell, "echo x | while read x; do a.app $x; done"), "ran\n");
-    assert_eq!(env.started.last().unwrap().1, ["x"]);
+    // It reads what stands in front of it, or in a file, and in a loop it is
+    // the next one after the loop that does.
+    env.script = vec![Step::Count];
+    assert_eq!(env.run(&mut shell, "echo x | a.app"), "2\n");
+    env.script = vec![Step::Count];
+    assert_eq!(env.run(&mut shell, "a.app < a.app; echo $?"), format!("{}\n0\n", EXECUTABLE.len()));
+    env.script = vec![Step::Copy];
+    assert_eq!(env.run(&mut shell, "printf '1\\n2\\n3\\n' | while read x; do a.app $x; done"), "2\n3\n");
+    assert_eq!(env.started.last().unwrap().1, ["1"]);
     // What stands in quotes is one argument, a pattern is as many as there
     // are files.
     env.put("/b.txt", b"");
@@ -443,12 +442,12 @@ fn a_shell_can_run_one_thing_and_be_over() {
         (Outcome::Exit(126), "no.sh: no such file or folder\n".into())
     );
     assert_eq!(
-        run(&mut |shell, env| shell.run_commands("echo $0 $1; trap 'echo end' EXIT; exit 3", &words, env)),
+        run(&mut |shell, env| shell.run_commands("echo $0 $1; trap 'echo end' EXIT; exit 3", &words, None, env)),
         (Outcome::Exit(3), "prompt x y\nend\n".into())
     );
-    assert_eq!(run(&mut |shell, env| shell.run_commands("", &[], env)), (Outcome::Exit(0), "".into()));
+    assert_eq!(run(&mut |shell, env| shell.run_commands("", &[], None, env)), (Outcome::Exit(0), "".into()));
     assert_eq!(
-        run(&mut |shell, env| shell.run_commands("if", &[], env)),
+        run(&mut |shell, env| shell.run_commands("if", &[], None, env)),
         (Outcome::Exit(2), "syntax error: \"if\" in line 1 has no \"fi\"\n".into())
     );
     // At the prompt `exit` closes it, with the number of the last command.
@@ -566,7 +565,7 @@ fn ctrl_c_ends_a_loop_at_once() {
     env.script = vec![Step::Write(b"from it\n".to_vec()), Step::Hang];
     env.interrupt_after = Some(5);
     assert_eq!(env.run(&mut shell, "while true; do a.app; done; echo no"), "from it\n^C\n");
-    assert_eq!(env.asked_to_end, 1);
+    assert_eq!(env.machine.asked_to_end, 1);
     // What was to run at the end does, and what was written is there.
     env.put("/clear.sh", b"trap 'echo cleared; rm part' EXIT\necho x > part\nwhile true; do echo line; done > all\n");
     env.interrupt_after = Some(20);

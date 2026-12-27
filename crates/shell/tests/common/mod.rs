@@ -1,9 +1,12 @@
 //! The system the tests of the shell run on: a FAT32 volume in memory, and
-//! programs that are made up.
+//! programs that are made up ([`machine`]).
+
+pub mod machine;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::Cursor;
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use duffos_boot::next::NextStart;
@@ -13,7 +16,9 @@ use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, WriteMode};
 use duffos_net::time::Date;
 use duffos_pack::install::Installed;
 use duffos_registry::{Registry, Value};
-use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
+use duffos_shell::{Awaited, Ends, Env, Jobs, Outcome, ProgramEnd, Shell, Start, Started, Stream, Woken};
+use machine::Machine;
+pub use machine::{Step, writes};
 
 /// Just large enough to count as FAT32 with 512-byte clusters.
 const VOLUME_SECTORS: usize = 72 * 1024;
@@ -68,14 +73,12 @@ pub struct TestEnv {
     pub notepad_refuses: bool,
     /// What the next program does once it is started, step by step.
     pub script: Vec<Step>,
-    /// The program that runs: the steps it has left.
-    pub running: Option<std::collections::VecDeque<Step>>,
+    /// The programs that run.
+    pub machine: Machine,
     /// Every program that was started: its path and its arguments.
     pub started: Vec<(String, Vec<String>)>,
     /// The folder each of them was started in.
     pub started_in: Vec<String>,
-    /// How often a program was asked to end.
-    pub asked_to_end: usize,
     /// The registry of the system.
     pub registry: Registry,
     /// Whether what the registry is told stays off the disk.
@@ -122,26 +125,6 @@ pub fn seconds(time: Timestamp) -> u64 {
     date.to_seconds().unwrap() as u64
 }
 
-/// One answer of a program that the tests make up.
-#[derive(Clone)]
-pub enum Step {
-    /// It writes these bytes.
-    Write(Vec<u8>),
-    /// It writes nothing for a moment.
-    Quiet,
-    /// It reads, and the user types this line for it.
-    Reads(&'static str),
-    /// It writes nothing until it is ended from outside.
-    Hang,
-    /// It is over.
-    End(ProgramEnd),
-}
-
-/// The steps of a program that writes `text` and ends with `code`.
-pub fn writes(text: &str, code: i32) -> Vec<Step> {
-    vec![Step::Write(text.as_bytes().to_vec()), Step::End(ProgramEnd::Exited(code))]
-}
-
 impl TestEnv {
     pub fn new() -> Self {
         Self {
@@ -154,10 +137,9 @@ impl TestEnv {
             notepads: Vec::new(),
             notepad_refuses: false,
             script: Vec::new(),
-            running: None,
+            machine: Machine::new(),
             started: Vec::new(),
             started_in: Vec::new(),
-            asked_to_end: 0,
             registry: Registry::new(),
             registry_unsaved: false,
             installed: Vec::new(),
@@ -182,6 +164,7 @@ impl TestEnv {
         assert_eq!(shell.execute(line, self), Outcome::Continue, "outcome of {line:?}");
         let shown = std::mem::take(&mut self.screen);
         assert!(shown.is_empty() || shown.ends_with('\n'), "{line:?} left the terminal in the middle of a line");
+        assert!(self.machine.runs() > 0 || self.machine.open_pipes() == 0, "{line:?} left a pipe open");
         shown
     }
 
@@ -336,58 +319,48 @@ impl Env for TestEnv {
         self.users.clone()
     }
 
-    fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
-        assert!(self.running.is_none(), "a program was started while another one ran");
+    fn pipe(&mut self) -> Result<Ends, String> {
+        Ok(self.machine.pipe())
+    }
+
+    fn open_to_read(&mut self, path: &str, place: u64) -> Result<Rc<dyn Stream>, FsError> {
+        self.volume.metadata(path)?;
+        Ok(self.machine.file(path, place))
+    }
+
+    fn open_to_add(&mut self, path: &str) -> Result<Rc<dyn Stream>, FsError> {
+        self.open_to_read(path, 0)
+    }
+
+    fn start(&mut self, start: &Start<'_>) -> Result<Started, String> {
         // Like the system, the tests take a file for a program only if it
         // begins the way an executable does.
-        let mut start = [0u8; 4];
-        let read = self.volume.read_at(path, 0, &mut start).map_err(|error| error.to_string())?;
-        if &start[..read] != b"\x7fELF" {
+        let mut begin = [0u8; 4];
+        let read = self.volume.read_at(start.path, 0, &mut begin).map_err(|error| error.to_string())?;
+        if &begin[..read] != b"\x7fELF" {
             return Err("it is not a DuffOS program: the file does not begin like an executable".into());
         }
-        self.started.push((path.to_string(), arguments.to_vec()));
-        self.started_in.push(folder.to_string());
-        self.running = Some(std::mem::take(&mut self.script).into());
-        Ok(())
+        self.started.push((start.path.to_string(), start.arguments.to_vec()));
+        self.started_in.push(start.folder.to_string());
+        self.machine.start(start, &mut self.script)
     }
 
-    fn read_program(&mut self, buffer: &mut [u8]) -> ProgramRead {
-        let steps = self.running.as_mut().expect("nothing runs that could be read from");
-        match steps.pop_front() {
-            Some(Step::Write(bytes)) => {
-                let count = bytes.len().min(buffer.len());
-                buffer[..count].copy_from_slice(&bytes[..count]);
-                if count < bytes.len() {
-                    steps.push_front(Step::Write(bytes[count..].to_vec()));
-                }
-                ProgramRead::Bytes(count)
-            }
-            Some(Step::Quiet) => ProgramRead::Nothing,
-            Some(Step::Reads(line)) => {
-                self.screen.push_str(line);
-                self.screen.push('\n');
-                ProgramRead::Typed
-            }
-            Some(Step::Hang) => {
-                steps.push_front(Step::Hang);
-                ProgramRead::Nothing
-            }
-            Some(Step::End(end)) => {
-                self.running = None;
-                ProgramRead::Ended(end)
-            }
-            None => {
-                self.running = None;
-                ProgramRead::Ended(ProgramEnd::Exited(0))
-            }
-        }
+    fn how_it_ended(&mut self, program: u32) -> Option<ProgramEnd> {
+        self.machine.how_it_ended(program)
     }
 
-    fn end_program(&mut self) {
-        self.asked_to_end += 1;
-        if let Some(steps) = &mut self.running {
-            *steps = [Step::End(ProgramEnd::Killed)].into();
+    fn end(&mut self, program: u32) {
+        self.machine.end(program);
+    }
+
+    fn wait(&mut self, things: &mut [Awaited], waits: bool) -> Woken {
+        self.look_at_the_clock();
+        let (woken, typed) = self.machine.wait(things, waits, self.interrupt_after.is_some(), &mut self.volume);
+        if let Some(line) = typed {
+            self.screen.push_str(line);
+            self.screen.push('\n');
         }
+        woken
     }
 
     fn memory_limit(&mut self) -> usize {
@@ -410,7 +383,7 @@ impl Env for TestEnv {
         Ok(())
     }
 
-    fn read_line(&mut self) -> Option<String> {
+    fn read_line(&mut self, _: &Jobs) -> Option<String> {
         self.typed.pop()
     }
 

@@ -1,0 +1,348 @@
+# What becomes of pipelines in which programs and commands of the shell stand
+# next to each other, of what programs read and write, and of those in the
+# background. The marks are those of language.txt, and "dash" agrees here, too:
+# tests/programs.rs holds this file against it where it is installed.
+#
+# Every script begins in a folder with a.txt (three lines) and these programs,
+# which are made up in tests/common/machine.rs and small scripts for "dash":
+#   say.app, grumble.app   write the words behind them, as output or as an error
+#   cat.app, count.app     read everything, and write it or how much it was
+#   line.app               reads one line and writes it
+#   yes.app                writes lines and never ends
+#   value.app              writes what a variable of its environment is
+#   exit.app               ends with this number
+
+
+# Programs next to each other
+%%
+say.app a | cat.app
+%= 0
+a
+%%
+say.app a b c | cat.app | cat.app | count.app
+%= 0
+6
+
+# Commands and programs, whichever comes first
+%%
+echo a | cat.app
+say.app b | cat
+echo c | cat.app | cat | cat.app | cat
+%= 0
+a
+b
+c
+
+# More than a pipe holds, in both directions
+%%
+i=0
+while [ $i -lt 300 ]; do
+  echo "line $i of three hundred"
+  i=$((i + 1))
+done | cat.app | cat | cat.app | tail -n 1
+%= 0
+line 299 of three hundred
+%%
+i=0
+x=0123456789
+while [ $i -lt 12 ]; do x=$x$x; i=$((i + 1)); done
+say.app "$x" | cat.app | wc -c
+echo "$x" | count.app
+%= 0
+40961
+40961
+
+# What one does not read is for the next one
+%%
+printf 'one\ntwo\nthree\n' | { line.app; echo -; cat; }
+printf 'one\ntwo\nthree\n' | { read x; cat.app; echo "$x"; }
+printf 'one\ntwo\nthree\n' | { line.app; line.app; count.app; count.app; }
+say.app a 'b
+c' | { read x; echo "<$x>"; line.app; }
+%= 0
+one
+-
+two
+three
+two
+three
+one
+one
+two
+6
+0
+<a b>
+c
+%%
+{ line.app; read x; echo "[$x]"; cat.app; } < a.txt
+line.app < a.txt
+%= 0
+one
+[two words]
+three
+one
+%%
+cat.app <<END
+a $((1 + 1))
+END
+{ line.app; read x; line.app; cat; echo "$x"; } <<'END'
+1
+2
+3 $x
+4
+END
+%= 0
+a 2
+1
+3 $x
+4
+2
+%%
+printf '1\n2\n3\n4\n5\n' | while read x; do echo "read $x"; line.app; done
+%= 0
+read 1
+2
+read 3
+4
+read 5
+%%
+for i in 1 2 3; do say.app $i; done | cat.app | while read x; do say.app "<$x>"; done
+%= 0
+<1>
+<2>
+<3>
+
+# Whoever writes for nobody is over
+%%
+yes.app | line.app
+echo $?
+yes.app | { read x; echo $x; }
+yes.app | true
+echo $?
+yes.app | cat.app | cat.app | { line.app; line.app; }
+%= 0
+y
+0
+y
+0
+y
+y
+%%
+yes.app | cat.app | line.app | cat.app | cat
+for i in 1 2 3; do yes.app | line.app; done
+x=$(yes.app | line.app)
+echo $x
+%= 0
+y
+y
+y
+y
+y
+
+# How a pipeline ends
+%%
+exit.app 3 | cat.app
+echo $?
+true | exit.app 3
+echo $?
+exit.app 1 | exit.app 2 | exit.app 3
+echo $?
+! exit.app 3
+echo $?
+! say.app a | cat.app
+echo $?
+%= 0
+0
+3
+3
+0
+a
+1
+%%
+say.app a | exit 4
+echo $?
+say.app a | (exit 5)
+echo $?
+exit.app 6 | false
+echo $?
+exit.app 0 && echo yes || echo no
+exit.app 7 && echo yes || echo no $?
+if say.app x | cat.app > /dev/null; then echo fine; fi
+while say.app x | exit.app 1; do echo never; done
+echo $?
+%= 0
+4
+5
+1
+yes
+no 7
+fine
+0
+%%
+set -e
+exit.app 3 | true
+echo on
+true | exit.app 3
+echo off
+%= 3
+on
+
+# In $( )
+%%
+x=$(say.app a | cat.app)
+echo "[$x]"
+x=$(echo b | cat.app; exit.app 3)
+echo "$? [$x]"
+echo "$(say.app "$(say.app c | cat.app)" | count.app)"
+%= 0
+[a]
+3 [b]
+2
+
+# Where the messages about errors go
+%%
+grumble.app a 2>&1 | cat.app
+grumble.app b 2> /dev/null
+{ grumble.app c; say.app d; } > out 2>&1
+cat out
+{ grumble.app e | cat.app; } 2>&1 | cat
+grumble.app f 2>&1 > /dev/null | cat
+%= 0
+a
+c
+d
+e
+f
+
+# Files
+%%
+say.app a > out
+cat.app < out
+say.app b >> out
+cat.app < out | cat.app > other
+cat other
+echo c | cat.app | cat >> other
+count.app < other
+%= 0
+a
+a
+b
+6
+
+# The environment
+%%
+export a=1
+value.app a
+b=2
+value.app b
+c=3 value.app c
+value.app c
+export b
+b=4
+value.app b
+unset a
+value.app a
+d=5 value.app d | cat.app
+(export e=6; value.app e)
+value.app e
+%= 0
+1
+(none)
+3
+(none)
+4
+(none)
+5
+6
+(none)
+
+# A copy of the shell
+%%
+x=1
+echo 2 | { read x; say.app $x; }
+echo $x
+say.app 3 | { cat.app; x=4; }
+echo $x
+say.app a | ( cat.app; say.app b ) | cat
+%= 0
+2
+1
+3
+1
+a
+b
+
+# Functions
+%%
+f() { cat.app; }
+g() { say.app "$1" | f; }
+say.app a | f
+g b | f
+g c | g d
+%= 0
+a
+b
+d
+
+# In the background
+%%
+say.app a > out &
+wait
+echo $?
+cat out
+exit.app 3 & wait $!
+echo $?
+exit.app 4 & exit.app 5 &
+wait $!
+echo $?
+wait
+echo $?
+%= 0
+0
+a
+3
+5
+0
+%%
+say.app a b | count.app > out &
+echo b | cat.app
+wait
+cat out
+{ say.app c & wait; } | cat.app
+x=$(say.app d &)
+echo "$x"
+cat.app & wait
+%= 0
+b
+4
+c
+d
+%%
+say.app a > one & say.app b > two & say.app c > three &
+wait
+cat one two three
+(exit.app 6 & wait $!)
+echo $?
+exit.app 0 &
+[ "$!" -gt 0 ] && echo a number
+%= 0
+a
+b
+c
+6
+a number
+%%
+say.app "$(cat.app < a.txt)" 'a  b' ""
+say.app '' | count.app
+%= 0
+one
+two words
+three a  b 
+1
+%%
+case $(say.app a) in a) echo is a;; esac
+until [ $(echo "$x" | count.app) -gt 4 ]; do x=x$x; done
+echo $x
+%= 0
+is a
+xxxx

@@ -159,9 +159,31 @@ Several commands in one line:
   the wrong way, 126 and 127 that there was no program to start, and 130
   that Ctrl+C was pressed. A program chooses its own numbers.
 
-  The commands of a line with "|" run one after the other, and what one
-  writes is kept in memory for the next. A program can stand in front of
-  a "|", but it cannot read what comes out of one yet.
+  In a line with "|", all programs run at the same time, and one that
+  writes a lot waits until the next has read some of it. The commands of
+  the shell (all that "help" lists) run one after the other, and what one
+  writes for the next is kept in memory. Both can stand in one line, in
+  any order. The line ends like the last of them:
+
+  curl -s http://files.lab/list.txt | sort | /samples/hello.app
+
+Programs in the background:
+
+  curl.app http://files.lab/film.mp4 -O &
+                              does not wait for it: [1] 14 is its number
+                              in the list, and that of the program
+  jobs                        list them
+  fg %1                       wait for it after all; Ctrl+C ends it then
+  wait                        wait for all of them, or for one: wait %1
+  kill %1                     end it
+
+  What they write appears above the line that you are typing, and before
+  the next prompt you are told which of them are over. They read nothing
+  of what you type. Only programs can run there, and no commands of the
+  shell: what one of those changed would be a surprise for the next. They
+  go on when the prompt is closed, but what they write is lost then, if
+  it does not go to a file. Ctrl+C ends only what is in front. There is
+  no Ctrl+Z.
 
 The language:
 
@@ -246,7 +268,7 @@ Decisions and loops:
                                variable has no value; -x: show every
                                command; -f: look up no names of files;
                                + in place of - switches it off
-  export <name>                hand a variable on to scripts
+  export <name>                hand a variable on to scripts and programs
   eval <word>...               run the words as commands
   trap <commands> EXIT         run these at the end, whatever happens
 
@@ -269,8 +291,12 @@ Scripts:
   /System/Apps/prompt.app hello.sh Anna   in a window of its own
   /System/Apps/prompt.app -c "ls; pwd"    the same with commands
 
-  The language is that of "sh" on other systems. Not there yet: "&" for
-  the background. Not there: lists as variables, and "local".
+  A program that starts "prompt.app -c" and gives it something to read, or
+  reads what it writes, gets no window: it is like "sh -c" there, and ends
+  with the number of the last command.
+
+  The language is that of "sh" on other systems. Not there: lists as
+  variables, and "local".
 
   Everything has an end that says so: a variable holds 1 MiB, what stands
   between the commands of a "|" 16 MiB, a script is no longer than 1 MiB,
@@ -286,6 +312,9 @@ Programs:
   hello.app numbers.txt               in the folder it is in; a program
                                       starts in the folder of the prompt
   /samples/hello.app > out.txt        what it writes can go to a file
+  /samples/hello.app < in.txt         and what it reads come from one
+  LANG=it /samples/hello.app          a variable for this program only;
+                                      "export" is for all that come
 
   /System/Apps/archive.app -x /Home/photos.zip /Home/Pictures
                                       unpack an archive; see archive.txt
