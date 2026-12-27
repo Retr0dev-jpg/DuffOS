@@ -13,11 +13,11 @@ tested on the build machine:
 cargo test
 ```
 
-4092 tests. (Who adds up what `cargo test` prints
+4179 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
-folder, the library that draws PDF and the alarms of Clock have 179 tests of their own (`cargo test`
+folder, the library that draws PDF and the alarms of Clock have 180 tests of their own (`cargo test`
 in `DuffOS Apps`).
 
 69 more are named as ignored. Thirteen are examples in the documentation of
@@ -1553,6 +1553,22 @@ with one processor and with four. What was corrected after the third run passed:
 `n-random-seed` and `e-events-cpu` on such a fast computer, and the scenarios of too
 little memory. `k-swap-too-large` passed as well, but the fault it had found is not
 corrected yet.
+
+Wave 9 ran three times, on 27 December. The first run stopped in the build: Cargo
+writes in colours there, and what reads the licences took them for one. The second (commit
+`8d68894`, 904 scenarios) had 10 failures in 1,808 runs, the third (`21857a6`, 905 scenarios,
+53 minutes, 4,399 tests of the build machine) one in 1,810 and 4 that were skipped:
+
+| Scenario | Why, and what became of it |
+|---|---|
+| `s2-encrypted-sign-out-2`, `-4`, `a9-backup-sign-out` with four processors, `s5-admin-computer`, twice | the checker of the order of the locks, which only test kernels have, had room for 128 names, and 150 is what there is. It has room for 256, and a test counts them |
+| `s5-admin`, `n-net-web`, with four processors | **a fault of DuffOS**: it changed the timer from "once" to "again and again" while next to nothing was left on it, and QEMU let it come every hundred nanoseconds from then on, and did nothing else. Corrected (10.36). It is rare: it was there in the third run as well, and did not show |
+| `m8-iso-boot`, twice | it wrote more than the volume of the live system has room for now. It writes less |
+| `k-memory-menu` with one processor | it closed a window that was not there yet |
+| `i3-printer-usb-bad` with four processors, in the third run | two programs write a line each, and the scenario asked for one order |
+
+The job **Linux** of the third run passed its tests and stopped at `scripts/check-images.sh`, which
+did not know the file with the licences yet. All of this was corrected afterwards.
 
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138

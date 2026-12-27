@@ -9976,6 +9976,11 @@ eighteen for cards, sticks and disks, five for memory and the log, one for the l
 
 ## Found on the way (phase 7, wave 9)
 
+* **The computer could stand still while nobody did anything**, once in many thousand rests. At the
+  end of a rest the timer was changed from "once" to "again and again" while next to nothing
+  was left on it. QEMU takes that rest for the new period, lets the timer come every hundred
+  nanoseconds, and gets to nothing else. Two scenarios of 1,808 showed it on GitHub. The timer is
+  stopped before it is changed now (10.36).
 * The test of the clock passed with a kernel in which whoever waited woke up as much as
   a second too late: it compared the clock with the counter, and not how long
   the waits were. `crash waits` measures those now.
@@ -9994,8 +9999,11 @@ eighteen for cards, sticks and disks, five for memory and the log, one for the l
 ## Final checks (phase 7, wave 9)
 
 All on 27 December 2026, under Linux (Ubuntu 24.04, four processors, QEMU 8.2.2 without an
-accelerator, Rust 1.98.1). **The complete suite runs on GitHub, on what is published**; its
-numbers are put in here when it is through. On the merged source: the build, all nine calls
+accelerator, Rust 1.98.1). **The complete suite ran on GitHub, on what is published** (DuffOS
+`21857a6`, DuffOS Apps `3448bb4`): 4,399 tests of the build machine pass, 4,179 in DuffOS, 40 of
+them once more, and 180 in DuffOS Apps; of the 905 scenarios 903 pass with one processor and
+902 with four, 2 are left out each time, and one failed, for a fault of its own. The runs before it
+had found more; `TESTING.md`, section 4, has all of it. On the merged source: the build, all nine calls
 of Clippy, the translations and the licences, the tests of the build machine (none
 failed), and 118 runs of scenarios with four processors, in which those that failed were
 corrected and have passed since: a key the keyboard of the lab does not have, an expectation
