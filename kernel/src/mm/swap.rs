@@ -263,6 +263,12 @@ pub(super) fn is_on() -> bool {
     IS_ON.load(Ordering::Acquire)
 }
 
+/// Whether pages could be moved out if there were room for them on the disk. Whoever gives back places there makes
+/// room in memory, too.
+pub fn is_full() -> bool {
+    is_on() && !has_slots(Wish::Room)
+}
+
 /// How many pages are being written at this moment.
 pub(super) fn on_their_way() -> usize {
     ON_THEIR_WAY.load(Ordering::Acquire)

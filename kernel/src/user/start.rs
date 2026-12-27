@@ -407,6 +407,7 @@ fn start_loaded(
         is_alone: loaded.is_alone,
         memory: Mutex::new("program-memory", Some(Memory::new(loaded.space, loaded.places, loaded.moved_to))),
         pages: AtomicUsize::new(frames),
+        away: AtomicUsize::new(0),
         counted: AtomicUsize::new(image_pages),
         is_waiting_for_room: AtomicBool::new(false),
         kill: AtomicBool::new(false),

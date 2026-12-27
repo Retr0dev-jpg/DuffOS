@@ -40,6 +40,8 @@ pub struct Candidate {
     pub number: u32,
     /// How many pages would come back.
     pub pages: u64,
+    /// How many it has on the disk. They are lost with it, and nobody has more memory for that.
+    pub away: u64,
     /// It is one of the system.
     pub system: bool,
     /// The user works in one of its windows.
@@ -52,19 +54,28 @@ pub struct Candidate {
     pub backdrop: bool,
 }
 
+/// So many pages that are lost on the disk weigh as much as one that comes back.
+const LOST_FOR_ONE: i128 = 16;
+
 /// The program to end, or none.
 ///
 /// Never the one that draws the background: the system would start it again. One that is
 /// ending already comes before all others, because nobody else has to go then. The rest goes by
 /// what the user loses: a program that does not belong to the system before one that does,
 /// one without unsaved work before one that has some, one that is behind before the one the
-/// user works in, and among those that are alike the one that has the most memory.
+/// user works in, and among those that are alike the one whose end gives the most for what it costs.
+///
+/// What it gives are the pages that come back. Without swap that is all it has, so the one that has the most
+/// memory goes. With swap a program can have hundreds of megabytes on the disk and a few pages in
+/// memory. All of it is lost with the program, and the kernel gets the few pages. So what is on the
+/// disk counts against it ([`LOST_FOR_ONE`]).
 pub fn choose(candidates: &[Candidate]) -> Option<u32> {
     candidates
         .iter()
         .filter(|candidate| !candidate.backdrop && candidate.pages != 0)
         .min_by_key(|candidate| {
-            (!candidate.ending, candidate.system, candidate.unsaved, candidate.front, core::cmp::Reverse(candidate.pages))
+            let cost = i128::from(candidate.away) - LOST_FOR_ONE * i128::from(candidate.pages);
+            (!candidate.ending, candidate.system, candidate.unsaved, candidate.front, cost)
         })
         .map(|candidate| candidate.number)
 }
@@ -74,7 +85,7 @@ mod tests {
     use super::*;
 
     const PLAIN: Candidate =
-        Candidate { number: 0, pages: 100, system: false, front: false, unsaved: false, ending: false, backdrop: false };
+        Candidate { number: 0, pages: 100, away: 0, system: false, front: false, unsaved: false, ending: false, backdrop: false };
 
     /// That `first` has to go before `second`, wherever the two stand.
     fn goes_before(first: Candidate, second: Candidate) {
@@ -119,6 +130,22 @@ mod tests {
         goes_before(Candidate { front: true, ..PLAIN }, Candidate { unsaved: true, ..large });
         goes_before(Candidate { front: true, unsaved: true, ..PLAIN }, Candidate { system: true, ..large });
         goes_before(Candidate { front: true, unsaved: true, system: true, ending: true, ..PLAIN }, large);
+    }
+
+    #[test]
+    fn what_is_lost_on_the_disk_counts_against_what_comes_back() {
+        // Two that have nearly all of their memory on the disk, with one page table more for the larger one: it is not
+        // worth a megabyte of what somebody has made.
+        let [large, small] = [(105, 16_800), (104, 16_550)].map(|(pages, away)| Candidate { pages, away, ..PLAIN });
+        goes_before(small, large);
+        // A program that gives more goes before both, and so does one that gives a little and loses nothing.
+        goes_before(Candidate { pages: 300, ..PLAIN }, small);
+        goes_before(Candidate { pages: 20, ..PLAIN }, small);
+        // Whoever has much in memory gives much, whatever else he has.
+        goes_before(Candidate { pages: 5_000, away: 20_000, ..PLAIN }, Candidate { pages: 300, ..PLAIN });
+        // What the user loses otherwise still goes before that.
+        goes_before(large, Candidate { front: true, ..PLAIN });
+        goes_before(large, Candidate { system: true, ..PLAIN });
     }
 
     #[test]
