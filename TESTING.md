@@ -380,6 +380,7 @@ with the number of the area behind the letter:
 | `i3-recovery-settings` | settings that keep a computer from working, put back: the power goes twice in the middle, and each of the old files is in a folder of its own. The programs that are installed stay |
 | `i3-recovery-check`, `i3-recovery-check-duff` | the check that somebody asks of the next start: on FAT32 with a sector of the file allocation table that is lost, in Italian, with a report and a notice that leads to it; on DuffFS, which no start reads as a whole by itself |
 | `i3-recovery-users`, `i3-recovery-nobody` | with accounts one signs in first, and Bruno is asked for the password of an administrator before anything is changed; a program that was installed is taken off, with its icon. And a list of users that nobody can read: Recovery is no way around a password |
+| `i3-recovery-encrypted` | Recovery on an encrypted disk: no Recovery without the password; then the settings are put back, the start is compared, and the next start looks through the volume once it has the password |
 | `i3-recovery-live`, `i3-recovery-no-disk` | from the installation medium, where it can do little and says why, in Italian and dark on the smallest screen; and a volume that cannot be used any more, where the prompt says that the medium can repair it |
 | `i4-update-two` | two programs take an update at the same time: the second is told that somebody is at work, and the first goes on as if nothing had been |
 | `i4-update-cut`, `-2`, `-3` | the power goes while the update is written, and in the next start while it is read again: the version that ran starts, with its own programs, what was left is removed, and the third try is taken for good |
@@ -458,7 +459,7 @@ with the number of the area behind the letter:
 | `m7-no-pit`, `m7-x2apic` | a machine without the legacy timer chip (the timer is then measured against the ACPI PM timer); the local APIC in x2APIC mode (skipped, with the reason, where the QEMU at hand has no such processor) |
 | `m8-iso-boot` | the live system, started from the ISO image in a CD drive on a machine without a disk: the files are there and can be changed; a file of 3.5 MB comes back intact across the pieces the disk in memory is kept in; the explorer; a restart, after which the changes are gone; shutdown |
 | `m8-iso-and-disk`, `m8-iso-on-disk`, `m8-iso-usb-stick` | the ISO image on a machine that also has a disk with DuffOS on it (which is left alone); the ISO image written to a SATA disk, and to a USB stick, as it is (the stick is found as a USB disk and left alone as well) |
-| `m8-iso-read-error`, `m8-iso-memory-96m`, `-128m` | a medium with a place that cannot be read; too little memory for the live image (a little more than 112 MiB are the least with this firmware); the amount of memory the text on the ISO asks for |
+| `m8-iso-read-error`, `m8-iso-memory-96m`, `-128m` | a medium with a place that cannot be read; too little memory for the live image (114 MiB are the least with this firmware); the amount of memory the text on the ISO asks for |
 | `m8-iso-room` | somebody who tries DuffOS from the medium has room for what he saves: a setting and a file are written, and nobody says that the disk is nearly full |
 | `m9-usb-input` | a machine without a PS/2 controller, with a USB keyboard and a USB mouse: every character of the layout, the editing keys, Caps Lock and Num Lock, a held key repeating, the wheel, clicks, double clicks and dragging, in both programs |
 | `m9-usb-disk`, `m9-usb2-disk` | the disk image on a USB disk, on a machine without a SATA disk: the root file system is found there, megabytes are written and read back, they are still there after a restart, and the volume is left clean; once as a SuperSpeed device on a disk that is larger than the image, as a stick is, once as a high-speed device behind a controller with USB 2 ports only |
@@ -509,6 +510,7 @@ with the number of the area behind the letter:
 | `s2-encrypted`, `-2`, `-3` | the volume of the system is encrypted: files are written, the kernel panics, and nothing can be read on the disk, neither the files nor their names, the log or why it stopped (`host-absent`); the next start finds the report, with one copy of the key area damaged, which is made good; and with both of them gone nobody can open the volume any more, and the screen says so |
 | `s2-encrypted-4k`, `s2-encrypted-cuts` | the same panic on an NVMe disk with sectors of 4096 bytes; and the power cut at every moment of a session: the volume is as it was after one of its changes |
 | `s2-encrypted-damaged`, `s2-encrypted-formatted-over` | a DuffFS volume that is damaged below its encryption, which it notices by its sums and puts right; and a partition that somebody has formatted as one of Windows: the copy at its end is still there, and the password opens it |
+| `s2-encrypted-no-volume` | a disk that opens with its password and has no volume in it that can be mounted: the system comes up without one, and does not send the user to a repair that there is not |
 | `s2-encrypted-unreadable`, `-2` | the disk cannot read the first copy of the key area: the other one opens the volume. If that is damaged, the screen says that the disk cannot be read, and not that the files are lost |
 | `s2-unreadable-duff`, `s2-unreadable-fat32` | the same without encryption: the first sector of the volume of the system cannot be read. DuffFS opens by its copy; FAT32 is known by it and not opened, and the screen says that the disk cannot be read |
 | `s2-encrypted-fat32`, `-2` | FAT32 below the encryption, with a panic, a check and the report found |
@@ -550,6 +552,7 @@ with the number of the area behind the letter:
 | `a9-backup-damaged`, `a9-backup-rescue` | a piece that is damaged on the disk: found, named, and put right by the next backup if its text is still there; and a system whose own disk is damaged and cannot be written: the backup is made, says that files can be missing, and deletes no older one |
 | `a9-backup-accounts`, `a9-backup-rights` | each user has his own and gets at nobody else's; an administrator backs up all of them, after the question of the system; no password in any of them. The rights of files, over a stick with FAT32, and to whom a file belongs that an administrator puts back |
 | `a9-backup-encrypted` | backups on an encrypted disk: whoever chooses it is asked for its password; while it is locked, a backup that is due says so once and is made as soon as the disk is open. Nothing of the files can be read on it |
+| `a9-backup-sign-out` | Anna signs out in the middle of a backup onto an encrypted, slow stick: Backup ends, the stick is closed clean and locked, the next user finds nothing open, and the next backup goes on from there |
 | `a9-backup-two`, `a9-backup-many`, `a9-backup-it-640x480` | another computer with the same name on the disk, and two windows at once; four thousand small files with 512 MiB of memory; and every sentence in Italian, dark, on the smallest screen. The pictures are to be looked at |
 | `s2-disks-it`, `s2-disks-it-640x480` | the disks in Italian, light and dark: every kind of card, the menu, the questions, what was found, the hint; and on the smallest screen, with the keys and the wheel. The pictures are to be looked at: no text may be cut off |
 | `m9-usb-refused-request` | a device that says it is a mouse and refuses the request that every mouse must take (the request stalls); a USB disk plugged in while the system runs, which holds the same system: what is on it is opened as `DUFFOS 2`, and the files of the one that runs stay where they are |
@@ -680,7 +683,8 @@ with the number of the area behind the letter:
 | `p6-net-taskbar` | the sign beside the clock on a machine of the lab: what it says with the pointer on it when connected, with the cable out, while a DHCP server that is silent is asked, and after the address was given back; a click opens Settings on the page "Network"; with Settings on another page, a click brings that page and no second Settings |
 | `p6-net-settings` | the page "Network" with the keyboard, whose Tab goes from the top down: what it shows; Renew, and its sentence in the place of the lease; the switch off, which opens the four fields with what the computer has; an address that is none and one that stands for the whole network, each refused with its sentence; a good one, in use at once (the log, the lab, which is now asked from the new address, `ipconfig` and a ping); the switch on again; a name of the computer that cannot be one, and one that can, which the DHCP server hears; the time from the network off and on; the registry with what was set |
 | `d8-settings-network-640x480` | the page *Network*, higher than the smallest screen: it scrolls with the keys, the wheel and its bar, and nothing is painted over its name |
-| `p6-clock` | Clock 2.1.0 installed and started from the Menu: the page Clock with the seconds, H, the dial switched on; an alarm made with the keyboard (a minute later than offered, a name, Snooze 10 min), opened again and left with Escape; a timer set from 5 minutes to 3 seconds with the arrow keys, which rings and is answered with OK; the stopwatch with three laps, stopped and set back; every window put away, and the alarm rings: the window of Clock comes to the front by itself ("focus 3 Clock"); Snooze; the alarm that rang once is off; the registry keeps `hours`, `dial` and the alarm |
+| `p6-clock` | Clock 2.3.0 installed and started from the Menu: the page Clock with the seconds, H, the dial switched on; an alarm made with the keyboard (a minute later than offered, a name, Snooze 10 min), opened again and left with Escape; a timer set from 5 minutes to 3 seconds with the arrow keys, which rings and is answered with OK; the stopwatch with three laps, stopped and set back; every window put away, and the alarm rings: the window of Clock comes to the front by itself ("focus 3 Clock"); Snooze; the alarm that rang once is off; the registry keeps `hours`, `dial` and the alarm |
+| `p6-clock-sound`, `-locked`, `-time` | the runner listens: a timer and alarms that are answered, that nobody answers, with the sound off, behind other windows and through the locked screen; and what becomes of an alarm when summer time begins or ends, when the clock is set on or back, and while the computer was off |
 | `p6-registry-editor` | the Registry Editor with the keyboard: in the Menu below the Task Manager; with nothing stored, the settings of the system show with their defaults, the language first and then the look; the date of the taskbar switched off and saved (the log says so), then deleted after a question, and its default shows again; words looked for in the whole registry, and the time zone found that way changed; in the branch `apps`, a line without "=" refused, a number made, a number that is no number refused, Escape, a right one saved, and the value deleted with its folder; what `reg set` and `reg rm` at the Command Prompt change shows in the window by itself |
 | `p6-net-task-manager` | the box of the network in the Task Manager: connected; counting while `curl` fetches 2.5 MB; "no cable" with the cable out and "connected" again; the task `network` in the list; the file compared byte for byte on the disk after the shutdown |
 | `s2-sync`, `-2`, `-3` | what outlasts a power cut: a file that a program puts in the place of another one and waits for (`faults.app replace`), and is refused where the files are the system's; `sync` at the prompt, for everything and for one volume; a value of the registry; the machine switched off right after the last of them. Then a start that checks the volume, finds nothing to put right and changes nothing, switched off again; then one that has nothing to check |
@@ -767,6 +771,7 @@ with the number of the area behind the letter:
 | `n-random` | random numbers of a processor that has a generator, there before the first program; others each time; no file for a seed |
 | `n-random-firmware` | a processor without a generator, and a firmware that has one |
 | `n-random-seed` | a computer that has neither: the seed that one run leaves for the next, used once and replaced at once; no program can read it, by its own name or by the short one, nor rename it or the folder it is in, nor put a file in its place; it can be deleted |
+| `n-random-later` | a computer without a generator whose board gave too little at the start: the system goes on looking, a moment in every second, and has enough soon without anybody at the keyboard |
 | `n-random-none` | a machine on which nothing is uneven: the system says that it has nothing to make random numbers from, and a program that asks is told so and gets none |
 | `n-time-utc` | universal time for programs: from the time server, whatever the taskbar shows; without it from the clock of the computer and the zone, where one is set |
 | `n-summer-time`, `n-summer-time-net` | Rome with the clock set by hand to the minute before each change of the year: the clock, the date of a file and the log go on or back by an hour, and the clock of the computer is never written; the restart in the hour that comes twice; New York, and `+01:00`, which has no summer time. And with a time server: Sydney in October, where summer begins, and Rome |
@@ -1345,8 +1350,8 @@ is in `PROGRESS.md`.
 
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
-fifth, the 112 of the sixth, the 48 of the seventh and the 58 of the eighth, with
-which there are 869, are there too.
+fifth, the 112 of the sixth, the 48 of the seventh and the 65 of the eighth, with
+which there are 876, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -2064,21 +2069,21 @@ not asked about)
 Installing
 
 - [ ] In the File Explorer, `/samples/clock-2.0.0.duff` has the picture of a
-      package. Opening it starts the Installer, which names Clock 2.0.0,
+      package. Opening it starts the Installer, which names Clock 2.2.0,
       `/Apps/Clock` and the room it takes, says that it is not signed:
       nothing says who made it, and that it asks for no permissions. It asks in its
       own window: nothing covers those facts. At the lower left is a box with a tick, "Put a shortcut on the
       desktop", at the lower right the buttons "Install" and "Cancel".
-      "Install" ends with "Clock 2.0.0 is installed" and "It is in the Menu and
+      "Install" ends with "Clock 2.2.0 is installed" and "It is in the Menu and
       on the desktop now.", in the same window, with the button "Close".
 - [ ] Clock is in the Menu, between Player and Settings, and starts. H changes
       between 24 and 12 hours. Its icon is on the desktop, below the last one,
       with the face of a clock for a picture; a double click starts the program.
-- [ ] Opening `clock-2.1.0.duff` asks "Replace Clock 2.0.0 with version
-      2.1.0?", without a box. Afterwards Clock shows the
+- [ ] Opening `clock-2.3.0.duff` asks "Replace Clock 2.2.0 with version
+      2.3.0?", without a box. Afterwards Clock shows the
       seconds too, and still counts the hours the way it was left; the
       desktop has the one icon it had, which starts the newer version.
-- [ ] Settings, "Apps", lists Clock 2.1.0 and what its file holds (about 330
+- [ ] Settings, "Apps", lists Clock 2.3.0 and what its file holds (about 410
       KB). "Uninstall" asks, and says that the shortcut on the desktop goes
       too; then the list is empty, Clock is gone from the Menu and from the
       desktop, `/Apps` holds no folder for it, and `reg system/installed`,

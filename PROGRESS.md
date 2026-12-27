@@ -9536,8 +9536,24 @@ Three lines of work: Bluetooth (3.19, 3.20), touchpads (3.11, 3.13) and the
 encrypted disk (2.22, 5.17, 5.18, with the corrections of a second reading,
 5.20). They are some 100 commits in `DuffOS` and 20 in `DuffOS Apps`. Each was
 read by somebody who had not written it, the encrypted disk twice, and they were
-put together on the seventh wave. The first of the corrections of what was still
-open came with them (10.34).
+put together on the seventh wave. The first two of the corrections of what was still
+open came with them (10.34 and 10.27).
+
+**Random numbers and Clock** (10.27)
+
+* **A fast computer without a generator of its own has random numbers a moment
+  later, and not only when somebody types.** The look at the board at the start was
+  bounded by a count, which such a computer is through with too soon; it is
+  bounded by 50 ms now, and goes on for 5 ms in every second until there is enough.
+  Nothing counts for more than before. `n-random-seed` and `e-events-cpu` failed on
+  GitHub for that.
+* **Clock rings with a sound**, through the mixer, behind other windows and through
+  the lock, for ten minutes at most. An alarm holds its time when the clock is set
+  and when summer time begins or ends.
+* **A number that was published is never given to another package**: `published.txt`
+  in `DuffOS Apps` lists them with their sums, and packing, `dist`, the catalogue and
+  `cargo test` refuse one that is used up. So that a sum can be held against a program, the
+  same sources make the same bytes in whatever folder they lie.
 
 **Bluetooth** (3.19, 3.20)
 
@@ -9647,9 +9663,9 @@ written ahead for which there was no use, and `zeroize` is in it, in `registry`
 and in the kernel for the keys of the paired devices. *Install DuffOS* and
 Settings have `argon2` and `aes`, by way of `secrets` and `crypt`.
 
-**Scenarios**: 869, of which 58 are new: seven for Bluetooth, six for touchpads
-on the USB and four on I2C, 39 for the encrypted disk and what goes with it, and
-two for where the lines meet. 33 older ones were changed, most of them
+**Scenarios**: 876, of which 65 are new: seven for Bluetooth, six for touchpads
+on the USB and four on I2C, 40 for the encrypted disk and what goes with it, four
+for the random numbers and the Clock (10.27), and four for where the lines meet. 33 older ones were changed, most of them
 because Settings has three pages more and the installer a box; and the six about
 too little memory are written anew under another name.
 
