@@ -31,8 +31,10 @@ pub fn now() -> Option<DateTime> {
 /// a date of. `None` if the clock cannot be read.
 ///
 /// It is as good as what the system has to go by. A time server says it to
-/// the second; without one it is what the clock of the computer shows, less
-/// the zone that is set, and wrong by the zone if none is set.
+/// the second. Without one it is what the clock of the computer shows, less
+/// what that is ahead of universal time: where a place is chosen the system
+/// has kept that in mind (`system/clock/ahead`), and otherwise it goes by the
+/// zone that is set. If none is set it is wrong by the zone.
 pub fn utc() -> Option<u64> {
     sys::ask_plain(call::CLOCK_UTC, [0; 6]).ok()
 }
