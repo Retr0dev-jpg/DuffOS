@@ -1951,7 +1951,9 @@ much. **No name in an archive leads out of the folder that was chosen**, and
 nothing is unpacked into `/System` or `/Apps`: a file with such a name, or with
 one that a volume cannot have, is left out and named. The new archive is written
 beside the old one and takes its place at the end, so that a power cut or
-*Cancel* leaves the old one whole.
+*Cancel* leaves the old one whole. Where a file is there already it asks as the File
+Explorer does, and begins with *Keep both* if the one that is there is newer or as
+old, so that Enter alone loses nothing.
 
 At the Command Prompt it works without a window and asks nothing: `zip` and
 `unzip`, or `/System/Apps/archive.app` with `-l`, `-c`, `-x` and `-e` for the
@@ -3470,7 +3472,9 @@ and looked at like a folder. *Restore...* puts the marked file or folder back wh
 it was, or into a folder that one chooses; *Restore everything...* does it with
 all of it, and with the settings if one wants that. A file that is there with other
 contents is never replaced without a question: *Replace*, *Skip*, *Keep both* or
-*Cancel*, with the size and the time of both. One that is the same is not touched.
+*Cancel*, with the size and the time of both. It begins with *Keep both* if the one
+that is there is newer or as old, so that Enter alone loses nothing. One that is the
+same is not touched.
 What is put back has the time of now as that of its last change, because a program
 cannot set another one. Where the files have owners and rights (see
 [Users](#users)), a file gets its rights back, also from a stick with FAT32, and

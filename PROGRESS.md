@@ -9342,6 +9342,11 @@ Found when the lines were put together:
   took 106; 48 MiB would leave a computer with 128 no room for the icons.
 * **Three scenarios counted on room that three more programs have taken**, and one of
   them passed without testing what it says any more.
+* **One Enter too many put an old file from a backup in the place of a newer one**, for
+  the question began with *Replace*, in Backup and in Archive. It begins with *Keep
+  both* now wherever something newer may be lost.
+* **One key of the menu of Player was called by its English name in Italian.** A test
+  looks at every key that a menu of the two repositories names.
 
 ## Final checks (phase 7, wave 7)
 
@@ -9355,12 +9360,13 @@ On the merged source, with the sixth wave as it was published:
 | What | Result |
 |---|---|
 | `cargo xtask build`, with all programs | passes |
-| `cargo xtask words` | 3,396 texts, Italian complete |
+| `cargo xtask words` | 3,397 texts, Italian complete |
 | Clippy, the eight calls of the CI and one more with `check-painting` | passes |
 | the tests of the build tool, and those of the eight crates around what had met in a conflict | pass (1,860) |
 | the 48 new scenarios with one processor, and one more that one of them goes on from | 49 pass |
 | 34 scenarios with four processors, those of the conflicts and those whose Menu has changed | 34 pass |
-| 45 older ones around users, permissions, Recovery, USB and sound with four | 44 pass; `s5-permissions-page` went down the Menu one row too few, now that Camera is in it. It is corrected, and has not run again |
+| 45 older ones around users, permissions, Recovery, USB and sound with four | 44 pass; `s5-permissions-page` went down the Menu one row too few, now that Camera is in it. It is corrected and passes |
+| 24 around what was corrected last (the question about a file that is there already, the names of keys in menus, the size of the live system) with four | pass |
 | 30 with four processors and every picture compared with the one that is painted anew: the camera, the guide, the panel of the system, the lock, four of Backup | no pixel different. 29 pass; `s5-lock-no-memory` counts 22 MiB of memory where 19 are the most, as in the review of 8.20: most likely the second picture |
 
 On the four lines put together, before the published sixth wave was merged into them:

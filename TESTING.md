@@ -21,8 +21,8 @@ programs themselves have nothing the build machine could run; the tool of their
 folder and the library that draws PDF have 164 tests of their own (`cargo test`
 in `DuffOS Apps`).
 
-68 more are named as ignored. Thirteen are examples in the documentation of
-the SDK, which are written to be read and not run. The other 55 are run by
+69 more are named as ignored. Thirteen are examples in the documentation of
+the SDK, which are written to be read and not run. The other 56 are run by
 hand after a change in what they look at. Most take from half a minute to
 thirteen minutes each; four of `duffos-tls` talk to OpenSSL, which has to be
 installed; two of `duffos-setup` write disk images into a folder for somebody
