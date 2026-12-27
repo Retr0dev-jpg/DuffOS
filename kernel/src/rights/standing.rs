@@ -51,6 +51,7 @@ use duffos_guard::rules;
 use duffos_guard::view::View;
 use duffos_guard::grants;
 use duffos_lang::{shown, t, tr_name};
+use duffos_pack::install::left;
 use duffos_pack::sign::read_key;
 use duffos_pack::{Sha256, install, is_id, keys};
 use duffos_registry::{Entry, Value, programs};
@@ -301,7 +302,9 @@ impl Standing {
         }
         let here = installed.as_ref().and_then(|installed| identity::installed_as(installed, program.path, program.id));
         Ok(Arc::new(Self {
-            has_own_id: installed.as_ref().is_some_and(|installed| here.is_some() || is_free(program.id, installed)),
+            has_own_id: installed
+                .as_ref()
+                .is_some_and(|installed| here.is_some() || is_free(program.id, installed) && !has_left_files(program.id)),
             folder: here.map(|here| here.folder.clone()),
             holders: Arc::new(Holders { own, starters }),
             files: Mutex::new("permissions-files", Vec::new()),
@@ -473,6 +476,13 @@ fn who_is(program: &Starting<'_>) -> (Identity, bool, Vec<Installed>) {
     let signed = identity::installed_as(&installed, program.path, program.id)
         .and_then(|here| Some(Identity::Signed { id: here.id.clone(), key: here.key? }));
     (signed.unwrap_or(Identity::File(sum)), is_vouched, installed)
+}
+
+/// Whether an installed program with this id was taken off and has left files with whoever is signed in. They are not for
+/// one that only says that it has the same id.
+fn has_left_files(id: &str) -> bool {
+    let is_there = |folder: String| !matches!(fs::metadata(&folder), Err(FsError::NotFound | FsError::NotAFolder));
+    text_at(&left::note_of(id)).is_some() && grants::data_folder(&users::view(), id).is_some_and(is_there)
 }
 
 /// Whether no program of the system and none that was `installed` has this id: then a program that

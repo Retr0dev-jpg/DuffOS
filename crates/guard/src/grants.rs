@@ -18,7 +18,7 @@ use crate::rules::{self, Asker, Need, Verdict, Zone};
 use crate::view::{View, below};
 
 /// The folder in the home folder with the data of the programs, a folder for
-/// each.
+/// each. What becomes of one when its program is taken off is in `duffos_pack::install::left`.
 const DATA: &str = "AppData";
 /// Folders in there that belong to the system: what the File Explorer has opened out of an
 /// archive, and what waits for a printer. Their names are the id of no other program.
@@ -100,7 +100,7 @@ impl Grant {
 
 /// The folder with the data of the program that has this id, a disk path. `None` if nobody has
 /// a home folder, or the id cannot be the name of such a folder.
-fn data_folder(view: &View, id: &str) -> Option<String> {
+pub fn data_folder(view: &View, id: &str) -> Option<String> {
     // The name becomes that of a folder, so it is looked at once more here.
     let is_plain = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
     let is_free = !OF_THE_SYSTEM.iter().any(|name| name.eq_ignore_ascii_case(id));

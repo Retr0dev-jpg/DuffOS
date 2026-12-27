@@ -66,7 +66,9 @@ Installing
   What the program has kept for itself stays, and so does the desktop:
   no icon is added, and the one that is there starts the newer version.
   One that was signed is only replaced by a package of the same maker:
-  if you want that of somebody else, uninstall the program first.
+  if you want that of somebody else, uninstall the program first. What
+  the first one has kept in AppData is not for the second: it is put
+  aside, and the Installer says where, as in AppData/clock.old.
 
   If the computer goes off in the middle of an installation, the system
   undoes what was begun when it starts again: the program is there
@@ -83,16 +85,20 @@ Uninstalling
   "Uninstall" (or the Delete key) asks first. Then the folder of the
   program goes, with everything in it, and so do its line in the Menu,
   its shortcuts on the desktop, what it kept in the registry and what
-  you have allowed it. The files it has in AppData stay. A
-  window of the program that is still open stays until you close it. A
-  shortcut to it in another folder stays too; opened, it says that the
-  program is not there.
+  you have allowed it. A window of the program that is still open stays
+  until you close it. A shortcut to it in another folder stays too;
+  opened, it says that the program is not there.
+
+  The files it has kept for you in AppData stay as well, for when you
+  install it again: only a package of the same maker gets them then. Tick
+  "Delete its files as well" in the question, and they go too. What it
+  has kept for other users of the computer stays with them.
 
   If another program needs the one you take off, the question says which
   one that is. It stays, and may not work any more.
 
   "uninstall clock" in the Command Prompt does the same, after a
-  question; see shell.txt.
+  question, and "uninstall -d clock" deletes its files; see shell.txt.
 
   "Put on the desktop", beside "Uninstall", makes a shortcut to the
   program that is marked.
