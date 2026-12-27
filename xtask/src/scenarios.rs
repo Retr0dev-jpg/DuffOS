@@ -19,7 +19,7 @@ use crate::disks::files;
 use crate::qemu::Need;
 use crate::script::{ForAll, ScriptOptions};
 use crate::secure_boot::Signature;
-use crate::{Output, Paths, Result, disks, image, iso, languages, programs, qemu, script, update};
+use crate::{Output, Paths, Result, disks, image, iso, languages, licences, programs, qemu, script, update};
 
 /// At most this many machines run at once unless `--jobs` says more.
 const MOST_JOBS: usize = 6;
@@ -39,6 +39,8 @@ pub struct Built {
     rootfs: PathBuf,
     programs: Vec<programs::Program>,
     languages: Vec<languages::LanguageFile>,
+    /// The licences of what others have written in it.
+    licences: String,
     /// The boot manager of this version, and that of the later one that an update is, if
     /// one of the scenarios has one.
     boot_manager: PathBuf,
@@ -128,6 +130,7 @@ impl Built {
         Ok(Self {
             rootfs: paths.root.join("rootfs"),
             languages: languages::all(paths, &programs)?,
+            licences: licences::page(paths)?,
             programs,
             boot_manager,
             next_boot_manager,
@@ -155,6 +158,7 @@ impl Built {
             rootfs: &self.rootfs,
             programs: &self.programs,
             languages: &self.languages,
+            licences: &self.licences,
             boot_files: Some(boot_files),
             added,
         }

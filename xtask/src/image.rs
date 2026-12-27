@@ -49,6 +49,7 @@ use duffos_fs::{VolumeKind, swap};
 use duffos_fs::fat32::efi_partition_bytes;
 use duffos_pack::{SUMS_FILE, Sums, versions};
 use duffos_setup::{CERTIFICATE_FILE, KERNEL_FILE, MANAGER_FILE, version_file};
+use duffos_registry::programs::LICENCES;
 use duffos_guard::users::Users;
 use duffos_guard::view::View;
 
@@ -421,6 +422,8 @@ pub struct Contents<'a> {
     pub programs: &'a [Program],
     /// The texts of the languages other than English.
     pub languages: &'a [LanguageFile],
+    /// What the volume has as [`LICENCES`]: the licences of what others have written in all this.
+    pub licences: &'a str,
     /// What an installation of this system needs. Without it nothing can be
     /// installed from the volume.
     pub boot_files: Option<&'a BootFiles>,
@@ -450,8 +453,8 @@ impl Added {
 
 impl Contents<'_> {
     /// What of all that belongs to the version, at the place where a volume keeps it for a
-    /// version that does not run: the files it is started with, the programs, the libraries,
-    /// the texts and the fonts.
+    /// version that does not run: the files it is started with, the programs with their licences,
+    /// the libraries, the texts and the fonts.
     pub fn of_the_version(&self) -> Result<Vec<(String, Vec<u8>)>> {
         let boot_files = self.boot_files.ok_or("without boot files there is no version")?;
         let mut files = boot_files.files()?;
@@ -467,6 +470,7 @@ impl Contents<'_> {
         for (path, text) in self.languages {
             files.extend(kept(path).map(|path| (path, text.clone().into_bytes())));
         }
+        files.extend(kept(LICENCES).map(|path| (path, self.licences.into())));
         files.extend(fonts::files().filter_map(|(path, contents)| Some((kept(&path)?, contents))));
         for folder in versions::FOLDERS {
             // The licence of the fonts is one of the files that nobody makes.
@@ -531,6 +535,7 @@ fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor, is_live
         for (path, text) in contents.languages {
             volume.put(path, text.as_bytes())?;
         }
+        volume.put(LICENCES, contents.licences.as_bytes())?;
         for program in contents.programs {
             copy_file(&program.file, &program.volume_path, volume)?;
         }
@@ -717,7 +722,7 @@ mod tests {
         for file_system in [VolumeKind::Fat32, VolumeKind::Duff] {
             let volume_with = |files: &[AddedFile]| {
                 let added = &Added { files: files.to_vec(), users: Users::default() };
-                let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added };
+                let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], licences: "MIT\n", boot_files: None, added };
                 data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL }, false)
             };
             // Into folders that are not there, in place of a file, and in place
@@ -763,7 +768,7 @@ mod tests {
         for words in ["Anna:secret", "Bruno::standard"] {
             accounts::add(&mut added.users, words).unwrap();
         }
-        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &added };
+        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], licences: "MIT\n", boot_files: None, added: &added };
         for file_system in [VolumeKind::Fat32, VolumeKind::Duff] {
             let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL }, false).unwrap();
             files::look_at(volume, |volume| {
@@ -794,7 +799,7 @@ mod tests {
     #[test]
     fn a_live_medium_has_the_icon_that_installs_and_nobody_gets_it_from_there() {
         let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
-        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &Added::default() };
+        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], licences: "MIT\n", boot_files: None, added: &Added::default() };
         for is_live in [true, false] {
             let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor::LIVE, is_live).unwrap();
             let icons = files::look_at(volume, |volume| volume.list(standard::FOLDER)).unwrap();

@@ -43,6 +43,8 @@ noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = 
 # Makes the package of a program that goes on the volume as one, and signs
 # packages.
 duffos-pack = { path = "../crates/pack", features = ["std", "sign"] }
+# Which crates of others are in what is built, and the licences they want beside them.
+duffos-licences = { path = "../crates/licences" }
 # The file that the secret half of a signing key is kept in, and how the
 # passwords of the users of a scenario are kept.
 duffos-secrets = { path = "../crates/secrets" }

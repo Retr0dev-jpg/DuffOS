@@ -15,7 +15,7 @@ use duffos_abi::Error;
 use duffos_exe::{ExeError, NoteError};
 use duffos_lang::{Say, Speaker, say};
 pub use duffos_registry::programs::{
-    BRANCH, DISKS, EXPLORER, Known, NOTEPAD, PROMPT, SETTINGS, TASK_MANAGER, UPDATE_ICON,
+    BRANCH, DISKS, EXPLORER, Known, LICENCES, NOTEPAD, PROMPT, SETTINGS, TASK_MANAGER, UPDATE_ICON,
 };
 pub use duffos_registry::types::{self, Content, Kind};
 

@@ -25,6 +25,8 @@ use std::process::Command;
 use duffos_exe::{Image, LIBRARY_ENDING, LIBRARY_FOLDER, Manifest, Places, Program as Parts};
 use duffos_gfx::icons::{Drawing, Icon};
 use duffos_guard::asks::Asks;
+use duffos_licences::{Parts as Licences, Workspace};
+use duffos_pack::host::Made;
 use duffos_pack::published;
 use duffos_registry::programs as known;
 
@@ -71,6 +73,8 @@ const SYSTEM_PROGRAMS: &str = "/System/Apps/";
 pub struct Program {
     /// The name of its package in the workspace of the programs.
     pub package: String,
+    /// The Rust target it was built for.
+    target: &'static str,
     /// What goes on the volume, on the build machine: its executable, or
     /// the package made of it.
     pub file: PathBuf,
@@ -437,7 +441,8 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
     let built = env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| folder.join("target"));
     let mut programs = Vec::new();
     for program in listed {
-        let output = built.join(program.target()).join("release");
+        let target = program.target();
+        let output = built.join(target).join("release");
         let is_packed = program.is_packed();
         let Listed { package, volume_path, .. } = program;
         let file = output.join(&package);
@@ -457,8 +462,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
             continue;
         }
         if is_packed {
-            let beside = folder.join(&package).join(PACKED_FOLDER);
-            let made = duffos_pack::host::pack(&file, Some(&beside), Some(&folder.join(languages::FOLDER)))?;
+            let made = pack(&folder, &package, target, &file)?;
             let packed = output.join(format!("{package}.{}", duffos_pack::ENDING));
             fs::write(&packed, &made.bytes).map_err(|error| format!("cannot write {}: {error}", packed.display()))?;
             println!(
@@ -476,6 +480,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
             }
             programs.push(Program {
                 package,
+                target,
                 file: packed,
                 volume_path,
                 packed: Some(made.description.id),
@@ -489,6 +494,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
         );
         programs.push(Program {
             package,
+            target,
             file,
             volume_path,
             packed: None,
@@ -502,6 +508,30 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
     Ok(programs)
 }
 
+/// Makes the package of the program that was built into `file`: with the files beside its sources, the
+/// licences of what others have written in it, and its texts in other languages.
+fn pack(folder: &Path, package: &str, target: &str, file: &Path) -> Result<Made> {
+    let name = duffos_pack::host::describe(&fs::read(file)?).map_err(|error| format!("{}: {error}", file.display()))?.name;
+    let licences = duffos_licences::of_a_program(folder, package, target, &name)?;
+    let beside = folder.join(package).join(PACKED_FOLDER);
+    Ok(duffos_pack::host::pack(file, Some(&beside), &licences, Some(&folder.join(languages::FOLDER)))?)
+}
+
+/// Adds what others have written in the programs of the list. Those for one target are looked at as if they were
+/// built together: a program that is built by itself has nothing in it that it would not have then.
+pub fn add_licences(paths: &Paths, licences: &mut Licences) -> Result<()> {
+    let folder = folder(paths)?;
+    let listed = parse_list(&fs::read_to_string(folder.join(LIST_FILE))?)?;
+    let targets = targets(&listed);
+    let workspace = Workspace::read(&folder, &targets)?;
+    for target in targets {
+        let packages: Vec<&str> =
+            listed.iter().filter(|program| program.target() == target).map(|program| program.package.as_str()).collect();
+        workspace.add(licences, &packages, target)?;
+    }
+    Ok(())
+}
+
 /// Holds the programs against the list of what was published: for what others will get. A number
 /// that was published once never comes again with something else in it. That goes for a package,
 /// and for a program that is in the image as a file and is released as a package besides: for
@@ -513,8 +543,7 @@ pub fn check_numbers(paths: &Paths, programs: &[Program]) -> Result<()> {
         let package = if program.packed.is_some() {
             fs::read(&program.file)?
         } else if numbers.names(&program.package) {
-            let beside = folder.join(&program.package).join(PACKED_FOLDER);
-            duffos_pack::host::pack(&program.file, Some(&beside), Some(&folder.join(languages::FOLDER)))?.bytes
+            pack(&folder, &program.package, program.target, &program.file)?.bytes
         } else {
             continue;
         };
@@ -747,6 +776,7 @@ mod tests {
     fn a_program_is_found_by_its_place_on_the_volume() {
         let prompt = Program {
             package: "prompt".into(),
+            target: TARGET_PLAIN,
             file: PathBuf::from("prompt"),
             volume_path: vec!["System".into(), "Apps".into(), "prompt.app".into()],
             packed: None,

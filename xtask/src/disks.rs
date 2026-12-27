@@ -753,7 +753,7 @@ pub(crate) mod tests {
                 volume_path: ["System", "Apps", "test.app"].map(String::from).to_vec(),
             }], ..Default::default() };
             let contents =
-                image::Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: Some(&boot_files), added: &added };
+                image::Contents { rootfs: &rootfs, programs: &[], languages: &[], licences: "MIT\n", boot_files: Some(&boot_files), added: &added };
             let built = image::build_image(&kernel(), &contents, made_for, file);
             fs::remove_file(&program)?;
             built
@@ -771,7 +771,7 @@ pub(crate) mod tests {
     #[test]
     fn a_volume_is_looked_at_by_the_name_of_its_partition() {
         let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
-        let contents = image::Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &image::Added::default() };
+        let contents = image::Contents { rootfs: &rootfs, programs: &[], languages: &[], licences: "MIT\n", boot_files: None, added: &image::Added::default() };
         let disk = Temporary::new("volume");
         let image = &disk.0;
         // The live image is a disk with one partition, the volume of the
