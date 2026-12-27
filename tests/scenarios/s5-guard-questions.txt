@@ -156,6 +156,7 @@ line "crash guard sign in"
 wait-serial "guard| sign in: Anna, field empty\n" 20
 wait-idle
 shot s5-guard-questions-10-sign-in
+sleep 1500
 key down
 wait-serial "guard| sign in: Bruno\n" 10
 wait-idle

@@ -117,6 +117,7 @@ wait-serial "[  OK  ] Signed out Anna (3 programs ended)" 60
 wait-serial "guard| sign in: Anna, field empty" 20
 wait-idle
 shot s5-lock-3-change-user
+sleep 1500
 key down
 wait-serial "guard| sign in: Bruno" 10
 key ret
