@@ -35,6 +35,8 @@ line "/tmp/other.app -e 'print(io.open(\"/Home/Documents/words.lua\"))'"
 wait-serial "guard| permission: Lua (files, programs)" 30
 wait-idle
 shot a9-lua-1-permission
+# (The panel takes no answer in its first half second.)
+sleep 1500
 key ret
 wait-serial "guard| closed" 20
 # (The log leaves out what stands between them, a tabulator. The window does not.)

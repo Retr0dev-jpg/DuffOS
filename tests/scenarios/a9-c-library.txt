@@ -25,6 +25,8 @@ wait-serial "shell| every: dates: good" 20
 wait-serial "guard| permission: Every (programs)" 60
 wait-idle
 shot a9-c-library-1-permission
+# (The panel takes no answer in its first half second.)
+sleep 1500
 key tab
 key ret
 wait-serial "[ INFO ] Allowed Every (program {n}): " 20
