@@ -1,0 +1,28 @@
+# Step 10.12: a program names a window of 9 MiB in its note, and that is no more than what is left. Most of
+# it is kept back for the kernel, though. It got the window without anybody looking, and the memory
+# keeper ended another program for it, which had done nothing. Now it is told that there is no memory for
+# the window, and nobody goes.
+option features test-mirror,crash-test,start-windows
+option memory 128
+wait-serial "shell? /> " 200
+wait-log "[  OK  ] Started memory keeper (" 60
+wait-log "explorer| /Home: 3 items" 120
+line "/samples/faults.app wide /tmp/wide.app"
+wait-serial "faults: a copy of me with a window of 2000x1200 is in /tmp/wide.app." 60
+wait-serial "shell? /> " 60
+line "crash detached /samples/faults.app hold"
+wait-aside "faults| has {n} MiB and keeps them" 60
+wait-serial "shell? /> " 60
+line "crash detached /samples/faults.app hold 11264"
+wait-aside "faults| has 11264 KiB and waits" 60
+wait-serial "shell? /> " 60
+line "/tmp/wide.app"
+wait-serial "[FAILED] Starting /tmp/wide.app — there is not enough memory for another window" 60
+wait-serial "shell? /> " 60
+# The keeper looks ten times a second.
+sleep 2000
+line "shutdown"
+wait-serial "[  OK  ] Stopped memory keeper (it had no program to end)" 60
+wait-exit 60
+reject-serial "are left; ending"
+reject-serial "kernel panic"

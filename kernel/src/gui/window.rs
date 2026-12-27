@@ -352,7 +352,7 @@ pub struct Window {
 impl Window {
     /// Creates a window whose client area is `width` by `height` pixels,
     /// filled with `background`. Returns `None` if there is not enough memory
-    /// for the pixels. Its title is the name of the program until the program
+    /// for the pixels, or only what a program would have to go for. Its title is the name of the program until the program
     /// gives it another. If it is a panel of a window of another program, `panel_of`
     /// is the number of that.
     pub fn new(
@@ -402,9 +402,9 @@ impl Window {
         min_size: (usize, usize),
         background: Color,
     ) -> Option<Self> {
-        let mut pixels = Vec::new();
-        pixels.try_reserve_exact(width.checked_mul(height)?).ok()?;
-        pixels.resize(width * height, background.to_native());
+        let count = width.checked_mul(height)?;
+        let mut pixels = room::list(count).ok()?;
+        pixels.resize(count, background.to_native());
         let mut surface = Surface { pixels, width, height, dirty: Damage::new() };
         surface.mark_all();
         Some(Self {

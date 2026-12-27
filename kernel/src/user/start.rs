@@ -321,7 +321,7 @@ pub(super) fn start_image(
         Some(spec) if spec.only_unread && options.capture => None,
         Some(spec) => {
             // Its pixels are some megabytes. If there is nothing that swap can make room for them with, the
-            // window may still get them.
+            // window may still get them, unless a program would have to go for that (`room.rs`).
             let _room = set_aside_anyhow(windows::frames_for(options.place.size_for(spec.size, spec.min_size)));
             let program = apps::Identity::new(path, &loaded.about);
             let window = apps::open_window(program, spec.size, spec.min_size, options.place);
