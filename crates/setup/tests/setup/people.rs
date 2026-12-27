@@ -175,6 +175,32 @@ fn everybody_can_be_taken_along() {
 }
 
 #[test]
+fn two_computers_do_not_take_the_same_backups_for_their_own() {
+    let own = "backup/every = day\nbackup/id = 0011223344556677\nbackup/target = /Volumes/STICK\nlanguage = fr\n# End of the branch.\n";
+    let of_all = "backup/id = 8899aabbccddeeff\nbackup/name = desk\nlanguage = de\n# End of the branch.\n";
+    let computer = || {
+        let mut computer = WithAccounts::new();
+        computer.disk.files.insert("/System/Users/2/Registry/user.txt".into(), own.into());
+        computer.disk.files.insert("/System/Registry/system.txt".into(), of_all.into());
+        computer
+    };
+    // What was chosen goes along, and by what they are known does not: the new system asks.
+    let (mut everybody, mut bruno, mut nobody) = (computer(), computer(), computer());
+    bruno.view = View::of_user(2, "bruno");
+    let (_, files) = installed(&mut AllUsers::new(&mut everybody), true);
+    assert_eq!(values(&files["/system/users/2/registry/user.txt"]), ["backup/every = day", "backup/target = /Volumes/STICK", "language = fr"]);
+    assert!(files["/system/users/1/registry/user.txt"].starts_with("keyboard/layout = it\n"));
+    let system = |files: &BTreeMap<String, String>| files["/system/registry/system.txt"].clone();
+    assert!(values(&system(&files)).starts_with(&["backup/name = desk"]), "{}", system(&files));
+    let (_, files) = installed(&mut OneUser::new(&mut bruno, "/System/Users/2/Registry".into()), true);
+    let chosen = ["backup/every = day", "backup/name = desk", "backup/target = /Volumes/STICK"];
+    assert!(values(&system(&files)).starts_with(&chosen), "{}", system(&files));
+    // Without accounts.
+    let (_, files) = installed(&mut nobody.disk, true);
+    assert!(values(&system(&files)).starts_with(&["backup/name = desk"]), "{}", system(&files));
+}
+
+#[test]
 fn what_was_put_off_is_still_asked() {
     let mut computer = WithAccounts::new();
     computer.disk.files.insert("/System/Registry/system.txt".into(), b"first start = everything\n# End of the branch.\n".to_vec());

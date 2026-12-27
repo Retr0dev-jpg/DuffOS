@@ -2,7 +2,7 @@
 
 use duffos_fs::{FsError, Metadata, WriteMode};
 use duffos_power::{Battery, Charge, Speed, Status};
-use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
+use duffos_shell::{Env, Outcome, Shell};
 
 /// The computer the command runs on in these tests.
 struct Lab {
@@ -94,16 +94,6 @@ impl Env for Lab {
     fn open_notepad(&mut self, _: Option<&str>) -> Result<(), String> {
         Ok(())
     }
-
-    fn start_program(&mut self, _: &str, _: &[String], _: &str) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn read_program(&mut self, _: &mut [u8]) -> ProgramRead {
-        ProgramRead::Ended(ProgramEnd::Exited(0))
-    }
-
-    fn end_program(&mut self) {}
 
     fn registry_list(&mut self, _: &str) -> Result<Vec<(String, String)>, String> {
         Ok(Vec::new())

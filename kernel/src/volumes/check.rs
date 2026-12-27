@@ -25,6 +25,7 @@ use crate::klog::{log_fail, log_info, log_ok};
 use crate::lang;
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
+use crate::user::files;
 use crate::users;
 
 /// How long the task of the check before is waited for. It has nothing left to do by then.
@@ -51,6 +52,9 @@ pub fn check(id: u32, repair: bool) -> Result<(), FsError> {
     if !volume.is_open() {
         return Err(FsError::NotMounted);
     }
+    if repair && volume.disk.is_write_protected() {
+        return Err(fs::WRITE_PROTECTED);
+    }
     let mut checker = CHECKER.lock();
     if let Some(before) = *checker
         && !task::join(before, 0)
@@ -62,6 +66,11 @@ pub fn check(id: u32, repair: bool) -> Result<(), FsError> {
     volume.progress.store(0, Ordering::Relaxed);
     // From here on nobody waits for the volume any more. Whoever does already has it first.
     volume.is_busy.store(true, Ordering::Release);
+    // A repair may cost a file its end, its name or its folder.
+    if repair && files::open_on(id).is_some() {
+        volume.is_busy.store(false, Ordering::Release);
+        return Err(FsError::InUse);
+    }
     let own = volume.clone();
     match task::spawn("check", move || look_for_damage(&own, repair)) {
         Ok(task) => {
@@ -87,11 +96,13 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
         match mounted.as_mut() {
             // Somebody stood in line for it already, and has closed it.
             None => None,
+            // Somebody was about to open a file when the repair was asked for.
+            Some(_) if repair && files::open_on(volume.id).is_some() => Some(Err(FsError::InUse)),
             Some(mounted) => {
                 let mut say = |now| volume.progress.store(now, Ordering::Relaxed);
                 let when = lang::date_and_time(locale());
                 let write_report = |repair: &Repair| report_text(repair, &when, &|text| tr(text));
-                let (result, _) = mounted.change(|volume| {
+                let (result, _) = mounted.look_into(|volume| {
                     let result = volume.inspect(if repair { Some(&write_report) } else { None }, &mut say);
                     let left = match &result {
                         Ok(Findings::DamagedFat32 { repair: Ok(repair), is_repaired: true, .. }) => {

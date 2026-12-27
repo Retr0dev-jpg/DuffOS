@@ -16,7 +16,8 @@
 # each at the place the list of the programs names and byte for byte as it
 # was built, and what the build tool adds: for a new desktop the folder
 # /Home/Desktop with its seven shortcuts and the empty folder of the
-# Recycle Bin, the four files of the font, the texts of the languages of both
+# Recycle Bin, the four files of the font, what others have written in the system
+# with its licences, the texts of the languages of both
 # folders, and what a computer starts with that DuffOS is installed on: the
 # kernel, the boot manager and the list of their sums. The live system of the
 # ISO image has one shortcut more, for "Install DuffOS". Nothing else. The
@@ -185,6 +186,21 @@ expected_fonts() {
     done
 }
 
+# Puts the file with the licences of what others have written into the folder
+# "$expected", as it is on the root file system whose files are in the folder $1. The
+# build tool makes it from the crates that are in what it built, and leaves no copy
+# either. So what is asked is that it is there and has in it what has to be in it
+# whatever the crates are: the text of the licence of the font, that of the
+# library of Rust, and the one most crates have.
+expected_licences() {
+    file=System/Apps/licences.txt
+    [ -f "$1/$file" ] || fail "/$file is missing"
+    for words in "SIL OPEN FONT LICENSE" "Apache License" "Permission is hereby granted, free of charge"; do
+        tr -s ' \n' ' ' < "$1/$file" | grep -qi "$words" || fail "/$file does not have the words \"$words\""
+    done
+    cp "$1/$file" "$expected/$file"
+}
+
 # Puts the texts of the languages other than English into the folder
 # "$expected". A folder in languages/, here and in the folder of the programs,
 # is a language. A file that both have is one file on the volume, with an empty
@@ -219,7 +235,7 @@ expected_boot_files() {
 }
 
 # Puts into the folder "$expected" what the root file system of an image
-# has to hold but for the font: what is in rootfs/, the programs, the texts of
+# has to hold but for the font and the licences: what is in rootfs/, the programs, the texts of
 # the languages, the boot files, and the new desktop. The list of the programs (programs.txt in their folder)
 # names, for each package that is part of the image, the path of its file on
 # the volume; a path that ends with ".duff" stands for the package the build
@@ -316,7 +332,8 @@ echo "== $image: root file system"
 root_files $data image-root
 expected_volume
 expected_fonts "$root"
-same_files "$expected" "$root" "rootfs/ with the programs, the font, the languages, the boot files and the new desktop"
+expected_licences "$root"
+same_files "$expected" "$root" "rootfs/ with the programs, the font, the licences, the languages, the boot files and the new desktop"
 
 echo "== $iso: partition table"
 sfdisk -l "$iso"
@@ -354,6 +371,6 @@ attach "$live" "$1" "$2"
 mount_as "$device" vfat iso-root
 # Whoever starts from a medium finds the program that installs on the desktop.
 shortcut "Install DuffOS" "program = setup"
-same_files "$expected" "$work/iso-root" "rootfs/ with the programs, the font, the languages, the boot files and the new desktop of a medium"
+same_files "$expected" "$work/iso-root" "rootfs/ with the programs, the font, the licences, the languages, the boot files and the new desktop of a medium"
 
 echo "check-images: all checks passed"

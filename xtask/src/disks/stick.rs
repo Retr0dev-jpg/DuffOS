@@ -29,6 +29,9 @@ pub enum Layout {
     Gpt,
     /// In the table of older computers, as most sticks have it.
     Mbr,
+    /// In a GUID partition table, but another system has written one of the older kind into the
+    /// first sector since, with one partition for everything.
+    Redivided,
     /// There is no table: one volume is all of the disk.
     Whole,
 }
@@ -52,13 +55,14 @@ struct Volume {
 
 impl Volumes {
     /// Reads what a script writes for them: `fat32:STICK`, `mbr/fat32:STICK+duff:DATA`,
-    /// `whole/fat32:`, and `duff:SAFE:Password` for one that is encrypted, or
+    /// `whole/fat32:`, `redivided/fat32:BEFORE`, and `duff:SAFE:Password` for one that is encrypted, or
     /// `duff:SAFE:Password:KEY` if there is a recovery key.
     pub fn parse(word: &str) -> Option<Self> {
         let (layout, volumes) = match word.split_once('/') {
             Some(("gpt", rest)) => (Layout::Gpt, rest),
             Some(("mbr", rest)) => (Layout::Mbr, rest),
             Some(("whole", rest)) => (Layout::Whole, rest),
+            Some(("redivided", rest)) => (Layout::Redivided, rest),
             Some(_) => return None,
             None => (Layout::Gpt, word),
         };
@@ -76,7 +80,7 @@ impl Volumes {
         };
         let volumes: Vec<_> = volumes.split('+').map(volume).collect::<Option<_>>()?;
         let most = match layout {
-            Layout::Gpt | Layout::Mbr => 4,
+            Layout::Gpt | Layout::Mbr | Layout::Redivided => 4,
             Layout::Whole => 1,
         };
         (volumes.len() <= most).then_some(Self { layout, volumes })
@@ -104,9 +108,10 @@ impl Volume {
 /// them. Here he is nobody, and whoever has the stick can read and change them.
 const ELSEWHERE: Access = Access { owner: 7, mode: 0 };
 
-/// A volume with a file and a folder on it that say which one it is.
-fn volume(kind: VolumeKind, sectors: u64, sector_bytes: u32, label: &str) -> Result<Vec<u8>> {
-    let mut volume = files::new_volume(kind, sectors, sector_bytes, label)
+/// A volume with a file and a folder on it that say which one it is. No other volume of the machine
+/// has this `number`.
+fn volume(kind: VolumeKind, sectors: u64, sector_bytes: u32, label: &str, number: u8) -> Result<Vec<u8>> {
+    let mut volume = files::numbered_volume(kind, sectors, sector_bytes, label, number)
         .map_err(|error| format!("a volume of {} MiB: {error}", sectors / MIB_SECTORS))?;
     files::change(&mut volume, |files| {
         files.put("/hello.txt", format!("Hello from {label}.\r\n").as_bytes())?;
@@ -140,7 +145,7 @@ pub fn make(file: &Path, index: usize, mib: u32, sector_bytes: u32, what: &Volum
                 what.volumes.iter().zip(&places).map(|(volume, &first)| (kind(volume), first, each)).collect();
             disk.write_changes(0, &mbr(&entries, sector_bytes))?;
         }
-        Layout::Gpt => {
+        Layout::Gpt | Layout::Redivided => {
             let mut table = Table::new(&disk, own_guid(DISK, index)).map_err(|e| e.to_string())?;
             for ((number, volume), &first_lba) in (1..).zip(&what.volumes).zip(&places) {
                 let label = &volume.label;
@@ -155,15 +160,20 @@ pub fn make(file: &Path, index: usize, mib: u32, sector_bytes: u32, what: &Volum
             table.write(&mut disk).map_err(|e| e.to_string())?;
         }
     }
-    for (Volume { kind, label, secrets }, first) in what.volumes.iter().zip(places) {
+    if what.layout == Layout::Redivided {
+        let all = disk.sector_count() - MIB_SECTORS;
+        disk.write_changes(0, &mbr(&[(OTHER, MIB_SECTORS, all)], sector_bytes))?;
+    }
+    // A disk has four volumes at most.
+    for ((number, Volume { kind, label, secrets }), first) in (index as u8 * 4 + 1..).zip(&what.volumes).zip(places) {
         let bytes = match secrets {
             Some(secrets) => {
-                let volume = volume(*kind, encrypted::sectors_in(each)?, sector_bytes, label)?;
+                let volume = volume(*kind, encrypted::sectors_in(each)?, sector_bytes, label, number)?;
                 let mut bytes = encrypted::around(volume, each);
                 encrypted::encrypt(&mut bytes, label, secrets, None)?;
                 bytes
             }
-            None => volume(*kind, each, sector_bytes, label)?,
+            None => volume(*kind, each, sector_bytes, label, number)?,
         };
         disk.write_changes(first, &bytes)?;
     }
@@ -208,7 +218,7 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 /// The volume TRAP. `/Round/Again` is `/Round` itself, and `/endless.bin` has a chain that
 /// comes back to its beginning and says that it is a GiB long.
 fn trap(sectors: u64) -> Result<Vec<u8>> {
-    let mut volume = volume(VolumeKind::Fat32, sectors, SECTOR_SIZE as u32, "TRAP")?;
+    let mut volume = volume(VolumeKind::Fat32, sectors, SECTOR_SIZE as u32, "TRAP", 1)?;
     files::change(&mut volume, |files| {
         files.make_folder("/Round/Again")?;
         files.put("/endless.bin", &[7; 3 * 4096])
@@ -250,6 +260,8 @@ mod tests {
     use duffos_fs::fat32::Fat32;
     use duffos_fs::parts::{self, Part};
     use duffos_fs::probe::Content;
+    use duffos_fs::words::TWO_TABLES;
+    use duffos_fs::{gpt, mbr};
     use duffos_fs::{FileSystem, FsError, Timestamp};
 
     use super::super::tests::Temporary;
@@ -299,6 +311,32 @@ mod tests {
             assert_eq!((parts[0].partition, parts[0].content, parts[0].label.as_str()), (0, content, "ALL"));
             assert_eq!(partition_named(&disk.0, "ALL").unwrap().first_lba, 0);
         }
+    }
+
+    #[test]
+    fn two_disks_with_the_same_names_are_told_apart() {
+        let made = |index| {
+            let disk = Temporary::new(&format!("same-name-{index}"));
+            make(&disk.0, index, 80, 512, &Volumes::parse("fat32:CARD+duff:Card").unwrap()).unwrap();
+            parts::find(&mut ImageFile::open(&disk.0).unwrap()).unwrap()
+        };
+        let (first, second) = (made(0), made(1));
+        for (part, other) in first.iter().zip(&second) {
+            assert!(part.label == other.label && part.is_same_volume(part) && !part.is_same_volume(other));
+        }
+    }
+
+    /// What was there before is still where it was, for whoever believes the wrong table.
+    #[test]
+    fn a_disk_that_was_divided_anew_has_two_tables() {
+        let disk = Temporary::new("redivided");
+        make(&disk.0, 1, 48, 512, &Volumes::parse("redivided/fat32:BEFORE").unwrap()).unwrap();
+        let mut image = ImageFile::open(&disk.0).unwrap();
+        assert_eq!(parts::find(&mut image), Err(FsError::Unsupported(TWO_TABLES)));
+        let table = gpt::read(&mut image).unwrap();
+        assert!(!table.from_backup && table.is_left_over(&mut image).unwrap());
+        assert_eq!(table.partitions[0].name, "BEFORE");
+        assert_eq!(mbr::read(&mut image).unwrap().len(), 1);
     }
 
     #[test]

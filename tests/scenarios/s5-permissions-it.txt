@@ -20,7 +20,7 @@ sleep 1500
 key ret
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Refused Faults (program {n}): " 20
-wait-serial "faults: /Home is closed to me in 17 ways" 30
+wait-serial "faults: /Home is closed to me in 22 ways" 30
 wait-serial "shell? /> " 20
 line "/System/Apps/installer.app /Home/anna.duff"
 wait-serial "installer| signed by somebody unknown (fe81 2c12 f3ab 4ce6)" 30

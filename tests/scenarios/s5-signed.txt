@@ -79,7 +79,7 @@ wait-serial "shell? /> " 20
 
 # Settings takes it off, and the key goes with the rest.
 line "/System/Apps/settings.app apps"
-wait-serial "settings| Apps: 1 installed (Clock 2.3.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on Pages" 20
+wait-serial "settings| Apps: 1 installed (Clock 2.3.0 in /Apps/Clock, 3 files, {n} KB), marked Clock, keyboard on Pages" 20
 key tab
 wait-serial "marked Clock, keyboard on Apps" 10
 key delete

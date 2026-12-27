@@ -11,19 +11,26 @@
 //!
 //! All 256 buses are scanned by brute force instead of following bridges:
 //! that takes a few milliseconds and cannot miss a bus the firmware numbered
-//! in an unusual way.
+//! in an unusual way. A bridge that sleeps is woken on the way: until then what is
+//! behind it cannot be seen.
+
+#[cfg(feature = "sleeping-controllers")]
+mod played;
 
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 use core::fmt;
 
 use duffos_kcore::e1000::VENDOR_INTEL;
 use duffos_kcore::nvme;
 use duffos_kcore::pci::{self as layout, Bar, Kept, Message, Msi, MsiX, reg};
+use duffos_kcore::pci_rooms::{Rooms, Span};
 
 use crate::arch::port::{inb, inl, inw, outb, outl, outw};
+use crate::klog::{log_info, log_warn};
 use crate::mm::mmio::MmioRegion;
 use crate::sync::{InitCell, SpinLock};
-use crate::time;
+use crate::time::{self, Deadline};
 
 const CONFIG_ADDRESS: u16 = 0xCF8;
 const CONFIG_DATA: u16 = 0xCFC;
@@ -31,6 +38,8 @@ const CONFIG_DATA: u16 = 0xCFC;
 const CONFIG_ENABLE: u32 = 1 << 31;
 /// Vendor ID read from a function that does not exist.
 const NO_DEVICE: u16 = 0xFFFF;
+/// The one that a port reads for a device that is not ready yet, if it was told to.
+const NOT_READY: u16 = 0x0001;
 
 /// Serializes the address/data port pair.
 static CONFIG_PORTS: SpinLock<()> = SpinLock::new("pci-config", ());
@@ -74,6 +83,13 @@ impl Location {
 
     /// Reads the 32-bit configuration register that contains `offset`.
     fn read32(self, offset: u8) -> u32 {
+        let value = self.read_itself(offset);
+        #[cfg(feature = "sleeping-controllers")]
+        let value = played::read(self, offset, value);
+        value
+    }
+
+    fn read_itself(self, offset: u8) -> u32 {
         let _guard = CONFIG_PORTS.lock();
         // SAFETY: the two ports are the standard PCI configuration mechanism;
         // reading configuration space has no side effects on devices.
@@ -98,6 +114,18 @@ impl Location {
     /// Configuration writes change how a device responds on the bus. The
     /// caller must write a value that is valid for that register.
     unsafe fn write32(self, offset: u8, value: u32) {
+        #[cfg(feature = "sleeping-controllers")]
+        if !played::write(self, offset, value) {
+            return;
+        }
+        // SAFETY: the caller's responsibility.
+        unsafe { self.write_itself(offset, value) };
+    }
+
+    /// # Safety
+    ///
+    /// As for [`Self::write32`].
+    unsafe fn write_itself(self, offset: u8, value: u32) {
         let _guard = CONFIG_PORTS.lock();
         // SAFETY: standard configuration ports; the value is the caller's
         // responsibility.
@@ -240,12 +268,17 @@ impl Device {
         layout::pulls_line(self.reader())
     }
 
+    /// How many base address registers the device has.
+    fn bar_slots(&self) -> u8 {
+        if self.header_type == layout::HEADER_BRIDGE { 2 } else { 6 }
+    }
+
     /// Decodes base address register `index` (0 to 5) with its size. To measure that,
     /// the device is made deaf for a moment, in which its driver or the firmware may
     /// want something of it, so it is done once. `None` if there is no such register, or
     /// if the firmware has given it no address.
     pub fn bar(&self, index: u8) -> Option<Bar> {
-        let slots = if self.header_type == layout::HEADER_BRIDGE { 2 } else { 6 };
+        let slots = self.bar_slots();
         if index >= slots {
             return None;
         }
@@ -261,7 +294,9 @@ impl Device {
         if let Some(known) = MEASURED.lock().iter().find(|known| is_this(known) && known.value == value) {
             return known.bar;
         }
-        let bar = self.measure_bar(offset, has_next);
+        // The bits beside the address say that the register is wide, or for ports, so one without an
+        // address is not always zero.
+        let bar = self.measure_bar(offset, has_next).filter(Bar::has_address);
         let mut measured = MEASURED.lock();
         measured.retain(|known| !is_this(known));
         measured.push(Measured { location, index, value, bar });
@@ -348,16 +383,155 @@ impl Device {
     /// Wakes the device, and puts back what it has forgotten of its
     /// configuration. Returns whether it is awake.
     pub fn wake(&self) -> bool {
+        // Where this is can be told only as long as the device answers.
+        let Some(control) = layout::power_control(self.reader()) else {
+            return true;
+        };
         // This can be read in every state.
         let before = self.save();
         self.set_power_state(0);
         // Until this is over the device is not to be touched.
         time::delay_us(layout::WAKING_MS * 1000);
-        let is_awake = self.power_state() == 0;
-        if is_awake {
-            before.restore();
+        // One that takes longer answers with ones until then, or is in its old state.
+        let patience = Deadline::after_ms(layout::WAKING_PATIENCE_MS);
+        while self.location.read32(control) & layout::POWER_STATE != 0 {
+            if patience.expired() {
+                return false;
+            }
+            time::delay_us(1000);
         }
-        is_awake
+        before.restore();
+        true
+    }
+
+    /// For a driver, before it does anything else with its device: wakes it if it sleeps,
+    /// and says so in the log, in which the device is a `what`. The firmware leaves
+    /// asleep what it has not used, and so may a system that was here before.
+    ///
+    /// Returns whether it slept. The firmware has set nothing in its registers then
+    /// that is still there.
+    pub fn rouse(&self, what: &str) -> Result<bool, Asleep> {
+        let state = self.power_state();
+        if state == 0 {
+            return Ok(false);
+        }
+        if !self.wake() {
+            return Err(Asleep(state));
+        }
+        log_info!("Woke the {what} at {} (it was left in power state D{state})", self.location);
+        Ok(true)
+    }
+
+    /// Wakes a bridge that sleeps, and waits until what is behind it can be asked for.
+    fn open_way(&self, bus: u8) {
+        let keeps_itself = layout::power_control(self.reader())
+            .is_none_or(|control| self.location.read32(control) & layout::KEEPS_ITSELF != 0);
+        match self.rouse(self.class_name()) {
+            Ok(false) => return,
+            Ok(true) => {}
+            Err(error) => {
+                log_warn!("{} at {} — {error}; what is behind it is not found", self.class_name(), self.location);
+                return;
+            }
+        }
+        let link = Deadline::after_ms(layout::LINK_MS);
+        let patience = Deadline::after_ms(layout::BEHIND_MS);
+        if !keeps_itself {
+            // It has reset what is behind it.
+            time::delay_us(layout::LINK_MS * 1000);
+        }
+        let answers = |device| {
+            let vendor = Location { bus, device, function: 0 }.read16(reg::VENDOR_ID);
+            vendor != NO_DEVICE && vendor != NOT_READY
+        };
+        while !(0..32).any(answers) {
+            // Its link has had its time by now, if nothing says that one is still to come.
+            if patience.expired() || link.expired() && layout::has_nothing_behind(self.reader()) {
+                return;
+            }
+            time::delay_us(1000);
+        }
+        if !keeps_itself {
+            self.give_addresses(bus);
+        }
+    }
+
+    /// Gives the devices on `bus`, which this bridge has reset, addresses for their registers
+    /// again: the firmware does that once, before the system starts. What they get is what the
+    /// bridge lets through, so nobody else has it.
+    fn give_addresses(&self, bus: u8) {
+        let mut taken: Vec<Span> = Vec::new();
+        let mut lost: Vec<(Device, Block)> = Vec::new();
+        for device in functions_on(bus) {
+            if device.secondary_bus == Some(0) {
+                // Which buses are behind it was for the firmware to say, too.
+                log_warn!(
+                    "{} at {} — the bridge at {} has reset it, and it does not know any more which bus is behind it; what is there is not found",
+                    device.class_name(),
+                    device.location,
+                    self.location
+                );
+            }
+            for block in device.blocks() {
+                match Span::of_bar(&block.bar) {
+                    Some(span) => taken.push(span),
+                    None => lost.push((device, block)),
+                }
+            }
+        }
+        lost.sort_by_key(|(_, block)| Reverse(block.size));
+        let rooms = Rooms::of_bridge(self.reader());
+        let mut told: Vec<Location> = Vec::new();
+        for (device, block) in lost {
+            let (what, location) = (device.class_name(), device.location);
+            let Some(place) = rooms.place_for(&block.bar, &taken) else {
+                log_warn!(
+                    "{what} at {location} — the bridge at {} has reset it, and lets no {} bytes through that its registers could have",
+                    self.location,
+                    block.size
+                );
+                continue;
+            };
+            device.move_block(&block, place.first);
+            taken.push(place);
+            if !told.contains(&location) {
+                log_info!("{what} at {location}: the bridge at {} has reset it; gave its registers an address again", self.location);
+                told.push(location);
+            }
+        }
+    }
+
+    /// The blocks of registers that the device has in memory, with an address or without.
+    /// While they are measured it does not answer.
+    fn blocks(&self) -> Vec<Block> {
+        let slots = self.bar_slots();
+        let mut blocks = Vec::new();
+        let mut index = 0;
+        while index < slots {
+            let offset = reg::BAR0 + index * 4;
+            let bar = self.measure_bar(offset, index + 1 < slots);
+            index += 1;
+            if let Some(bar @ Bar::Memory { size, wide, .. }) = bar {
+                blocks.push(Block { offset, size, wide, bar });
+                index += u8::from(wide);
+            }
+        }
+        blocks
+    }
+
+    /// Gives one of the [`Self::blocks`] another address.
+    fn move_block(&self, block: &Block, address: u64) {
+        let answers = self.command() & layout::COMMAND_MEMORY;
+        self.update_command(0, layout::COMMAND_MEMORY);
+        // SAFETY: the registers are those for an address in memory, and the device does not answer
+        // there meanwhile, so nothing is moved from under anybody.
+        unsafe {
+            self.location.write32(block.offset, address as u32);
+            if block.wide {
+                self.location.write32(block.offset + 4, (address >> 32) as u32);
+            }
+        }
+        self.update_command(answers, 0);
     }
 
     /// Does not let the link of a device of PCI Express sleep. Returns whether it
@@ -504,6 +678,26 @@ impl Device {
     }
 }
 
+/// A block of registers that a device has in memory.
+struct Block {
+    /// Where its address stands.
+    offset: u8,
+    size: u64,
+    /// The address takes two registers.
+    wide: bool,
+    bar: Bar,
+}
+
+/// A device that sleeps and does not wake, and its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Asleep(u8);
+
+impl fmt::Display for Asleep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "it sleeps (power state D{}) and does not wake", self.0)
+    }
+}
+
 /// How the configuration space of a device was at one moment.
 pub struct Saved {
     device: Device,
@@ -586,31 +780,32 @@ fn read_function(location: Location) -> Option<(Device, bool)> {
     Some((device, raw_header & layout::HEADER_MULTIFUNCTION != 0))
 }
 
-/// Finds every function on every bus. Called once during boot.
+/// Every function on a bus that answers.
+fn functions_on(bus: u8) -> impl Iterator<Item = Device> {
+    (0..32).flat_map(move |device| {
+        let read = move |function| read_function(Location { bus, device, function });
+        let first = read(0);
+        let last = if first.is_some_and(|(_, multifunction)| multifunction) { 7 } else { 0 };
+        first.into_iter().chain((1..=last).filter_map(read)).map(|(device, _)| device)
+    })
+}
+
+/// Finds every function on every bus, and wakes the bridges on the way. Called once
+/// during boot.
 pub fn enumerate() -> Result<&'static [Device], PciError> {
     if !config_mechanism_present() {
         return Err(PciError::NoConfigMechanism);
     }
+    #[cfg(feature = "sleeping-controllers")]
+    played::put_to_sleep();
     let mut devices = Vec::new();
     for bus in 0..=u8::MAX {
-        for device in 0..32 {
-            let first = Location {
-                bus,
-                device,
-                function: 0,
-            };
-            let Some((found, multifunction)) = read_function(first) else {
-                continue;
-            };
+        for found in functions_on(bus) {
+            // The bus behind a bridge has a higher number than its own, so it is still to come.
+            if let Some(behind) = found.secondary_bus.filter(|&behind| behind > bus) {
+                found.open_way(behind);
+            }
             devices.push(found);
-            if !multifunction {
-                continue;
-            }
-            for function in 1..8 {
-                if let Some((found, _)) = read_function(Location { function, ..first }) {
-                    devices.push(found);
-                }
-            }
         }
     }
     DEVICES.set(devices).map_err(|_| PciError::AlreadyEnumerated)?;

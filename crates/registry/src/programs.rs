@@ -31,6 +31,11 @@ use core::fmt;
 
 use crate::{Value, key};
 
+/// The file with the licences of what others have written in the system and its programs. The
+/// build tool makes it, and it lies among the programs because they, with it, belong to the
+/// version that runs: an update brings its own, and going back takes that of the version before.
+pub const LICENCES: &str = "/System/Apps/licences.txt";
+
 /// The keys of the programs begin with this.
 pub const BRANCH: &str = "system/programs";
 /// The longest id a program can have, in bytes.

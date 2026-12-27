@@ -50,6 +50,9 @@ key down
 key ret
 wait-serial "desktop| menu chose Notepad" 20
 wait-log "notepad| title: Untitled - Notepad" 60
+# It can have its title before its window is there, or after that. What is pressed until the window has
+# the keyboard goes to the prompt.
+wait-log "desktop| focus 3 " 60
 key alt-f4
 wait-idle
 line "shutdown"

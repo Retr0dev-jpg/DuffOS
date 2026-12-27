@@ -41,11 +41,13 @@ pub mod gpt;
 pub mod mbr;
 mod memory;
 pub mod name;
+pub mod opened;
 pub mod parts;
 pub mod path;
 pub mod probe;
 mod progress;
 pub mod report;
+pub mod shelter;
 pub mod swap;
 pub mod upkeep;
 pub mod words;
@@ -131,6 +133,8 @@ pub enum FsError {
     Corrupt(&'static str),
     /// The volume is not something this driver can use.
     Unsupported(&'static str),
+    /// Nothing can be changed on the volume, and nothing is wrong with it.
+    ReadOnly(&'static str),
     /// The disk reported an error.
     Disk(BlockError),
     /// There is no volume to work on.
@@ -163,6 +167,7 @@ impl Say for FsError {
             FsError::NoMemory => say!(to, "not enough memory"),
             FsError::Corrupt(what) => say!(to, "file system is damaged ({what})", what = Word(what)),
             FsError::Unsupported(what) => say!(to, "unsupported volume ({what})", what = Word(what)),
+            FsError::ReadOnly(why) => say!(to, "the volume can only be read ({why})", why = Word(why)),
             FsError::Disk(error) => say!(to, "disk error ({error})", error = error),
             FsError::NotMounted => say!(to, "no file system is mounted"),
             FsError::OtherVolume => say!(to, "it is on another volume"),
@@ -404,8 +409,7 @@ pub trait FileSystem {
 
     /// The path of something that is there, as it is spelled on the volume:
     /// with the case it was given, and with the long name where the path has
-    /// the short one. The rules for what a program may reach go by this
-    /// path. FAT32: step 5.9.
+    /// the short one.
     fn real_name(&mut self, path: &str) -> Result<String, FsError> {
         let _ = path;
         Err(NOT_OFFERED)
@@ -452,21 +456,35 @@ pub trait FileSystem {
 
     /// Writes over what is in a file at `offset`, and behind its end where
     /// `data` goes further than that; what lies between the old end and
-    /// `offset` is filled with zeros. Step 9.24, for both file systems.
+    /// `offset` is filled with zeros. The file has to be there. No data is no
+    /// change, wherever it was to go. If there is no room for all of it, all is
+    /// as it was.
+    ///
+    /// It is one change however much it is, so whoever leaves a large gap keeps
+    /// everybody else from the volume until that is filled ([`Self::write_near`]).
     fn write_at(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
-        let _ = (path, offset, data);
+        self.write_near(path, offset, data, u64::MAX)
+    }
+
+    /// The same if the gap is `most_gap` bytes at the most. If it is more, that is
+    /// [`FsError::BeyondEnd`] and nothing has happened: then the file is to be made
+    /// longer first, in as many steps as the others may want to come in between.
+    fn write_near(&mut self, path: &str, offset: u64, data: &[u8], most_gap: u64) -> Result<(), FsError> {
+        let _ = (path, offset, data, most_gap);
         Err(NOT_OFFERED)
     }
 
     /// Gives a file another length: what is behind it goes, what is missing
-    /// is filled with zeros. Step 9.24, for both file systems.
+    /// is filled with zeros. A file that has this length already is not
+    /// changed at all.
     fn set_len(&mut self, path: &str, size: u64) -> Result<(), FsError> {
         let _ = (path, size);
         Err(NOT_OFFERED)
     }
 
-    /// Sets the time of the last change of a file or a folder. Step 9.24, for
-    /// both file systems.
+    /// Sets the time of the last change of a file or a folder. The root folder
+    /// has none. FAT32 knows the years from 1980 to 2107 and every second one of
+    /// the seconds, and takes the time that is next to this one.
     fn set_modified(&mut self, path: &str, time: Timestamp) -> Result<(), FsError> {
         let _ = (path, time);
         Err(NOT_OFFERED)

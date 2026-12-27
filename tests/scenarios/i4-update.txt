@@ -54,6 +54,7 @@ reject-serial "[FAILED]"
 reject-serial "kernel panic"
 host-on target
 host-file "/System/Apps/version.txt" "{n:new}"
+host-file "/System/Apps/licences.txt" "DuffOS: what others have written in it"
 host-file "/System/Libraries/version.txt" "{n:new}"
 host-file "/System/Languages/version.txt" "{n:new}"
 host-file "/System/Fonts/version.txt" "{n:new}"

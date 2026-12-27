@@ -93,6 +93,10 @@
 //!                               system is told to write, or that further one, and when
 //!                               it is told to empty its cache, for `host-cuts`. Not
 //!                               with `disk-fault`, and not with the ISO image
+//! option disk-locked [silently] the switch of the disk with the system is on, as a stick
+//!                               can have one: nothing can be written to it. Only on USB.
+//!                               With silently the disk says so to the first write, and not
+//!                               when it is asked
 //! option disk-size <MiB>        make the disk larger than the disk image, which then
 //!                               fills only its start: what a disk or a stick is
 //!                               like after the image has been written to it
@@ -106,6 +110,14 @@
 //!                               folder of the repository. The file is on the disk
 //!                               image, in the ISO image and on the further disks that
 //!                               hold the system, whichever the machine has
+//! option port <folder> <guest>  make the program of a port, one in C, and put it on
+//!                               the volume of the system as `add-file` does. <folder> is
+//!                               that with its `port.txt`, from the folder of the programs.
+//!                               If <guest> ends in .duff it is the package.
+//!                               This needs clang, and the sources: nothing is fetched for
+//!                               a test, so without one of them the scenario is skipped
+//! option port-tests <folder> <guest>  put the tests that the authors of a port have made
+//!                               for it into the folder <guest>, if they were fetched
 //! option users <name>[:<password>][:standard] ...  let the system have these users, as
 //!                               Anna:secret Bruno::standard. The first one is an
 //!                               administrator and has the files that are in /Home
@@ -153,14 +165,16 @@
 //!                               recovery key. mbr/ in front
 //!                               of the names gives the disk the partition table of older
 //!                               computers, whole/ none: there one volume begins with the
-//!                               first sector. FAT32 needs 36 MiB for each, or 264 with
-//!                               sectors of 4096 bytes. locked is a disk that begins like
-//!                               a volume with a password, and cannot be opened. One that
-//!                               nobody should trust (strange, 80 MiB at least) has a
-//!                               volume that leads in circles and one that is larger than
-//!                               any disk; strange-table is the same with partitions
-//!                               that do not fit the disk. One with swap has nothing but
-//!                               a partition for memory of programs, as large as it can be
+//!                               first sector. redivided/ has the older one in front of a
+//!                               newer one that is still in order. FAT32 needs 36 MiB for
+//!                               each, or 264 with sectors of 4096 bytes. locked is a disk
+//!                               that begins like a volume with a password, and cannot be
+//!                               opened. One that nobody should trust (strange, 80 MiB at
+//!                               least) has a volume that leads in circles and one that is
+//!                               larger than any disk; strange-table is the same with
+//!                               partitions that do not fit the disk. One with swap has
+//!                               nothing but a partition for memory of programs, as large
+//!                               as it can be
 //!                               <bus> is one of `option disk-bus`. <sectors> is 512
 //!                               (default) or 4096, as for `option sector-size`, or
 //!                               says two: 512-on-4096 is a disk with sectors of 4096
@@ -168,7 +182,9 @@
 //!                               connector, and 4096-on-512 the other way round. (The
 //!                               one with windows is made for 512.) With later the disk,
 //!                               which is on USB then, is not there when the machine
-//!                               starts: `usb-plug target` plugs it in. The first
+//!                               starts: `usb-plug target` plugs it in. A card (card, in
+//!                               the place of a bus) is only for the reader of `option
+//!                               usb-lab card-reader`, which has to be there. The first
 //!                               is called target, the others target2, target3 ..., and
 //!                               the firmware tries them in this order after the disk
 //!                               and the CD drive, unless it has an order of its own
@@ -278,8 +294,9 @@ use crate::disks::{self, BootChange, Contents, Damage, Newer, Original, Secrets,
 use crate::image::{Added, AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
-use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Special, Target};
+use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Lock, Media, Special, Target};
 use crate::scenarios::{Built, Wanted};
+use crate::usblab::Card;
 use crate::{Output, Paths, Result, accounts, lab_printer};
 
 use super::expect::{Expected, with_numbers};
@@ -299,9 +316,12 @@ pub(super) const AREA: Area = Area {
         ("formatted-over", formatted_over),
         ("disk-fault", disk_fault),
         ("record-writes", record_writes),
+        ("disk-locked", disk_locked),
         ("disk-size", disk_size),
         ("zero-sector", zero_sector),
         ("add-file", add_file),
+        ("port", port),
+        ("port-tests", port_tests),
         ("users", users),
         ("target-disk", target_disk),
         ("boot-files", boot_files),
@@ -332,6 +352,24 @@ pub(super) const AREA: Area = Area {
 /// What `host-on` calls the disk image.
 const IMAGE: &str = "image";
 
+/// What of a port is made for the volume.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartOfPort {
+    Program,
+    Package,
+    /// The tests of its authors, a folder.
+    Tests,
+}
+
+/// A program in C that is made for the volume, or what belongs to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortToMake {
+    /// The folder of the port, from that of the programs.
+    pub folder: String,
+    pub part: PartOfPort,
+    pub volume_path: Vec<String>,
+}
+
 /// What is done to the disks of a machine before it starts.
 #[derive(Debug, Default)]
 pub struct DiskOptions {
@@ -360,6 +398,8 @@ pub struct DiskOptions {
     /// What is put on the volume. The files are said by their paths from the
     /// root of the repository.
     added: Added,
+    /// Programs in C that are made for the volume.
+    pub ports: Vec<PortToMake>,
     /// The files for the kernel beside it (`option boot-options`, `start-settings` and
     /// `next-start`).
     pub for_the_kernel: Vec<disks::ForTheKernel>,
@@ -532,6 +572,15 @@ fn record_writes(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     name_special(options, words, 0)
 }
 
+fn disk_locked(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.config.disks.lock = match words.words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => Lock::On,
+        ["silently"] => Lock::Silent,
+        _ => return Err("a disk is locked, or locked silently".into()),
+    };
+    Ok(())
+}
+
 /// Reads the further disk that an option is about, if it names one.
 fn further_disk(options: &ScriptOptions, words: &Words, at: usize) -> Result<Option<usize>> {
     let Some(name) = words.words.get(at) else { return Ok(None) };
@@ -568,6 +617,20 @@ fn add_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn port(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let is_package = Path::new(words.text(1)?).extension().is_some_and(|ending| ending == duffos_pack::ENDING);
+    add_port(options, words, if is_package { PartOfPort::Package } else { PartOfPort::Program })
+}
+
+fn port_tests(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    add_port(options, words, PartOfPort::Tests)
+}
+
+fn add_port(options: &mut ScriptOptions, words: &Words, part: PartOfPort) -> Result<()> {
+    options.disk.ports.push(PortToMake { folder: words.text(0)?.into(), part, volume_path: names_in(words.text(1)?)? });
+    Ok(())
+}
+
 fn users(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     words.text(0)?;
     words.words.iter().try_for_each(|user| accounts::add(&mut options.disk.added.users, user))
@@ -589,12 +652,17 @@ fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
             (further.sector_bytes, sector_bytes) = (made_for, disk);
         } else if word == "later" {
             comes_late = true;
+        } else if word == "card" {
+            bus = Bus::Card;
         } else {
             return Err(format!("{word:?} is neither what a disk holds nor how it is attached nor its sectors").into());
         }
     }
     let targets = &mut options.config.disks.targets;
     let target = Target { name: Target::name_of(targets.len()), bus, sector_bytes, comes_late };
+    if bus == Bus::Card && sector_bytes != USUAL_SECTOR_BYTES {
+        return Err("a card has sectors of 512 bytes".into());
+    }
     if comes_late {
         if !target.is_on_usb() {
             return Err("only a disk on USB can be plugged in later".into());
@@ -636,8 +704,8 @@ fn keep_image(options: &mut ScriptOptions, _: &Words) -> Result<()> {
 fn check_options(options: &ScriptOptions) -> Result<()> {
     let ScriptOptions { disk, config, .. } = options;
     let media = config.disks.media;
-    if disk.keep_image && disk.added != Added::default() {
-        return Err("option add-file and option users need a new disk image, not the one option keep-image keeps".into());
+    if disk.keep_image && (disk.added != Added::default() || !disk.ports.is_empty()) {
+        return Err("option add-file, option port and option users need a new disk image, not the one option keep-image keeps".into());
     }
     if !media.has_disk_image() && (disk.grown_to_mib.is_some() || !disk.zero_sectors.is_empty()) {
         return Err("disk-size and zero-sector need the disk image (media disk or iso+disk)".into());
@@ -652,6 +720,14 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
         return Err("sector-size is about the disk image (media disk or iso+disk)".into());
     }
     let is_a_disk = config.disks.special.is_some() || media.has_disk_image() || media == Media::Target;
+    if config.disks.lock != Lock::Off {
+        if !config.disks.bus.is_usb() {
+            return Err("only a disk on USB can be locked".into());
+        }
+        if config.disks.is_recorded || config.disks.fault.is_some() {
+            return Err("disk-locked does not go together with record-writes and disk-fault".into());
+        }
+    }
     if config.disks.is_recorded && (config.disks.fault.is_some() || !is_a_disk) {
         return Err("record-writes is about a disk with a volume, and one without a disk-fault".into());
     }
@@ -698,6 +774,10 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
             return Err(format!("disk-fault with {option} needs option {option}").into());
         }
     }
+    let special = config.disks.special.as_ref().and_then(|special| config.disks.targets.get(special.index));
+    if special.is_some_and(|target| target.bus == Bus::Card) && (config.disks.fault.is_some() || config.disks.is_recorded) {
+        return Err("disk-fault and record-writes are about a disk that QEMU has, not about a card".into());
+    }
     if media == Media::Target && config.disks.targets.first().is_none_or(|target| target.comes_late) {
         return Err("option media target needs option target-disk, with a disk that is there at the start".into());
     }
@@ -741,6 +821,12 @@ fn main_partitions(options: &ScriptOptions) -> Vec<String> {
     image.into_iter().chain(further).map(String::from).collect()
 }
 
+/// The cards among the further disks, with their files in the folder of the machine.
+pub(super) fn cards(options: &ScriptOptions, folder: &Path) -> Vec<Card> {
+    let cards = options.config.disks.targets.iter().filter(|target| target.bus == Bus::Card);
+    cards.map(|target| Card { name: target.name.clone(), file: folder.join(target.file()) }).collect()
+}
+
 /// Makes the disks and the ISO image of a machine in its folder, or keeps
 /// what the one before it left there.
 pub(super) fn prepare(
@@ -765,6 +851,7 @@ pub(super) fn prepare(
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
     let mut added = Added { files: added.files.iter().map(in_repository).collect(), users: added.users.clone() };
     added.files.extend(packages::make(&options.packages, paths, folder, built, wanted)?);
+    added.files.extend(built.ports(&options.disk.ports)?);
     let file_system = options.disk.system_is_on();
     let media = options.config.disks.media;
     let mut files = Vec::new();
@@ -1056,9 +1143,9 @@ fn host_cuts(runner: &mut Runner, words: &Words) -> Result<()> {
 /// on the disk it has started from, after a repair as well, and those with DuffFS on the
 /// further disks. A scenario that damages a disk so that it can start from the second
 /// copy of something, or whose disk does, says itself what is left; so does one with a
-/// volume that this version does not write to.
+/// volume that this version does not write to. A disk that takes nothing is as it was.
 pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> Result<()> {
-    if options.config.disks.fault.is_some() {
+    if options.config.disks.fault.is_some() || options.config.disks.lock != Lock::Off {
         return Ok(());
     }
     let look = |name: &str, file: &Path, partition: &str, kind| {
@@ -1221,6 +1308,9 @@ mod tests {
             // The image that is kept is the one the scenario before left.
             "option keep-image\noption add-file tests/old.app /Old/old.app\n",
             "option keep-image\noption users Anna\n",
+            "option keep-image\noption port libc/tests/every /every.app\n",
+            "option port libc/tests/every\n",
+            "option port-tests ports/lua\n",
             "option users\n",
             "option users Anna Bruno:secret:guest\n",
         ] {
@@ -1381,6 +1471,9 @@ mod tests {
             "host-synced /tmp/a.txt a\n",
             "option record-writes\noption disk-fault read 5\n",
             "option media iso\noption record-writes\n",
+            "option disk-locked\n",
+            "option disk-bus usb\noption disk-locked loudly\n",
+            "option disk-bus usb\noption disk-locked silently\noption disk-fault read 5\n",
             "option newer-volume unreadable\n",
             "option file-system fat32\noption newer-volume unreadable\n",
             "option repair-cut-off\n",

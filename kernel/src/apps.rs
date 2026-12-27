@@ -113,6 +113,8 @@ pub struct Identity {
     single: bool,
     /// Its note asks for a window. One that does not can open some all the same.
     asks_for_window: bool,
+    /// Its note says that it belongs into a Command Prompt, and asks for no window.
+    is_for_the_prompt: bool,
 }
 
 impl PartialEq for Identity {
@@ -150,6 +152,7 @@ impl Identity {
             icon_text: String::from(icon_text),
             single: about.single,
             asks_for_window: true,
+            is_for_the_prompt: about.is_for_the_prompt,
         }
     }
 
@@ -164,6 +167,7 @@ impl Identity {
             icon_text: String::from(own.icon),
             single: own.single,
             asks_for_window: true,
+            is_for_the_prompt: false,
         }
     }
 
@@ -181,6 +185,7 @@ impl Identity {
             icon_text: String::from(icon),
             single: false,
             asks_for_window: false,
+            is_for_the_prompt: false,
         }
     }
 
@@ -628,7 +633,8 @@ pub fn launch_own_at(id: &str, argument: Option<String>, place: Place) -> Result
 }
 
 /// Starts a program like [`launch`], in a window whose size and place are
-/// not left to the program and the desktop.
+/// not left to the program and the desktop. One that belongs into a Command Prompt is run by a
+/// new one, which stays when it is over.
 fn launch_at(program: &Identity, argument: Option<String>, place: Place) -> Result<u32, LaunchError> {
     if program.single
         && let Some(window) = open_window_of(program)
@@ -642,7 +648,10 @@ fn launch_at(program: &Identity, argument: Option<String>, place: Place) -> Resu
     }
     #[cfg(feature = "test-mirror")]
     crate::gui::timing::starting(true);
-    let result = start_file(&program.file, argument.as_deref(), place);
+    let result = match own(programs::PROMPT).filter(|_| program.is_for_the_prompt) {
+        Some(prompt) => start_file(&prompt.file, [Some(program.file.as_str()), argument.as_deref()], place),
+        None => start_file(&program.file, [argument.as_deref(), None], place),
+    };
     #[cfg(feature = "test-mirror")]
     crate::gui::timing::starting(false);
     if let Err(error) = result {
@@ -679,10 +688,10 @@ fn log_started(name: &str, id: u32, argument: Option<&str>) {
 }
 
 /// Starts the program in a file with a window of its own.
-fn start_file(file: &str, argument: Option<&str>, place: Place) -> Result<u32, LaunchError> {
-    // What the program is to open travels as its one argument.
+fn start_file(file: &str, words: [Option<&str>; 2], place: Place) -> Result<u32, LaunchError> {
+    // What the program is to open travels as its one argument, behind the program that a prompt runs.
     let mut arguments = Vec::new();
-    if let Some(argument) = argument {
+    for argument in words.into_iter().flatten() {
         arguments
             .try_reserve_exact(argument.len() + 1)
             .map_err(|_| LaunchError::Program(StartError::Memory(UserMapError::OutOfMemory)))?;

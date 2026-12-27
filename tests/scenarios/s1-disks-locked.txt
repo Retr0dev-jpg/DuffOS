@@ -1,0 +1,29 @@
+# The program Disks and a card whose switch against writing is on: the window says why nothing
+# can be changed on it before anything is pressed. The switch is moved while the window is open,
+# and then the card can be formatted like any other.
+option features test-mirror,start-windows
+option target-disk 64 fat32:FIRST card
+option usb-lab card-reader target locked
+wait-serial "shell? /> " 180
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: " 60
+key down
+wait-serial "disks| disk 1: 1 FIRST, FAT32, " 10
+wait-serial "] The disk is write-protected." 10
+wait-idle
+shot s1-disks-locked-1
+usb-lab unlock
+wait-serial "[ WARN ] Disk 1 — its medium was changed; what was not written to it yet is lost" 20
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk {n}, partition 1; " 20
+wait-serial "disks| disks: QEMU HARDDISK (128 MB) | Lab Card Reader 1 (64.0 MB)" 20
+key down
+wait-serial "disks| disk 1: 1 FIRST, FAT32, 62.0 MB, 61.0 MB, " 10
+wait-serial "disks| marked: FIRST [Format... | Delete... | Check... | Safely remove]" 10
+wait-idle
+shot s1-disks-locked-2
+key alt-f4
+wait-serial "desktop| window {n} closed" 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

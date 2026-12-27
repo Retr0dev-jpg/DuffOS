@@ -13,6 +13,8 @@ pub mod disk {
     /// The firmware has started the system from it. That can be another disk than
     /// the one with the volume.
     pub const STARTED_FROM: u32 = 1 << 2;
+    /// Its medium is write-protected: it can only be read.
+    pub const WRITE_PROTECTED: u32 = 1 << 3;
 
     /// How a disk is connected. The one in memory is the image that a live medium
     /// has brought along: it is gone at the next start.

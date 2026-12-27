@@ -11,7 +11,7 @@ use crate::options::{Options, Told, wrong};
 use crate::output::Output;
 use crate::script::is_script;
 use crate::syntax::is_reserved;
-use crate::{Shell, names_a_program};
+use crate::{Shell, file_to_run};
 
 pub(super) const WHICH: Command = Command {
     name: "which",
@@ -50,12 +50,8 @@ fn meaning(shell: &Shell, name: &str, output: &mut Output<'_>) -> Result<Meaning
     if let Some(command) = by_name(name) {
         return Ok(Meaning::Command(command.name));
     }
-    let found = if names_a_program(name) {
-        shell.resolve(name).and_then(|path| stored_path(output.env(), &path))
-    } else {
-        Err(FsError::NotFound)
-    };
-    match found {
+    let file = file_to_run(shell, name, output.env()).unwrap_or(Err(FsError::NotFound));
+    match file.and_then(|path| stored_path(output.env(), &path)) {
         Ok((path, false)) if is_script(&path) => Ok(Meaning::Script(path)),
         Ok((path, false)) => Ok(Meaning::Program(path)),
         Ok((_, true)) => Err(FsError::IsAFolder),

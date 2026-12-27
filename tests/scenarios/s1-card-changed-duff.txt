@@ -1,0 +1,54 @@
+# The card in a reader is changed between two writes, while files are copied to it: the
+# reader says so once, to the next write, and that one is not sent again. What the program was at
+# ends with an error, as if the card had been pulled out, and the user is told. The second
+# card is opened, and nothing was written to it: it is byte for byte what it was. The first
+# one is put in order when it comes back.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 duff:FIRST card
+option target-disk 48 duff:SECOND card
+option usb-lab card-reader
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-lab card target
+wait-serial "[  OK  ] Opened DuffFS volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 30
+wait-serial "desktop| notice: FIRST was opened. " 10
+line "echo kept > /Volumes/FIRST/kept.txt; sync /Volumes/FIRST"
+wait-serial "shell? /> " 30
+wait-usb "slot 1: the first write to target" 10
+
+usb-lab card target2 after 5 writes
+line "cp -r /samples /Volumes/FIRST"
+wait-usb "slot 1: target2 instead of target" 60
+wait-aside "[ WARN ] Disk 1 — its medium was changed; what was not written to it yet is lost" 10
+wait-aside "disk error (device is no longer connected)" 10
+wait-log "[ WARN ] Volume FIRST went with disk 1 while it was being changed; it will be checked when it comes back" 10
+wait-log "desktop| notice: FIRST was taken out while it was being changed. What was saved on it last may be missing. It is checked when it is connected again." 10
+wait-serial "[  OK  ] Opened DuffFS volume \"SECOND\" as /Volumes/SECOND (disk {n}, partition 1; " 20
+wait-serial "desktop| notice: SECOND was opened. " 10
+line "clear; cat /Volumes/SECOND/hello.txt; ls /Volumes/SECOND/samples"
+wait-serial "shell| Hello from SECOND." 30
+wait-serial "shell| ls: /Volumes/SECOND/samples: no such file or folder" 10
+wait-serial "shell? /> " 20
+wait-idle
+shot s1-card-changed-duff
+
+usb-lab card target
+wait-serial "its medium was changed; what was not written to it yet is lost" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"FIRST\" as /Volumes/FIRST (disk {n}, partition 1; " 60
+line "clear; cat /Volumes/FIRST/kept.txt; check FIRST"
+wait-serial "shell| kept" 20
+wait-serial "shell| No errors were found" 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "nobody can tell"
+reject-serial "it is damaged"
+reject-serial "kernel panic"
+reject-usb "the first write to target2"
+host-on target
+host-file "/kept.txt" "kept"
+host-on target2
+host-same

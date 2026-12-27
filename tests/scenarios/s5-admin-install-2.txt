@@ -21,8 +21,9 @@ key up
 key up
 key ret
 wait-serial "desktop| menu chose Restart" 10
-wait-serial "[  OK  ] Started desktop (1280x800, 1 window)" 180
-wait-serial "welcome| page 1 of 2, user: an account for \"\", picture 0, keyboard on the account" 30
+# The guide may be there before the desktop says that it is, or after.
+wait-aside "welcome| page 1 of 2, user: an account for \"\", picture 0, keyboard on the account" 180
+wait-serial "[  OK  ] Started desktop (1280x800, 1 window)" 30
 key down
 wait-serial "welcome| page 1 of 2, user: no account, keyboard on the account" 10
 key ret

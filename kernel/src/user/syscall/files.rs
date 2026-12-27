@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, call};
 use duffos_fs::access::Want;
 use duffos_fs::block::BlockError;
-use duffos_fs::{FsError, Metadata, WriteMode, path, words};
+use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path, words};
 use duffos_guard::rules::Need;
 use duffos_guard::view::HOME;
 
@@ -75,6 +75,8 @@ pub(in crate::user) fn file_error(error: FsError) -> (Error, &'static str) {
         FsError::Disk(BlockError::Timeout) => (Error::DiskTimeout, ""),
         FsError::Disk(BlockError::Removed) => (Error::DiskRemoved, ""),
         FsError::Disk(BlockError::Unsupported) => (Error::Unsupported, words::NOT_BY_ITS_DISK),
+        FsError::Disk(BlockError::WriteProtected) => (Error::ReadOnlyVolume, words::WRITE_PROTECTED),
+        FsError::ReadOnly(why) => (Error::ReadOnlyVolume, why),
         FsError::NotMounted => (Error::NotMounted, ""),
         FsError::OtherVolume => (Error::OtherVolume, ""),
         FsError::InUse => (Error::InUse, ""),
@@ -102,18 +104,19 @@ pub(super) fn path_for<T>(
 ) -> Result<T, Error> {
     rights::with_files(process, |judge| {
         let (files, path) = (judge.files(), judge.file(path, need)?);
-        match what(&files, &path) {
+        let result = match what(&files, &path) {
             Err(FsError::NotFound) if matches!(need, Need::Write | Need::Change) && judge.makes_data_folder(&path)? => {
                 what(&files, &path)
             }
             result => result,
-        }
+        };
+        judge.note_who_has(result, &[&path])
     })
 }
 
-/// Adds the record of one file or folder to `bytes`.
-fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
-    let modified = entry.modified.map_or(DateTime::default(), |time| DateTime {
+/// A time as a program gets it, or that there is none.
+pub(in crate::user) fn date_time(time: Option<Timestamp>) -> DateTime {
+    time.map_or(DateTime::default(), |time| DateTime {
         year: time.year,
         month: time.month,
         day: time.day,
@@ -121,7 +124,12 @@ fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
         minute: time.minute,
         second: time.second,
         valid: 1,
-    });
+    })
+}
+
+/// Adds the record of one file or folder to `bytes`.
+fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
+    let modified = date_time(entry.modified);
     let header = DirEntry {
         size: entry.size,
         modified,
@@ -265,10 +273,11 @@ pub(super) fn take_to(
     let to = path_in(process, to, to_len)?;
     rights::with_files(process, |judge| {
         let (files, [from, to]) = (judge.files(), judge.rename(&from, &to)?);
-        match how(&files, &from, &to) {
+        let result = match how(&files, &from, &to) {
             Err(FsError::NotFound) if judge.makes_data_folder(&to)? => how(&files, &from, &to),
             result => result,
-        }
+        };
+        judge.note_who_has(result, &[&from, &to])
     })?;
     Ok(0)
 }
@@ -290,6 +299,13 @@ fn folder(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error>
 }
 
 fn set_folder(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
+    process.set_folder(folder_in(process, path, path_len)?);
+    Ok(0)
+}
+
+/// The folder that a program has named to be in, or for another one to start in: one that is there, and
+/// that it may look into.
+pub(super) fn folder_in(process: &Process, path: u64, path_len: u64) -> Result<String, Error> {
     let path = path_in(process, path, path_len)?;
     let found = path_for(process, &path, Need::Read, |files, path| {
         files.ask(path, Want::Read)?;
@@ -298,6 +314,5 @@ fn set_folder(process: &Process, path: u64, path_len: u64) -> Result<u64, Error>
     if !found.is_dir {
         return Err(Error::NotAFolder);
     }
-    process.set_folder(String::from(path.shown()));
-    Ok(0)
+    Ok(String::from(path.shown()))
 }

@@ -621,6 +621,10 @@ name = "duffos-lang"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-licences"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-media"
 version = "0.6.0"
 dependencies = [
@@ -1929,6 +1933,7 @@ dependencies = [
  "duffos-hid",
  "duffos-kcore",
  "duffos-lang",
+ "duffos-licences",
  "duffos-net",
  "duffos-pack",
  "duffos-print",

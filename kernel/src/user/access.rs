@@ -119,6 +119,18 @@ pub(super) fn record_out<T: Plain>(process: &Process, record: &T, buffer: u64, b
     Ok(bytes.len() as u64)
 }
 
+/// Copies a record out of the memory of the program that may have grown since the program was built, or
+/// may grow until the kernel is: `length` says how long it is for the program. What the kernel does not know
+/// has to be zero.
+pub(super) fn record_in<T: Plain>(process: &Process, address: u64, length: u64) -> Result<T, Error> {
+    let bytes = bytes_in(process, address, length, MAX_TEXT_BYTES)?;
+    let (_, unknown) = bytes.split_at_checked(size_of::<T>()).ok_or(Error::BadArgument)?;
+    if unknown.iter().any(|byte| *byte != 0) {
+        return Err(Error::BadArgument);
+    }
+    duffos_abi::from_bytes(&bytes).ok_or(Error::BadArgument)
+}
+
 /// A path as a program has named it. It says nothing yet about where the file is, nor whether the
 /// program may use it: that is for the judge to say ([`crate::rights::Judge`]), and what he answers is
 /// what the file system is asked for. So that nobody forgets him, this is no text.

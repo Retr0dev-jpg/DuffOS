@@ -15,16 +15,17 @@ use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use duffos_abi::{Error, PickRequest, pick};
+use duffos_abi::{Error, FOREVER, PickRequest, pick};
 use duffos_fs::path;
 use duffos_registry::programs;
 
 use super::access::{Named, copy_in, path_in, text_in};
 use super::process::Process;
-use super::syscall::{hold, pipe_write};
-use super::{start, windows};
+use super::syscall::hold;
+use super::{files as handles, start, windows};
 use crate::gui::window::BACKDROP_ID;
 use crate::rights::files::{self, Wanted};
+use crate::time;
 
 /// The program of the system that shows the panel, and what it is told to have it do that.
 const CHOOSER: &str = "message";
@@ -96,7 +97,7 @@ pub(super) fn begin(process: &Arc<Process>, request: u64, request_len: u64) -> R
 /// who has asked cannot have that. The panel is still there then, and shows it.
 pub(super) fn chosen(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     process.set_detail(format_args!(""));
-    let (Some(picking), Some(output)) = (&process.picks_for, &process.output) else {
+    let Some(picking) = &process.picks_for else {
         return Err(Error::NotAllowed);
     };
     let named = path_in(process, path, path_len)?;
@@ -108,5 +109,7 @@ pub(super) fn chosen(process: &Process, path: u64, path_len: u64) -> Result<u64,
         picking.is_over.store(false, Ordering::Release);
         return Err(error);
     }
-    if pipe_write(process, output, named.shown().as_bytes()) { Ok(0) } else { Err(Error::Interrupted) }
+    let path = named.shown().as_bytes();
+    let written = handles::pipe_write(process, process, path, time::ticks(), FOREVER);
+    if written == path.len() { Ok(0) } else { Err(Error::Interrupted) }
 }

@@ -517,9 +517,9 @@ fn check_program(
             package = Plain(&description.version)
         )));
     }
-    if note.get("window").is_none() {
+    if !note.is_for_the_menu() {
         return Err(Refusal::Program(said!(
-            "it has no window, and the Menu starts only programs that have one"
+            "it has no window, and does not say that it belongs into the Command Prompt: the Menu cannot start it"
         )));
     }
     Ok(())

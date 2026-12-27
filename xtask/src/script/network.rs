@@ -56,7 +56,10 @@
 //! lab printer paper out | in    the printers of the lab have no paper any more, have some again
 //!                               (`lab_printer.rs` says which printers there are)
 //! lab connect <port> "<text>"   the lab connects to a port of the machine, sends the
-//!                               text as a line, and says what came back
+//!                               text as a line, and says what came back; without a text
+//!                               ("") it says nothing and waits
+//! lab connect <port> "<text>" last  the same, and with the line the lab closes its side of the
+//!                               connection: it says nothing more, but hears what comes back
 //! wait-lab "<text>" [secs]      wait until what the lab says after the text of the
 //!                               previous wait-lab contains <text>
 //! expect-lab "<text>"           fail unless the lab has said <text>

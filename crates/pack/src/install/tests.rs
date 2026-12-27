@@ -604,11 +604,14 @@ fn a_program_that_is_not_what_the_package_says_is_refused() {
         let said = refused(&old, &with_program(&program, "clock"), |refusal| matches!(refusal, Refusal::Program(_)));
         assert!(said.starts_with(&format!("the program in it cannot be used: {why}")), "{said}");
     }
-    // A program without a window.
+    // A program without a window, and one that belongs into the Command Prompt.
     let said = refused(&fake, &with_program(&program("clock", "Clock", "1.0.0", false), "clock"), |refusal| {
         matches!(refusal, Refusal::Program(_))
     });
-    assert!(said.ends_with("it has no window, and the Menu starts only programs that have one"), "{said}");
+    assert!(said.ends_with("it has no window, and does not say that it belongs into the Command Prompt: the Menu cannot start it"), "{said}");
+    let for_the_prompt = program_with_note("abi = 1\nid = clock\nname = Clock\nversion = 1.0.0\nprompt = yes\n");
+    let package = with_program(&for_the_prompt, "clock");
+    assert!(check(&mut fake.clone(), package.len() as u64, reader(&package)).is_ok());
     // A program that takes the id of one of the system.
     let own = program("notepad", "Notepad", "9.0.0", true);
     let notepad = build(&description("notepad", "Notepad", "9.0.0"), &[("notepad.app", own.as_slice())]).unwrap();

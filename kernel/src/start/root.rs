@@ -136,6 +136,13 @@ fn hear(news: u8) {
     NEWS.fetch_or(news, Ordering::Relaxed);
 }
 
+/// The volume is opened once more, from the beginning: what the first time has come to does not count.
+pub fn hear_anew() {
+    NEWS.store(0, Ordering::Relaxed);
+    *RECOVERED_IN.lock() = None;
+    *NOT_OPENED.lock() = None;
+}
+
 /// The volume, or the partition table in front of it, was damaged and is in order
 /// again.
 pub fn was_repaired() {
@@ -166,6 +173,9 @@ pub fn tell_the_user() {
         (tr("The disk was made by a newer version of DuffOS"), String::from(read_only))
     } else if has(DAMAGED) {
         (tr("The disk is damaged"), format!("{read_only} {}", tr("Copy them to another disk.")))
+    } else if fs::only_to_read() == Some(words::WRITE_PROTECTED) {
+        // What was repaired is so in memory alone.
+        (tr("The disk is write-protected"), String::from(read_only))
     } else if has(REPAIRED | SOME_LOST | RECOVERED | CUT_OFF | RENAMED) {
         let (folder, report) = RECOVERED_IN.lock().take().unwrap_or((String::from("/Recovered"), None));
         let report = report.unwrap_or_else(|| String::from(LOG));

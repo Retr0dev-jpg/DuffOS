@@ -1,0 +1,89 @@
+# A card reader is there when the computer starts, and nothing is in it: that holds nothing
+# up, and a card that is put in later is opened like a stick that is plugged in. Taken out,
+# it is gone with everything the system knows of it, and what is put in next is a new disk:
+# another card, another one at the same moment, and the same card again. One that was ejected
+# stays closed until it was taken out.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:FIRST card
+option target-disk 48 duff:SECOND card
+option usb-lab card-reader
+wait-serial "[  OK  ] Detected USB device on port {n:port}: Lab Card Reader [1209:0020], high-speed, mass storage" 120
+wait-serial "[ INFO ] USB storage device on port {n:port}: there is no medium in it; it is asked for one now and then" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks"
+wait-serial "    /\nshell? /> " 20
+
+usb-lab card target
+wait-serial "[  OK  ] Detected USB disk on port {n:port} as disk 1 (Lab Card Reader 1, 48.0 MiB, 98304 sectors)" 20
+wait-serial "[ INFO ] Disk 1: revision 1.0, removable medium" 5
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 20
+wait-serial "desktop| notice: FIRST was opened. Click here to see what is on it." 10
+line "echo kept > /Volumes/FIRST/kept.txt; sync /Volumes/FIRST; cat /Volumes/FIRST/hello.txt"
+wait-serial "shell| Hello from FIRST." 30
+wait-serial "shell? /> " 20
+wait-log "fs| /Volumes/FIRST is marked as clean" 30
+wait-idle
+shot s1-card-1-came
+
+# Nobody uses it at this moment, and the reader is asked all the same.
+usb-lab card out
+wait-serial "[ WARN ] Disk 1 — its medium was taken out; what was not written to it yet is lost" 20
+wait-log "[ INFO ] Volume FIRST went with disk 1; everything on it was written" 10
+line "ls /Volumes; cat /Volumes/FIRST/kept.txt"
+wait-serial "shell| ls: /Volumes: no such file or folder" 20
+wait-serial "shell| cat: /Volumes/FIRST/kept.txt: disk error (device is no longer connected)" 5
+wait-serial "shell? /> " 20
+
+usb-lab card target2
+wait-serial "[  OK  ] Detected USB disk on port {n:port} as disk 1 (Lab Card Reader 1, " 20
+wait-serial "[  OK  ] Opened DuffFS volume \"SECOND\" as /Volumes/SECOND (disk 1, partition 1; " 20
+# The other card at the same moment: the reader never says that there was none.
+usb-lab card target
+wait-serial "[ WARN ] Disk 1 — its medium was changed; what was not written to it yet is lost" 20
+wait-serial "[  OK  ] Detected USB disk on port {n:port} as disk {n} (Lab Card Reader 1, " 20
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk {n}, partition 1; " 20
+line "clear; cat /Volumes/FIRST/kept.txt; ls /Volumes"
+wait-serial "shell| kept\nshell| " 20
+wait-serial "FIRST" 5
+wait-serial "shell? /> " 20
+# The same card again is a new disk as well: somebody may have written to it elsewhere.
+usb-lab card out
+wait-serial "its medium was taken out; what was not written to it yet is lost" 20
+usb-lab card target
+wait-serial "[  OK  ] Detected USB disk on port {n:port} as disk 1 (Lab Card Reader 1, " 20
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 20
+
+line "clear; eject FIRST"
+wait-serial "[  OK  ] Closed /Volumes/FIRST (volume marked clean)" 20
+wait-serial "[  OK  ] Disk 1 can be taken out (write cache flushed, stopped)" 20
+wait-log "desktop| notice: FIRST can be taken out now." 10
+wait-serial "shell? /> " 20
+# It is still in the reader, and nobody opens it again.
+sleep 5000
+line "ls /Volumes"
+wait-serial "shell| ls: /Volumes: no such file or folder" 20
+wait-serial "shell? /> " 20
+usb-lab card target2
+wait-serial "[  OK  ] Detected USB disk on port {n:port} as disk 1 (Lab Card Reader 1, " 20
+wait-serial "[  OK  ] Opened DuffFS volume \"SECOND\" as /Volumes/SECOND (disk 1, partition 1; " 20
+line "clear; cat /Volumes/SECOND/hello.txt"
+wait-serial "shell| Hello from SECOND." 20
+wait-serial "shell? /> " 20
+usb-lab card out
+wait-serial "[ WARN ] Disk 1 — its medium was taken out; what was not written to it yet is lost" 20
+
+# With an empty reader again.
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped storage driver (1 disk)" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "while it was being changed"
+reject-serial "nobody can tell"
+reject-serial "kernel panic"
+host-on target
+host-file "/kept.txt" "kept"
+host-on target2
+host-same

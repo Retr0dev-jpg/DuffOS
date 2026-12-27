@@ -32,6 +32,7 @@
 
 "The computer was started from this disk." = "Il computer è stato avviato da questo disco."
 "Windows uses it together with other disks." = "Windows lo usa insieme ad altri dischi."
+"The disk is write-protected." = "Il disco è protetto da scrittura."
 "The disk cannot be read: {error}." = "Il disco non si può leggere: {error}."
 
 # --- Why nothing goes beside what is there ---------------------------------------

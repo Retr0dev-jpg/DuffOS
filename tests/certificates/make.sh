@@ -1,9 +1,10 @@
 #!/bin/sh
 # Makes the certificates that the tests of HTTPS use, and the keys to them.
 #
-# They were made once, with OpenSSL 3.0.13, and are kept beside this file, so
-# that nobody needs OpenSSL to run a test. Running it again makes others in
-# their place, which are as good:
+# They were made with OpenSSL 3.0.13 (the four of those who sign and are out of
+# date later than the others), and are kept beside this file, so that nobody
+# needs OpenSSL to run a test. Running it again makes others in their place,
+# which are as good:
 #
 #     sh tests/certificates/make.sh
 #
@@ -89,6 +90,8 @@ END
 key root EC ec_paramgen_curve:P-256
 key middle EC ec_paramgen_curve:P-384
 key stranger EC ec_paramgen_curve:P-256
+key past-root EC ec_paramgen_curve:P-256
+key coming-root EC ec_paramgen_curve:P-256
 key weak-middle RSA rsa_keygen_bits:1024
 key p256 EC ec_paramgen_curve:P-256
 key p384 EC ec_paramgen_curve:P-384
@@ -112,6 +115,11 @@ sign good-star p256 middle server "DNS:*.files.lab"
 # It has run out in 2021, and it is not good before 2048.
 sign expired p256 middle server "$lab" 20200101000000Z 20210101000000Z
 sign notyet p256 middle server "$lab" 20480101000000Z 20491231235959Z
+# The same of whoever has signed for a server, which is good itself.
+sign past-root past-root past-root signer "" 20200101000000Z 20210101000000Z
+sign under-past p256 past-root server "$lab"
+sign coming-root coming-root coming-root signer "" 20480101000000Z 20491231235959Z
+sign under-coming p256 coming-root server "$lab"
 # It belongs to somebody else.
 sign othername p256 middle server "DNS:www.example.org,DNS:example.org"
 # It is not for a server.

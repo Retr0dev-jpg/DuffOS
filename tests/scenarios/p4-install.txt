@@ -30,9 +30,9 @@ shot p4-install-01-package
 # A double click: the Installer reads the package and asks.
 mouse-to 325 142
 mouse-double-click
-wait-serial "explorer| opened /samples/clock-2.2.0.duff with /System/Apps/installer.app" 10
+wait-aside "explorer| opened /samples/clock-2.2.0.duff with /System/Apps/installer.app" 10
 wait-log "Started installer (window 3, opening /samples/clock-2.2.0.duff)" 10
-wait-serial "installer| /samples/clock-2.2.0.duff holds Clock 2.2.0 (clock), 3 files, for /Apps/Clock" 20
+wait-serial "installer| /samples/clock-2.2.0.duff holds Clock 2.2.0 (clock), 4 files, for /Apps/Clock" 20
 wait-serial "installer| asks: Install Clock 2.2.0? It is not signed: nothing says who made it. [Install | Cancel]" 10
 wait-idle
 shot p4-install-02-question
@@ -82,7 +82,7 @@ key ret
 wait-serial "explorer| kind of clock-2.3.0.duff: Package, picture package" 10
 key ret
 wait-aside "explorer| opened /samples/clock-2.3.0.duff with /System/Apps/installer.app" 10
-wait-serial "installer| /samples/clock-2.3.0.duff holds Clock 2.3.0 (clock), 2 files, for /Apps/Clock" 20
+wait-serial "installer| /samples/clock-2.3.0.duff holds Clock 2.3.0 (clock), 3 files, for /Apps/Clock" 20
 wait-serial "installer| asks: Replace Clock 2.2.0 with version 2.3.0? It is not signed: nothing says who made it. [Replace | Cancel]" 10
 wait-idle
 shot p4-install-06-replace
@@ -154,11 +154,11 @@ key down
 key down
 key down
 key down
-wait-serial "settings| Apps: 1 installed (Clock 2.3.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on Pages" 10
+wait-serial "settings| Apps: 1 installed (Clock 2.3.0 in /Apps/Clock, 3 files, {n} KB), marked Clock, keyboard on Pages" 10
 wait-idle
 shot p4-install-08-settings
 key tab
-wait-serial "settings| Apps: 1 installed (Clock 2.3.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on Apps" 10
+wait-serial "settings| Apps: 1 installed (Clock 2.3.0 in /Apps/Clock, 3 files, {n} KB), marked Clock, keyboard on Apps" 10
 key delete
 wait-serial "dialog| Uninstall: Take Clock 2.3.0 off the system? Its folder /Apps/Clock is removed with everything in it, and so is what the program has kept in the registry. Its shortcut on the desktop goes too. [Uninstall | Cancel]" 10
 wait-idle

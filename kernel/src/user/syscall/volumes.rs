@@ -5,12 +5,13 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use duffos_abi::volume as abi;
-use duffos_abi::{Error, VolumeRecord, access, call};
+use duffos_abi::{DateTime, Error, VolumeRecord, access, call};
 use duffos_fs::access::FIRST_USER;
 use duffos_fs::probe::Content;
-use duffos_fs::{Access, FsError, VolumeKind, words};
+use duffos_fs::{Access, FsError, Timestamp, VolumeKind, words};
 use duffos_guard::asks::Word;
 use duffos_guard::rules::Need;
+use duffos_net::time::Date;
 
 use super::Outcome;
 use super::files::{failed, path_for, take_to};
@@ -18,8 +19,8 @@ use crate::boot::origin;
 use crate::drivers::disk;
 use crate::room::NoMemory;
 use crate::{disklock, fs, rights, users};
-use crate::user::Process;
-use crate::user::access::{copy_out, path_in, text_out, unused};
+use crate::user::{Process, files};
+use crate::user::access::{copy_in, copy_out, path_in, text_out, unused};
 use crate::volumes::{self, At, Info};
 
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
@@ -27,6 +28,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::FS_SYNC => fs_sync(process, a[0], a[1]),
         call::FS_REPLACE => take_to(process, [a[0], a[1], a[2], a[3]], |files, from, to| files.replace(from, to)),
         call::FS_VOLUME => unused(&a[4..]).and_then(|()| fs_volume(process, a[0], a[1], a[2], a[3])),
+        call::FS_SET_TIME => unused(&a[3..]).and_then(|()| fs_set_time(process, a[0], a[1], a[2])),
         call::FS_ACCESS => unused(&a[4..]).and_then(|()| fs_access(process, a[0], a[1], a[2], a[3])),
         call::VOLUME_LIST => unused(&a[2..]).and_then(|()| volume_list(process, a[0], a[1])),
         call::VOLUME_CONTROL => unused(&a[2..]).and_then(|()| volume_control(process, a[0], a[1])),
@@ -41,6 +43,21 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
 fn fs_sync(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
     path_for(process, &path, Need::See, |_, path| fs::sync(path))?;
+    Ok(0)
+}
+
+/// Says of a file or folder when it was changed last. That is a change to it like any other.
+fn fs_set_time(process: &Process, path: u64, path_len: u64, time: u64) -> Result<u64, Error> {
+    let path = path_in(process, path, path_len)?;
+    let mut bytes = [0u8; size_of::<DateTime>()];
+    copy_in(process, time, &mut bytes)?;
+    let time: DateTime = duffos_abi::from_bytes(&bytes).ok_or(Error::BadArgument)?;
+    let DateTime { year, month, day, hour, minute, second, .. } = time;
+    if time.valid == 0 || !(Date { year, month, day, hour, minute, second }).is_valid() {
+        return Err(Error::BadArgument);
+    }
+    let time = Timestamp { year, month, day, hour, minute, second };
+    path_for(process, &path, Need::Write, |files, path| files.set_modified(path, time))?;
     Ok(0)
 }
 
@@ -118,6 +135,7 @@ fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) -> Result<(), No
         (info.is_system, abi::SYSTEM),
         (is_encrypted, abi::ENCRYPTED),
         (info.content == Content::Encrypted, abi::LOCKED),
+        (info.is_write_protected, abi::WRITE_PROTECTED),
     ];
     let path = info.path.as_deref().unwrap_or("");
     let header = VolumeRecord {
@@ -160,6 +178,7 @@ fn root() -> Result<Info, FsError> {
         name: info.label,
         path: Some("/".into()),
         is_removable: disk::open(number).is_some_and(|disk| disk.can_be_taken_out()),
+        is_write_protected: disk::open(number).is_some_and(|disk| disk.is_write_protected()),
         is_system: false,
         is_read_only: health.read_only.is_some(),
         // FAT32 has the mark also while it is changed.
@@ -228,7 +247,8 @@ fn other_than_root(id: u64) -> Result<u32, FsError> {
 
 /// Whoever may use the files on the volumes may open and close them, as the user may, and have
 /// one looked at. A repair may cost files, everybody's, so an administrator says whether; and
-/// to look at the disks again is for whoever may write to them.
+/// to look at the disks again is for whoever may write to them. If a program has a file on the
+/// volume open, whoever is refused for that is told its name.
 fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
     if matches!(what, abi::CONTROL_REPAIR | abi::CONTROL_LOOK_AGAIN) && !process.is_system() {
         return Err(failed(process, FsError::NotAllowed(words::ONLY_BY_THE_SYSTEM)));
@@ -255,7 +275,12 @@ fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
         }
         _ => return Err(Error::BadArgument),
     };
-    done.map_err(|error| failed(process, error))?;
+    done.map_err(|error| {
+        // A check does not mind what is open, and is only kept waiting by another one.
+        let minds = matches!(what, abi::CONTROL_EJECT | abi::CONTROL_CLOSE | abi::CONTROL_REPAIR);
+        let program = u32::try_from(id).ok().filter(|id| minds && !volumes::is_busy(*id)).and_then(files::open_on);
+        rights::refused_by(process, error, program)
+    })?;
     Ok(0)
 }
 

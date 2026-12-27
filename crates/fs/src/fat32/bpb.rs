@@ -5,7 +5,9 @@ use crate::block::{SECTOR_SIZE, is_sector_size, units_in};
 use crate::bytes::{put_u16, put_u32, u16_at, u32_at};
 
 /// Offset of the volume state byte in the boot sector. Bit 0 set means the
-/// volume was not cleanly unmounted. Windows, Linux and DuffOS all use it.
+/// volume was not cleanly unmounted. Linux and DuffOS note it here. The
+/// specification, and Windows with it, has two bits in the FAT for that
+/// ([`says_open`]): whoever wants to know looks at both.
 pub const STATE_OFFSET: usize = 0x41;
 /// "Volume is dirty" bit of the state byte.
 pub const STATE_DIRTY: u8 = 0x01;
@@ -84,6 +86,15 @@ impl Geometry {
     pub fn cluster_offset(&self, cluster: u32) -> u64 {
         (self.data_start + (cluster as u64 - 2) * self.sectors_per_cluster as u64) * SECTOR_SIZE as u64
     }
+}
+
+/// The number that whoever made the volume has put into its boot sector, to tell it from others.
+/// Some leave zeros there, or say that the field is not used, and some put the same number into
+/// every one: that is no better than none.
+pub fn serial(sector: &[u8; SECTOR_SIZE]) -> Option<u32> {
+    const OF_EVERY_ONE: u32 = 0x1234_5678;
+    let is_there = matches!(sector[66], 0x28 | 0x29);
+    is_there.then(|| u32_at(sector, 67)).filter(|&serial| !matches!(serial, 0 | OF_EVERY_ONE))
 }
 
 /// Validates a boot sector and derives the volume geometry from it.
@@ -207,6 +218,17 @@ pub fn is_start_of_fat(boot_sector: &[u8], sector: &[u8; SECTOR_SIZE]) -> bool {
     const END: u32 = 0x03FF_FFF8;
     let media = boot_sector[21] as u32;
     u32_at(sector, 0) & VALUE == 0x0FFF_FF00 | media && u32_at(sector, 4) & END == END
+}
+
+/// Where the first sector of a FAT has its second entry, and the two bits of it that are
+/// there as long as the volume was closed and its disk has not failed.
+pub const SECOND_ENTRY: usize = 4;
+pub const CLOSED_AND_SOUND: u32 = 0x0C00_0000;
+
+/// Whether the first sector of a FAT says that the volume was not closed, or that its disk
+/// has failed. This is how Windows notes it.
+pub fn says_open(sector: &[u8; SECTOR_SIZE]) -> bool {
+    u32_at(sector, SECOND_ENTRY) & CLOSED_AND_SOUND != CLOSED_AND_SOUND
 }
 
 const FS_INFO_LEAD_SIGNATURE: u32 = 0x4161_5252;
@@ -387,6 +409,11 @@ pub(crate) mod tests {
         // the marks for a volume in use and for a disk that failed.
         for second in [0x0FFF_FFFF, 0x0FFF_FFF8, 0xFFFF_FFFF, 0x07FF_FFFF, 0x03FF_FFFF] {
             assert!(starts(0x0FFF_FFF8, second) && starts(0xFFFF_FFF8, second), "{second:#x}");
+        }
+        for (second, open) in [(0x0FFF_FFFF, false), (0x0FFF_FFF8, false), (0x07FF_FFFF, true), (0x0BFF_FFFF, true)] {
+            let mut sector = [0u8; SECTOR_SIZE];
+            put_u32(&mut sector, SECOND_ENTRY, second);
+            assert_eq!(says_open(&sector), open, "{second:#x}");
         }
         assert!(!starts(0x0FFF_FFF0, 0x0FFF_FFFF), "the byte for another kind of disk");
         assert!(!starts(0, 0));

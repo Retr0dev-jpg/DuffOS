@@ -1,0 +1,39 @@
+# Step 9.25: pipes, waiting for several things at a time, and programs that are started with
+# what they read and write, a folder and an environment. A program joins itself to copies of
+# itself in every way and looks at what comes of it: what fits into a pipe, lines, threads at both
+# ends, the end of one of two programs, hundreds of pipes, megabytes that come back as they were,
+# and a wait for each kind of thing that ends when it happens and not a moment later.
+option features test-mirror,start-windows
+option sound hda
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/faults.app pipes"
+wait-serial "faults: a pipe with both ends in one program: as it should be" 60
+wait-serial "faults: a pipe that gives a line at a time: as it should be" 60
+wait-serial "faults: threads at both ends: as it should be" 120
+wait-serial "faults: what cannot be asked of a pipe: as it should be" 60
+wait-serial "faults: a wait ends when something happens: as it should be" 120
+wait-serial "faults: thousands of waits: as it should be" 180
+wait-serial "faults: one of two programs goes: as it should be" 120
+wait-serial "faults: {n} pipes at once" 120
+wait-serial "faults: hundreds of pipes: as it should be" 60
+wait-serial "faults: megabytes through two programs and back: as it should be" 300
+wait-serial "faults: the folder and the environment of a program: as it should be" 120
+# What a copy of it says that was given the output of this one.
+wait-serial "shell| /tmp 0 2 2" 60
+wait-serial "faults: files that a program is given: as it should be" 60
+wait-serial "faults: every pipe was as it should be, and I am still here." 20
+wait-serial "shell? /> " 20
+# Nothing of it is left, not even of the programs that were ended in the middle.
+line "ls /tmp | wc -l"
+wait-serial "shell| 0" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped pipes of programs ({n} were made since boot)" 60
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+# What a program was given it need not close itself, and the log says nothing of that.
+reject-serial "Closed the file that Faults"
+reject-serial "NOT AS IT SHOULD BE"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

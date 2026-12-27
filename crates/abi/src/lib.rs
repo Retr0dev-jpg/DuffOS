@@ -83,11 +83,13 @@ mod libraries;
 mod network;
 mod plain;
 mod program;
+mod starting;
 mod system;
 mod threads;
 mod time;
 mod users;
 mod volumes;
+mod waiting;
 
 pub use audio::*;
 pub use battery::*;
@@ -101,11 +103,13 @@ pub use libraries::*;
 pub use network::*;
 pub use plain::*;
 pub use program::*;
+pub use starting::*;
 pub use system::*;
 pub use threads::*;
 pub use time::*;
 pub use users::*;
 pub use volumes::*;
+pub use waiting::*;
 
 /// The version of this contract. It goes up by one with every release of the
 /// system that adds something to it; an executable names the version it was
@@ -161,6 +165,9 @@ mod tests {
         assert_eq!(size_of::<TaskList>(), 8 + 2 * 4);
         assert_eq!(size_of::<TaskRecord>(), 2 * 8 + 7 * 4 + TaskRecord::NAME_BYTES);
         assert_eq!(size_of::<ThreadSpec>(), 5 * 8 + 4 * 4);
+        assert_eq!(size_of::<Text>(), 2 * 8);
+        assert_eq!(size_of::<StartRecord>(), 4 * size_of::<Text>() + 3 * 4 + 4);
+        assert_eq!(size_of::<PollRecord>(), 4 * 4);
         assert_eq!(size_of::<NetInfo>(), 5 * 8 + 12 * 4 + 4 * 4 + 3 * 4 + 6 + 2 + 48 + 12 + 64);
         assert_eq!(size_of::<Endpoint>(), 4 + 2 * 2);
         assert_eq!(size_of::<PingReply>(), 3 * 4 + 4);

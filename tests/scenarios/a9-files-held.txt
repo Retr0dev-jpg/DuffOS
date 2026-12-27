@@ -1,0 +1,100 @@
+# Step 9.24: as long as a program has a file open nobody takes it away, neither the file nor a
+# folder above it nor the volume it is on, and whoever is refused is told which program it is:
+# in the prompt, in the File Explorer and in Disks. A check goes on all the same, and a repair does
+# not. When the file is closed all of that is possible again.
+option features test-mirror,crash-test,start-windows
+option disk-bus sata
+option target-disk 96 fat32:STICK usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+line "crash files hold /Volumes/STICK/Letters/anna.txt"
+wait-serial "shell| /Volumes/STICK/Letters/anna.txt is open." 20
+wait-serial "shell? /> " 20
+line "cd /Volumes/STICK; rm Letters/anna.txt; mv Letters Mail; mv hello.txt Letters/anna.txt; cd /"
+wait-serial "shell| rm: Letters/anna.txt: Command Prompt is using it" 20
+wait-serial "shell| mv: Letters: Command Prompt is using it" 10
+wait-serial "shell| mv: Letters/anna.txt: Command Prompt is using it" 10
+wait-serial "shell? /> " 20
+line "eject STICK; check --repair STICK; check STICK"
+wait-serial "shell| eject: STICK: Command Prompt is using it" 20
+wait-serial "shell| check: STICK: Command Prompt is using it" 20
+wait-serial "shell| No errors were found" 60
+wait-serial "shell? /> " 20
+line "crash files read"
+wait-serial "shell| It says " 20
+wait-serial "shell? /> " 20
+
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| Computer: 2 disks" 20
+key end
+wait-serial "selected STICK" 10
+key shift-f10
+wait-serial ": Open | Safely remove | Check... | Properties" 10
+key down
+key down
+key ret
+wait-serial "explorer| STICK was not closed: it is in use" 20
+wait-serial "dialog| STICK cannot be taken out yet: Command Prompt has a file on it open. Close that program and try again." 10
+wait-idle
+shot a9-files-held-1-explorer
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 390 778
+mouse-click
+wait-serial "desktop| focus 2" 10
+
+line "crash detached /System/Apps/disks.app"
+wait-serial "desktop| focus {n} Disks" 60
+wait-serial "disks| disks: QEMU " 20
+key down
+wait-serial "disks| disk 1: 1 STICK, FAT32, " 10
+wait-serial "disks| marked: STICK [Format... | Delete... | Check... | Safely remove]" 10
+key tab
+key tab
+key tab
+key right
+key right
+key right
+key ret
+wait-serial "dialog| STICK cannot be taken out yet: Command Prompt has a file on it open. Close that program and try again." 20
+wait-idle
+shot a9-files-held-2-disks
+key ret
+wait-serial "dialog| answer: OK" 10
+# It cannot be given another format either.
+key left
+key left
+key left
+key ret
+wait-serial "disks| form: FAT32, \"STICK\"" 10
+key ret
+wait-serial "dialog| Format this partition?: " 10
+key left
+key ret
+wait-serial "dialog| answer: Format" 10
+wait-serial "disks| refused: Command Prompt is using it" 20
+wait-serial "dialog| The disk cannot be changed now: " 10
+wait-idle
+shot a9-files-held-3-format
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-f4
+wait-serial "desktop| focus 2 Command Prompt" 20
+line "crash files free"
+wait-serial "shell| It is closed." 20
+wait-serial "shell? /> " 20
+line "mv /Volumes/STICK/Letters /Volumes/STICK/Mail; check --repair STICK; eject STICK"
+wait-serial "shell| No errors were found" 60
+wait-serial "shell| STICK can be taken out now." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/Mail/anna.txt" "Dear Anna, this one is from Bruno."
+host-missing "/Letters"

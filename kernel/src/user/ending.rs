@@ -12,7 +12,7 @@ use duffos_kcore::tasks::TaskSet;
 use super::fault::{self, Exception, Fault};
 use super::telling::About;
 use super::thread::{self, JOIN_TIMEOUT_MS, Thread};
-use super::{BY_TASK, Child, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net, shortage, usb};
+use super::{BY_TASK, Child, Ended, PROCESSES, Process, STOPPING, current_thread, disks, files, net, shortage, usb};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
 use crate::audio;
@@ -94,10 +94,10 @@ pub(super) fn finish(thread: Arc<Thread>, how: Leaves) -> ! {
 fn wind_up(process: &Process, ended: Ended) {
     // The programs it started go on without it; what they write is thrown
     // away from here on. If it did not end by itself, those whose writing
-    // it was reading are ended too: it was the one to end them.
+    // it was reading, or has sent somewhere, are ended too: it was the one to end them.
     // Nobody needs a panel any more that was to say what the user chooses for it.
     let children = core::mem::take(&mut *process.children.lock()).held;
-    let is_read = |child: &&Child| child.process.output.is_some() && !matches!(ended, Ended::Exited(_));
+    let is_read = |child: &&Child| child.process.is_read && !matches!(ended, Ended::Exited(_));
     let goes_too = |child: &&Child| (is_read(child) || child.process.picks_for.is_some()) && child.ended().is_none();
     for child in children.iter().filter(goes_too) {
         child.process.tells(About::Programs, || {
@@ -123,6 +123,7 @@ fn wind_up(process: &Process, ended: Ended) {
             );
         });
     }
+    files::closed(process);
     let streams = audio::close_all(process, matches!(ended, Ended::Exited(_)));
     if streams > 0 {
         process.tells(About::Programs, || {
@@ -137,6 +138,10 @@ fn wind_up(process: &Process, ended: Ended) {
     // The parts of disks it could write to are free for others.
     disks::closed(process);
     usb::closed(process);
+    // What it has written is all that it has said.
+    if let Some(output) = &process.output {
+        output.abandon();
+    }
     ENDED.fetch_add(1, Ordering::Relaxed);
     *process.ended.lock() = Some(ended);
 }

@@ -6,13 +6,18 @@
 //! again, which works everywhere and keeps a processor busy.
 //!
 //! An interrupt can get lost, so a task that sleeps looks at the controller
-//! itself every now and then. A lost one costs some time and never the request.
+//! itself every now and then. A lost one costs some time and never the request. If
+//! all of them get lost everything goes on working and takes longer, and [`Listening`] is
+//! there to say so.
+
+use duffos_kcore::unheard::Unheard;
 
 use crate::arch::cpu;
 use crate::drivers::pci;
 use crate::irq::{self, Irq, IrqHandler, Kinds, Mode};
 use crate::klog::{log_info, log_warn};
 use crate::sync::Signal;
+use crate::task;
 
 /// How long a task sleeps before it looks at the controller itself.
 const LOOK_AGAIN_MS: u64 = 10;
@@ -20,12 +25,47 @@ const LOOK_AGAIN_MS: u64 = 10;
 const FIRST_INTERRUPT_MS: u64 = 100;
 
 /// Passes the time until it is worth looking again at a controller whose
-/// interrupt raises `signal`, if there is one.
-pub fn rest(signal: &Signal, interrupts: bool) {
+/// interrupt raises `signal`, if there is one. Returns whether that was waited for
+/// and did not come: if the controller is done all the same, it is for
+/// [`Listening::found_by_looking`].
+pub fn rest(signal: &Signal, interrupts: bool) -> bool {
     if interrupts {
-        signal.wait(LOOK_AGAIN_MS);
-    } else {
-        cpu::pause();
+        // After a panic no interrupt can come, and nothing is said of it: there is no log any more.
+        let is_heard = cpu::interrupts_enabled() && task::can_wait();
+        return !signal.wait(LOOK_AGAIN_MS) && is_heard;
+    }
+    cpu::pause();
+    false
+}
+
+/// Whether a controller that interrupts goes on doing so.
+pub struct Listening {
+    what: &'static str,
+    location: pci::Location,
+    unheard: Unheard,
+}
+
+impl Listening {
+    /// For the controller at `location`, which the log calls a `what`.
+    pub const fn new(what: &'static str, location: pci::Location) -> Self {
+        Self { what, location, unheard: Unheard::new() }
+    }
+
+    /// For the handler: the controller has interrupted.
+    pub fn has_interrupted(&self) {
+        self.unheard.has_interrupted();
+    }
+
+    /// For whoever has waited for the interrupt in vain, and has then seen that the
+    /// controller is done. Says so in the log if that is how it always is by now.
+    pub fn found_by_looking(&self) {
+        if self.unheard.found_by_looking(1) {
+            log_warn!(
+                "{} at {} — its interrupts do not arrive any more; whoever waits for it looks every {LOOK_AGAIN_MS} ms, and each request can take that much longer",
+                self.what,
+                self.location
+            );
+        }
     }
 }
 

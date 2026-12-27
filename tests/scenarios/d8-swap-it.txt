@@ -4,7 +4,8 @@ option features test-mirror,crash-test,start-windows
 option memory 96
 option qemu -smp 4
 option swap 256
-option disk-fault read swap+40000
+# Far enough on that no other program has a page there: those go to the disk first, and stay.
+option disk-fault read swap+200000
 wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20

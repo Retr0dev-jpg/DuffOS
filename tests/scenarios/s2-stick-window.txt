@@ -28,7 +28,8 @@ wait-log "desktop| focus 3 STICK - File Explorer" 10
 wait-log "fs| /Volumes/STICK is marked as clean" 60
 
 usb-unplug target
-wait-serial "[ INFO ] Volume STICK went with disk 1; everything on it was written" 20
+# The volume is closed aside, so the window can be faster with the disks that are left.
+wait-aside "[ INFO ] Volume STICK went with disk 1; everything on it was written" 20
 wait-serial "explorer| The disk STICK was taken out." 20
 wait-serial "explorer| Computer: 1 disk" 10
 sleep 1000

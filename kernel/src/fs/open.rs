@@ -20,6 +20,7 @@ use duffos_fs::block::{BlockDevice, BlockError, Partition};
 use duffos_fs::duff::{Duff, Paths};
 use duffos_fs::fat32::{CheckReport, Fat32, Repair, Rescue};
 use duffos_fs::findings::Findings;
+use duffos_fs::shelter::Sheltered;
 use duffos_fs::{FileSystem, FsError, path};
 use duffos_guard::view::{FOLDERS_OF_USERS, is_of_a_user};
 
@@ -27,29 +28,36 @@ use super::AnyVolume;
 use crate::drivers::disk::DiskRef;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 
-/// Where a volume is: a part of a disk.
-pub enum Device {
+/// Where a volume is. If its disk is write-protected, what opening the volume puts in order is so
+/// in memory alone.
+pub type Device = Sheltered<Place>;
+
+/// The part of a disk that begins at the sector `first`, for a volume that is encrypted like that,
+/// if it is.
+pub fn device(disk: DiskRef, first: u64, sectors: u64, encryption: Option<&Encryption>) -> Result<Device, BlockError> {
+    let is_write_protected = disk.is_write_protected();
+    let part = Partition::new(disk, first, sectors)?;
+    let place = match encryption {
+        None => Place::Plain(part),
+        Some(Encryption { cipher, first, sectors }) => {
+            Place::Encrypted(Encrypted::with_cipher(part, cipher.clone(), (*first, *sectors))?)
+        }
+    };
+    Ok(Sheltered::new(place, is_write_protected))
+}
+
+/// What is under the file system: a part of a disk.
+pub enum Place {
     Plain(Partition<DiskRef>),
     /// What it holds is encrypted, and here is the key. That is wiped when this goes.
     Encrypted(Encrypted<Partition<DiskRef>>),
 }
 
-impl Device {
-    /// The cipher between the file system and the disk, and which sectors it is for, counted
-    /// from the beginning of the partition. For the report of a panic, which is written past
-    /// the file system and must not be written past this.
-    pub fn encryption(&self) -> Option<Encryption> {
-        match self {
-            Device::Plain(_) => None,
-            Device::Encrypted(volume) => {
-                let (first, sectors) = volume.place();
-                Some(Encryption { cipher: volume.cipher(), first, sectors })
-            }
-        }
-    }
-}
-
-/// How a volume is encrypted. The key is there as long as anybody has one of these.
+/// How a volume is encrypted: the cipher between the file system and the disk, and which sectors it
+/// is for, counted from the beginning of the partition. The key is there as long as anybody has one
+/// of these: whoever may have to open the volume once more, and the report of a panic, which is
+/// written past the file system and must not be written past this.
+#[derive(Clone)]
 pub struct Encryption {
     pub cipher: Arc<Xts>,
     /// The first sector of what is encrypted, and how many there are.
@@ -57,39 +65,39 @@ pub struct Encryption {
     pub sectors: u64,
 }
 
-impl BlockDevice for Device {
+impl BlockDevice for Place {
     fn sector_count(&self) -> u64 {
         match self {
-            Device::Plain(part) => part.sector_count(),
-            Device::Encrypted(volume) => volume.sector_count(),
+            Place::Plain(part) => part.sector_count(),
+            Place::Encrypted(volume) => volume.sector_count(),
         }
     }
 
     fn native_sector_bytes(&self) -> u32 {
         match self {
-            Device::Plain(part) => part.native_sector_bytes(),
-            Device::Encrypted(volume) => volume.native_sector_bytes(),
+            Place::Plain(part) => part.native_sector_bytes(),
+            Place::Encrypted(volume) => volume.native_sector_bytes(),
         }
     }
 
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
         match self {
-            Device::Plain(part) => part.read(lba, buffer),
-            Device::Encrypted(volume) => volume.read(lba, buffer),
+            Place::Plain(part) => part.read(lba, buffer),
+            Place::Encrypted(volume) => volume.read(lba, buffer),
         }
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
         match self {
-            Device::Plain(part) => part.write(lba, data),
-            Device::Encrypted(volume) => volume.write(lba, data),
+            Place::Plain(part) => part.write(lba, data),
+            Place::Encrypted(volume) => volume.write(lba, data),
         }
     }
 
     fn flush(&mut self) -> Result<(), BlockError> {
         match self {
-            Device::Plain(part) => part.flush(),
-            Device::Encrypted(volume) => volume.flush(),
+            Place::Plain(part) => part.flush(),
+            Place::Encrypted(volume) => volume.flush(),
         }
     }
 }
@@ -101,6 +109,14 @@ const SHORTENED: &str = "was damaged and has lost its end";
 const LOST: &str = "has lost something that was in it";
 const RECOVERED: &str = "has lost its folder";
 const RENAMED: &str = "has another name now";
+
+/// Says in the log what is so on a disk that is write-protected, before anything on it is opened.
+pub fn log_write_protection(called: Called<'_>) {
+    log_info!(
+        "{} — its disk is write-protected: it can be read, and what has to be put in order on it is so in memory alone",
+        called.first
+    );
+}
 
 /// What the log calls a volume, at the beginning of a sentence and inside of one.
 #[derive(Clone, Copy)]

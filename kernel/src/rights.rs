@@ -26,7 +26,9 @@
 //! For a file it goes like this ([`with_files`]): the call hands in what it wants to do, and gets a
 //! [`Judge`], who knows whose files are shown at this moment. He turns the path that the program has named
 //! ([`Named`]) into the one on the disk, if the program may use that. After a question everything is
-//! done once more from the beginning, because by then the files may lie elsewhere.
+//! done once more from the beginning, because by then the files may lie elsewhere. A file that is
+//! opened goes this way once, for all that the program wants to do with it. What it has open is
+//! its own from then on, whatever is allowed later ([`crate::user::files`]).
 //!
 //! What the user has pointed at for the program needs no permission ([`files`]).
 //!
@@ -45,6 +47,7 @@ use core::cell::Cell;
 use duffos_abi::Error;
 use duffos_abi::user::NEEDS_ADMINISTRATOR;
 use duffos_fs::access::{Want, Who};
+use duffos_fs::opened::Program;
 use duffos_fs::{FsError, Metadata, path};
 use duffos_guard::asks::{Asks, Rights, Word};
 use duffos_guard::grants::{self, Grant};
@@ -54,7 +57,7 @@ use duffos_guard::users::{Kind, User};
 use duffos_guard::view::View;
 use duffos_lang::{Say, Speaker, shown, tr_name};
 
-use crate::fs;
+use crate::fs::{self, opened};
 use crate::gui::desktop::guard;
 use crate::klog::log_info;
 use crate::room::NoMemory;
@@ -73,6 +76,9 @@ pub struct Judge<'a> {
     asks_first: Cell<Asks>,
     /// The file that was refused last, as it is shown.
     refused: Cell<Option<String>>,
+    /// The program that has a file open with which something was to be done that cannot be done
+    /// then, by its name.
+    in_the_way: Cell<Option<String>>,
 }
 
 impl<'a> Judge<'a> {
@@ -80,14 +86,16 @@ impl<'a> Judge<'a> {
     fn new(process: &'a Process, view: &'a View) -> Result<Self, NoMemory> {
         let standing = process.standing();
         let (rights, grants) = (standing.rights(), standing.grants(process, view)?);
-        Ok(Self { process, view, rights, grants, asks_first: Cell::new(Asks::NONE), refused: Cell::new(None) })
+        let (asks_first, refused, in_the_way) = (Cell::new(Asks::NONE), Cell::new(None), Cell::new(None));
+        Ok(Self { process, view, rights, grants, asks_first, refused, in_the_way })
     }
 
     /// One who knows what the user may do himself, with the programs of the system, where he gives
     /// `process` something.
     fn of_the_user(process: &'a Process, view: &'a View) -> Self {
         let rights = Rights::of_system(None);
-        Self { process, view, rights, grants: Vec::new(), asks_first: Cell::new(Asks::NONE), refused: Cell::new(None) }
+        let (asks_first, refused, in_the_way) = (Cell::new(Asks::NONE), Cell::new(None), Cell::new(None));
+        Self { process, view, rights, grants: Vec::new(), asks_first, refused, in_the_way }
     }
 
     fn asker(&self) -> Asker<'_> {
@@ -118,14 +126,15 @@ impl<'a> Judge<'a> {
     /// says, if it keeps rights, for each file by itself; [`Self::file`] goes by the program and by
     /// where a file is.
     pub fn files(&self) -> fs::Files<'_> {
-        fs::Files(Who {
+        let who = Who {
             user: self.view.owner(),
             is_administrator: rules::administrator(&self.asker()) == Verdict::Yes,
             is_alone: !self.view.has_accounts(),
             home: self.view.home(),
             bin: self.view.bin(),
             refusal: if self.process.is_system() { NEEDS_ADMINISTRATOR } else { rules::ANOTHER_USER },
-        })
+        };
+        fs::Files::new(who, Program { number: self.process.id(), name: self.process.name() })
     }
 
     /// Fails if the volume does not let him do one of these things with the file at `path` on the
@@ -207,6 +216,15 @@ impl<'a> Judge<'a> {
         Ok(self.view.to_shown(&program))
     }
 
+    /// Notes who has one of these files open, by their paths on the disk, if that is why `result` is an
+    /// error: the program is told his name.
+    pub fn note_who_has<T>(&self, result: Result<T, FsError>, paths: &[&str]) -> Result<T, FsError> {
+        if let Err(FsError::InUse) = result {
+            self.in_the_way.set(paths.iter().find_map(|path| opened::who_has(path, self.process.id())));
+        }
+        result
+    }
+
     /// Makes the folder with the data of the program if it was not there, for a file in it that the
     /// program may write and that has no folder. `path` is that of the file on the disk. Returns whether it
     /// is worth another try.
@@ -240,11 +258,11 @@ fn look(path: &str) -> Result<Option<Metadata>, FsError> {
 /// has to be asked first, that happens here, and then `what` begins again.
 pub fn with_files<T>(process: &Process, mut what: impl FnMut(&Judge<'_>) -> Result<T, FsError>) -> Result<T, Error> {
     loop {
-        let (mut asks, mut refused) = (Asks::NONE, None);
+        let (mut asks, mut refused, mut in_the_way) = (Asks::NONE, None, None);
         let result = users::with_view(&|| process.is_killed(), |view| {
             let judge = Judge::new(process, view)?;
             let result = what(&judge);
-            (asks, refused) = (judge.asks_first.get(), judge.refused.take());
+            (asks, refused, in_the_way) = (judge.asks_first.get(), judge.refused.take(), judge.in_the_way.take());
             result
         });
         let result = match result {
@@ -257,8 +275,18 @@ pub fn with_files<T>(process: &Process, mut what: impl FnMut(&Judge<'_>) -> Resu
         if let (Err(FsError::NotAllowed(why)), Some(path)) = (&result, refused) {
             process.standing().tell(process, why, Some(&path));
         }
-        return result.map_err(|error| failed(process, error));
+        return result.map_err(|error| refused_by(process, error, in_the_way));
     }
+}
+
+/// Turns the error of a call on files into the code for the program, and keeps its words. If
+/// `program` is in the way, these are its name.
+pub fn refused_by(process: &Process, error: FsError, program: Option<String>) -> Error {
+    let code = failed(process, error);
+    if let Some(name) = program.filter(|_| error == FsError::InUse) {
+        process.set_detail(format_args!("{name}"));
+    }
+    code
 }
 
 /// What the rules are to know of a program that wants something that is no file.

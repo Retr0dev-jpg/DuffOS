@@ -15,12 +15,13 @@ use crate::Timestamp;
 use crate::FsError;
 use crate::block::{BlockDevice, BlockError, Partition};
 use crate::duff;
-use crate::fat32::Fat32;
-use crate::gpt::{self, GptError, Guid, begins_with_something_else};
+use crate::fat32::{self, Fat32};
+use crate::gpt::{self, GptError, Guid};
 use crate::mbr::{self, MbrError, PartitionKind};
 use crate::memory::list;
 use crate::name::{names_equal, validate};
 use crate::probe::{self, Content};
+use crate::words;
 
 /// How many parts of one disk are looked at. A new table has room for so many partitions,
 /// and nobody has as many; a table can say that there are thousands, and each takes a few
@@ -48,19 +49,24 @@ pub struct Part {
     pub is_unreadable: bool,
     /// What the volume in it calls itself, if that can be told without opening it.
     pub label: String,
+    /// The number that it was given when it was made, if it has one: another volume with the same
+    /// name has another one.
+    pub id: Option<[u8; 16]>,
     /// Whether it is there for the start of the computer or for another system itself, and
     /// not for anybody's files.
     pub is_system: bool,
 }
 
 /// Finds the parts of a disk. Fails if the disk does not answer: then there is no use in
-/// asking it for more, and each question takes its time. Or if there is no memory for a table.
+/// asking it for more, and each question takes its time. Or if there is no memory for a table, or
+/// if there are two that do not say the same: whichever is wrong, somebody would write to the
+/// wrong places.
 pub fn find<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
     let mut parts = by_table(device)?;
     parts.truncate(MOST_PARTS);
     for part in &mut parts {
         match look(device, part) {
-            Ok(()) | Err(BlockError::OutOfRange | BlockError::Unsupported) => {}
+            Ok(()) | Err(BlockError::OutOfRange | BlockError::Unsupported | BlockError::WriteProtected) => {}
             // What cannot be read is no reason to leave out the others.
             Err(BlockError::DeviceError) => part.is_unreadable = true,
             Err(error @ (BlockError::Timeout | BlockError::Removed)) => return Err(error.into()),
@@ -78,17 +84,21 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
         content: Content::Unknown,
         is_unreadable: false,
         label: String::new(),
+        id: None,
         is_system,
     };
     let whole = vec![new(0, 0, device.sector_count(), false)];
     match gpt::read(device) {
-        // The backup copy can be what is left of an older table.
-        Ok(table) if !table.from_backup || !is_left_over(device)? => {
+        Ok(table) if !table.is_left_over(device)? => {
             let is_system = |guid: Guid| [Guid::EFI_SYSTEM, RESERVED, RECOVERY].contains(&guid);
             // As many as anybody looks at: a table can say that there are thousands.
             let parts = table.partitions.iter().take(MOST_PARTS);
             return list(parts.map(|part| new(part.number, part.first_lba, part.sectors(), is_system(part.type_guid))));
         }
+        // Both copies of it are in order, and nobody but the user can know which table is
+        // the right one.
+        Ok(table) if !table.from_backup => return Err(FsError::Unsupported(words::TWO_TABLES)),
+        // Its copy alone, at the end of the disk, does not stand in the way of anything.
         Ok(_) | Err(GptError::NoTable) => {}
         // There is one, and it does not say where anything is.
         Err(GptError::Corrupt(_)) => return Ok(whole),
@@ -122,32 +132,32 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
     Ok(if parts.is_empty() { whole } else { parts })
 }
 
-/// Whether the backup copy of a table is only what was there before. That a disk cannot read how
-/// it begins says nothing against the copy, which is whole. A volume that is known all the same,
-/// by its own copy, does.
-fn is_left_over<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
-    match begins_with_something_else(device) {
-        Err(BlockError::DeviceError) => {}
-        result => return result,
-    }
-    match probe::look(device) {
-        Err(BlockError::DeviceError) => Ok(false),
-        result => Ok(!matches!(result?, Content::Unknown | Content::Empty)),
-    }
-}
-
 /// Looks what is in a part.
 fn look<D: BlockDevice>(device: &mut D, part: &mut Part) -> Result<(), BlockError> {
     let mut inside = Partition::new(device, part.first, part.sectors)?;
     part.content = probe::look(&mut inside)?;
-    let label = match part.content {
-        Content::Fat32 => Fat32::mount(&mut inside, || Timestamp::EPOCH).ok().map(|volume| volume.label().into()),
-        Content::Duff => duff::label_of(&mut inside),
-        Content::Encrypted => probe::label_of_encrypted(&mut inside),
-        _ => None,
+    let (label, id) = match part.content {
+        Content::Fat32 => {
+            let label = Fat32::mount(&mut inside, || Timestamp::EPOCH).ok().map(|volume| volume.label().into());
+            (label, fat32::serial_of(&mut inside).map(|serial| u128::from(serial).to_le_bytes()))
+        }
+        Content::Duff => duff::label_and_id_of(&mut inside).unzip(),
+        Content::Encrypted => probe::label_and_id_of_encrypted(&mut inside).unzip(),
+        _ => (None, None),
     };
-    part.label = label.unwrap_or_default();
+    (part.label, part.id) = (label.unwrap_or_default(), id);
     Ok(())
+}
+
+impl Part {
+    /// Whether the volume in it is the one that is in `other`, on whatever disk that is, or was. Two
+    /// that were made without a number of their own are never taken for the same.
+    pub fn is_same_volume(&self, other: &Self) -> bool {
+        self.id.is_some()
+            && self.id == other.id
+            && (self.content, self.sectors) == (other.content, other.sectors)
+            && self.label == other.label
+    }
 }
 
 /// What a volume is called: its label, or else where it is, on disk `disk`. The result can
@@ -178,7 +188,7 @@ mod tests {
     use super::*;
     use crate::block::{MemoryDisk, Whole};
     use crate::gpt::{GptPartition, Table};
-    use crate::{FileSystem, fat32};
+    use crate::FileSystem;
 
     /// 64 MiB, of which each volume gets a part.
     const SECTORS: u64 = 64 * 2048;
@@ -272,6 +282,8 @@ mod tests {
             disk.as_mut_slice()[at..at + 9].copy_from_slice(b"DUFFLOCK\x01");
             disk.as_mut_slice()[at + 64..at + 64 + label.len()].copy_from_slice(label);
         }
+        disk.as_mut_slice()[copies[1] + 16..][..16].fill(9);
+        disk.as_mut_slice()[copies[2] + 16..][..16].fill(7);
         // Of the second only the copy is there, and what follows is no part of a name.
         disk.as_mut_slice()[copies[2] + 128] = b'y';
         let long = "x".repeat(64);
@@ -279,6 +291,9 @@ mod tests {
             (1, 2048, Content::Encrypted, "Anna's disk".into(), false),
             (2, 8192, Content::Encrypted, long, false),
         ]);
+        // The number as well, for whoever has two with the same name.
+        let ids: Vec<_> = find(&mut disk).unwrap().into_iter().map(|part| part.id).collect();
+        assert_eq!(ids, [Some([0; 16]), Some([7; 16])]);
     }
 
     /// A disk that cannot read these sectors.
@@ -432,6 +447,41 @@ mod tests {
         assert_eq!(find(&mut MemoryDisk::new(1)), Err(FsError::Disk(BlockError::OutOfRange)));
     }
 
+    /// All cards of a camera have the same name, and are not the same.
+    #[test]
+    fn a_volume_is_told_from_others_with_its_name() {
+        let card = |serial| {
+            let mut disk = MemoryDisk::new(SECTORS);
+            let format =
+                fat32::Format { label: "CARD", serial, hidden_sectors: 0, cluster_bytes: Some(512), made: Timestamp::EPOCH };
+            fat32::format(&mut disk, &format, &mut |_, _| {}).unwrap();
+            disk
+        };
+        let only = |disk: &mut MemoryDisk| find(disk).unwrap().remove(0);
+        let first = only(&mut card(1));
+        assert!(!first.is_same_volume(&only(&mut card(2))));
+        // What was done with it meanwhile makes no other of it, whether it was closed or not.
+        let mut volume = Fat32::mount(card(1), || Timestamp::EPOCH).unwrap();
+        volume.create_dir("/New").unwrap();
+        let mut disk = volume.into_device();
+        assert_eq!(disk.as_slice()[0x41] & 1, 1);
+        assert!(first.is_same_volume(&only(&mut disk)));
+        // Some devices make volumes without a number, or with one for all. Then nobody can say.
+        for serial in [0, 0x1234_5678] {
+            assert!(!only(&mut card(serial)).is_same_volume(&only(&mut card(serial))));
+        }
+
+        let duff = |id| {
+            let mut disk = MemoryDisk::new(SECTORS);
+            let format = duff::Format { label: "Card", id: [id; 16], made: Timestamp::EPOCH, owner: 0 };
+            duff::format(&mut disk, &format, &mut |_, _| {}).unwrap();
+            only(&mut disk)
+        };
+        assert!(duff(7).is_same_volume(&duff(7)) && !duff(7).is_same_volume(&duff(8)));
+        let empty = only(&mut MemoryDisk::new(SECTORS));
+        assert!(!empty.is_same_volume(&empty));
+    }
+
     /// Whoever gives a disk another table leaves most of what was there.
     #[test]
     fn what_was_there_before_the_table_does_not_count() {
@@ -460,6 +510,23 @@ mod tests {
         put_table(&mut disk, &[(Guid::BASIC_DATA, 4096, 2048)]);
         make_fat32(&mut disk, 0, SECTORS - 64, "NOW");
         assert_eq!(seen(&mut disk), [(0, 0, Content::Fat32, "NOW".into(), false)]);
+
+        // Both copies are left, and the first sector says something else: a table of the older
+        // kind, or a volume that leaves the sector behind it alone.
+        for sector in [&[(0x0B, 2048, FAT32_SECTORS as u32)][..], &[]] {
+            let mut disk = MemoryDisk::new(SECTORS);
+            put_table(&mut disk, &[(Guid::BASIC_DATA, 2048, FAT32_SECTORS)]);
+            make_fat32(&mut disk, 2048, FAT32_SECTORS, "BEFORE");
+            assert_eq!(seen(&mut disk), [(1, 2048, Content::Fat32, "BEFORE".into(), false)]);
+            put_old_table(&mut disk, sector);
+            assert_eq!(find(&mut disk), Err(FsError::Unsupported(words::TWO_TABLES)));
+            // With its entry in the first sector the newer one counts, whatever is there besides.
+            put_old_table(&mut disk, &[&[(0xEE, 1, 2047)][..], sector].concat());
+            assert_eq!(seen(&mut disk), [(1, 2048, Content::Fat32, "BEFORE".into(), false)]);
+            // Without anything there it counts as well.
+            disk.as_mut_slice()[..512].fill(0);
+            assert_eq!(seen(&mut disk).len(), 1);
+        }
 
         // But a table that is only damaged is used by its copy.
         let mut disk = MemoryDisk::new(SECTORS);
@@ -525,8 +592,9 @@ mod tests {
                 bytes[528..532].copy_from_slice(&sum);
             }
             let mut disk = MemoryDisk::from_vec(bytes);
-            for part in find(&mut disk).unwrap() {
-                assert!(part.first + part.sectors <= ALL);
+            match find(&mut disk) {
+                Ok(parts) => assert!(parts.iter().all(|part| part.first + part.sectors <= ALL)),
+                Err(error) => assert_eq!(error, FsError::Unsupported(words::TWO_TABLES)),
             }
         }
     }

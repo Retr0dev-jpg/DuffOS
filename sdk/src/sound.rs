@@ -24,13 +24,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::sound as abi;
-use duffos_abi::{Error, FOREVER, SoundRecord, StreamState, call, from_bytes};
+use duffos_abi::{Error, FOREVER, SoundRecord, StreamState, call, from_bytes, poll};
 use duffos_audio::convert::Layout;
 pub use duffos_audio::convert::Sample;
 pub use duffos_audio::mix::Gain;
 use duffos_audio::resample::Resampler;
 pub use duffos_audio::{Frame, RATE, SILENCE, device, level, tone};
 
+use crate::poll::Awaited;
 use crate::sys;
 
 /// How long the last third of a second can take to be heard, in milliseconds, before
@@ -187,6 +188,13 @@ fn send(number: u64, mut frames: &[Frame]) -> Result<(), Error> {
         frames = &frames[taken as usize / abi::FRAME_BYTES..];
     }
     Ok(())
+}
+
+/// It can be written to when there is room for a good part of what it holds.
+impl Awaited for Output {
+    fn place(&self) -> (u32, u32) {
+        (poll::SOUND, self.number as u32)
+    }
 }
 
 impl Drop for Output {

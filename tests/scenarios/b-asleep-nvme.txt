@@ -1,0 +1,36 @@
+# As b-asleep-sata, and the disk of the system is an NVMe disk. The network adapter
+# and the controller for sound were left asleep as well. Each is woken once, by its
+# driver, and the network runs.
+option features test-mirror,start-windows,sleeping-controllers
+option disk-bus nvme
+option network lab
+option adapter e1000e
+option sound hda
+wait-serial "[ INFO ] Test: NVMe controller at 00:02.0 is left asleep" 120
+wait-log "[ INFO ] Woke the NVMe controller at 00:02.0 (it was left in power state D3)" 30
+wait-log "[  OK  ] Initialized NVMe controller at 00:02.0 (NVMe 1.4, 1 namespace, up to 128 KiB in one request)" 10
+wait-log "[  OK  ] Routed the interrupt of the NVMe controller at 00:02.0 (MSI-X, vector 0x" 10
+wait-log "[  OK  ] Started storage driver (NVMe, 1 disk)" 10
+wait-log "[ INFO ] Woke the network adapter at 00:03.0 (it was left in power state D3)" 30
+wait-log "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, interrupts by MSI)" 20
+wait-log "[ INFO ] Woke the sound controller at 00:04.0 (it was left in power state D3)" 30
+wait-log "[  OK  ] Detected sound controller at 00:04.0 (Intel HD Audio 1.0, " 20
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 30
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+line "cat samples/numbers.txt samples/numbers.txt > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+line "ping -n 2 10.77.0.1"
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 30
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped storage driver (1 disk)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/a" "line 0500: the quick brown fox jumps over the lazy dog\nline 0501: the quick brown fox jumps over the lazy dog"

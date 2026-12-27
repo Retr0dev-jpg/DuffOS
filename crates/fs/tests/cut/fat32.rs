@@ -98,6 +98,20 @@ fn may_be_in_the_middle(step: &Step, before: &Tree, after: &Tree, found: &Tree) 
                     found_there[sector.clone()] == old[sector.clone()] || found_there[sector.clone()] == new[sector]
                 })
         }
+        // The same as far as the file went, and what is behind that is there with the new
+        // length or not at all.
+        Step::WriteAt(path, ..) => {
+            let (Some(old), Some(new), Some(found_there)) = (file(before, path), file(after, path), file(found, path)) else {
+                return false;
+            };
+            let both = old.len().min(new.len());
+            same_but_for(before, found, &[path])
+                && (found_there.len() == old.len() || found_there.len() == new.len() && found_there[both..] == new[both..])
+                && (0..both).step_by(512).all(|at| {
+                    let sector = at..(at + 512).min(both);
+                    found_there[sector.clone()] == old[sector.clone()] || found_there[sector.clone()] == new[sector]
+                })
+        }
         // What was moved has both names until the check, which takes one away.
         // That leaves what was before or what was to be, but for a file without
         // contents: nothing shows that its two names are one, and it keeps
@@ -110,7 +124,7 @@ fn may_be_in_the_middle(step: &Step, before: &Tree, after: &Tree, found: &Tree) 
                 && file(found, to) == new
         }
         // These happen or they do not.
-        Step::CreateDir(_) | Step::Remove(_) | Step::Sync | Step::Settle => false,
+        Step::CreateDir(_) | Step::Remove(_) | Step::SetLen(..) | Step::Sync | Step::Settle => false,
     }
 }
 
@@ -228,6 +242,35 @@ fn story() -> Vec<Step> {
     ]
 }
 
+/// One about files that are changed in the middle and get other lengths.
+fn story_of_lengths() -> Vec<Step> {
+    let mut dice = Rng::new(5);
+    vec![
+        // Within the file, and across several of its pieces.
+        Step::WriteAt("/doomed.bin".into(), 100, dice.bytes(50)),
+        Step::WriteAt("/pieces.bin".into(), 500, dice.bytes(2000)),
+        // Across the end, right behind it, and behind a gap.
+        Step::WriteAt("/hello.txt".into(), 700, dice.bytes(900)),
+        Step::WriteAt("/hello.txt".into(), 1600, dice.bytes(300)),
+        Step::Sync,
+        Step::WriteAt("/hello.txt".into(), 5000, dice.bytes(700)),
+        // Within a cluster, at the end of one, and to nothing.
+        Step::SetLen("/doomed.bin".into(), 4000),
+        Step::SetLen("/doomed.bin".into(), 3800),
+        Step::SetLen("/doomed.bin".into(), 2048),
+        Step::Settle,
+        // What was cut off does not come back.
+        Step::SetLen("/doomed.bin".into(), 5000),
+        Step::SetLen("/pieces.bin".into(), 0),
+        Step::SetLen("/pieces.bin".into(), 2500),
+        Step::SetLen("/hello.txt".into(), 1000),
+        Step::Sync,
+        Step::Append("/hello.txt".into(), dice.bytes(1500)),
+        Step::SetLen("/crowd/3".into(), 1200),
+        Step::WriteAt("/crowd/4".into(), 0, dice.bytes(600)),
+    ]
+}
+
 fn session(steps: Vec<Step>) -> Session {
     Session::record(volume_with_a_history(), start, steps)
 }
@@ -258,6 +301,15 @@ fn a_power_cut_at_any_moment_takes_only_what_was_being_changed() {
     }
 }
 
+#[test]
+fn a_power_cut_while_a_file_gets_another_length() {
+    session(story_of_lengths()).each_cut(Order::Kept, &mut |moment, left| as_promised(moment, &left, 2)).unwrap();
+    let mut damaged = 0;
+    session(story_of_lengths())
+        .each_cut(Order::Any, &mut |moment, left| said_to_be_damaged(moment, &left, &mut damaged))
+        .unwrap();
+}
+
 /// Starts a volume of which a second copy may be needed.
 pub fn start_with_second_copies(disk: CutDisk) -> Result<Box<dyn FileSystem>, String> {
     start_damaged(disk).map(|(volume, _)| volume)
@@ -270,7 +322,7 @@ fn a_sector_that_was_being_written_when_the_power_went_may_be_lost() {
     let image = volume_with_a_history();
     let number = |at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap()) as u64;
     let fats = 32..32 + 2 * number(36);
-    let (mut boot, mut tables, mut needed) = (0, 0, 0);
+    let (mut boot, mut tables, mut needed, mut refused) = (0, 0, 0, 0);
     for session in std::iter::once(session(story())).chain(more_sessions(300, 25)) {
         session
             .each_cut(Order::Kept, &mut |moment, mut left| {
@@ -279,12 +331,23 @@ fn a_sector_that_was_being_written_when_the_power_went_may_be_lost() {
                 };
                 *if lba == 0 { &mut boot } else { &mut tables } += 1;
                 left.write(lba, &Rng::new(moment.cut.told as u64).bytes(512));
-                needed += start_damaged(CutDisk::new(left.clone()))?.1;
+                match start_damaged(CutDisk::new(left.clone())) {
+                    Ok((_, rescued)) => needed += rescued,
+                    // The entry of a file that is made shorter is changed first. The other
+                    // FAT has a chain that is longer than the file then, as one that nobody
+                    // has kept has it, and is not believed without being asked for it.
+                    Err(_) if matches!(moment.step(), Some(Step::SetLen(..))) => {
+                        refused += 1;
+                        return Ok(());
+                    }
+                    Err(error) => return Err(error),
+                }
                 as_promised_after(start_with_second_copies, moment, &left, 0)
             })
             .unwrap();
     }
     assert!(boot > 50 && tables > 400 && needed > 200, "{boot}, {tables}, {needed}");
+    assert!(refused < 40, "{refused}");
 }
 
 #[test]
@@ -399,15 +462,9 @@ fn a_flush_that_is_forgotten_is_missed() {
     }
 }
 
-#[test]
-fn a_write_that_comes_too_late_is_missed() {
-    let session = session(story());
-    // By the first word of the step: how many writes were delayed, and with how
-    // many of them something was wrong. Not every write has to come before the
-    // others: the second copy of the FAT is read by nobody, and where two
-    // names are left, the check takes one away: of a file that has taken the place of
-    // another that is the old one, or what is left of it. The one write of a renaming that
-    // can be moved is what a folder says of where it is, and the check puts that right.
+/// By the first word of the steps: how many writes were delayed, and with how many of them
+/// something was wrong.
+fn delayed_and_missed(session: &Session) -> BTreeMap<String, (usize, usize)> {
     let mut kinds: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for event in 0..session.event_count() {
         let Some(delayed) = session.with_delayed(event) else {
@@ -418,9 +475,23 @@ fn a_write_that_comes_too_late_is_missed() {
         *tried += 1;
         *missed += usize::from(is_wrong(&delayed, Order::Kept, &mut |moment, left| as_promised(moment, &left, 0)));
     }
+    kinds
+}
+
+#[test]
+fn a_write_that_comes_too_late_is_missed() {
+    // Not every write has to come before the others: the second copy of the FAT is read by
+    // nobody, and where two names are left, the check takes one away: of a file that has
+    // taken the place of another that is the old one, or what is left of it. The one write of
+    // a renaming that can be moved is what a folder says of where it is, and the check puts
+    // that right.
+    let kinds = delayed_and_missed(&session(story()));
     assert_eq!(kinds.keys().collect::<Vec<_>>(), ["append", "make", "remove", "rename", "replace", "write"]);
     let is_put_right = |kind: &str| ["rename", "replace"].contains(&kind);
     assert!(kinds.iter().all(|(kind, (_, missed))| (*missed == 0) == is_put_right(kind)), "{kinds:?}");
     let (tried, missed) = kinds.values().fold((0, 0), |sum, kind| (sum.0 + kind.0, sum.1 + kind.1));
     assert!(missed * 2 > tried, "{kinds:?}");
+    // Where a file gets longer its entry comes last, and where it gets shorter first.
+    let kinds = delayed_and_missed(&session(story_of_lengths()));
+    assert!(["change", "cut"].into_iter().all(|kind| kinds[kind].1 * 3 > kinds[kind].0), "{kinds:?}");
 }

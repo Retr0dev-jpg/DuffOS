@@ -21,3 +21,5 @@ reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"
 host-file "/Home/diary.txt" "from the first day"
+# What others have written in the system has come along with its licences.
+host-file "/System/Apps/licences.txt" "DuffOS: what others have written in it"

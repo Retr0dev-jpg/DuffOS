@@ -22,6 +22,7 @@ mod common;
 #[path = "../cut"]
 mod cut {
     pub mod model;
+    pub mod place;
     mod rng;
     pub use rng::Rng;
 }

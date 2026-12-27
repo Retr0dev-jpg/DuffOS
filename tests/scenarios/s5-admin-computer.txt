@@ -28,9 +28,12 @@ key down
 key ret
 wait-serial "shell? /> " 30
 
+# No emulated processor can be told how fast it is to be: here it is pretended.
+line "crash speed"
+wait-serial "shell? /> " 20
 line "crash detached /System/Apps/settings.app power"
 wait-aside "shell? /> " 20
-wait-serial "settings| Power: button shut down" 20
+wait-serial "settings| Power: button shut down, processor balanced" 20
 key tab
 wait-serial "keyboard on Button" 10
 key right
@@ -42,6 +45,18 @@ key esc
 wait-serial "guard| closed" 20
 wait-idle
 shot s5-admin-computer-02-power-as-it-was
+key tab
+wait-serial "processor balanced, keyboard on Processor" 10
+key left
+wait-serial "guard| administrator: Settings (Change whether the processor saves power or is fast), Anna, field empty" 20
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+# Nothing was changed, and the page does not take it for changed.
+reject-serial "(saving for now)"
+key shift-tab
+wait-serial "keyboard on Button" 10
 key shift-tab
 wait-serial "keyboard on Pages" 10
 key end

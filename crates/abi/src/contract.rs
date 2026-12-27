@@ -36,11 +36,12 @@ use core::mem::{offset_of, size_of};
 
 use crate::{
     Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, DateTime, DirEntry, DiskLockInfo, DiskRecord,
-    Endpoint, Error, ExitInfo, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NewDiskLock, PickRequest, PingReply,
-    PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList, TaskRecord,
-    ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access,
-    bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended, energy, event, layout, level, library, log, net,
-    note, notify, pick, power, power_control, random, session, sound, task, test, thread, usb, user, volume, window,
+    Endpoint, Error, ExitInfo, HandleState, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NewDiskLock, PickRequest,
+    PingReply, PollRecord, PowerInfo, SocketRecord, SoundRecord, StartInfo, StartRecord, StreamState, SystemInfo,
+    SystemState, TaskList, TaskRecord, Text, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo,
+    VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended,
+    energy, event, handle, layout, level, library, log, net, note, notify, pick, poll, power, power_control, random,
+    session, sound, start, task, test, thread, usb, user, volume, window,
 };
 
 /// A system call.
@@ -298,7 +299,7 @@ pub const NUMBERS: &[Number] = numbers! {
         boot::NEXT_PREVIOUS, boot::NEXT_RECOVERY, boot::NEXT_SAFE, boot::RECOVERY, boot::SAFE,
         boot::SECURE_BOOT_NOT_OFFERED, boot::SECURE_BOOT_OFF,
         boot::SECURE_BOOT_ON, boot::SECURE_BOOT_SETUP, boot::TRIAL, boot::WENT_BACK, disk::BUS_MEMORY, disk::BUS_NVME,
-        disk::BUS_SATA, disk::BUS_USB, disk::HOLDS_ROOT, disk::NONE, disk::REMOVABLE, disk::STARTED_FROM,
+        disk::BUS_SATA, disk::BUS_USB, disk::HOLDS_ROOT, disk::NONE, disk::REMOVABLE, disk::STARTED_FROM, disk::WRITE_PROTECTED,
         test::PANIC_IN_A_REQUEST, test::PANIC_IN_THE_SCHEDULER, test::PANIC_WHILE_WRITING,
         test::REPORT_PLACE, test::REPORT_PLACE_DAMAGED, test::REPORT_PLACE_WRONG,
         test::FIRMWARE, test::FIRMWARE_CRASHES, test::FIRMWARE_HANGS, test::FIRMWARE_WRITTEN_TO, test::FIRMWARE_OUTSIDE,
@@ -306,7 +307,7 @@ pub const NUMBERS: &[Number] = numbers! {
     // Disks and file systems.
     2 => [
         volume::ROOT, volume::OPEN, volume::REMOVABLE, volume::READ_ONLY, volume::DAMAGED, volume::LOCKED, volume::BUSY,
-        volume::SYSTEM, volume::ENCRYPTED, volume::UNKNOWN, volume::EMPTY, volume::FAT32, volume::DUFF,
+        volume::SYSTEM, volume::ENCRYPTED, volume::WRITE_PROTECTED, volume::UNKNOWN, volume::EMPTY, volume::FAT32, volume::DUFF,
         volume::ENCRYPTED_DUFF, volume::FAT16, volume::EXFAT, volume::NTFS, volume::BITLOCKER, volume::EXT, volume::LUKS,
         volume::SWAP, volume::CONTROL_OPEN, volume::CONTROL_EJECT, volume::CONTROL_CHECK, volume::CONTROL_REPAIR,
         access::KEEP, access::OTHERS_READ, access::OTHERS_WRITE, access::OWNER_READS, access::OWNER_WRITES,
@@ -330,7 +331,8 @@ pub const NUMBERS: &[Number] = numbers! {
         library::tls::TROUBLE_FOR_SIGNING, library::tls::TROUBLE_WRONG_SIGNATURE, library::tls::TROUBLE_UNREADABLE,
         library::tls::TROUBLE_UNFIT, library::tls::TROUBLE_CLOCK, library::tls::TROUBLE_NO_RANDOM,
         library::tls::TROUBLE_NO_COMMON_GROUND, library::tls::TROUBLE_NOT_TLS, library::tls::TROUBLE_REFUSED,
-        library::tls::TROUBLE_CUT_OFF, library::tls::TROUBLE_BROKEN,
+        library::tls::TROUBLE_CUT_OFF, library::tls::TROUBLE_BROKEN, library::tls::TROUBLE_SIGNER_EXPIRED,
+        library::tls::TROUBLE_SIGNER_NOT_YET,
     ],
     // Security and users.
     2 => [
@@ -341,7 +343,7 @@ pub const NUMBERS: &[Number] = numbers! {
         user::HAS_PASSWORD, user::KEEP_FILES, user::KIND, user::NAME, user::PICTURE, user::SIGNED_IN, user::STANDARD,
     ],
     // The network.
-    2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE],
+    2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED],
     // Power.
     2 => [
         window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR,
@@ -358,6 +360,20 @@ pub const NUMBERS: &[Number] = numbers! {
     2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM],
     // Sound.
     2 => [event::MEDIA],
+    // Files that stay open.
+    2 => [
+        handle::INPUT, handle::OUTPUT, handle::ERRORS, handle::READ, handle::WRITE, handle::CREATE, handle::NEW,
+        handle::EMPTY, handle::APPEND, handle::REMOVE_WHEN_CLOSED, handle::CURRENT, handle::ANY, handle::FROM_START,
+        handle::FROM_HERE, handle::FROM_END, handle::FREE, handle::SHARED, handle::ALONE, handle::NOTHING, handle::FILE,
+        handle::WRITTEN,
+    ],
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => [
+        handle::PIPE, handle::TERMINAL, handle::LIKE_A_TERMINAL,
+        poll::HANDLE, poll::SOCKET, poll::PROGRAM, poll::WINDOW, poll::SOUND, poll::ANY_WINDOW, poll::READ, poll::WRITE,
+        poll::ENDED, poll::FAILED, poll::ASKED,
+        start::CAPTURE, start::DETACHED, start::OWN_ENVIRONMENT, start::NOTHING,
+    ],
     2 => [
         sound::RATE, sound::FRAME_BYTES, sound::PLAY, sound::RECORD, sound::PAUSE, sound::GO_ON, sound::THROW_AWAY,
         sound::LEVEL, sound::FINISH, sound::PAUSED, sound::NOT_HEARD, sound::IN_USE, sound::HEADPHONES, sound::EMPTY,
@@ -414,6 +430,10 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [notify::MAX_BYTES],
     // Sound.
     2 => [sound::MAX_STREAMS, sound::QUEUE_FRAMES],
+    // Files that stay open.
+    2 => [handle::MAX_HANDLES, handle::MAX_PARTS],
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => [handle::PIPE_BYTES, handle::PIPE_TOGETHER, poll::MOST, start::MAX_ENVIRONMENT_BYTES],
     // Buses and devices.
     2 => [usb::MAX_BYTES, usb::MAX_OPEN, bluetooth::SCAN_MS],
 };
@@ -503,6 +523,16 @@ pub const RECORDS: &[Record] = records! {
     2 => VolumeRecord {
         id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,
         first_sector: u64, sectors: u64, cluster_bytes: u32, name_len: u16, path_len: u16,
+    },
+    // Files that stay open.
+    2 => HandleState {
+        kind: u32, flags: u32, size: u64, position: u64, changed: DateTime, volume: u32, reserved: u32, file: u64,
+    },
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => PollRecord { kind: u32, number: u32, wanted: u32, happened: u32 },
+    2 => Text { address: u64, length: u64 },
+    2 => StartRecord {
+        path: Text, arguments: Text, folder: Text, environment: Text, handles: [u32; 3], flags: u32,
     },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },

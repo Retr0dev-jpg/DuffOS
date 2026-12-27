@@ -23,6 +23,8 @@ pub struct Disks {
     pub fault: Option<DiskFault>,
     /// Whether QEMU writes down what a disk is told to write.
     pub is_recorded: bool,
+    /// The switch against writing of the disk it starts from, as a stick can have one.
+    pub lock: Lock,
     /// The further disk that this is about; without one it is the medium the system has its
     /// files on.
     pub special: Option<Special>,
@@ -38,10 +40,20 @@ impl Default for Disks {
             sector_bytes: USUAL_SECTOR_BYTES,
             fault: None,
             is_recorded: false,
+            lock: Lock::Off,
             special: None,
             targets: Vec::new(),
         }
     }
+}
+
+/// The switch of a stick or a card against writing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lock {
+    Off,
+    On,
+    /// It is on, and nobody hears of it before writing.
+    Silent,
 }
 
 /// What a virtual machine starts from.
@@ -102,6 +114,8 @@ pub enum Bus {
     /// To a virtio controller of its own, which DuffOS has no driver for:
     /// to test how it copes with a disk like that.
     Virtio,
+    /// To nothing in QEMU: it is a card for the reader of the USB lab.
+    Card,
 }
 
 impl Bus {
@@ -120,7 +134,7 @@ impl Bus {
         }
     }
 
-    fn is_usb(self) -> bool {
+    pub fn is_usb(self) -> bool {
         matches!(self, Bus::Usb | Bus::Usb2 | Bus::UsbPort(_))
     }
 
@@ -164,6 +178,10 @@ impl DiskFault {
         rule.repeat(self.times.unwrap_or(1))
     }
 }
+
+/// The rule that has every write fail for want of room (ENOSPC). A stick of QEMU says "write
+/// protected" to that, and not before.
+const NOTHING_IS_WRITTEN: &str = "[inject-error]\nevent = \"write_aio\"\niotype = \"write\"\nerrno = \"28\"\n";
 
 /// Which sector it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -290,7 +308,7 @@ impl Disks {
 
     /// The further disks that are there when the machine starts.
     fn at_first(&self) -> impl Iterator<Item = &Target> {
-        self.targets.iter().filter(|target| !target.comes_late)
+        self.targets.iter().filter(|target| !target.comes_late && target.bus != Bus::Card)
     }
 
     /// The file of the disk that hangs where a computer has its first one,
@@ -303,9 +321,11 @@ impl Disks {
         }
     }
 
-    /// Writes the rules for the sector that fails, if there is one, to the
-    /// folder the machine runs in.
+    /// Writes the rules for what fails, if anything does, to the folder the machine runs in.
     pub(super) fn write_fault_rules(&self, folder: &Path) -> Result<()> {
+        if self.lock == Lock::Silent {
+            fs::write(folder.join(FAULT_RULES), NOTHING_IS_WRITTEN)?;
+        }
         let Some(fault) = self.fault else {
             return Ok(());
         };
@@ -399,9 +419,15 @@ impl Disks {
         if let Some(file) = first {
             // What is written to the ISO image as a disk goes to a
             // temporary file.
-            let snapshot = if self.media == Media::IsoAsDisk { ",snapshot=on" } else { "" };
+            let (how, contents) = match (self.lock, self.media) {
+                (Lock::On, _) => (",readonly=on", raw_file(file)),
+                // Without that QEMU would stop the machine and wait for room.
+                (Lock::Silent, _) => (",werror=report", faulty_file(file)),
+                (Lock::Off, Media::IsoAsDisk) => (",snapshot=on", contents(file)),
+                (Lock::Off, _) => ("", contents(file)),
+            };
             add(
-                format!("id={FIRST_DRIVE},if=none{snapshot},{}", contents(file)),
+                format!("id={FIRST_DRIVE},if=none{how},{contents}"),
                 devices(FIRST_DRIVE, usb::DISK, self.bus, 0, self.sector_bytes)?,
                 boot_order(),
             );
@@ -441,6 +467,7 @@ fn devices(drive: &str, name: &str, bus: Bus, port: usize, sector_bytes: u32) ->
         Bus::Sata => vec![format!("ide-hd,drive={drive},bus=ide.{port}")],
         Bus::Nvme => vec![format!("nvme,drive={drive},serial={drive}{sectors}")],
         Bus::Virtio => vec![format!("virtio-blk-pci,drive={drive}{sectors}")],
+        Bus::Card => return Err(format!("{name} is a card, and no device of QEMU").into()),
         Bus::Usb | Bus::Usb2 | Bus::UsbPort(_) => {
             let (id, port) = (usb::device_id(name), usb::on_port(bus.usb_port()));
             if sectors.is_empty() {
@@ -508,11 +535,13 @@ mod tests {
         let large = plug(&Target { sector_bytes: 4096, ..late.clone() }, None);
         assert!(large.contains("; device_add scsi-hd,bus=usb-target.0,drive=target,"), "{large}");
         assert!(large.ends_with("; qom-set /machine/peripheral/usb-target attached true"), "{large}");
-        // Nothing of it is there when the machine starts, and it takes no place.
-        let disks = Disks { targets: vec![late, target(1, Bus::Usb)], ..Disks::default() };
+        // Nothing of it is there when the machine starts, and it takes no place. Of a card
+        // QEMU knows nothing at all.
+        let disks = Disks { targets: vec![late, target(1, Bus::Usb), target(2, Bus::Card)], ..Disks::default() };
         assert_eq!(disks.on_usb(), (vec![None], false));
         let arguments = arguments(&disks).join(" ");
         assert!(!arguments.contains("target.img") && arguments.contains("target2.img"), "{arguments}");
+        assert!(!arguments.contains("target3") && !target(2, Bus::Card).is_on_usb(), "{arguments}");
     }
 
     #[test]
@@ -563,6 +592,10 @@ mod tests {
         for wrong in ["ide", "usb@", "usb@0", "sata@1", "usb2@1"] {
             assert_eq!(Bus::parse(wrong), None, "{wrong:?}");
         }
+        let locked = |lock| arguments(&Disks { bus: Bus::Usb, lock, ..Disks::default() }).swap_remove(1);
+        assert_eq!(locked(Lock::On), "id=disk0,if=none,readonly=on,format=raw,file=duffos.img");
+        let silent = "id=disk0,if=none,werror=report,format=raw,file=blkdebug:blkdebug.conf:duffos.img";
+        assert_eq!(locked(Lock::Silent), silent);
         // Behind a hub.
         let disks = Disks { bus: Bus::parse("usb@1.3").unwrap(), ..Disks::default() };
         assert_eq!(arguments(&disks)[3], "usb-storage,id=usb-disk,drive=disk0,bus=xhci.0,port=1.3");

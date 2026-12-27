@@ -7,7 +7,7 @@ use duffos_secrets::keyarea::Kind;
 use super::{PULLED_OUT, by_id, open_volume};
 use crate::disklock::{Locked, Tries};
 use crate::drivers::disk::InUse;
-use crate::fs::open::Device;
+use crate::fs::open::Encryption;
 use crate::gui::desktop::guard;
 
 /// The wrong passwords of all volumes but that of the system. There are no more tries for
@@ -16,7 +16,7 @@ static TRIES: Tries = Tries::new();
 
 /// A volume that somebody has said the password of.
 pub struct Unlocked {
-    pub device: Device,
+    pub encryption: Encryption,
     /// The place on its disk. It is nobody else's from the question on.
     pub in_use: InUse,
 }
@@ -40,7 +40,7 @@ pub fn unlock(id: u32, stop: &dyn Fn() -> bool) -> Result<bool, FsError> {
         }
         Answer::Password { text, .. } => match TRIES.look_at(&mut locked, &volume.name, text, kind) {
             Ok(found) => {
-                opened = Some(found.device);
+                opened = Some(found.encryption);
                 Verdict::Taken
             }
             Err(verdict) => verdict,
@@ -51,9 +51,9 @@ pub fn unlock(id: u32, stop: &dyn Fn() -> bool) -> Result<bool, FsError> {
         return Err(PULLED_OUT);
     }
     // Whoever has typed the password may have gone while it was looked at.
-    let Some(device) = opened.filter(|_| !stop()) else {
+    let Some(encryption) = opened.filter(|_| !stop()) else {
         return Ok(false);
     };
-    open_volume(&volume, Some(Unlocked { device, in_use }))?;
+    open_volume(&volume, Some(Unlocked { encryption, in_use }))?;
     Ok(true)
 }

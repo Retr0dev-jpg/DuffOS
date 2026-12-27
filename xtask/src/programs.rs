@@ -25,9 +25,12 @@ use std::process::Command;
 use duffos_exe::{Image, LIBRARY_ENDING, LIBRARY_FOLDER, Manifest, Places, Program as Parts};
 use duffos_gfx::icons::{Drawing, Icon};
 use duffos_guard::asks::Asks;
+use duffos_licences::{Parts as Licences, Workspace};
+use duffos_pack::host::Made;
 use duffos_pack::published;
 use duffos_registry::programs as known;
 
+use crate::script::PartOfPort;
 use crate::{Paths, Result, languages};
 
 /// The Rust target the programs are built for.
@@ -71,6 +74,8 @@ const SYSTEM_PROGRAMS: &str = "/System/Apps/";
 pub struct Program {
     /// The name of its package in the workspace of the programs.
     pub package: String,
+    /// The Rust target it was built for.
+    target: &'static str,
     /// What goes on the volume, on the build machine: its executable, or
     /// the package made of it.
     pub file: PathBuf,
@@ -417,6 +422,51 @@ fn compile(folder: &Path, programs: &[&Listed], target: &str) -> Result<()> {
     Ok(())
 }
 
+/// The tool of the programs' folder, ready to make programs of what others have written in C (`port` there).
+fn port_tool(folder: &Path) -> Command {
+    let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command.current_dir(folder).args(["xtask", "port"]);
+    command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
+    command
+}
+
+/// Why this of a port cannot be had on this computer, if so: the compiler for C is not there, which DuffOS does not need for
+/// anything else, or what others have written was not fetched, which no test does. It is the first line of what the tool says.
+/// A tool that does not even come to look for that is a mistake, and no reason to leave a scenario out.
+pub fn no_port(paths: &Paths, port: &str, part: PartOfPort) -> Result<Option<String>> {
+    // The test of `port` itself is left out there for the same reason (`a_program_in_c_is_one_that_the_system_starts`).
+    if cfg!(windows) {
+        return Ok(Some("nobody has tried yet to make programs in C on Windows".into()));
+    }
+    let mut tool = port_tool(&folder(paths)?);
+    tool.args([port_name(port), "--look"]).args((part == PartOfPort::Tests).then_some("--tests"));
+    let output = tool.output()?;
+    if output.status.success() {
+        return Ok(None);
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    let reason = said.lines().find_map(|line| line.strip_prefix("error: "));
+    match reason.filter(|_| output.stdout.starts_with(b"Port: ")) {
+        Some(reason) => Ok(Some(reason.into())),
+        None => Err(format!("the tool of the programs cannot be asked about {port}:\n{said}").into()),
+    }
+}
+
+/// What the tool calls a port, whose folder is named from that of the programs: what lies in `ports` it knows by the name alone.
+fn port_name(port: &str) -> &str {
+    port.strip_prefix("ports/").unwrap_or(port)
+}
+
+/// Makes the program of a port or its package, or unpacks the tests of its authors, and writes that to `to`.
+pub fn build_port(paths: &Paths, port: &str, part: PartOfPort, to: &Path) -> Result<()> {
+    let mut tool = port_tool(&folder(paths)?);
+    tool.arg(port_name(port)).args((part == PartOfPort::Tests).then_some("--tests")).arg(std::path::absolute(to)?);
+    if !tool.status()?.success() {
+        return Err(format!("what a scenario wants of the program in C of {port} was not made").into());
+    }
+    Ok(())
+}
+
 /// Builds the programs and returns those that go on the volume. Each of
 /// them is read the way the kernel's loader will read it, so that a
 /// program the system would refuse stops the build, not the test.
@@ -437,7 +487,8 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
     let built = env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| folder.join("target"));
     let mut programs = Vec::new();
     for program in listed {
-        let output = built.join(program.target()).join("release");
+        let target = program.target();
+        let output = built.join(target).join("release");
         let is_packed = program.is_packed();
         let Listed { package, volume_path, .. } = program;
         let file = output.join(&package);
@@ -457,8 +508,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
             continue;
         }
         if is_packed {
-            let beside = folder.join(&package).join(PACKED_FOLDER);
-            let made = duffos_pack::host::pack(&file, Some(&beside), Some(&folder.join(languages::FOLDER)))?;
+            let made = pack(&folder, &package, target, &file)?;
             let packed = output.join(format!("{package}.{}", duffos_pack::ENDING));
             fs::write(&packed, &made.bytes).map_err(|error| format!("cannot write {}: {error}", packed.display()))?;
             println!(
@@ -476,6 +526,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
             }
             programs.push(Program {
                 package,
+                target,
                 file: packed,
                 volume_path,
                 packed: Some(made.description.id),
@@ -489,6 +540,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
         );
         programs.push(Program {
             package,
+            target,
             file,
             volume_path,
             packed: None,
@@ -502,6 +554,30 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
     Ok(programs)
 }
 
+/// Makes the package of the program that was built into `file`: with the files beside its sources, the
+/// licences of what others have written in it, and its texts in other languages.
+fn pack(folder: &Path, package: &str, target: &str, file: &Path) -> Result<Made> {
+    let name = duffos_pack::host::describe(&fs::read(file)?).map_err(|error| format!("{}: {error}", file.display()))?.name;
+    let licences = duffos_licences::of_a_program(folder, package, target, &name)?;
+    let beside = folder.join(package).join(PACKED_FOLDER);
+    Ok(duffos_pack::host::pack(file, Some(&beside), &licences, Some(&folder.join(languages::FOLDER)))?)
+}
+
+/// Adds what others have written in the programs of the list. Those for one target are looked at as if they were
+/// built together: a program that is built by itself has nothing in it that it would not have then.
+pub fn add_licences(paths: &Paths, licences: &mut Licences) -> Result<()> {
+    let folder = folder(paths)?;
+    let listed = parse_list(&fs::read_to_string(folder.join(LIST_FILE))?)?;
+    let targets = targets(&listed);
+    let workspace = Workspace::read(&folder, &targets)?;
+    for target in targets {
+        let packages: Vec<&str> =
+            listed.iter().filter(|program| program.target() == target).map(|program| program.package.as_str()).collect();
+        workspace.add(licences, &packages, target)?;
+    }
+    Ok(())
+}
+
 /// Holds the programs against the list of what was published: for what others will get. A number
 /// that was published once never comes again with something else in it. That goes for a package,
 /// and for a program that is in the image as a file and is released as a package besides: for
@@ -513,8 +589,7 @@ pub fn check_numbers(paths: &Paths, programs: &[Program]) -> Result<()> {
         let package = if program.packed.is_some() {
             fs::read(&program.file)?
         } else if numbers.names(&program.package) {
-            let beside = folder.join(&program.package).join(PACKED_FOLDER);
-            duffos_pack::host::pack(&program.file, Some(&beside), Some(&folder.join(languages::FOLDER)))?.bytes
+            pack(&folder, &program.package, program.target, &program.file)?.bytes
         } else {
             continue;
         };
@@ -747,6 +822,7 @@ mod tests {
     fn a_program_is_found_by_its_place_on_the_volume() {
         let prompt = Program {
             package: "prompt".into(),
+            target: TARGET_PLAIN,
             file: PathBuf::from("prompt"),
             volume_path: vec!["System".into(), "Apps".into(), "prompt.app".into()],
             packed: None,

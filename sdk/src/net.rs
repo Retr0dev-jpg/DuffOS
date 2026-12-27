@@ -28,7 +28,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use duffos_abi::{Endpoint, Error, NeighbourRecord, NetInfo, PingReply, Plain, SocketRecord, call, net as abi};
+use duffos_abi::{Endpoint, Error, NeighbourRecord, NetInfo, PingReply, Plain, SocketRecord, call, net as abi, poll};
 use duffos_lang::tr;
 pub use duffos_abi::net::{MAX_ADDRESSES, MAX_DATAGRAM, MAX_SOCKETS, PING_BYTES};
 pub use duffos_net::peers::{End, Neighbour, Pong, SocketInfo, SocketKind, SocketState};
@@ -37,8 +37,9 @@ pub use duffos_net::status::Clock;
 pub use duffos_net::time::Zone;
 /// Amounts of bytes and spans of time in words, as the system says them.
 pub use duffos_net::words;
-pub use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status};
+pub use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status, Unused};
 
+use crate::poll::Awaited;
 use crate::sys;
 
 // The words of `ping` name the bytes a request carries; the system sends
@@ -57,6 +58,7 @@ pub fn status() -> Status {
         return Status::default();
     }
     let has = |flag: u8| info.flags & flag != 0;
+    let unused = Unused::from_number(info.speed).filter(|_| info.state == abi::STATE_ADAPTER_UNUSED);
     Status {
         state: State::from_number(info.state).unwrap_or_default(),
         adapter: String::from(info.adapter()),
@@ -64,7 +66,7 @@ pub fn status() -> Status {
         mac: Mac(info.mac),
         link: Link {
             up: has(abi::LINK_UP),
-            speed: info.speed,
+            speed: if unused.is_none() { info.speed } else { 0 },
             full_duplex: has(abi::FULL_DUPLEX),
         },
         source: Source::from_number(info.source).unwrap_or_default(),
@@ -95,6 +97,7 @@ pub fn status() -> Status {
         automatic: has(abi::AUTOMATIC),
         released: has(abi::RELEASED),
         wifi_unused: has(abi::WIFI_UNUSED),
+        unused,
         safe_mode: info.state == abi::STATE_SAFE_MODE,
     }
 }
@@ -311,6 +314,12 @@ impl Tcp {
     }
 }
 
+impl Awaited for Tcp {
+    fn place(&self) -> (u32, u32) {
+        (poll::SOCKET, self.socket as u32)
+    }
+}
+
 impl Drop for Tcp {
     fn drop(&mut self) {
         close(self.socket);
@@ -368,6 +377,12 @@ impl Udp {
             )
         }?;
         Ok((received as usize, Ipv4(from.address), from.port))
+    }
+}
+
+impl Awaited for Udp {
+    fn place(&self) -> (u32, u32) {
+        (poll::SOCKET, self.socket as u32)
     }
 }
 

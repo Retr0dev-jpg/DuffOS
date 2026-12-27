@@ -5,9 +5,10 @@
 # 1.2, and a file that is longer than one record is the whole one. One that is
 # cut off without a goodbye is not taken for the whole. A server whose
 # certificate has run out, is not good yet, is for another name, is signed by
-# nobody who is known, is for signing others or not for a server, or rests on a
-# key that is too short is refused, and what is wrong is said in words; there is
-# no way to go on in spite of it. One that has signed for itself is believed
+# nobody who is known or by somebody whose own certificate in that folder has
+# run out, is for signing others or not for a server, or rests on a key that is
+# too short is refused, and what is wrong is said in words; there is no way to
+# go on in spite of it. One that has signed for itself is believed
 # once its own certificate is in that folder. An encrypted address does not send
 # on to one that is not, the other way round it does. "knock two" has two
 # encrypted connections open at once. With a clock that says 2019 nobody is
@@ -18,6 +19,7 @@ option network lab
 option lab time 2026-12-22 12:00:00
 option add-file tests/certificates/root.der /tmp/lab.der
 option add-file tests/certificates/homemade.der /tmp/home.der
+option add-file tests/certificates/past-root.der /tmp/past.der
 option lab https good
 option lab file / "Hello over HTTPS.\n"
 option lab bytes /film.bin 300000
@@ -84,6 +86,15 @@ wait-lab "https: 10.77.0.50 and the lab agree on TLSv1_2, TLS_ECDHE_RSA_WITH_CHA
 line "/samples/knock.app page https://files.lab/film.bin /tmp/again.bin"
 wait-serial "shell| knock: https://files.lab/film.bin: 300000 bytes, " 60
 wait-serial "of them were there before" 10
+wait-serial "shell? /> " 10
+
+# Whoever has signed for the server is known by a file in the folder as well, and that one ran
+# out in 2021. The server's own is good.
+lab https under-past
+line "cat /tmp/past.der > /System/Certificates/past.der"
+wait-serial "shell? /> " 10
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the certificate on this computer that vouches for the server was good until 1 Jan 2021 (it is 22 Dec 2026)" 60
 wait-serial "shell? /> " 10
 
 # What is wrong with a certificate, in words.

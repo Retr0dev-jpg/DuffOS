@@ -10,7 +10,7 @@ use duffos_lang::{Say, Speaker, Word, say, t, tf};
 
 use super::{Command, More, LINES_PER_CHECK, ended, stored_path};
 use crate::Shell;
-use crate::options::{Options, Told, wrong};
+use crate::options::{Options, Told, refused, wrong};
 use crate::output::Output;
 use crate::walk::{MAX_DEPTH, TOO_DEEP};
 
@@ -186,8 +186,10 @@ fn rm(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Resul
         if output.stopped() {
             break;
         }
-        if let Err((subject, error)) = remove(shell, output, target, &way) {
-            output.error(&subject, &error);
+        match remove(shell, output, target, &way) {
+            Ok(()) => {}
+            Err((subject, RemoveError::Fs(error))) => _ = refused(output, &subject, error),
+            Err((subject, error)) => output.error(&subject, &error),
         }
     }
     Ok(())

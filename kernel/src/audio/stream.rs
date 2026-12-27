@@ -83,6 +83,12 @@ impl Stream {
         (room >= least).then_some(room.min(wanted))
     }
 
+    /// Whether there is room that a program is woken for. `None` once it has closed the stream.
+    pub fn has_room(&self) -> Option<bool> {
+        let room = self.sound.lock().room();
+        (!self.is_closed.load(Ordering::Acquire)).then_some(room >= ENOUGH_ROOM)
+    }
+
     pub fn pause(&self) {
         let mut sound = self.sound.lock();
         // If another thread of the program has closed it meanwhile, nobody could have it
@@ -145,6 +151,9 @@ impl Stream {
         }
         sound.end();
         self.is_closed.store(true, Ordering::Release);
+        drop(sound);
+        // Another thread of the program may wait for room.
+        self.writers.wake_all_soon();
     }
 
     /// Wakes those who wait for what is there now. For the engine, after every look.

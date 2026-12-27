@@ -14,14 +14,16 @@ use duffos_fs::probe::{self, Content};
 use duffos_fs::{FsError, VolumeKind, upkeep};
 use duffos_guard::view::View;
 use duffos_kcore::nvme::MOST_NAMESPACES;
+use duffos_kcore::settings::Language;
 
 use super::root;
 use crate::boot::{LiveImage, origin};
 use crate::drivers::ahci::{self, PortOutcome};
+use crate::drivers::disk::InUse;
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
 use crate::disklock::{self, Locked};
-use crate::fs::open::Device;
+use crate::fs::open::{self, Encryption, Opened};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
 use crate::util::Mib;
@@ -274,6 +276,11 @@ fn find_root_partition() -> Option<RootPartition> {
                 continue;
             }
         };
+        if table.is_left_over(&mut device).unwrap_or(false) {
+            seen.push(SeenDisk { place, holds_origin: None });
+            log_warn!("Disk {number} is not used: its first sector is not that of its GUID partition table, so somebody has divided it anew");
+            continue;
+        }
         if table.from_backup {
             log_warn!("Partition table of disk {number} — the primary copy is damaged; using the backup copy");
         }
@@ -417,6 +424,42 @@ fn lock_of(number: usize, partition: &GptPartition, found: Result<Content, Block
     }
 }
 
+/// Opens the volume of the system, which somebody has unlocked if it has an `encryption`. The
+/// sectors belong to it for as long as it is mounted. If it cannot be opened the log says why.
+fn open_root(
+    number: usize,
+    partition: &GptPartition,
+    encryption: Option<&Encryption>,
+    language: Language,
+) -> Option<(Opened, InUse)> {
+    let (first, sectors) = (partition.first_lba, partition.sectors());
+    let place = disk::open(number).and_then(|disk| {
+        let in_use = disk.set_in_use(first, sectors)?;
+        Some((disk, in_use))
+    });
+    let Some((disk, in_use)) = place else {
+        log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
+        return None;
+    };
+    if disk.is_write_protected() {
+        open::log_write_protection(open::ROOT);
+    }
+    let device = open::device(disk, first, sectors, encryption).map_err(FsError::from);
+    match device.and_then(|device| root::open(device, partition.type_guid, first, language)) {
+        Ok(opened) => Some((opened, in_use)),
+        Err(error) => {
+            was_not_opened(number, partition, error, encryption.is_some());
+            None
+        }
+    }
+}
+
+/// Has the log and the user hear why there is no volume of the system.
+fn was_not_opened(number: usize, partition: &GptPartition, error: FsError, was_unlocked: bool) {
+    log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
+    root::was_not_opened(error, was_unlocked);
+}
+
 /// Mounts the root file system, starts the file system service and with it the
 /// log on the disk, which is the result if it can be kept. `settings` are those that the start
 /// knows without the volume: the question for a password is in the language of the user, and so
@@ -426,38 +469,34 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
         return None;
     };
-    // The sectors belong to the volume for as long as it is mounted.
-    let (first, sectors) = (partition.first_lba, partition.sectors());
-    let place = disk::open(number).and_then(|disk| {
-        let in_use = disk.set_in_use(first, sectors)?;
-        Some((Partition::new(disk, first, sectors).ok()?, in_use))
-    });
-    let Some((mut place, in_use)) = place else {
-        log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
-        return None;
-    };
-    let not_opened = |error: FsError, was_unlocked: bool| {
-        log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
-        root::was_not_opened(error, was_unlocked);
-        None
-    };
-    let found = probe::look(&mut place);
-    let device = match lock_of(number, &partition, found) {
-        Ok(None) => Device::Plain(place),
+    let first = partition.first_lba;
+    let place = disk::open(number).ok_or(BlockError::Removed);
+    let place = place.and_then(|disk| Partition::new(disk, first, partition.sectors()));
+    let encryption = match lock_of(number, &partition, place.and_then(|mut place| probe::look(&mut place))) {
+        Ok(None) => None,
         Ok(Some(locked)) => match disklock::unlock_root(locked, settings) {
-            Ok(device) => device,
+            Ok(encryption) => Some(encryption),
             Err(why) => {
                 log_fail!("Root file system (disk {number}, partition {}) — {why}", partition.number);
                 return None;
             }
         },
-        Err(error) => return not_opened(error, false),
+        Err(error) => {
+            was_not_opened(number, &partition, error, false);
+            return None;
+        }
     };
-    let encryption = device.encryption();
-    let opened = match root::open(device, partition.type_guid, first, settings.language) {
-        Ok(opened) => opened,
-        Err(error) => return not_opened(error, encryption.is_some()),
-    };
+    let is_protected = || disk::open(number).is_some_and(|disk| disk.is_write_protected());
+    let was_known = is_protected();
+    let mut opened = open_root(number, &partition, encryption.as_ref(), settings.language);
+    if !was_known && is_protected() {
+        // The disk has said that only now, when something was to be put in order on it. That is done
+        // in memory then.
+        drop(opened.take());
+        root::hear_anew();
+        opened = open_root(number, &partition, encryption.as_ref(), settings.language);
+    }
+    let (opened, in_use) = opened?;
     // The table has led to a volume, so it is right. A disk that fails is not
     // written to more than it has to be.
     let is_table_right = !(from_backup && opened.disk_works) || restore_partition_table(number);

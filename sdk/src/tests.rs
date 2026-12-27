@@ -11,7 +11,7 @@ use duffos_abi::{ABI_VERSION, Appearance, DateTime, DirEntry, ENTRY_FOLDER};
 
 use crate::appearance::{Accent, Language, Look, Scale, Theme};
 use crate::drag::{self, Carried, Effect, Start};
-use crate::env::{Arguments, join_arguments};
+use crate::env::{Arguments, join_arguments, with_variable};
 use crate::fs::parse_entries;
 use crate::note::{Note, is_id, padded_len, text_len};
 use crate::notify;
@@ -123,6 +123,16 @@ fn arguments_that_were_joined_come_apart_again() {
     assert_eq!(joined.iter().filter(|&&byte| byte == 0).count(), arguments.len());
     assert_eq!(Arguments::new(&joined).collect::<Vec<_>>(), arguments);
     assert!(join_arguments(&[]).is_empty());
+}
+
+#[test]
+fn a_variable_of_an_environment_gets_another_value() {
+    let one = with_variable(b"", "PATH", "/Home");
+    assert_eq!(one, b"PATH=/Home\0");
+    let two = with_variable(&one, "NAME", "Anna=Eve");
+    let three = with_variable(&two, "PATH", "");
+    assert_eq!(three, b"NAME=Anna=Eve\0PATH=\0");
+    assert!(duffos_abi::is_environment(&three));
 }
 
 fn record(name: &str, size: u64, flags: u32, modified: DateTime) -> Vec<u8> {

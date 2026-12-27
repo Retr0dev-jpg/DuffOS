@@ -1,0 +1,43 @@
+# As b-asleep-sata, and the bridges sleep as well. What is behind a bridge that sleeps
+# cannot be seen, and the network adapter there would be missing without a word: so
+# it is woken while the devices are looked for, and before its bus is. What is behind
+# it answers later than the bridge itself, and is waited for.
+#
+# One USB controller is behind a port of PCI Express, with the keyboard. The port keeps
+# what was set in it, and the controller sleeps itself when it is found. The other one is
+# behind a bridge to an old PCI bus, with the mouse. That bridge begins anew when it wakes, and
+# resets what is behind it: the controller is awake then, and its registers have no address
+# any more. It gets one again out of what the bridge lets through. A second port has
+# nothing behind it, and nobody waits for long there.
+option features test-mirror,start-windows,sleeping-controllers
+option qemu -machine i8042=off
+option qemu -device pcie-root-port,id=socket,chassis=1,addr=5 -device qemu-xhci,id=one,bus=socket -device usb-kbd,bus=one.0
+option qemu -device pci-bridge,id=bridge,chassis_nr=2,addr=6 -device nec-usb-xhci,id=two,bus=bridge,addr=1 -device usb-mouse,bus=two.0
+option qemu -device pcie-root-port,id=empty,chassis=3,addr=7
+wait-serial "[ INFO ] Woke the PCI-to-PCI bridge at 00:05.0 (it was left in power state D3)" 120
+wait-serial "[ INFO ] Woke the PCI-to-PCI bridge at 00:06.0 (it was left in power state D3)" 10
+wait-serial "[ INFO ] USB controller (xHCI) at 02:01.0: the bridge at 00:06.0 has reset it; gave its registers an address again" 10
+wait-serial "[ INFO ] Woke the PCI-to-PCI bridge at 00:07.0 (it was left in power state D3)" 10
+wait-serial "[  OK  ] Enumerated PCI devices (" 10
+wait-serial "[ INFO ] Woke the USB controller at 01:00.0 (it was left in power state D3)" 10
+wait-serial "[  OK  ] Routed the interrupt of the USB controller at 01:00.0 (MSI-X, vector 0x" 10
+wait-serial "[  OK  ] Initialized USB controller 1 at 02:01.0 (xHCI " 10
+wait-serial "[  OK  ] Routed the interrupt of the USB controller at 02:01.0 (MSI-X, vector 0x" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "echo typed behind a bridge"
+wait-serial "shell| typed behind a bridge" 20
+mouse-to 325 194
+mouse-click
+wait-log "explorer| /Home: 3 items, selected Pictures" 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-serial "[  OK  ] Released the interrupts of 3 devices (01:00.0 {n}, 02:01.0 {n}, 00:1f.2 {n})" 60
+wait-exit 60
+reject-serial "Woke the USB controller at 02:01.0"
+reject-serial "is looked at"
+reject-serial "did not arrive"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

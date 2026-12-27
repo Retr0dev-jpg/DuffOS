@@ -26,9 +26,11 @@ wait-serial "desktop| focus 2" 10
 
 # The disk with the files is closed, as it is after every start.
 line "eject DATA; /System/Apps/backup.app --now; echo $?"
+# The window says it by itself, before or after the command is done.
+wait-aside "backup| backups: 1 [Check... | Restore... | Back up now]" 120
 wait-serial "[  OK  ] Backed up {n} files in " 120
 wait-serial "shell| 0" 10
-wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+wait-serial "shell? /> " 10
 
 # The one with the backups is closed while the window is open.
 line "eject STICK"
@@ -46,6 +48,7 @@ key f5
 wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 
 # What is put back where it was goes to a disk that is closed as well.
 line "ls /Volumes/DATA/Letters; rm -rf /Volumes/DATA/Letters; eject DATA STICK; /System/Apps/backup.app --restore last /Volumes/DATA/Letters; echo $?"

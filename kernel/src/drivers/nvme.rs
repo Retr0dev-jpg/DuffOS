@@ -31,7 +31,8 @@ use duffos_kcore::nvme::{
 };
 use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
 
-use crate::drivers::{pci, waiting};
+use crate::drivers::pci;
+use crate::drivers::waiting::{self, Listening};
 use crate::irq::{self, Interrupts, Irq, Kinds, Mode};
 use crate::klog::{log_fail, log_info};
 use crate::mm::dma::DmaBuffer;
@@ -84,6 +85,7 @@ struct Interrupting {
     was_faster: AtomicBool,
     /// Raised by the interrupt.
     answered: Signal,
+    listening: Listening,
 }
 
 impl Interrupting {
@@ -107,6 +109,7 @@ impl Interrupting {
             }
         };
         if interrupted {
+            self.listening.has_interrupted();
             self.answered.raise();
         }
         interrupted
@@ -136,6 +139,8 @@ fn on_interrupt(context: usize) -> bool {
 /// Why a controller could not be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NvmeError {
+    /// The controller sleeps and could not be woken.
+    Asleep(pci::Asleep),
     /// BAR 0, which locates the registers, is missing or not a memory BAR.
     NoRegisterBlock,
     /// The register block does not reach to the end of the doorbells.
@@ -161,6 +166,7 @@ pub enum NvmeError {
 impl fmt::Display for NvmeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            NvmeError::Asleep(error) => error.fmt(f),
             NvmeError::NoRegisterBlock => f.write_str("BAR 0 does not describe a register block"),
             NvmeError::RegisterBlockTooSmall(size) => write!(f, "register block of {size} bytes is too small"),
             NvmeError::Map(error) => write!(f, "cannot map the registers: {error}"),
@@ -328,6 +334,7 @@ impl Engine {
     /// Finds the registers of a controller and makes its queues. It is left as it
     /// is until [`Self::switch_on`].
     fn new(device: &pci::Device) -> Result<Self, NvmeError> {
+        device.rouse(WHAT).map_err(NvmeError::Asleep)?;
         let Some(Bar::Memory { address, size, .. }) = device.bar(0) else {
             return Err(NvmeError::NoRegisterBlock);
         };
@@ -373,6 +380,7 @@ impl Engine {
             kept_back: AtomicBool::new(false),
             was_faster: AtomicBool::new(false),
             answered: Signal::new(),
+            listening: Listening::new(WHAT, device.location),
         };
         Ok(Self {
             regs,
@@ -501,6 +509,7 @@ impl Engine {
         self.last_id = (self.last_id + 1) % u16::MAX;
         queues.give(regs, capabilities, command, self.last_id);
         let deadline = Deadline::after_ms(timeout_ms);
+        let mut in_vain = false;
         loop {
             // The clock is looked at first: if other tasks had the processor until
             // the time was over, there is one more look at what has happened.
@@ -510,6 +519,9 @@ impl Engine {
             if let Some(answer) = queues.take_answer(regs, capabilities, &self.interrupting)
                 && answer.id == self.last_id
             {
+                if in_vain {
+                    self.interrupting.listening.found_by_looking();
+                }
                 return answer.outcome.map_err(CommandError::Failed);
             }
             // One that has gone says so as well: it answers with nothing but ones.
@@ -520,7 +532,7 @@ impl Engine {
                 return Err(CommandError::Silent);
             }
             self.interrupting.let_through();
-            waiting::rest(&self.interrupting.answered, self.interrupts.arrive());
+            in_vain = waiting::rest(&self.interrupting.answered, self.interrupts.arrive());
         }
     }
 

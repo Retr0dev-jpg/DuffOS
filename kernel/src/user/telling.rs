@@ -37,7 +37,7 @@ pub enum About {
     Windows,
     /// Programs that were started, or could not be, and that have ended.
     Programs,
-    /// Files that a program was given, and settings that cannot be kept.
+    /// Files that a program was given or leaves behind, and settings that cannot be kept.
     Files,
     /// What was refused. Each program has only a few lines for each reason ([`REFUSALS`]).
     Refusals,

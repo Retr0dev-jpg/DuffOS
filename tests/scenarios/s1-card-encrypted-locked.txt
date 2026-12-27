@@ -1,0 +1,48 @@
+# Encrypted cards whose switch against writing is on. In the first reader the cards say so: the
+# volume is opened with its password, and what has to be put in order on it is so in memory
+# alone. Then the switch is moved, and the reader begins anew with a card that it lets
+# be written to, whose volume wants its password again.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 64 duff:SAFE:Quark-7-Zebra card
+option usb-lab card-reader target locked
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+line "disks -o SAFE; cat /Volumes/SAFE/hello.txt; echo new > /Volumes/SAFE/new.txt; disks"
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+sleep 1500
+key ret
+wait-serial "[ INFO ] /Volumes/SAFE — its disk is write-protected: it can be read, and what has to be put in order on it is so in memory alone" 30
+wait-serial "[  OK  ] Opened DuffFS volume \"SAFE\" as /Volumes/SAFE (disk 1, partition 1; " 30
+wait-serial "shell| Hello from SAFE." 20
+wait-serial "shell| echo: /Volumes/SAFE/new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "/Volumes/SAFE (write-protected)" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s1-card-encrypted-locked
+
+usb-lab unlock
+wait-serial "its medium was changed; what was not written to it yet is lost" 20
+wait-serial "[ INFO ] /Volumes/SAFE is encrypted; it stays closed until somebody opens it with its password" 20
+wait-idle
+reject-disk-key
+line "clear; disks -o SAFE; echo new > /Volumes/SAFE/new.txt; eject SAFE"
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+sleep 1500
+key ret
+wait-serial "[  OK  ] Opened DuffFS volume \"SAFE\" as /Volumes/SAFE (disk {n}, partition 1; " 30
+wait-serial "[  OK  ] Closed /Volumes/SAFE (volume marked clean)" 20
+wait-serial "shell| SAFE can be taken out now." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "sense 7"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-usb "is refused"
+host-on target
+host-file "/new.txt" "new"

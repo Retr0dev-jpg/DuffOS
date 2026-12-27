@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use super::{Overwritten, TIME, clock, cut::Rng, differences, new_volume};
+use super::cut::place::put_at;
 use super::duff_check::check_image;
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
 use crate::duff::Duff;
@@ -67,6 +68,9 @@ enum Action {
     Replace(String, String),
     SetAccess(String, Access),
     Overwrite(String, usize, Vec<u8>),
+    WriteAt(String, usize, Vec<u8>),
+    SetLen(String, usize),
+    SetModified(String, Timestamp),
     Sync,
     Settle,
 }
@@ -82,6 +86,9 @@ impl Action {
             Action::Replace(from, to) => volume.replace(from, to),
             Action::SetAccess(path, access) => volume.set_access(path, *access),
             Action::Overwrite(path, at, data) => volume.overwrite(path, *at as u64, data),
+            Action::WriteAt(path, at, data) => volume.write_at(path, *at as u64, data),
+            Action::SetLen(path, size) => volume.set_len(path, *size as u64),
+            Action::SetModified(path, time) => volume.set_modified(path, *time),
             Action::Sync => volume.sync(),
             Action::Settle => volume.settle(),
         }
@@ -132,6 +139,20 @@ impl Action {
                 let contents = state.get_mut(&path.to_lowercase()).unwrap().contents.as_mut().unwrap();
                 contents[*at..*at + data.len()].copy_from_slice(data);
             }
+            Action::WriteAt(path, at, data) => {
+                let thing = state.get_mut(&path.to_lowercase()).unwrap();
+                put_at(thing.contents.as_mut().unwrap(), *at, data);
+                thing.changed = Some(clock());
+            }
+            Action::SetLen(path, size) => {
+                let thing = state.get_mut(&path.to_lowercase()).unwrap();
+                let contents = thing.contents.as_mut().unwrap();
+                if contents.len() != *size {
+                    contents.resize(*size, 0);
+                    thing.changed = Some(clock());
+                }
+            }
+            Action::SetModified(path, time) => state.get_mut(&path.to_lowercase()).unwrap().changed = Some(*time),
             Action::Sync | Action::Settle => {}
         }
         state
@@ -158,7 +179,8 @@ impl Action {
                 10..19 => dice.below(15_000),
                 _ => dice.below(200_000),
             };
-            return match dice.below(100) {
+            let length = there.and_then(|thing| thing.contents.as_ref()).map_or(0, Vec::len);
+            return match dice.below(125) {
                 0..22 if !is_folder(there) => Action::Write(path, dice.bytes(size), WriteMode::Replace),
                 22..36 if !is_folder(there) => Action::Write(path, dice.bytes(size), WriteMode::Append),
                 36..41 if there.is_none() && path.matches('/').count() < 4 => Action::CreateDir(path),
@@ -180,7 +202,15 @@ impl Action {
                     _ => continue,
                 },
                 83..95 => Action::Sync,
-                95.. => Action::Settle,
+                95..100 => Action::Settle,
+                100..112 if there.is_some() && !is_folder(there) && size > 0 => {
+                    Action::WriteAt(path, dice.below(length + 1 + length / 4), dice.bytes(size))
+                }
+                112..122 if there.is_some() && !is_folder(there) => Action::SetLen(path, dice.below(length + size + 1)),
+                122.. if there.is_some() => {
+                    let time = Timestamp { year: 1601 + dice.below(2000) as u16, second: dice.below(60) as u8, ..clock() };
+                    Action::SetModified(path, time)
+                }
                 _ => continue,
             };
         }
@@ -522,4 +552,42 @@ fn describe(promise: &Promise, found: &State) -> String {
     }
     words.extend(found.keys().filter(|path| !expected.contains_key(*path)).map(|path| format!("{path} is there")));
     words.join(" ")
+}
+
+/// So many zeros have no sum in the log. That they are there has to be certain before
+/// something says so.
+#[test]
+fn a_file_that_grows_by_more_than_the_log_has_sums_of_is_full_of_zeros() {
+    const SIZE: usize = 17 << 20;
+    let sound = {
+        let medium = new_volume(24 * 256);
+        let disk = Disk::new(medium, 0, 0, usize::MAX);
+        let mut volume = Duff::mount(disk.clone(), clock).unwrap();
+        // Where the zeros will be there is something else.
+        volume.write("/noise", &vec![0xEE; SIZE + (3 << 20)], WriteMode::Replace).unwrap();
+        volume.write("/file", b"short", WriteMode::Replace).unwrap();
+        volume.remove("/noise").unwrap();
+        volume.unmount().unwrap();
+        disk.power_off().medium
+    };
+    let mut grown = 0;
+    for seed in 0..24 {
+        let disk = Disk::new(sound.clone(), seed, 0, usize::MAX);
+        let mut volume = Duff::mount(disk.clone(), clock).unwrap();
+        match seed % 2 {
+            0 => volume.set_len("/file", SIZE as u64).unwrap(),
+            _ => volume.write_at("/file", SIZE as u64 - 3, b"end").unwrap(),
+        }
+        let mut volume = Duff::mount(Disk::new(disk.power_off().medium, 0, 0, usize::MAX), clock).unwrap();
+        let mut found = vec![1; SIZE + 1];
+        let size = volume.read_at("/file", 0, &mut found).unwrap();
+        assert_eq!(&found[..5], b"short");
+        if size != 5 {
+            assert_eq!(size, SIZE);
+            let end = if seed % 2 == 0 { [0; 3] } else { *b"end" };
+            assert!(found[5..SIZE - 3].iter().all(|&byte| byte == 0) && found[SIZE - 3..SIZE] == end, "{seed}");
+            grown += 1;
+        }
+    }
+    assert!((4..24).contains(&grown), "{grown}");
 }

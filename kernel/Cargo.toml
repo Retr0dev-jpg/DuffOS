@@ -82,6 +82,9 @@ force-msi-x = []
 # not exist, by message or by its line. That is what it looks like if the chipset or
 # the firmware keeps them from arriving, or if the firmware names the wrong line.
 lose-messages = []
+# Test builds only: loses every interrupt that a PCI device sends after its first hundred.
+# So it looks as if all were well at the start, and then the controllers fall silent.
+messages-stop = []
 # Test builds only: has every device interrupt by its line, as if none of them had
 # messages. Most adapters and controllers that QEMU has do.
 no-messages = []
@@ -95,6 +98,10 @@ force-i210 = []
 # Test builds only: sends every network adapter that a driver knows to sleep
 # before the driver gets it, the way some firmware hands it over.
 sleeping-adapter = []
+# Test builds only: leaves every controller for disks, USB, sound and the network asleep,
+# and the bridges before them, the way some firmware hands them over (see
+# `src/drivers/pci/played.rs`: most devices of QEMU cannot sleep).
+sleeping-controllers = ["duffos-kcore/played"]
 # Test builds only: takes the processor for one that offers IBRS, IBPB, STIBP and
 # `verw`, which no processor of QEMU does without KVM, and another register for the
 # one that IBRS and STIBP are in, to see that it is right on every way into the

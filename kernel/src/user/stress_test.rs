@@ -9,7 +9,8 @@
 //! If something else is there, the kernel has a mistake, and stops with a panic that
 //! says what it was.
 //!
-//! Meanwhile the processors but the first one can be halted and started again.
+//! Meanwhile the timers of the processors but the first one go over from coming once to
+//! ticking again and again, and those processors can be halted and started again.
 
 use alloc::sync::Arc;
 use alloc::vec;
@@ -23,7 +24,7 @@ use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::stacks;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, Level};
-use crate::time::Deadline;
+use crate::time::{self, Deadline};
 
 /// Most tasks at work, each of which starts one more now and then. The table of the
 /// scheduler has to have room for the rest of the system as well.
@@ -110,13 +111,15 @@ pub fn run(seconds: u64, restarts: u64) -> Result<u64, Error> {
     Ok(rounds)
 }
 
-/// Waits while the workers work. By the time-stamp counter, because the timer counts
-/// less than there is where an emulator does not get as many processors as it has:
-/// the ticks that come too late are one.
+/// Waits while the workers work, and has the timers change from one way to the other
+/// meanwhile. By the time-stamp counter, because the timer counts less than there is
+/// where an emulator does not get as many processors as it has: the ticks that come
+/// too late are one.
 fn let_them_work(milliseconds: u64) {
     let deadline = Deadline::after_ms(milliseconds);
     while !deadline.expired() {
         task::sleep_ms(10);
+        smp::on_each(time::test_hooks::change_timer);
     }
 }
 

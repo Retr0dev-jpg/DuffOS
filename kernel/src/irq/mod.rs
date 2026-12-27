@@ -471,10 +471,26 @@ pub fn release_all() -> Vec<Released> {
     places.filter_map(release).collect()
 }
 
+/// Whether an interrupt is lost in a build for the test of what happens if a device that has
+/// interrupted does not do so any more: every one of a PCI device after its first hundred,
+/// which are more than any driver needs for its start.
+#[cfg(feature = "messages-stop")]
+fn is_lost(slot: usize) -> bool {
+    static ARRIVED: [AtomicU64; SLOTS] = [const { AtomicU64::new(0) }; SLOTS];
+    const LAST_HEARD: u64 = 100;
+    let is_of_pci = TABLE.lock().user_mut(Place { slot, user: 0 }).is_some_and(|user| user.before.is_some());
+    is_of_pci && ARRIVED[slot].fetch_add(1, Ordering::Relaxed) >= LAST_HEARD
+}
+
 /// An interrupt has arrived on `vector`, one of [`VECTORS`]: calls the handlers,
 /// and acknowledges it. Returns whether there was one.
 pub fn dispatch(vector: u8) -> bool {
     let slot = (vector - FIRST_VECTOR) as usize;
+    #[cfg(feature = "messages-stop")]
+    if is_lost(slot) {
+        apic::end_of_interrupt();
+        return true;
+    }
     let handlers = TABLE.lock().begin(slot).map(|user| user.map(|user| (user.handler, user.context)));
     // Several may have interrupted at once, and a line says so only once.
     let claimed = handlers.map(|entry| entry.is_some_and(|(handler, context)| handler(context)));

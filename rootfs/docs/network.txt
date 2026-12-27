@@ -7,7 +7,9 @@ give a machine, and for those most computers have. Nobody has tried these
 yet; the log says so when it finds one. Of several adapters the first with
 a cable in it is used. A computer with another adapter, with one for Wi-Fi
 only, or with none, works as before, without a network: the log says so in
-one line, and so does everything below.
+one line, and so does everything below. If there is an adapter that is not
+used, they say which it is, and if DuffOS has a driver for it and could not
+start it, what did not work.
 
 What happens by itself
 
@@ -121,6 +123,10 @@ Encrypted connections
                             page Date and time, sets it).
                             Otherwise only the owner of the server can
                             help
+  the certificate on this computer that vouches for the server was
+  good until some day
+                            it is one of those in /System/Certificates.
+                            Whoever gave it to you has a new one
   the clock of this computer says ...
                             the clock is wrong for certain. A computer
                             whose battery is empty starts with an old

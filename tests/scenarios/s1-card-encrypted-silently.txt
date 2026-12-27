@@ -1,0 +1,44 @@
+# An encrypted card with its switch on, in a reader that does not say so. The volume is opened with
+# its password, and the first write is refused. From then on the volume can only be read. It is opened
+# once more for that, by the system and with the key that it still has: nobody has to say the
+# password a second time. When it is ejected the key is forgotten.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 64 duff:SAFE:Quark-7-Zebra card
+option usb-lab card-reader target locked-silently
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+line "disks -o SAFE"
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+sleep 1500
+key ret
+wait-serial "[  OK  ] Opened DuffFS volume \"SAFE\" as /Volumes/SAFE (disk 1, partition 1; " 30
+wait-serial "shell? /> " 20
+reject-serial "is write-protected"
+line "echo new > /Volumes/SAFE/new.txt; cat /Volumes/SAFE/hello.txt; echo more > /Volumes/SAFE/new.txt; disks"
+wait-usb "slot 1: a write to target is refused" 20
+wait-serial "[ INFO ] /Volumes/SAFE — its disk is write-protected: " 20
+wait-serial "[  OK  ] Opened DuffFS volume \"SAFE\" as /Volumes/SAFE (disk 1, partition 1; " 20
+wait-serial "shell| echo: /Volumes/SAFE/new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "shell| Hello from SAFE." 20
+wait-serial "shell| echo: /Volumes/SAFE/new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "/Volumes/SAFE (write-protected)" 20
+wait-log "desktop| notice: SAFE is write-protected. Your files can be read, but nothing can be saved on it." 10
+wait-serial "shell? /> " 20
+line "clear; eject SAFE"
+wait-serial "[  OK  ] Closed /Volumes/SAFE (nothing was changed on it)" 20
+wait-serial "shell| SAFE can be taken out now." 20
+wait-serial "shell? /> " 20
+wait-idle
+reject-disk-key
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "it is damaged"
+reject-serial "kernel panic"
+reject-usb "the first write to"
+host-on target
+host-same

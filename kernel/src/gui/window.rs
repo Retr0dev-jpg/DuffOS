@@ -161,6 +161,9 @@ struct Common {
     /// The threads of the program that wait for something to happen to one of
     /// them, or to any.
     readers: WaitList,
+    /// Those that wait for something else, and are to stop when the user wants the program to
+    /// ([`Window::wants_interrupt`]).
+    others: WaitList,
     /// The tick at which the program last looked whether something has.
     came: AtomicU64,
     /// The number of the window whose events a thread has last waited for, or [`ANY`].
@@ -418,6 +421,7 @@ impl Window {
             inbox: SpinLock::new("window-inbox", Inbox { queue: Queue::new(), since: 0 }),
             common: Arc::new(Common {
                 readers: WaitList::new(),
+                others: WaitList::new(),
                 came: AtomicU64::new(0),
                 waits_for: AtomicU32::new(ANY),
             }),
@@ -756,7 +760,29 @@ impl Window {
             }
         }
         self.common.readers.wake_all();
+        if self.common.others.is_anybody_there() && self.wants_interrupt() {
+            self.common.others.wake_all();
+        }
         true
+    }
+
+    /// The threads that are woken when something happens to a window of the program.
+    pub fn waiting(&self) -> &WaitList {
+        &self.common.readers
+    }
+
+    /// The threads that wait for something else than a window, and are woken when the user wants the
+    /// program to stop what it is doing.
+    pub fn told_to_stop(&self) -> &WaitList {
+        &self.common.others
+    }
+
+    /// Whether events wait. The program has asked for them by that. With `is_only` it waits for
+    /// those of no other window.
+    pub fn has_events(&self, is_only: bool) -> bool {
+        self.common.waits_for.store(if is_only { self.id } else { ANY }, Ordering::Relaxed);
+        self.common.came.store(time::ticks(), Ordering::Relaxed);
+        !self.inbox.lock().queue.is_empty()
     }
 
     /// Waits for the next event, `timeout_ms` milliseconds at most (without

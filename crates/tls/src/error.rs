@@ -58,6 +58,10 @@ pub enum CertificateError {
     Expired { until: Seconds, now: Seconds },
     /// It is not to be believed yet.
     NotYet { from: Seconds, now: Seconds },
+    /// The same of whoever has signed for the server and is known on this computer
+    /// by a certificate that somebody has put there.
+    SignerExpired { until: Seconds, now: Seconds },
+    SignerNotYet { from: Seconds, now: Seconds },
     /// Its own key, or that of somebody who has signed it, has so few bits
     /// that others may have found it out.
     ShortKey { bits: usize },
@@ -113,6 +117,18 @@ impl Say for CertificateError {
             CertificateError::NotYet { from, now } => {
                 say!(to, "the certificate is not good before {from} (it is {now})", from = day(*from), now = day(*now))
             }
+            CertificateError::SignerExpired { until, now } => say!(
+                to,
+                "the certificate on this computer that vouches for the server was good until {until} (it is {now})",
+                until = day(*until),
+                now = day(*now)
+            ),
+            CertificateError::SignerNotYet { from, now } => say!(
+                to,
+                "the certificate on this computer that vouches for the server is not good before {from} (it is {now})",
+                from = day(*from),
+                now = day(*now)
+            ),
             CertificateError::ShortKey { bits } => {
                 say!(to, "the certificate rests on a key of {bits} bits, which is too short to be safe", bits = Plain(bits))
             }
@@ -177,6 +193,8 @@ impl CertificateError {
             CertificateError::WrongName { .. } => (tls::TROUBLE_WRONG_NAME, [0, 0]),
             CertificateError::Expired { until, now } => (tls::TROUBLE_EXPIRED, [until, now]),
             CertificateError::NotYet { from, now } => (tls::TROUBLE_NOT_YET, [from, now]),
+            CertificateError::SignerExpired { until, now } => (tls::TROUBLE_SIGNER_EXPIRED, [until, now]),
+            CertificateError::SignerNotYet { from, now } => (tls::TROUBLE_SIGNER_NOT_YET, [from, now]),
             CertificateError::ShortKey { bits } => (tls::TROUBLE_SHORT_KEY, [bits as u64, 0]),
             CertificateError::WrongOrder => (tls::TROUBLE_WRONG_ORDER, [0, 0]),
             CertificateError::WrongPurpose => (tls::TROUBLE_WRONG_PURPOSE, [0, 0]),
@@ -197,6 +215,8 @@ impl CertificateError {
             tls::TROUBLE_WRONG_NAME => CertificateError::WrongName { server: String::new(), names: Vec::new() },
             tls::TROUBLE_EXPIRED => CertificateError::Expired { until: first, now: second },
             tls::TROUBLE_NOT_YET => CertificateError::NotYet { from: first, now: second },
+            tls::TROUBLE_SIGNER_EXPIRED => CertificateError::SignerExpired { until: first, now: second },
+            tls::TROUBLE_SIGNER_NOT_YET => CertificateError::SignerNotYet { from: first, now: second },
             tls::TROUBLE_SHORT_KEY => CertificateError::ShortKey { bits: first as usize },
             tls::TROUBLE_WRONG_ORDER => CertificateError::WrongOrder,
             tls::TROUBLE_WRONG_PURPOSE => CertificateError::WrongPurpose,
@@ -334,6 +354,8 @@ mod tests {
             names(4),
             CertificateError::Expired { until: 1, now: 2 },
             CertificateError::NotYet { from: 3, now: 2 },
+            CertificateError::SignerExpired { until: 1, now: 2 },
+            CertificateError::SignerNotYet { from: 3, now: 2 },
             CertificateError::ShortKey { bits: 1024 },
             CertificateError::WrongOrder,
             CertificateError::WrongPurpose,
