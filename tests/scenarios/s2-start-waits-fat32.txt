@@ -2,9 +2,10 @@
 # somebody has asked for it. A file with a wrong size is repaired as well: that is said anew.
 option file-system fat32
 option features test-mirror,start-windows
-option damage size /docs/shell.txt
+option add-files tests/files/letter.txt /Home/Post 4000
+option damage size /Home/Post/3999.txt
 wait-serial "[ INFO ] Disk 0 partition 2: " 120
-monitor "block_set_io_throttle disk0 200000 0 0 0 0 0"
+monitor "block_set_io_throttle disk0 100000 0 0 0 0 0"
 wait-serial "start| The disk is being checked. This can take some minutes." 120
 wait-serial "start| Do not turn the computer off." 5
 wait-serial "start| {n} %" 10

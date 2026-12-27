@@ -331,8 +331,10 @@ fn a_full_volume_is_repaired_with_what_is_kept_aside() {
     };
     for (name, raw) in damaged_volumes(&base, &write_all) {
         assert!(records_of(&raw).2.left_out.count == 0, "{name}");
-        let moments = try_repair(&raw, FEW).unwrap_or_else(|error| panic!("{name}: {error}"));
-        println!("{name}: {moments} moments");
+        for tried in [EACH_REQUEST, FEW] {
+            let moments = try_repair(&raw, tried).unwrap_or_else(|error| panic!("{name}: {error}"));
+            println!("{name}: {moments} moments");
+        }
     }
 }
 
@@ -362,8 +364,10 @@ fn a_volume_without_a_free_block_is_repaired_if_a_damaged_file_goes() {
                 continue;
             }
             kinds[if found.left_out.count > 0 { 1 } else { 2 }] += 1;
-            let moments = try_repair(&raw, FEW).unwrap_or_else(|error| panic!("{name}, {most}: {error}"));
-            println!("{name}: {moments} moments");
+            for tried in [EACH_REQUEST, FEW] {
+                let moments = try_repair(&raw, tried).unwrap_or_else(|error| panic!("{name}, {most}: {error}"));
+                println!("{name}: {moments} moments");
+            }
         }
     }
     // There is none that could go for the folders in one, and in the other for the circles.

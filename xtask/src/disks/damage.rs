@@ -218,7 +218,7 @@ fn fill_up(bytes: &mut [u8], folder: &str, file: &str) -> Result<()> {
     node[SIZE..SIZE + 8].copy_from_slice(&((u64::from(blocks) + 1) * reader::BLOCK as u64).to_le_bytes());
     node[COUNT..COUNT + 4].copy_from_slice(&(extents.len() as u32).to_le_bytes());
     node[COUNT_HERE] = extents.len() as u8;
-    for (place, (start, count)) in node[EXTENTS..].chunks_exact_mut(8).zip(&extents) {
+    for (place, (start, count)) in node[EXTENTS..].as_chunks_mut::<8>().0.iter_mut().zip(&extents) {
         place[..4].copy_from_slice(&start.to_le_bytes());
         place[4..].copy_from_slice(&count.to_le_bytes());
     }
