@@ -423,7 +423,8 @@ fn open_root(number: usize, partition: &GptPartition, language: Language) -> Opt
 
 /// Mounts the root file system, starts the file system service and with it the
 /// log on the disk, which is the result if it can be kept. `settings` are those that were
-/// known before there was a disk: a repair leaves a report in the language of the user.
+/// known before there was a disk: a repair leaves a report in the language of the user, and so may
+/// a user who was being removed when the power went leave a folder.
 pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
     let Some(RootPartition { disk: number, partition, from_backup }) = find_root_partition() else {
         log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
@@ -486,7 +487,7 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
                 _ => log_info!("Rights of files are not kept on /: FAT32 has no place for them, so what is closed goes by the folder alone"),
             }
             // First whose they are, and where. Those of a user are made when he signs in.
-            users::load();
+            users::load(settings.language);
             if !users::has_accounts() {
                 prepare_folders(&View::without_accounts());
             }
@@ -495,7 +496,7 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
             log_fail!("File system service — cannot list /: {error}");
             // Whoever cannot see the files cannot see either that there are no users. The volume
             // is there all the same, and the next request may find what this one did not.
-            users::load();
+            users::load(settings.language);
             return None;
         }
     }

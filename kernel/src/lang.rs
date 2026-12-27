@@ -106,6 +106,11 @@ fn speak(language: Language) -> String {
     words
 }
 
+/// Speaks this language from now on, for what is written on the disk before [`start`].
+pub fn before_the_desktop(language: Language) {
+    speak(language);
+}
+
 /// Speaks the language that is chosen: for the start, before anything is told to the
 /// user.
 pub fn start() {

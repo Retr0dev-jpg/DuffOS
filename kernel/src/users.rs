@@ -50,11 +50,12 @@ use duffos_guard::homes::{self, Did};
 use duffos_guard::panel::Secret;
 use duffos_guard::users::{User, UserError, Users};
 use duffos_guard::view::{HOME, View};
+use duffos_kcore::settings::Language;
 use duffos_lang::tr;
 
 use crate::klog::{log_fail, log_ok, log_warn};
 use crate::sync::{Mutex, SpinLock};
-use crate::{mm, password, task, time};
+use crate::{lang, mm, password, task, time};
 use volume::StepByStep;
 pub use volume::changed;
 #[cfg(feature = "crash-test")]
@@ -234,7 +235,8 @@ pub fn count(number: usize, one: &str, more: &str) -> String {
 
 /// Reads the list of the users, and does what a power cut has left undone of a change to
 /// it. Called once at the start, as soon as there are files and before any folder is made.
-pub fn load() {
+/// `language` is that of the computer.
+pub fn load(language: Language) {
     let loaded = homes::load(&mut StepByStep);
     if let Some(trouble) = &loaded.trouble {
         log_warn!("Users — {trouble}");
@@ -248,6 +250,11 @@ pub fn load() {
         && let Err(error) = homes::save(&mut StepByStep, &users)
     {
         log_warn!("Users — their list cannot be written ({error}); one of its copies is not good");
+    }
+    if users.going().next().is_some() {
+        // The files of somebody who goes may get a folder with a name in words, and nobody has read
+        // the texts yet.
+        lang::before_the_desktop(language);
     }
     let is_unfinished = !finish(&mut users);
     let now = time::uptime_ms();
