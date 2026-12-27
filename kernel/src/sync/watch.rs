@@ -14,17 +14,15 @@
 //! they were before. So each lock remembers with which others it was found to
 //! be right, and only what is new is looked up in the common table.
 
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use core::array;
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 
-use duffos_kcore::lockorder::{LockOrder, MAX_NAMES, Mistake, Set};
+use duffos_kcore::lockorder::{LockOrder, Mistake, Set, WORDS};
 
 use super::{HardwareCell, RULES};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::percpu::{self, PerCpu};
 use crate::task::TASK_SLOTS;
-
-/// Words of a set.
-const WORDS: usize = MAX_NAMES / 64;
 
 /// Locks that are held, by the numbers of their names. Atomic only because
 /// other processors could look: the one who writes is always the same, so a
@@ -52,7 +50,7 @@ impl Held {
 }
 
 fn as_set(words: &[AtomicU64; WORDS]) -> Set {
-    words.iter().rev().fold(0, |set, word| set << 64 | word.load(Ordering::Relaxed) as Set)
+    Set(array::from_fn(|index| words[index].load(Ordering::Relaxed)))
 }
 
 /// The mutexes that each task holds. The spin locks of a processor are in its
@@ -96,7 +94,7 @@ fn stop_unless_right<T>(result: Result<T, Mistake>) -> T {
 pub struct Watch {
     /// The number of its name plus one; zero until it is taken for the first
     /// time.
-    number: AtomicU8,
+    number: AtomicU16,
     /// The locks that may be held when it is taken, as far as that has come
     /// up. A set like that of those which are held, but everybody adds to it.
     right_with: [AtomicU64; WORDS],
@@ -105,7 +103,7 @@ pub struct Watch {
 impl Watch {
     pub const fn new() -> Self {
         Self {
-            number: AtomicU8::new(0),
+            number: AtomicU16::new(0),
             right_with: [const { AtomicU64::new(0) }; WORDS],
         }
     }
@@ -116,7 +114,7 @@ impl Watch {
         match self.number.load(Ordering::Relaxed) {
             0 => {
                 let number = stop_unless_right(with_order(|order| order.number(name)));
-                self.number.store(number as u8 + 1, Ordering::Relaxed);
+                self.number.store(number as u16 + 1, Ordering::Relaxed);
                 number
             }
             known => known as usize - 1,
@@ -127,13 +125,13 @@ impl Watch {
     /// one.
     #[track_caller]
     fn wanted(&self, name: &'static str, held: Set) {
-        if held & !as_set(&self.right_with) == 0 {
+        if (held & !as_set(&self.right_with)).is_empty() {
             return;
         }
         let number = self.number(name);
         stop_unless_right(with_order(|order| order.take(held, number)));
-        for (index, word) in self.right_with.iter().enumerate() {
-            word.fetch_or((held >> (64 * index)) as u64, Ordering::Relaxed);
+        for (word, held) in self.right_with.iter().zip(held.0) {
+            word.fetch_or(held, Ordering::Relaxed);
         }
     }
 
@@ -175,7 +173,7 @@ impl Watch {
         let _irq = IrqGuard::new();
         let cpu = percpu::this();
         let spin_locks = cpu.held.get();
-        if spin_locks != 0 {
+        if !spin_locks.is_empty() {
             let held = with_order(|order| order.names_in(spin_locks).next()).unwrap_or_default();
             panic!("lock order: the mutex '{name}' is acquired while the spin lock '{held}' is held");
         }
@@ -229,7 +227,7 @@ pub fn watched() -> Option<(usize, u32)> {
 pub fn check_nothing_held() {
     let _irq = IrqGuard::new();
     let held = BY_TASK[percpu::this().current.load(Ordering::Relaxed)].get();
-    if held != 0 {
+    if !held.is_empty() {
         let name = with_order(|order| order.names_in(held).next()).unwrap_or_default();
         panic!("a task ends while it holds the lock '{name}'");
     }
