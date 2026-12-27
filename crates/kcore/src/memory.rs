@@ -16,6 +16,17 @@ pub fn least(kept_back: u64) -> u64 {
     kept_back / 2
 }
 
+/// How much has to be left after somebody was given a large piece of what is kept back for the kernel. That is
+/// more than [`least`], because the kernel goes on while he has it. It wants the tables that lead to the
+/// piece, a page for each 512, and small things all the time. If it had given away all but the last page
+/// that it can do without, a program would have to go for those, and he who has asked could have been refused.
+///
+/// What is kept back is a sixteenth of the memory at the least, so this is two pages for each 512 that a piece can
+/// have at all.
+pub fn least_beside_a_large_piece(kept_back: u64) -> u64 {
+    least(kept_back) + kept_back / 16
+}
+
 /// A program that has memory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Candidate {
@@ -72,6 +83,18 @@ mod tests {
         assert!(is_short(511, 1024));
         // Before it is known how much that is, nothing is short.
         assert!(!is_short(0, 0));
+    }
+
+    #[test]
+    fn a_large_piece_leaves_enough_for_its_tables_and_for_the_small_things() {
+        // From 64 MiB on, of which 4 MiB are kept back, to a terabyte.
+        for memory in (14..=28).map(|bits| 1u64 << bits) {
+            let kept_back = (memory / 16).max(1024);
+            let beside = least_beside_a_large_piece(kept_back) - least(kept_back);
+            // As many pages in a row as there are, wherever they begin, and one table of each level above.
+            let tables = memory.div_ceil(512) + 1 + 3;
+            assert!(beside >= tables + 28, "{beside} for {tables} tables of {memory} pages");
+        }
     }
 
     #[test]

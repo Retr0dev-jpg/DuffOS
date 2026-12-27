@@ -129,15 +129,16 @@ pub fn is_short_after(pages: usize) -> bool {
     memory::is_short(pages_left().saturating_sub(pages) as u64, programs::kept_back() as u64)
 }
 
-/// Sets `pages` pages aside for the calling task, which is about to take them. `None` if a program would have to
-/// go for it.
+/// Sets `pages` pages aside for the calling task, which is about to take them in one piece. `None` if a program might
+/// have to go for it, now or while the task has them.
 pub fn set_aside(pages: usize) -> Option<SetAside> {
+    let least = memory::least_beside_a_large_piece(programs::kept_back() as u64) as usize;
     // However much somebody wants: what there will not be nobody else has to leave free, not even for a moment.
-    if is_short_after(pages) {
+    if pages_left() < pages.saturating_add(least) {
         return None;
     }
     let aside = SetAside::new(pages);
-    aside.promise(memory::least(programs::kept_back() as u64) as usize, pages_left).then_some(aside)
+    aside.promise(least, pages_left).then_some(aside)
 }
 
 /// Called by the timer of the first processor, with the number of ticks since the start.
