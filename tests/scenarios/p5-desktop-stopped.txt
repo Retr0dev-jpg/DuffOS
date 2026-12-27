@@ -1,0 +1,129 @@
+# What moving onto the desktop leaves when it does not come to its end, and what deleting leaves
+# that was stopped. A stick is pulled out when all of a folder is on the desktop and is just being
+# taken away from the stick: the folder is whole on the desktop, and that is what is said. The
+# Recycle Bin is emptied from a disk that takes its time, and a folder deleted for good: both are
+# stopped on the way, and it is said how far they have come.
+option features test-mirror
+option disk-bus sata
+option target-disk 48 fat32:STICK usb later
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+line "mkdir /Volumes/STICK/Trip; cp /samples/numbers.txt /Volumes/STICK/Trip/1.txt; cd /Volumes/STICK/Trip; for i in 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do cp 1.txt $i.txt; done; cd /; sync /Volumes/STICK; echo ready"
+wait-serial "shell| ready" 120
+# What the system has kept of it goes with it.
+usb-unplug target
+wait-serial "] Volume STICK went with disk 1" 20
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+line "/System/Apps/explorer.app /Volumes/STICK"
+wait-serial "Started file explorer (window 2, opening /Volumes/STICK)" 20
+wait-log "File Explorer at 102 78 722 504" 10
+wait-serial "explorer| shows: Letters, Trip, hello.txt" 20
+
+# A small folder comes whole, and stands where it was let go.
+mouse-to 400 196
+mouse-down
+wait-serial "selected Letters," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: Letters" 10
+key-down shift
+mouse-to 1024 324
+wait-serial "icons| letting go here: move onto the desktop, at 2.3" 10
+mouse-up
+key-up shift
+wait-serial "icons| moved Letters into /Home/Desktop" 30
+wait-log "Recycle Bin 0.6, Letters 2.3" 10
+wait-log "explorer| shows: Trip, hello.txt" 10
+wait-idle
+
+# Reading is fast now, writing is slow: it is there soon, and does not go away for a while.
+monitor "block_set_io_throttle target 0 0 2000 0 0 0"
+mouse-to 400 196
+mouse-down
+wait-serial "selected Trip," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: Trip" 10
+key-down shift
+mouse-to 1024 412
+wait-serial "icons| letting go here: move onto the desktop, at 2.4" 10
+mouse-up
+key-up shift
+wait-log "Letters 2.3, Trip 2.4" 60
+wait-log "work| shows: Moving Trip..." 60
+sleep 500
+shot p5-desktop-stopped-1-ending
+usb-unplug target
+wait-serial "icons| tells: Not everything was moved: All of Trip has arrived, but it could not be taken away where it was, or not all of it." 60
+wait-idle
+shot p5-desktop-stopped-2-arrived
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus 2" 10
+
+# The disk of the system takes its time as well now: it writes 20 times in a second.
+key alt-f4
+wait-serial "desktop| window 2 closed" 10
+wait-serial "desktop| focus 1" 10
+wait-idle
+line "mkdir /Home/Desktop/Many; i=1; while [ $i -le 60 ]; do echo $i > /Home/Desktop/Many/$i.txt; mkdir /System/Recycle/$i; echo $i > /System/Recycle/$i/$i.txt; i=$((i + 1)); done; echo made"
+wait-serial "shell| made" 120
+wait-log "Recycle Bin 0.6, Many 0.7, Letters 2.3, Trip 2.4" 20
+wait-idle
+monitor "block_set_io_throttle disk0 0 0 0 0 0 20"
+mouse-to 900 300
+mouse-click
+wait-serial "desktop| focus desktop" 10
+key m
+wait-serial "desktop| icon Many selected" 10
+key shift-delete
+wait-serial "icons| asks: Delete this folder?: " 60
+wait-serial "message| Delete this folder?: " 60
+key ret
+wait-serial "message| answer: Delete" 10
+wait-serial "work| shows: Deleting Many..." 60
+sleep 500
+shot p5-desktop-stopped-3-delete
+key esc
+wait-serial "icons| tells: Not everything was deleted: Stopped: a part of Many may be gone already." 60
+wait-serial "message| Not everything was deleted: " 60
+key ret
+wait-serial "message| answer: OK" 10
+
+wait-serial "desktop| focus 1" 10
+mouse-click
+wait-serial "desktop| focus desktop" 10
+key r
+wait-serial "desktop| icon Recycle Bin selected" 10
+key shift-f10
+wait-serial ": Open | Empty the Recycle Bin... | Cut | Copy | Rename | Delete | Properties" 10
+key down
+key down
+key ret
+wait-serial "icons| asks: Empty the Recycle Bin?: " 60
+wait-serial "message| Empty the Recycle Bin?: " 60
+key ret
+wait-serial "message| answer: Empty" 10
+wait-serial "work| shows: Emptying the Recycle Bin..." 60
+sleep 500
+shot p5-desktop-stopped-4-empty
+key esc
+wait-serial "icons| tells: Not everything was deleted: Stopped: {n:gone} things are gone, the others are still in the Recycle Bin." 60
+wait-serial "message| Not everything was deleted: " 60
+key ret
+wait-serial "message| answer: OK" 10
+at-most gone 59
+monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
+wait-idle
+shot p5-desktop-stopped-5-after
+quit
