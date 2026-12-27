@@ -43,7 +43,7 @@ wait-aside "desktop| focus 1" 10
 wait-serial "shell? /> " 20
 
 line "/System/Apps/installer.app /samples/clock-2.2.0.duff"
-wait-serial "installer| /samples/clock-2.2.0.duff holds Clock 2.2.0 (clock), 3 files, for /Apps/Clock" 20
+wait-serial "installer| /samples/clock-2.2.0.duff holds Clock 2.2.0 (clock), 4 files, for /Apps/Clock" 20
 wait-serial "installer| asks: Installare Orologio 2.2.0? Non è firmato: nulla dice chi l'ha fatto. [Installa | Annulla] (x) Metti un collegamento sul desktop" 10
 wait-idle
 shot d8-clock-it-02-install
@@ -402,7 +402,7 @@ wait-aside "desktop| focus 1" 10
 wait-serial "shell? /> " 20
 # Settings has it in its list by the name the Menu has.
 line "/System/Apps/settings.app apps"
-wait-serial "settings| Apps: 1 installed (Clock 2.2.0 in /Apps/Clock, 4 files, {n} MB), marked Clock, keyboard on Pages" 20
+wait-serial "settings| Apps: 1 installed (Clock 2.2.0 in /Apps/Clock, 5 files, {n} MB), marked Clock, keyboard on Pages" 20
 wait-idle
 shot d8-clock-it-30-dark-settings
 reject-serial "[FAILED]"
