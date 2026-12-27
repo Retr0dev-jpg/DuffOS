@@ -44,8 +44,9 @@ Restoring
   has the time of now as that of its last change.
 
   Where the files of DuffOS have rights (see explorer.txt), those are in
-  the backup too, also on a disk with FAT32, and a file gets them back. It
-  belongs to the user whose folder it is put into, whoever does it.
+  the backup too, also on a disk with FAT32, and a file gets them back,
+  also one that is there with the same contents. It belongs to the user
+  whose folder it is put into, whoever does it.
 
   Below its folders a backup has "Settings", which can be put back alone,
   and "Installed programs", which shows what was there.
@@ -60,11 +61,13 @@ that only DuffOS has to read, the format DuffFS is the better choice (see
 disks.txt): FAT32 can lose the end of a folder in a power cut.
 
 A backup itself is not encrypted. Whoever has the disk can read it with any
-computer: the files are in "DuffOS Backup", in pieces that are packed with
-gzip, and the lists in "snapshots" say which piece belongs to which file.
-On a disk that is encrypted (see disks.txt) nobody reads them without its
-password. While that disk is locked F5 asks for the password, and so does
-choosing it anew; a backup that is due is made as soon as it is open.
+computer: the files are in "DuffOS Backup", in pieces, and the lists in
+"snapshots" say which piece belongs to which file. A piece that gets smaller
+by a twentieth or more is packed with gzip, and its name ends with ".gz";
+the others are as they were. On a disk that is encrypted (see disks.txt)
+nobody reads them without its password. While that disk is locked F5 asks
+for the password, and so does choosing it anew; a backup that is due is made
+as soon as it is open.
 
 With accounts
 
@@ -74,6 +77,13 @@ With accounts
   "The files of all users", behind "Whose", is for an administrator: all
   home folders and the settings of the computer. Such a backup is made when
   it is started, and not by itself.
+
+Another computer
+
+  Backups that DuffOS does not know as those of this computer are not used
+  without a question, also where the computer has the same name. That goes
+  for a DuffOS that was installed anew, or copied to another disk with your
+  settings: "Back up now" asks once whether the backups there are its own.
 
 In the Command Prompt
 

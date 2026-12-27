@@ -18,6 +18,7 @@
 "Del" = "Canc"
 "Delete|key" = "Canc"
 "Left|key" = "Freccia sinistra"
+"Right|key" = "Freccia destra"
 
 # --- The sign of the keyboard, in the taskbar -------------------------------------
 

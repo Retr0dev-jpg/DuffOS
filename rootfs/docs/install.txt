@@ -61,10 +61,12 @@ The first start
 
   After the restart DuffOS asks what it cannot know about a new computer:
   the language, the keyboard, the place for the clock, who uses the
-  computer, what it is called and how it looks. If your files and settings
-  came along, it only asks who uses the computer, and nothing at all if
-  the users came along too. What you leave out can be done later in
-  Settings, and "Later" has the next start ask again.
+  computer, what it is called and how it looks. It asks less if you have
+  installed it from a DuffOS that is on a disk, and your files and
+  settings came along. Where that one has users, the new one only asks
+  who uses the computer, and nothing at all if all the users came along.
+  Where it has none, nothing is asked either. What you leave out can be
+  done later in Settings, and "Later" has the next start ask again.
 
 A newer version
 

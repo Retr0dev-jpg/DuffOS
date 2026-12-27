@@ -183,7 +183,11 @@ stands and whether what it installs is signed.
 
 **An update has to be signed with the same key.** The firmware is asked about every kernel,
 also when the boot manager starts it. If a new version is not signed or signed with another
-key, the computer goes back to the version before by itself and says so. A new boot manager
+key, the computer goes back to the version before by itself and says so. DuffOS cannot read
+which keys the firmware knows, but it compares: before a version is taken that nobody has
+signed for Secure Boot, *Programs and Updates* says that the computer will most likely refuse
+it, and of one that is signed with another key than the version that runs, that it may. At the
+prompt `update.app <file>` takes one that nobody has signed only with `-f`. A new boot manager
 is put in the place of the old one only if it has the signature of the kernel that runs.
 
 The certificate comes with the boot manager: after the first good start of an update,

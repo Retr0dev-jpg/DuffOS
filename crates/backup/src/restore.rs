@@ -349,8 +349,16 @@ impl Work<'_> {
 
         let new = join(folder, ON_ITS_WAY);
         let result = self.write(&new, thing).and_then(|()| {
-            self.dress(&new, thing);
-            self.put_in_place(&new, &to, replaces.as_deref()).map_err(failed)
+            // What takes the place of a file has the rights of that one, whatever it had before.
+            // So it gets its own only then; any other has them before it has its name.
+            if replaces.is_none() {
+                self.dress(&new, thing);
+            }
+            self.put_in_place(&new, &to, replaces.as_deref()).map_err(failed)?;
+            if replaces.is_some() {
+                self.dress(&to, thing);
+            }
+            Ok(())
         });
         if result.is_err() {
             // If it cannot be removed, the next restoring writes over it.

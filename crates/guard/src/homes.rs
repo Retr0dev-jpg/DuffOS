@@ -31,10 +31,11 @@
 //! 2. If there is no list, or the volume cannot find its way to it, and there is
 //!    nothing on the disk that a user would have left behind, then there never
 //!    were any: the computer is used without accounts, as it was.
-//! 3. The installation medium. The panel says so. What starts from there makes
-//!    a new list of what is left of the old one and of the folders on the disk
-//!    ([`rebuild`]), and gives one administrator another password. Whoever can
-//!    start the computer from another medium holds everything on its disk
+//! 3. The installation medium. The panel does not say so: only that nobody can
+//!    sign in, and that the files are still there. What starts from the medium
+//!    makes a new list of what is left of the old one and of the folders on the
+//!    disk ([`rebuild`]), and gives one administrator another password. Whoever
+//!    can start the computer from another medium holds everything on its disk
 //!    anyway; if the disk is encrypted, he has to open it first.
 
 use alloc::collections::BTreeSet;

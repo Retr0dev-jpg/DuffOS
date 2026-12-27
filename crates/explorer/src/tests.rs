@@ -1130,6 +1130,14 @@ fn the_words_about_the_recycle_bin() {
         "There is already something called letter.txt in Computer > Home > Documents. Keep both? The one that comes \
          back is then called letter - restored.txt."
     );
+    let later = Timestamp { minute: NOON.minute + 1, ..NOON };
+    assert!(!several::may_lose_newer(Some(NOON), Some(later)));
+    let same_step = Timestamp { second: 1, ..NOON };
+    assert_eq!(NOON.second, 0);
+    let pairs = [(Some(later), Some(NOON)), (Some(NOON), Some(NOON)), (Some(NOON), Some(same_step))];
+    for (there, new) in pairs.into_iter().chain([(None, Some(NOON)), (Some(NOON), None), (None, None)]) {
+        assert!(several::may_lose_newer(there, new), "{there:?} {new:?}");
+    }
     let inside = Measure {
         bytes: 5000,
         files: 4,
