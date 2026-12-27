@@ -73,6 +73,9 @@ pub struct WindowSpec {
     /// The program has no use for the window when somebody reads what it
     /// writes: it does its work and says there what came of it.
     pub only_unread: bool,
+    /// The same if somebody gives it something to read or reads what it
+    /// writes. This time only: it goes by how the program is started.
+    pub only_alone: bool,
 }
 
 /// Reads a size as a note writes it: `<width>x<height>`, in pixels.
@@ -87,7 +90,9 @@ fn size_in(text: &str) -> Option<(usize, usize)> {
 /// size the program can work with. `window = desktop` asks for the
 /// background of the screen. With `window_when_read = no` the program gets
 /// none when it is started by one that reads its output, as the prompt does.
-fn window_in(manifest: &duffos_exe::Manifest<'_>) -> Result<Option<WindowSpec>, StartError> {
+/// `window_unless = -c` names a first argument with which that is so, and also
+/// when it is started by one that gives it something to read.
+fn window_in(manifest: &duffos_exe::Manifest<'_>, arguments: &[u8]) -> Result<Option<WindowSpec>, StartError> {
     let Some(size) = manifest.get("window") else {
         return Ok(None);
     };
@@ -97,6 +102,7 @@ fn window_in(manifest: &duffos_exe::Manifest<'_>) -> Result<Option<WindowSpec>, 
             min_size: (0, 0),
             desktop: true,
             only_unread: false,
+            only_alone: false,
         }));
     }
     let size = size_in(size).ok_or(StartError::BadWindow)?;
@@ -109,7 +115,14 @@ fn window_in(manifest: &duffos_exe::Manifest<'_>) -> Result<Option<WindowSpec>, 
         min_size: (min_size.0.min(size.0), min_size.1.min(size.1)),
         desktop: false,
         only_unread: manifest.get("window_when_read").is_some_and(|with| with.eq_ignore_ascii_case("no")),
+        only_alone: first_argument(arguments).is_some_and(|first| manifest.get("window_unless") == Some(first)),
     }))
+}
+
+/// The first of the arguments a program is started with, if it has any.
+pub fn first_argument(arguments: &[u8]) -> Option<&str> {
+    let first = arguments.split(|&byte| byte == 0).next()?;
+    core::str::from_utf8(first).ok().filter(|first| !first.is_empty())
 }
 
 /// What the note of an executable says about its program.
@@ -317,7 +330,7 @@ pub fn load(
         return Err(StartError::ArgumentsTooLong);
     }
     let image = duffos_exe::parse(file).map_err(StartError::NotAProgram)?;
-    let window = window_in(&image.manifest)?;
+    let window = window_in(&image.manifest, arguments)?;
     let about = about(&image.manifest, path);
     // While the file is still the one that was read: it is known by what is in it.
     let starting =

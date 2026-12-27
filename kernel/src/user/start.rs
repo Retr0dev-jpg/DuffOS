@@ -10,7 +10,7 @@ use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_abi::Error;
-use duffos_abi::handle::OUTPUT;
+use duffos_abi::handle::{INPUT, OUTPUT};
 use duffos_abi::layout::STACK_BYTES;
 use duffos_exe::ExeError;
 use duffos_fs::FsError;
@@ -276,14 +276,13 @@ pub(super) struct Options<'a> {
 impl Options<'_> {
     /// Whether what it writes goes to somebody, or somewhere.
     fn is_read(&self) -> bool {
-        self.capture || self.given.is_some_and(|given| given.handles[OUTPUT as usize].is_some())
+        self.capture || self.is_given(OUTPUT)
     }
-}
 
-/// The first of the arguments a program is started with, if it has any.
-fn first_argument(arguments: &[u8]) -> Option<&str> {
-    let first = arguments.split(|&byte| byte == 0).next()?;
-    core::str::from_utf8(first).ok().filter(|first| !first.is_empty())
+    /// Whether the program that starts it says what stands behind this handle.
+    fn is_given(&self, handle: u32) -> bool {
+        self.given.is_some_and(|given| given.handles[handle as usize].is_some())
+    }
 }
 
 /// Whether a program that runs already is told what it was to open this time. What holds whoever
@@ -336,13 +335,14 @@ pub(super) fn start_image(
             Some(apps::open_backdrop(apps::Identity::new(path, &loaded.about)).map_err(StartError::Window)?)
         }
         Some(spec) if spec.only_unread && options.is_read() => None,
+        Some(spec) if spec.only_alone && (options.is_read() || options.is_given(INPUT)) => None,
         Some(spec) => {
             // Its pixels are some megabytes. If there is nothing that swap can make room for them with, the
             // window may still get them, unless a program would have to go for that (`room.rs`).
             let _room = set_aside_anyhow(windows::frames_for(options.place.size_for(spec.size, spec.min_size)));
             let program = apps::Identity::new(path, &loaded.about);
             let window = apps::open_window(program, spec.size, spec.min_size, options.place);
-            if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, first_argument(arguments))
+            if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, loader::first_argument(arguments))
                 && may_be_told(argument)
             {
                 give_again(*id, argument);
@@ -354,7 +354,7 @@ pub(super) fn start_image(
     };
     let started = start_loaded(loaded, id, path, folder, options, window.clone());
     match (&started, &window) {
-        (Ok(child), Some(window)) => apps::adopt(window, child.process(), first_argument(arguments)),
+        (Ok(child), Some(window)) => apps::adopt(window, child.process(), loader::first_argument(arguments)),
         (Err(_), Some(window)) => apps::forget(window),
         _ => {}
     }
