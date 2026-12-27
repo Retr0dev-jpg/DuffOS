@@ -13,12 +13,11 @@ tested on the build machine:
 cargo test
 ```
 
-3880 tests, 254 of them in the four crates that were written ahead for phases to
-come, all of which are in use now. (Who adds up what `cargo test` prints
-finds 33 more: a test of `duffos-secrets` runs those below `src/` of its crate
+4092 tests. (Who adds up what `cargo test` prints
+finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
-folder and the library that draws PDF have 164 tests of their own (`cargo test`
+folder, the library that draws PDF and the alarms of Clock have 179 tests of their own (`cargo test`
 in `DuffOS Apps`).
 
 69 more are named as ignored. Thirteen are examples in the documentation of
@@ -1494,7 +1493,7 @@ processor, 26 to 35 for one with four. Of 1,298 runs 1,280 passed (`m4-whpx` and
 |---|---|
 | `m7-memory-51m`, `-52m`, `-53m`, `-73m`, each twice | they depended on the firmware of QEMU and on the size of the kernel. They are `m7-memory-no-heap`, `-no-task`, `-no-desktop` and `-one-program` now, and depend on neither |
 | `a9-archive-make`, twice | a fault: the `unzip` of Ubuntu spoilt the accents in the names of an archive that DuffOS had made. Corrected; the job **Linux** ended at the same fault, in a test of `duffos-archive` |
-| `k-float-old`, twice, `e-ec-nothing`, `n-random-seed` | too little chance on a fast computer whose processor has no generator of random numbers (below). The first two, which are about something else, have a processor with one now |
+| `k-float-old`, twice, `e-ec-nothing`, `n-random-seed` | too little chance on a fast computer whose processor has no generator of random numbers. The first two, which are about something else, have a processor with one now |
 | `e-power-presses`, `k-levels`, `a9-archive` | too strict for a fast computer. Corrected |
 | `b-usb-lab-keyboard` | QEMU 8.2.2 ended by itself, as it does now and then with several processors |
 
@@ -1509,7 +1508,7 @@ and 10 failed:
 | Scenario | Why |
 |---|---|
 | `m7-memory-51m`, `-52m`, `-53m`, `-64m`, each twice | they stood at amounts of memory that were measured with another firmware, and are the same four that have other names now, `m7-memory-no-program` for the last |
-| `n-random-seed`, `e-events-cpu`, with one processor | too little chance on a fast computer without a generator (below) |
+| `n-random-seed`, `e-events-cpu`, with one processor | too little chance on a fast computer without a generator; corrected with wave 8 |
 
 What had failed in the first run and was corrected passed.
 
@@ -1534,13 +1533,25 @@ put together, with one processor and with four; the runs before it on that compu
 been of the new scenarios and of those that the wave could have touched, and these had
 been overlooked.
 
-**`n-random-seed` still fails there now and then**, and with it whatever wants a log
-without a warning. Without a generator the start reads a
-port of the board, a given number of times at most, and counts how uneven the
-moments of its answers are. A fast computer is through with that before there is
-enough. Then the log warns, and a program that asks for random numbers gets none
-until keys, the mouse and what comes from the network have brought the rest. That is
-what DuffOS does on such a computer today, and no fault of the scenario.
+The fourth run was on wave 8 (commit `97abfe0`, the programs at `93ba826`) with its
+876 scenarios, and took 55 minutes: the jobs 25 to 36 with one processor, one of them
+55, and 37 to 50 with four. The job **Linux** passed as a whole, with 4,311 tests of the
+build machine. Of 1,752 runs 1,740 passed, 4 were skipped, and 8 failed, all of them for
+faults of the scenarios:
+
+| Scenario | Why, and what became of it |
+|---|---|
+| `s2-disks`, twice | it looked for the sentence from before there were encrypted disks: whoever opens a locked one is asked for its password now, or told that its key area is damaged |
+| `i5-catalogue-many-it`, twice | it had the number that the sample program Peek had before |
+| `b-touchpad-scroll`, twice | the click was a pixel beside the place that was written down. It is in the same window, which is what counts |
+| `p4-install` with one processor | two programs write a line each, and the scenario asked for one order |
+| `d8-swap-it` with one processor | the place of the disk that cannot be read held a page of a program that never wanted it back, so nothing happened. The place is one now where only the test has pages, also in `k-swap-read-error` |
+
+They were corrected and have passed since on the computer the waves are put together on,
+with one processor and with four. What was corrected after the third run passed:
+`n-random-seed` and `e-events-cpu` on such a fast computer, and the scenarios of too
+little memory. `k-swap-too-large` passed as well, but the fault it had found is not
+corrected yet.
 
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138
