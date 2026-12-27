@@ -4614,8 +4614,9 @@ that nobody has paired types nothing.
 
 **None of the three has met a real device**: no laptop, no adapter, no disk. The
 adapter and the pads were played, the controller of the bus by the kernel
-itself, and that the published descriptions say what was built was looked up
-line by line.
+itself. That the published descriptions of Bluetooth and of the touchpads say what
+was built was looked up line by line; of the controller of the bus no description was
+at hand, and what is known of it comes from the drivers of free systems.
 
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
@@ -9490,7 +9491,7 @@ Run along the way, on the parts, and not again on the merged source:
 
 Three lines of work: Bluetooth (3.19, 3.20), touchpads (3.11, 3.13) and the
 encrypted disk (2.22, 5.17, 5.18, with the corrections of a second reading,
-5.20). They are some 90 commits in `DuffOS` and 20 in `DuffOS Apps`. Each was
+5.20). They are some 100 commits in `DuffOS` and 20 in `DuffOS Apps`. Each was
 read by somebody who had not written it, the encrypted disk twice, and they were
 put together on the seventh wave. The first of the corrections of what was still
 open came with them (10.34).
@@ -9809,8 +9810,9 @@ Run along the way, on the parts, and not again on the merged source:
   Nobody from outside has looked for a way around it.
 * **An encrypted disk cannot be made of one that is in use**, *Disks* makes
   none, there is one password for all, and *Install DuffOS* repairs none.
-* **A change to what is encrypted is not noticed** by the encryption, but where
-  DuffFS has a sum of its own; and a signed kernel starts another disk that
+* **A change to what is encrypted is not noticed** by the encryption. Rubbish is
+  noticed where DuffFS has a sum of its own; an older state that somebody puts back is
+  taken for right, for its sums fit. And a signed kernel starts another disk that
   somebody has put in the place of the encrypted one (see "For the user to
   say").
 * **The power button does nothing at the question for the password of the

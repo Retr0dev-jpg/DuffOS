@@ -315,9 +315,9 @@ with the number of the area behind the letter:
 |--------|------|
 | `i` | installing, starting, updating (1): `i2-install` is the program that installs; the guide of the first start is `i7-first-start`; printing (3) is under `i3-print` and `i3-printer` |
 | `s` | disks and files (2) |
-| `b` | buses, input, devices (3), cameras among them |
+| `b` | buses, input, devices (3), cameras, touchpads and Bluetooth among them |
 | `k` | the kernel (4), and its guards against processors that guess (5) |
-| `u` | security (5); the panel of the system that asks for passwords, and the users, are under `s5` |
+| `u` | security (5); the panel of the system that asks for passwords, the users, and the question for the password of an encrypted disk are under `s5` |
 | `e` | energy (6) |
 | `n` | the network (7) |
 | `d` | the desktop (8) |
@@ -719,7 +719,7 @@ with the number of the area behind the letter:
 | `s5-guard-desktop`, `-busy` | the desktop behind the panel: no key and no click reaches a window, what the user was in the middle of is over, and the key that has answered goes nowhere else; and programs that never rest, or open windows all the time, take neither its place in front nor the keyboard |
 | `s5-guard-notices`, `-shutdown` | what programs tell the user while the computer is locked, which shows its title and not what it says; and a shutdown meanwhile: a question goes with *no* for an answer, a lock stays, and nothing is switched off behind it that holds unsaved work |
 | `s5-guard-alone`, `-safe` | a question before there is a desktop, as an encrypted disk asks it (`ask-alone`; the disk itself is in `s5-disk-lock`); and the panel in safe mode, with a keyboard and a mouse on USB |
-| `s5-disk-lock`, `s5-disk-lock-key` | an encrypted disk asks before its volume is mounted, in the language and with the layout that were chosen: wrong passwords, the wait after the third, the right one, which signs Anna in as well. Nothing of what was typed, and not the key, is in the log or in the memory (`reject-memory`, `reject-disk-key`). Then the recovery key, on a computer that knows neither language nor layout yet, and the button that goes through the layouts |
+| `s5-disk-lock`, `s5-disk-lock-key` | an encrypted disk asks before its volume is mounted, in the language and with the layout that were chosen: wrong passwords, the wait from the fourth on, the right one, which signs Anna in as well. Nothing of what was typed, and not the key, is in the log or in the memory (`reject-memory`, `reject-disk-key`). Then the recovery key, on a computer that knows neither language nor layout yet, and the button that goes through the layouts |
 | `s5-disk-lock-640x480`, `s5-disk-lock-usb` | every picture of the question on the smallest screen, in Italian, and the computer switched off from there; and a computer that has nothing but USB, whose keyboard is pulled out in the middle of the word |
 | `s5-disk-lock-standard`, `s5-disk-lock-work` | the password of the disk is nobody's own, so the system asks who uses the computer; Bruno, who is no administrator, sees the page "Encryption" and changes nothing alone. And a computer with 2 GiB: a new password of the disk is worked through with 64 MiB, that of a user with 19 |
 | `s5-disk-lock-memory` | a password that takes 256 MiB on a computer that has 200: the question says so, nobody has to wait for that, and the recovery key opens the disk |

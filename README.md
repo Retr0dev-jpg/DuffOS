@@ -2955,11 +2955,11 @@ last. The sign in the field shows the layout, and a click on it goes to the next
 one, for a password that was chosen with another. *Use the recovery key* is for the
 day on which the password is forgotten; blanks and small letters make no difference
 there, and a letter that is mistyped is said to be one. *Restart* and *Shut down*
-are there too, and neither counts as a start that has failed. After three wrong
-passwords the next one has to wait, 2 seconds, then 4, 8 and so on up to a minute; a
-restart begins the count anew. **A keyboard by Bluetooth does not work here**, for
-what it is paired with lies on the disk that is still closed. Safe mode, Recovery and
-the version before ask in the same way.
+are there too, and neither counts as a start that has failed. Three wrong passwords
+cost nothing; from the fourth on there is a wait, of 2 seconds, then 4, 8 and so on up
+to a minute, and a restart begins the count anew. **A keyboard by Bluetooth does not work
+here**, for what it is paired with lies on the disk that is still closed. Safe mode,
+Recovery and the version before ask in the same way.
 
 **The password of the disk and that of a user are two.** The one of the disk is that of
 the first user as far as the system is concerned: if he has taken the same for both, he
@@ -3002,7 +3002,9 @@ encrypted, or not at all.
 while it is switched off:
 
 * that there is an encrypted DuffOS, how large it is, how many passwords and recovery
-  keys open it, and on a disk that was new, how much of it was ever written to;
+  keys open it, and on a disk that was new, which places of it were ever written to. That
+  says about how many files there have been at most at one time: DuffFS keeps what it knows
+  of them in a row, at a place that follows from the size of the volume;
 * everything on the small partition that the computer starts from (EFI partition): the
   kernel, the boot manager and its record of the versions, the language, the layout of
   the keyboard, the size of the screen and how many processors are used;
@@ -3012,8 +3014,8 @@ while it is switched off:
 * what other systems have on the same disk, and what was on it before: the
   place is not overwritten, so parts of that are found until DuffOS needs the room.
 
-Not the files, not their names, not how many there are, not who uses the computer,
-and not which programs are installed.
+Not the files, not their names, not who uses the computer, and not which programs are
+installed.
 
 **What it does not do.**
 
@@ -3022,8 +3024,10 @@ and not which programs are installed.
 * **It does not notice a change.** The cipher hides what is written and has no sum
   over it. Somebody who can write to the disk cannot choose what a file says then,
   but he can turn a piece of 4096 bytes or a part of it into rubbish, or put back
-  what was at the same place before. DuffFS notices that in its own structures,
-  which have checksums, and not in the contents of a file.
+  what was at the same place before. DuffFS notices rubbish in its own structures, which
+  have checksums, and not in the contents of a file. **What was put back it takes for
+  right**, for an old piece has a checksum that fits. So somebody who has copied the disk
+  earlier can give a file, or the whole disk, the state it had then.
 * **It does not check who asks for the password.** Somebody who has had the computer
   in his hands can put a kernel on the EFI partition that writes the password down.
   [Secure Boot with a key of one's own](docs/SECURE-BOOT.md) is against another
@@ -3059,11 +3063,11 @@ key is a path of names, a value is a text, a number, yes or no, or a list
 
 | Branch | What it holds |
 |--------|---------------|
-| `system/...` | what Settings shows (`system/desktop/colour`, `system/taskbar/date`, `system/display/screen size`, `system/keyboard/shortcut hints`, `system/keyboard/layout`), the look (`system/appearance/theme`, `system/appearance/accent`), the language and the scale (`system/language`, `system/display/scale`), the mouse (`system/mouse/speed`, `system/mouse/left-handed`), whether windows take places at the edges and whether notifications come up (`system/windows/snap`, `system/notifications/show`), how many processors are used (`system/processors/use`), what the power button and the lid do and how bright the screen is (`system/power/...`), how loud everything is and what it comes out of (`system/sound/...`), the settings of the network (`system/network/...`, see [The network](#the-network)), the printers (`system/printers/...`), whether disks that are plugged in are opened (`system/storage/open removable disks`), whether there is swap (`system/memory/swap`), what is known of the clock of the computer (`system/clock/...`), what is backed up (`system/backup/...`), what the first start has still to ask (`system/first start`), where new versions come from (`system/update/...`), what programs may do for everybody (`system/permissions/...`), the programs of the Menu (`system/programs/<name> = <path of the file>`) and what was installed (`system/installed/<name>/...`, with the key of its maker and what it needs) |
+| `system/...` | what Settings shows (`system/desktop/colour`, `system/taskbar/date`, `system/display/screen size`, `system/keyboard/shortcut hints`, `system/keyboard/layout`), the look (`system/appearance/theme`, `system/appearance/accent`), the language and the scale (`system/language`, `system/display/scale`), the mouse (`system/mouse/speed`, `system/mouse/left-handed`), whether windows take places at the edges and whether notifications come up (`system/windows/snap`, `system/notifications/show`), how many processors are used (`system/processors/use`), what the power button and the lid do and how bright the screen is (`system/power/...`), how loud everything is and what it comes out of (`system/sound/...`), the settings of the network (`system/network/...`, see [The network](#the-network)), the printers (`system/printers/...`), whether disks that are plugged in are opened (`system/storage/open removable disks`), whether there is swap (`system/memory/swap`), what is known of the clock of the computer (`system/clock/...`), what is backed up (`system/backup/...`), the touchpad (`system/touchpad/...`), whether Bluetooth is on (`system/bluetooth/on`), what the first start has still to ask (`system/first start`), where new versions come from (`system/update/...`), what programs may do for everybody (`system/permissions/...`), the programs of the Menu (`system/programs/<name> = <path of the file>`) and what was installed (`system/installed/<name>/...`, with the key of its maker and what it needs) |
 | `types/...` | which program opens the files of an ending (`types/txt/program = notepad`) |
 | `apps/<name>/...` | what a program keeps for itself; no other program reads or writes it but those of the system, and uninstalling the program removes it |
 | `user/...` | what the user has said about programs (`user/permissions/...`, see [Permissions of programs](#permissions-of-programs)); and on a computer with [users](#users) what he has set for himself, under the name it has in `system/` (`user/desktop/colour`), and after how many minutes the screen locks (`user/security/lock after`) |
-| `secret/...` | what only programs of the system may read, such as the key of a device without a cable. Nothing uses it yet |
+| `secret/...` | what only programs of the system may read. The keys of the devices that are paired by Bluetooth are there (`secret/bluetooth`), and those not even such a program reads, only the system itself |
 
 ```
 /> reg system/taskbar
@@ -3079,8 +3083,8 @@ key that is taken away gives back what holds when nothing is set. Every change
 is on the disk before the command returns (the disk is told to empty its write
 cache, too), in `/System/Registry`, one text file for each branch
 (`system.txt`, `types.txt`, `secret.txt`, `apps/<name>.txt`), which can be read
-and repaired by hand; with users the branches that are each one's own are in
-his folder. They are plain text, those of `secret/` too. A line that says
+and repaired by hand, but for `secret.txt`; with users the branches that are each one's
+own are in his folder. They are plain text, those of `secret/` too. A line that says
 nothing is passed over and a file that cannot be read is left out, each with a
 line in the log, and what holds when nothing is set holds in their place. Only
 the programs of the system may write there but for a program's own branch, and
@@ -3091,8 +3095,10 @@ reads or writes at all**, an administrator's neither, and what is below
 `secret/bluetooth`, the keys of the paired devices, no program can read, list, change
 or remove by its name: whoever has the key of a keyboard can read what is typed on
 it. An administrator can delete the file, and then every device has to be paired
-again. The Registry Editor (see [Using DuffOS](#using-duffos)) shows and changes the
-rest in a window.
+again. A program that an administrator lets read the disk itself, block by block, gets
+past that, and so does whoever takes the disk out: against the second an [encrypted
+disk](#an-encrypted-disk) helps. The Registry Editor (see [Using
+DuffOS](#using-duffos)) shows and changes the rest in a window.
 
 What Settings shows can be set at the prompt and in the Registry Editor as well.
 The keys that its pages for the mouse and the touchpad, the power, the sound, the
@@ -3351,7 +3357,7 @@ starts another one for it.
 |---|---|---|
 | Go back to DuffOS 0.6.0 | the version before is used again, for good; the one that runs stays, and the same way leads back | there is none; the system runs from a medium or from an image without the boot manager |
 | Check the disk | the next start looks through the whole volume of the system and puts it in order; a notification says what was found, and so does `/System/Logs/check.txt`. `reboot check` is the same | the system runs from memory |
-| Put the settings back | the settings of the computer, and of whoever is signed in, are those of a new one. The old files go into a folder `old` beside them. What stays: the programs that were installed, the language, the keyboard, the time zone and what is known of the clock, where the backups are, and what the first start has still to ask | never |
+| Put the settings back | the settings of the computer, and of whoever is signed in, are those of a new one. The old files go into a folder `old` beside them. What stays: the programs that were installed, the language, the keyboard, the time zone and what is known of the clock, where the backups are, the devices that are paired by Bluetooth, and what the first start has still to ask | never |
 | Take a program off | one that was installed from a package goes, with its icon | none was installed |
 | Repair the start | what the computer starts DuffOS with is written again where it is missing, damaged or cannot be read: the kernels, the boot manager, the boot record and the entry in the firmware | the system runs from a medium or from an image without the boot manager |
 | Look at the last failure | shows the report of it (see [The log](#the-log)) | there is no report |
@@ -3368,10 +3374,13 @@ the volume of the system, so it needs one that can be opened:
 * If the volume cannot be used, there is only a window with the Command Prompt that
   the kernel carries, and a notice: "The disk with DuffOS cannot be used. Start
   the computer from the medium you installed it from, and choose Repair in Install
-  DuffOS."
+  DuffOS." If it is the disk that gives an error, the notice is "The disk with DuffOS
+  cannot be read" instead, and says to have the files copied before anything is
+  installed on it. If the disk is encrypted and both copies of its keys are damaged, it
+  is "The disk with DuffOS cannot be opened", and nobody can read the files any more.
 * If DuffOS does not start at all, or the files it would write from are damaged
   too, it is the medium as well: *Repair the DuffOS that is there* (see [Installing
-  DuffOS](#installing-duffos)).
+  DuffOS](#installing-duffos)). An encrypted DuffOS it does not repair.
 * If the list of the users cannot be read, nobody is let in (see
   [Users](#users)).
 
@@ -4108,8 +4117,9 @@ adapter and devices that the build tool plays (see [Real hardware](#real-hardwar
   and not in the list that F8 brings; and in [safe mode](#safe-mode). **Keep a keyboard
   with a cable for that.**
 * **No program gets at it.** What a program sees is a key and a pointer, as from any
-  other keyboard. Only Settings may ask which devices are near: that says something
-  about who is, and many names have the name of their owner in them.
+  other keyboard. Only the programs of the system may ask which devices are near, and
+  of those Settings does: that says something about who is, and many names have the name
+  of their owner in them.
 
 **Who can listen, and who can type.** All that is typed goes through the air, so this
 is what the system insists on: a device gets in only if it was paired, if it has shown
@@ -5431,11 +5441,11 @@ test fails, user space stays closed and the log says why.
   outside is believed: lengths, numbers and orders are held against what was asked.
   The adapter does the encryption itself, as all of the classic kind do; the
   computer decides whether it is good enough. An adapter that does not answer for
-  three seconds is begun again, three times at most. The reports go through the same
-  readers as those from USB, so the layout, the repeating, the lights and the keys
-  of the system are the same without a line of their own. The keys of the paired
-  devices are kept below the address of the adapter in the branch `secret` of the
-  registry, and buffers that had one, or what was typed, are wiped.
+  three seconds is started anew, and given up after the third start. The reports go
+  through the same readers as those from USB, so the layout, the repeating, the
+  lights and the keys of the system are the same without a line of their own. The keys
+  of the paired devices are kept below the address of the adapter in the branch
+  `secret` of the registry, and buffers that had one, or what was typed, are wiped.
 * **Sound** (`kernel/src/audio/`, `kernel/src/drivers/hda/`): the driver for
   Intel HD Audio resets the controller, asks each codec behind it what it is
   made of, and looks for a way from a converter to each loudspeaker and each
@@ -5936,7 +5946,7 @@ what belongs there.
 | permission that a program can ask for | `Word` in `crates/permits/src/asks.rs`: its word, what it is to the user, its picture; and the rule that asks for it in `crates/guard/src/rules.rs` | in `WORDS` of the same file | the tests of the two crates; `cargo xtask words` for the sentences |
 | error, number, structure of the contract | `error.rs`, or the file of its area in `crates/abi/src/` | in the tables of `contract.rs`, the same way | the same tests |
 | command of the prompt | `crates/shell/src/commands/<name>.rs` with a `Command`: name, arguments, a line for `help` and more lines for `help <name>`, the function that runs it | in `commands!` in `commands/mod.rs`, in one of its three lists (what does something by itself, what works on files and text, what belongs to the language), at the place where `help` is to list it | the test of the table (no name twice); `help_lists_every_command` in `crates/shell/tests/commands.rs`, which names them all |
-| page of Settings | `settings/src/pages/<name>.rs` in `DuffOS Apps`, with a type that has the trait `Page` (`settings/src/page.rs`) | in `pages!` in `pages/mod.rs`, below the others, so that each keeps its row; only *Users* stays the last | the compiler; the scenarios that step through the pages |
+| page of Settings | `settings/src/pages/<name>.rs` in `DuffOS Apps`, with a type that has the trait `Page` (`settings/src/page.rs`) | in `pages!` in `pages/mod.rs`, below the others, so that each keeps its row | the compiler; the scenarios that step through the pages |
 | sign of the taskbar | a type with the trait `TraySign` (`kernel/src/gui/desktop/tray.rs`, where that of the network is): what it reads, its face (a picture or a few letters), its words, its click | in `signs()`, counted from the clock to the left. Who changes what the sign shows calls `desktop::signs_changed()` | the scenarios of the taskbar |
 | setting of the system | a `Setting` in the file of its group in `crates/registry/src/system/`, and its field in `Settings` (`crates/kcore/src/settings.rs`) | in `SETTINGS` of that file; a new group also in `GROUPS` (`system/mod.rs`) | the test of the group, which has an example for each key |
 | setting that each user has for himself | the same as any setting; a program writes it with `registry::settings_key` of the SDK, the kernel with `write_together` | its folder or its key in `PERSONAL` (`crates/registry/src/system/mod.rs`) | the tests beside it; `s5-two-homes` |
@@ -5947,7 +5957,7 @@ what belongs there.
 | layout of the keyboard | `crates/kcore/src/keyboard/layouts.rs`: its name, its sign and four drawings of the keyboard | the same file; its name for the user in `layout_title` (`crates/registry/src/system/keyboard.rs`) | the tests beside it: every character of ASCII can be typed, and every character has a picture in the font |
 | kind of network adapter | for a driver that is there, the numbers of the adapter in its table in `crates/kcore/src/` (`e1000.rs`, `igb.rs`, `realtek.rs`), as `untried` until somebody has run it; for a new driver, a file in `kernel/src/drivers/` with a `Model` and an `Adapter` | for a new driver in `DRIVERS` (`kernel/src/net/adapter.rs`) | the tests of the table; the log says of an adapter that it was never tried |
 | device that interrupts | its driver calls `irq::attach`, and is told by which way the interrupt comes, or that it has to look. Its handler may be called for the interrupt of another device on the same line, so it asks its own and says whether it was the one; a disk goes through `drivers/waiting.rs` | none | the scenarios `b-irq-...`; at the shutdown the log lists who had interrupts |
-| device that only the tables of the firmware know | `acpi::firmware::find` by its ID, then `resources`, `power_on` and `dsm`; so far only a test build has these | none | the scenarios `e-acpi-...` |
+| device that only the tables of the firmware know | what it is to the system in `Role` (`crates/aml/src/power.rs`), by its ID, and an arm for that in `find` in `kernel/src/acpi/devices/mod.rs`; the driver then asks the device for its `resources`, switches it on with `power_on` and asks it with `dsm`, as `kernel/src/drivers/i2c/` does. To look for an ID by itself (`acpi::firmware::find`) is only in a test build | none | the scenarios `e-acpi-...` and `b-i2c-...` |
 | device that plays | a driver with a type that has the trait `Output` (`kernel/src/audio/output.rs`): it begins, takes a step of 10 ms after the other, and says how far it is; what is wrong with it is a `Fault`, and the engine does the rest | in `start` in `kernel/src/audio/mod.rs`, where the devices are looked for; one that comes while the system runs is given to `audio::add`, and says itself when it is gone | the scenarios `a9-sound-...`, which listen to what was played |
 | kind of USB device | a file in `kernel/src/drivers/usb/` with a `ClassDriver`, which looks at what a device says about itself and takes the interfaces it knows, and a `Function`, which is started and looked after | in `CLASSES` (`class.rs`) | the log says of every device what it is used for, or that no driver knows it |
 | program of the system | its folder in `DuffOS Apps`, with a line in `programs.txt` | in `SYSTEM` (`crates/registry/src/programs.rs`), if it is in the Menu, opens files or is started by its name; one row more in the Menu moves the clicks of every scenario that uses the mouse there | the build, if its note says something else than that list; `p4-program-files`, which has all of them |
@@ -6650,8 +6660,8 @@ without anybody. It undoes the boot in reverse, with a log line per step:
    open, all at once, which may take 30 seconds together: one whose disk does not
    answer has a `[FAILED]` line and keeps nobody waiting longer; the file system
    service, and with it the syncs in the background, with how many there were;
-   cached data is written; the volume is unmounted and marked clean; the key of an
-   encrypted disk is forgotten; the place for the report of a panic;
+   cached data is written; the volume is unmounted and marked clean; the place for the
+   report of a panic; the key of an encrypted disk, which is forgotten;
 6. the disks: write cache flushed, and before a power-off a SATA disk is put
    on standby, an NVMe disk is told that the power will go, and a USB disk
    that it will not be used any more (for the RAM disk of a live system
@@ -9498,8 +9508,8 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **Live system (ISO image)**: the files are in memory, and what is written
   is lost at a restart or a power-off; there is no way to save it to the
   medium. The disk in memory has a fixed size of 44 MiB, of which some 5 MiB are
-  free. The machine needs some 114 MiB of RAM, and 128 MiB leave room to work; where
-  the image does not fit, DuffOS starts
+  free. The machine needs a little more than 112 MiB of RAM, and 128 MiB leave room
+  to work; where the image does not fit, DuffOS starts
   without a file system and the log says how much memory is missing. A
   read error of the medium during the boot has the same result. Only the
   firmware reads the medium, so it must be one the firmware can start from.
