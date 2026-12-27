@@ -8903,7 +8903,7 @@ In short:
   damaged data. (`cargo test` counts 4132, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 904 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 905 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,

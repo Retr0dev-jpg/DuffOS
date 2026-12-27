@@ -9958,8 +9958,8 @@ Each was read by somebody who had not written it, and so was the whole of it.
   there, and *Settings > About > Licences...* opens it. A crate whose licence nobody has
   looked at stops the build.
 
-**Scenarios**: 904, of which 28 are new: five for the rest and the speed of the processors,
-seventeen for cards, sticks and disks, five for memory and the log, one for the licences.
+**Scenarios**: 905, of which 29 are new: five for the rest and the speed of the processors,
+eighteen for cards, sticks and disks, five for memory and the log, one for the licences.
 
 ## Decisions that depart from the plan (phase 7, wave 9)
 
@@ -9982,6 +9982,12 @@ seventeen for cards, sticks and disks, five for memory and the log, one for the 
 * An encrypted card had no number of its own, so the same one was called "SAFE 2" when it
   came back at once; and an open question for the password of one card would have been
   one for the next.
+* The checker of the order of the locks, which only test kernels have, had room for 128 names, and
+  there are 150 now: a test start that came across all of them stopped at the shutdown. There is
+  room for 256, and a test counts the names in the source.
+* Memory for a long text was set aside and given back before it was taken, so somebody else could
+  have been promised the same.
+* The licences could not be collected where Cargo writes in colours, as on GitHub.
 * What the ninth union had brought meanwhile, keys of a Bluetooth keyboard that are held and a
   click by touching, went by the ticks and would have come late.
 

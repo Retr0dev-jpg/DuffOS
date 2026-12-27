@@ -532,6 +532,7 @@ with the number of the area behind the letter:
 | `s1-card-locked`, `-locked-silently`, `s1-disks-locked` | cards whose switch against writing is on, with a reader that says so and one that does not; what is put in order is so in memory alone; the program Disks |
 | `s1-card-encrypted`, `-encrypted-locked`, `-encrypted-silently` | the same with encrypted cards: the key of the first is forgotten when it is changed, a question that is open for its password goes away, and nobody is asked for a password twice |
 | `s1-root-locked`, `-silently`, `-late` | DuffOS starts from a stick whose switch is on, one that says so at once and one that says it at the first write, also in the middle of a repair |
+| `s1-root-encrypted-silently` | the same with an encrypted disk that keeps its lock to itself: its password is asked for once, though the volume is opened twice |
 | `s1-stick-two-tables` | a stick and a disk that were divided anew and still have the older table: nothing on them is opened or changed |
 | `s2-stick-system` | DuffOS runs from a stick and a second one comes and goes: the one of the system cannot be ejected, and when it is pulled out the computer can still be switched off |
 | `s2-stick-many` | two hundred times in and out, a hundred of them each at another moment: as much memory as before, the same number every time, and no other stick for a program that had the first |
@@ -1361,8 +1362,8 @@ is in `PROGRESS.md`.
 
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
-fifth, the 112 of the sixth, the 48 of the seventh, the 65 of the eighth and the 28 of the ninth,
-with which there are 904, are there too.
+fifth, the 112 of the sixth, the 48 of the seventh, the 65 of the eighth and the 29 of the ninth,
+with which there are 905, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
