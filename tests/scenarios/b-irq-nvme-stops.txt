@@ -5,7 +5,7 @@ wait-serial "[  OK  ] Routed the interrupt of the NVMe controller at 00:02.0 (MS
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
 
-line "cp -r /docs /tmp/docs"
+line "for n in $(seq 1 150); do echo $n > /tmp/n$n; done"
 wait-log "[ WARN ] NVMe controller at 00:02.0 — its interrupts do not arrive any more; whoever waits for it looks every 10 ms, and each request can take that much longer" 120
 wait-serial "shell? /> " 60
 line "cat samples/numbers.txt samples/numbers.txt > /tmp/a"

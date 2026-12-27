@@ -18,7 +18,7 @@ wait-log "[ WARN ] USB controller at 00:02.0 — its interrupts do not arrive an
 sleep 2000
 line "echo typed on a USB keyboard > tmp/a"
 wait-serial "shell? /> " 20
-line "dmesg | grep -c \"USB controller at 00:02.0 — its interrupts do not arrive any more\""
+line "dmesg | grep -c \"it is looked at 100 times a second\""
 wait-serial "shell| 1\nshell? /> " 60
 
 line "shutdown"
