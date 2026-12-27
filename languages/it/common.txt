@@ -684,6 +684,8 @@
 "the certificate is not for {server}" = "il certificato non è per {server}"
 "the certificate was good until {until} (it is {now})" = "il certificato valeva fino al {until} (oggi è il {now})"
 "the certificate is not good before {from} (it is {now})" = "il certificato non vale prima del {from} (oggi è il {now})"
+"the certificate on this computer that vouches for the server was good until {until} (it is {now})" = "il certificato su questo computer che garantisce per il server valeva fino al {until} (oggi è il {now})"
+"the certificate on this computer that vouches for the server is not good before {from} (it is {now})" = "il certificato su questo computer che garantisce per il server non vale prima del {from} (oggi è il {now})"
 "the certificate rests on a key of {bits} bits, which is too short to be safe" = "il certificato si basa su una chiave di {bits} bit, troppo corta per essere sicura"
 "the server sends its certificates in the wrong order" = "il server invia i suoi certificati nell'ordine sbagliato"
 "the certificate is not meant for a server" = "il certificato non è fatto per un server"

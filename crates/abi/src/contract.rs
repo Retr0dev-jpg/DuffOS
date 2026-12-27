@@ -330,7 +330,8 @@ pub const NUMBERS: &[Number] = numbers! {
         library::tls::TROUBLE_FOR_SIGNING, library::tls::TROUBLE_WRONG_SIGNATURE, library::tls::TROUBLE_UNREADABLE,
         library::tls::TROUBLE_UNFIT, library::tls::TROUBLE_CLOCK, library::tls::TROUBLE_NO_RANDOM,
         library::tls::TROUBLE_NO_COMMON_GROUND, library::tls::TROUBLE_NOT_TLS, library::tls::TROUBLE_REFUSED,
-        library::tls::TROUBLE_CUT_OFF, library::tls::TROUBLE_BROKEN,
+        library::tls::TROUBLE_CUT_OFF, library::tls::TROUBLE_BROKEN, library::tls::TROUBLE_SIGNER_EXPIRED,
+        library::tls::TROUBLE_SIGNER_NOT_YET,
     ],
     // Security and users.
     2 => [

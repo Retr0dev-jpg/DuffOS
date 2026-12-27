@@ -121,6 +121,10 @@ Encrypted connections
                             page Date and time, sets it).
                             Otherwise only the owner of the server can
                             help
+  the certificate on this computer that vouches for the server was
+  good until some day
+                            it is one of those in /System/Certificates.
+                            Whoever gave it to you has a new one
   the clock of this computer says ...
                             the clock is wrong for certain. A computer
                             whose battery is empty starts with an old
