@@ -2,7 +2,9 @@
 # each other's way with. Tasks start tasks and wait for them, take pages and
 # memory and give them back, and count behind the same two locks; what one has
 # written down it looks for again when it has gone on elsewhere. Three of the
-# processors are halted three times meanwhile and started again, as for a sleep.
+# processors are halted three times meanwhile and started again, as for a sleep,
+# and their timers go over from coming once to ticking again and again: if one ticks
+# with the wrong count for only a moment, the machine as a whole stands still here.
 # Nothing gets lost, and programs come and go as before.
 option features test-mirror,crash-test,start-windows
 option qemu -smp 4
