@@ -100,6 +100,11 @@ wait-serial "shell| 30000" 30
 wait-serial "shell| code 1" 20
 wait-serial "shell| cat: none: no such file or folder" 20
 wait-serial "shell? /samples> " 20
+# One in the other, and both ends of it are pipes.
+line "export p; echo hi | $p -c '$p -c \"read x; echo [\\$x]; exit 4\"; echo code $?' | $cat"
+wait-serial "shell| [hi]" 30
+wait-serial "shell| code 4" 20
+wait-serial "shell? /samples> " 20
 # What it does not read is there for the next one.
 line "printf '1\\n2\\n3\\n' | { $p -c 'read x; echo \"first $x\"'; $cat; }"
 wait-serial "shell| first 1" 30
