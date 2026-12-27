@@ -1,0 +1,28 @@
+# The kernel takes so much memory at once that 300 pages are missing from what it has to have left. There is room for
+# them on the disk, and a program with memory that could go there, but the disk takes half a second for as much. The
+# program is not ended meanwhile: that would come too late to help and take all it has. Its pages go to the disk
+# instead, and are what they were when they come back.
+option features test-mirror,crash-test,start-windows
+option memory 128
+option swap 256
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 200
+wait-serial "shell? /> " 200
+wait-log "[  OK  ] Started memory keeper (" 60
+wait-log "explorer| /Home: 3 items" 60
+line "crash detached /samples/faults.app pattern 24 60"
+wait-aside "faults| has 24 MiB" 120
+wait-serial "shell? /> " 60
+monitor "block_set_io_throttle disk0 2500000 0 0 0 0 0"
+line "crash memory short 300 5000"
+wait-serial "shell| The kernel has had {n} pages at once, and 0 programs had to go for it." 120
+wait-serial "shell? /> " 60
+monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
+wait-log "faults| 60 rounds over 24 MiB, and every page was as I left it" 900
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-serial "[  OK  ] Stopped memory keeper (it had no program to end)" 60
+wait-exit 60
+reject-serial "Stopped swap (0 KiB"
+reject-serial "are left; ending"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

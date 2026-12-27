@@ -99,6 +99,7 @@ impl AddressSpace {
             *frame = page.value & ENTRY_ADDRESS;
         }
         let frames = &frames[..count];
+        let _leaving = swap::Leaving::new(count);
         // SAFETY: the frames were those of the pages, and are nobody else's. Nobody can write to them any more, as
         // the head of this file says.
         let written = unsafe { swap::write(slot, frames) };

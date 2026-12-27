@@ -27,6 +27,12 @@ pub fn least_beside_a_large_piece(kept_back: u64) -> u64 {
     least(kept_back) + kept_back / 16
 }
 
+/// Whether the kernel, which has not enough left, can go on for a while until memory of programs is on the disk.
+/// With less than half of what it has to have a program goes at once: the rest may be gone as fast.
+pub fn can_wait(free: u64, kept_back: u64) -> bool {
+    free >= least(kept_back) / 2
+}
+
 /// A program that has memory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Candidate {
@@ -95,6 +101,13 @@ mod tests {
             let tables = memory.div_ceil(512) + 1 + 3;
             assert!(beside >= tables + 28, "{beside} for {tables} tables of {memory} pages");
         }
+    }
+
+    #[test]
+    fn whoever_has_half_of_what_he_needs_can_wait() {
+        assert!(can_wait(256, 1024));
+        assert!(!can_wait(255, 1024));
+        assert!(can_wait(0, 0));
     }
 
     #[test]
