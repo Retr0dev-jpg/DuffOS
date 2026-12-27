@@ -37,6 +37,14 @@ wait-serial "/Volumes/FIRST (write-protected)" 20
 wait-serial "shell? /> " 20
 wait-idle
 shot s1-card-locked
+# A file that is to go when it is closed stays there. The log says so, but not a hundred times. (The line more is
+# the one about the file that was named.)
+line "clear; /samples/faults.app leaves /Volumes/FIRST/kept.txt 100"
+wait-log "[ WARN ] A file that was to be removed as soon as it is closed is still there: the volume can only be read (its disk is write-protected)" 20
+wait-log "[ INFO ] Faults (program {n}) — 64 lines about files by now, of which the first 32 are in the log" 20
+wait-aside "faults| opened it 100 of 100 times, and it is still there" 20
+wait-log "[ INFO ] Faults (program {n}) — 101 lines about files in all, of which the first 32 are in the log" 20
+wait-serial "shell? /> " 20
 line "eject FIRST"
 wait-serial "[  OK  ] Closed /Volumes/FIRST (nothing was changed on it)" 20
 wait-serial "shell| FIRST can be taken out now." 20

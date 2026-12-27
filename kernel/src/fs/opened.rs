@@ -21,6 +21,7 @@ use duffos_fs::{FsError, Metadata, VolumeKind, WriteMode};
 use super::{AnyVolume, modifying, reading, sync_at};
 use crate::klog::log_warn;
 use crate::sync::Mutex;
+use crate::user::telling::{self, About};
 use crate::volumes::{self, At, PULLED_OUT};
 
 static OPEN: Mutex<OpenFiles> = Mutex::new("open-files", OpenFiles::new());
@@ -262,7 +263,10 @@ impl Drop for Opened {
             // The volume may not even have been asked.
             OPEN.lock().may_be_removed(self.number);
             if error != PULLED_OUT {
-                log_warn!("A file that was to be removed as soon as it is closed is still there: {error}");
+                // On a volume that can only be read a program can bring this about in a loop.
+                telling::caller_tells(About::Files, || {
+                    log_warn!("A file that was to be removed as soon as it is closed is still there: {error}");
+                });
             }
         }
     }

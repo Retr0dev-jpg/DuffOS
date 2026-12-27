@@ -37,6 +37,7 @@ use super::access::{Named, check, copy_in, copy_out, length, record_out};
 use super::pipe::{self, ReadEnd, WriteEnd};
 use super::process::{OUTPUT_BYTES, WAIT_STEP_MS};
 use super::syscall::date_time;
+use super::telling::About;
 use super::Process;
 use crate::arch::cpu;
 use crate::fs::opened::{self, How, Make, Opened};
@@ -657,12 +658,14 @@ pub(super) fn closed(process: &Process) {
         }
     }
     if !files.is_empty() && !process.quiet {
-        log_info!(
-            "Closed {} that {} (program {}) had open",
-            if files.len() == 1 { String::from("the file") } else { format!("the {} files", files.len()) },
-            process.name,
-            process.id
-        );
+        process.tells(About::Programs, || {
+            log_info!(
+                "Closed {} that {} (program {}) had open",
+                if files.len() == 1 { String::from("the file") } else { format!("the {} files", files.len()) },
+                process.name,
+                process.id
+            );
+        });
     }
 }
 
