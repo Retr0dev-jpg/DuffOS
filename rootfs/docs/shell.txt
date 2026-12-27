@@ -290,6 +290,11 @@ Programs:
   /System/Apps/archive.app -x /Home/photos.zip /Home/Pictures
                                       unpack an archive; see archive.txt
 
+  A program that wants to read something waits for a line that you type,
+  as you type one for the prompt; the arrow keys bring back those that
+  you have typed for it before. Ctrl+D says that no more comes. What you
+  type while a program works and asks for nothing is for the prompt.
+
   Ctrl+C ends a program that runs. A program that does something it is
   not allowed to is ended by the system, and the prompt says why.
 

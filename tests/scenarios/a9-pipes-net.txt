@@ -1,0 +1,40 @@
+# Step 9.25: a program that waits for the network and for whoever sits at the prompt at the same
+# time, in one wait: for a machine that connects, for datagrams and for lines that are typed.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "/samples/knock.app all files.lab 7 5000"
+wait-serial "shell| knock: listening on port 5000, and to you" 30
+# What is typed goes out, and its answer comes back.
+wait-serial "shell? " 20
+type "hello over udp"
+key ret
+wait-serial "shell! hello over udp" 20
+wait-serial "shell| knock: 10.77.0.1:7 answered over UDP: hello over udp" 20
+# Somebody connects while a line is being typed: it stays there, below what is said meanwhile.
+type "half a "
+lab connect 5000 "hello guest"
+wait-serial "shell| knock: 10.77.0.1:{n} said: hello guest" 20
+wait-lab "connect 5000: the guest answered \"knock heard: hello guest\"" 20
+wait-idle
+shot a9-pipes-net-1
+type "line"
+key ret
+wait-serial "shell! half a line" 20
+wait-serial "shell| knock: 10.77.0.1:7 answered over UDP: half a line" 20
+# And the next one, on a socket of his own.
+lab connect 5000 "me too"
+wait-serial "said: me too" 20
+wait-lab "connect 5000: the guest answered \"knock heard: me too\"" 20
+key ctrl-d
+wait-serial "shell| knock: that was all" 20
+wait-serial "shell? /> " 20
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
