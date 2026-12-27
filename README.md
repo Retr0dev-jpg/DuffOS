@@ -6051,8 +6051,8 @@ Physical memory:
   for each program, and a page that several have for one of them. The Desktop,
   which the system starts by itself, has about 1.2 MiB, a File Explorer and a
   Command Prompt about 3 MiB together. With QEMU's firmware DuffOS 0.6.0 needed
-  76 MiB of memory for those three at work, at 1280x800, and what comes after it
-  81 on a computer with four processors (see [Known
+  76 MiB of memory for those three at work, at 1280x800. What comes after it needs
+  as much, and with four processors 78 (see [Known
   limitations](#known-limitations)).
 
 **When there is no more memory.** A sixteenth of it, and never less than 4 MiB,
@@ -9597,12 +9597,19 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   that the icons cannot be shown, a program that is asked for gets the notice
   that there is not enough memory, and *Shut down* in the Menu works. With 53
   MiB or less the start ends with a line that says what is missing. In VMware
-  it was run with 128 MB and 512 MB. (All these numbers are those of 0.6.0. The
-  kernel is more than two megabytes larger since, and the programs have grown,
-  too. It was not measured again on the computer these numbers are from; on
-  another one five of the scenarios for it, with 51, 52, 53, 64 and 73 MiB,
-  failed before phase 7 began and do now, because its QEMU brings another
-  firmware, which takes more for itself.) 128 MiB or more is recommended.
+  it was run with 128 MB and 512 MB. (All these numbers are those of 0.6.0, and
+  were not measured again on the computer they are from. The kernel is some four
+  megabytes larger since, and the firmware of another QEMU takes another amount
+  for itself. With QEMU 8.2.2 and the firmware of Ubuntu 24.04, and the kernel
+  of the sixth wave, which is a little smaller than this one, measured once on
+  26 December 2026, two programs work from 76 MiB on, one from 72, and the icons
+  are there from 68; with four processors that is 78, 73 and 70. The desktop
+  comes up plain from 59 MiB on, or 60. One thing is not true there any more:
+  with 57 MiB or less there is no line that says what is missing, because the
+  firmware has no room for the kernel and starts nothing. What DuffOS does when
+  it has too little left is in the scenarios `m7-memory-*`, which give the
+  kernel an amount of free memory and not the machine a size.) 128 MiB or more
+  is recommended.
   Memory used by the firmware's boot services is not reclaimed.
 * **Shell**: nothing runs in the background (no `&`, no `jobs`), and a program
   that is started at the prompt holds the prompt until it ends. The commands of

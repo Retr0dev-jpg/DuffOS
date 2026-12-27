@@ -192,7 +192,7 @@ a normal build:
 | Feature | What it adds |
 |---------|--------------|
 | `test-mirror` | copies to the serial port what the desktop and the programs do: which window is in front, where a window is after it was moved or resized, every menu with its items and what was chosen, every question a window asks and the answer, every notification, what the Command Prompt prints, what a File Explorer shows, where the caret of a Notepad is, what goes to the clipboard, what the Installer found in a package and who has signed it. It also knows the maker of the tests (`tests/keys`), whom no other build does. The programs are built once, without features: a test kernel tells a program at its start that it is one, and answers a call (`TEST_LINE`) that every other kernel refuses. It also measures how quickly windows react (`desktop\| timing: ...`). And it watches the order in which the locks of the kernel are taken: two that are taken in one order here and in the other there stop it, although it may take a year until two processors hang on them; at the shutdown it says how many there were. When a volume is marked as clean it says that, too (`fs\| / is marked as clean`) |
-| `crash-test` | the shell command `crash`. The prompt is a program and can do none of this itself: it asks the kernel (`TEST_KERNEL`), which only this build does. `crash` brings the kernel down in several ways, makes the shutdown code skip its first methods, makes a Command Prompt stop answering (`crash stall`), makes it do what a program may not do or give up (`crash program`, `crash program panic`), takes a lock of the kernel twice or two in both orders (`crash lock`, `crash mutex`, `crash lock order`), panics in the middle of a line of the log (`crash log`), has the kernel use the registers for vectors in the middle of a call (`crash registers`), writes the kernel's test program to a file (`crash test-program <path>`), counts page frames around fifty runs of a program (`crash programs`), and has all processors get in each other's way for some time, halting and starting them again meanwhile (`crash stress <seconds> <restarts>`). For the report of a panic: `crash disk` panics in the middle of a request to the disk, `crash writing` while another task writes a file, and `crash report damaged` and `crash report misplaced` spoil what the kernel has noted about the place for it. `crash keys` has the desktop say how long it took from a key, a click and a movement of the mouse to the screen since the last time, and what it has painted (`desktop\| painted: 11 pictures, 6112 pixels drawn in 6807 us, 7456 pixels to the screen in 501 us`, also in `dmesg`); `crash shares` and `crash shares work` say how the processors were shared out among the programs for three seconds, in which the prompt sleeps or computes. `crash firmware` lists what the firmware can start; `crash firmware next <number>` has the next start take another entry, `install`, `remove` and `wrong` make one (of DuffOS, or under another name), take it away and ask for what no program may have; `spoil`, `hang`, `write` and `run` make the firmware crash or stand still, write to its code, and run it where it must not run. `crash scheduler` panics while a processor has the scheduler to itself: another one than the one that panics, if there are several. |
+| `crash-test` | the shell command `crash`. The prompt is a program and can do none of this itself: it asks the kernel (`TEST_KERNEL`), which only this build does. `crash` brings the kernel down in several ways, makes the shutdown code skip its first methods, makes a Command Prompt stop answering (`crash stall`), makes it do what a program may not do or give up (`crash program`, `crash program panic`), takes a lock of the kernel twice or two in both orders (`crash lock`, `crash mutex`, `crash lock order`), panics in the middle of a line of the log (`crash log`), has the kernel use the registers for vectors in the middle of a call (`crash registers`), writes the kernel's test program to a file (`crash test-program <path>`), counts page frames around fifty runs of a program (`crash programs`), and has all processors get in each other's way for some time, halting and starting them again meanwhile (`crash stress <seconds> <restarts>`). For the report of a panic: `crash disk` panics in the middle of a request to the disk, `crash writing` while another task writes a file, and `crash report damaged` and `crash report misplaced` spoil what the kernel has noted about the place for it. `crash keys` has the desktop say how long it took from a key, a click and a movement of the mouse to the screen since the last time, and what it has painted (`desktop\| painted: 11 pictures, 6112 pixels drawn in 6807 us, 7456 pixels to the screen in 501 us`, also in `dmesg`); `crash shares` and `crash shares work` say how the processors were shared out among the programs for three seconds, in which the prompt sleeps or computes. `crash firmware` lists what the firmware can start; `crash firmware next <number>` has the next start take another entry, `install`, `remove` and `wrong` make one (of DuffOS, or under another name), take it away and ask for what no program may have; `spoil`, `hang`, `write` and `run` make the firmware crash or stand still, write to its code, and run it where it must not run. `crash scheduler` panics while a processor has the scheduler to itself: another one than the one that panics, if there are several. Besides, such a kernel takes no more of the free memory than `option free-memory` says (below, "Little memory"). |
 | `small-screen` | uses at most 640x480 pixels of the screen |
 | `force-x2apic` | switches the local APIC to x2APIC mode before setting it up, as some firmware does and that of QEMU and VMware does not |
 | `force-msi-x` | has the network adapter 82574L interrupt by the messages of its table (MSI-X), which its driver leaves alone otherwise |
@@ -437,7 +437,7 @@ with the number of the area behind the letter:
 | `m7-damaged-boot-sector`, `m7-damaged-fat` | a volume of which both boot sectors, or both file allocation tables, are destroyed: it is refused with the reason, and the system comes up without it |
 | `s2-repair-boot`, `s2-repair-fat`, `s2-repair-table`, each with `-2` | the first boot sector, the first file allocation table or the first partition table filled with zeros: the second copy is used and put in the place of the first, with a line in the log and a notification (in Italian, where that was chosen); the machine is switched off, and the next start finds nothing to put right and says nothing |
 | `m7-no-display`, `m7-no-keyboard-controller` | machines without a screen or without PS/2 ports |
-| `m7-memory-51m`, `-52m`, `-53m`, `-64m`, `-73m`, `-84m`, `-6g` | too little memory for the kernel (51.625 MiB: the amounts at which its heap cannot grow lie half a megabyte apart, and move with the size of the kernel); for the first task (52.19 MiB, between two amounts a quarter of a megabyte apart); for any program and for the desktop; enough for the desktop and for no program, the one that draws the icons included, so that the desktop is plain and a notice says why; enough for the icons and one program at work, and not for a second; enough for the icons and two programs at work; and more than 4 GiB. Each stops, or goes on, with a line that says what is missing |
+| `m7-memory-no-heap`, `-no-task`, `-no-desktop`, `-no-program`, `-one-program`, `-two-programs`, `-6g` | too little memory for the kernel, whose heap cannot grow (1.6 MiB when it begins, `option free-memory`); for the stacks of the first tasks (2.4 MiB); for any program and for the desktop (6.7 MiB); enough for the desktop and for no program, the one that draws the icons included, so that the desktop is plain and a notice says why (11.3 MiB); enough for the icons and one program at work, and not for a second (23.7 MiB); enough for the icons and two programs at work (30 MiB); and more than 4 GiB. Each stops, or goes on, with a line that says what is missing. Each amount lies in the middle of those that show the same, and the head of the file says where they end |
 | `m7-cpu-qemu64`, `m7-cpu-nehalem`, `m7-cpus-4` | old processor models; four processors, which are started, tested and halted before the restart |
 | `k-smp-registry`, `k-smp-empty-places`, `k-smp-unlike`, `k-smp-two-old` | how many processors are used: as many as `system/processors/use` says, read from the copy for the start before there is a disk; a computer whose tables have places for four and hold two; a second processor with fewer registers for programs than the first, which is left alone; two old ones in a socket each, which cannot save registers but in the oldest way |
 | `k-smp-stress`, `k-smp-panic` | four processors that get in each other's way for half a minute as much as they can (tasks, pages, memory, two locks), three of them halted and started again three times: nothing is lost (it goes on, too, if the whole machine is stopped for eleven seconds meanwhile, which was done by hand); a panic on whichever runs the prompt: the others stop, and there is one report, which says on which processor it was |
@@ -875,6 +875,18 @@ looks at it after the machine is off: at least so many pages have to have been
 there, and all of them have to look like noise. `option memory` and `faults.app
 pattern` do the rest.
 
+**Little memory.** `option memory <MiB>` is what the machine has, and how much of
+that is left for the kernel depends on the firmware of QEMU and on the size of
+the kernel, which is another one after every change. So a scenario that wants to
+know what happens where there is too little says `option free-memory <KiB>`: that
+much the kernel has when it begins. The machine stays as large as any other, and
+the kernel takes the first pages of the free memory up to that number and leaves
+the rest alone, with a warning in the log. The number is a multiple of 4,
+which is a page. The option is the word `free-memory=<KiB>` in
+`\DUFFOS\OPTIONS.TXT`, beside those of `option boot-options` if there are any,
+and only a kernel with the feature `crash-test` knows it: the runner refuses the
+option without that, and any other DuffOS passes over the word.
+
 **Volumes that are damaged on purpose.** `option zero-sector` takes the first copy
 of something away. `option damage` is for what there is only once: on FAT32
 `circle <file>` leads the end of a file back to its start, `size <file>` has it say
@@ -1303,23 +1315,22 @@ program was ended. `cable out` and `cable in` pull the cable and put it
 back (QEMU's `set_link`).
 
 The scenarios were written against QEMU 11.1 for Windows and the firmware
-that comes with it. A few depend on that firmware: the `m7-memory-*` and
-`m8-iso-memory-*` scenarios on how much memory it keeps for itself. The
-amounts of `m7-memory-51m`, `-52m`, `-53m`, `-64m` and `-73m` also move with
-the size of the kernel, which changes by up to 100 KB when code only goes
-from one file to another; they are measured once for each release, on the
-machine that makes it, and **do not fit the kernel of today**: that is done
-again at the end of phase 7. `m7-x2apic` needs QEMU 9.0 or newer; with an
-older one it is skipped. The CI runs all of them in that QEMU build and in that
-of Ubuntu 24.04, where four of the `m7-memory-*` fail (section 4).
+that comes with it. A few depend on that firmware: the `m8-iso-memory-*`
+scenarios on how much memory it keeps for itself, since it is the firmware that
+reads the live image. (The `m7-memory-*` did, too, and on the size of the kernel,
+until they said how much memory the kernel has when it begins, and not how much
+the machine has: see "Little memory" above.) `m7-x2apic` needs QEMU 9.0 or
+newer; with an older one it is skipped. The CI runs all of them in that QEMU
+build and in that of Ubuntu 24.04.
 
 On 22 December 2026 all 147 of that time ran under Linux, with the QEMU
 8.2.2 and the firmware of Ubuntu 24.04 and without an accelerator: 140
-passed, the five memory scenarios just named failed, and `m4-whpx` and
-`m7-x2apic` were skipped. On 23 December 2026 all 186 ran there: 177 passed,
-the same two were skipped, and seven failed. Five were the memory scenarios;
-the other two, `m7-disk-timeout` and `m9-usb-disk-timeout`, had found a
-fault, and passed when it was corrected (see `PROGRESS.md`). At the end of
+passed, `m4-whpx` and `m7-x2apic` were skipped, and the five scenarios of too
+little memory failed, which gave the machine a certain size then. On 23
+December 2026 all 186 ran there: 177 passed, the same two were skipped, and
+seven failed. Five were the memory scenarios; the other two, `m7-disk-timeout`
+and `m9-usb-disk-timeout`, had found a fault, and passed when it was corrected
+(see `PROGRESS.md`). At the end of
 the second wave, on the same day and the same computer, all 246 ran twice,
 with one processor in each machine and with four: 234 passed each time,
 `m4-whpx` and `m7-x2apic` were skipped, and ten failed. Five were the memory
@@ -1464,7 +1475,7 @@ processor, 26 to 35 for one with four. Of 1,298 runs 1,280 passed (`m4-whpx` and
 
 | Scenario | Why, and what became of it |
 |---|---|
-| `m7-memory-51m`, `-52m`, `-53m`, `-73m`, each twice | they depend on the firmware of QEMU, and fail on every Linux at hand |
+| `m7-memory-51m`, `-52m`, `-53m`, `-73m`, each twice | they depended on the firmware of QEMU and on the size of the kernel. They are `m7-memory-no-heap`, `-no-task`, `-no-desktop` and `-one-program` now, and depend on neither |
 | `a9-archive-make`, twice | a fault: the `unzip` of Ubuntu spoilt the accents in the names of an archive that DuffOS had made. Corrected; the job **Linux** ended at the same fault, in a test of `duffos-archive` |
 | `k-float-old`, twice, `e-ec-nothing`, `n-random-seed` | too little chance on a fast computer whose processor has no generator of random numbers (below). The first two, which are about something else, have a processor with one now |
 | `e-power-presses`, `k-levels`, `a9-archive` | too strict for a fast computer. Corrected |
@@ -1480,7 +1491,7 @@ and 10 failed:
 
 | Scenario | Why |
 |---|---|
-| `m7-memory-51m`, `-52m`, `-53m`, `-64m`, each twice | they stand at amounts of memory that were measured with another firmware |
+| `m7-memory-51m`, `-52m`, `-53m`, `-64m`, each twice | they stood at amounts of memory that were measured with another firmware, and are the same four that have other names now, `m7-memory-no-program` for the last |
 | `n-random-seed`, `e-events-cpu`, with one processor | too little chance on a fast computer without a generator (below) |
 
 What had failed in the first run and was corrected passed.
