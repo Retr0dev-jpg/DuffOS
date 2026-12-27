@@ -124,7 +124,7 @@ pub fn on_tick() {
 /// Whether [`on_tick`] has to be called with every tick: a controller does not interrupt, or a
 /// key is held down.
 pub fn wants_the_tick() -> bool {
-    ACTIVE.load(Ordering::Relaxed) && (HOSTS.lock().iter().any(Host::needs_a_look) || hid::is_a_key_held())
+    ACTIVE.load(Ordering::Relaxed) && (HOSTS.lock().iter().any(Host::needs_a_look) || hid::wants_the_tick())
 }
 
 /// Called when the controller with the number `index` interrupts. Returns

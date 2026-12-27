@@ -442,12 +442,14 @@ pub fn repeat_keys() {
     paired::repeat_keys();
 }
 
-/// Whether a key is held down that [`repeat_keys`] has to press again.
-pub fn is_a_key_held() -> bool {
-    DEVICES.lock().iter().any(|device| {
-        device.keyboard.as_ref().is_some_and(|keyboard| keyboard.typematic.is_held())
+/// Whether something is due soon for which [`repeat_keys`] has to be called with every tick.
+pub fn wants_the_tick() -> bool {
+    let has_something = |device: &Device| {
+        device.touchpad.as_ref().is_some_and(Pad::waits)
+            || device.keyboard.as_ref().is_some_and(|keyboard| keyboard.typematic.is_held())
             || device.media_keys.as_ref().is_some_and(|keys| keys.typematic.is_held())
-    })
+    };
+    DEVICES.lock().iter().any(has_something) || paired::wants_the_tick()
 }
 
 /// How many keyboards are in use, and how many devices that move the pointer.
