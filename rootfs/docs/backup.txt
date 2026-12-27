@@ -60,8 +60,10 @@ that only DuffOS has to read, the format DuffFS is the better choice (see
 disks.txt): FAT32 can lose the end of a folder in a power cut.
 
 Nothing in a backup is encrypted. Whoever has the disk can read it with any
-computer: the files are in "DuffOS Backup", in pieces that are packed with
-gzip, and the lists in "snapshots" say which piece belongs to which file.
+computer: the files are in "DuffOS Backup", in pieces, and the lists in
+"snapshots" say which piece belongs to which file. A piece that gets smaller
+by a twentieth or more is packed with gzip, and its name ends with ".gz";
+the others are as they were.
 
 With accounts
 

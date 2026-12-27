@@ -49,7 +49,7 @@ pub fn run(paths: &Paths) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use duffos_gfx::font::{CELL_H, file_of, give, rasterize};
 
@@ -78,6 +78,58 @@ mod tests {
         let report = look(&crate::paths()).unwrap();
         assert!(report.is_complete(), "{report}");
         assert!(report.languages.iter().any(|language| language.tag == "it"), "{report}");
+    }
+
+    /// The sources in a folder and in all folders in it.
+    fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(folder).into_iter().flatten() {
+            let path = entry.unwrap().path();
+            if path.is_dir() && path.file_name().is_some_and(|name| name != "target") {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|ending| ending == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    /// The menus name the keys of a shortcut as they are printed on the keyboard. Those that
+    /// are called something else there have a word in the kernel (`keys_in_words`), and that
+    /// every word there has its translation is found by the first of these tests.
+    #[test]
+    fn every_key_that_a_menu_names_has_its_word() {
+        const SAME: [&str; 5] = ["Ctrl", "Alt", "System", "Esc", "Ins"];
+        const HELD: [&str; 4] = ["Ctrl", "Alt", "Shift", "System"];
+        let paths = crate::paths();
+        let Ok(programs) = programs::folder(&paths) else {
+            return;
+        };
+        let menus = fs::read_to_string(paths.root.join("kernel/src/gui/desktop/menus.rs")).unwrap();
+        let (_, words) = menus.split_once("fn keys_in_words(").unwrap();
+        let (words, _) = words.split_once("\n}\n").unwrap();
+        let mut files = Vec::new();
+        for folder in [paths.root.join("kernel/src"), paths.root.join("sdk/src"), programs] {
+            sources(&folder, &mut files);
+        }
+        let mut shortcuts = 0;
+        for file in &files {
+            let source = fs::read_to_string(file).unwrap();
+            // What is between two quotation marks: `Ctrl+Right`, or whatever a shortcut is given.
+            let mut before = "";
+            for (number, text) in source.split('"').enumerate() {
+                let keys: Vec<&str> = text.split('+').collect();
+                let is_named = keys.len() > 1 && HELD.contains(&keys[0]) && keys.iter().all(|key| key.chars().all(char::is_alphanumeric));
+                if number % 2 == 1 && (is_named || before.ends_with(".shortcut(")) {
+                    shortcuts += 1;
+                    for key in keys {
+                        let is_plain = key.chars().count() <= 1 || key.strip_prefix('F').is_some_and(|number| number.parse::<u8>().is_ok());
+                        let has_word = words.contains(&format!("\"{key}\" => tr(\""));
+                        assert!(is_plain || SAME.contains(&key) || has_word, "{}: {text:?} names the key {key:?}", file.display());
+                    }
+                }
+                before = text;
+            }
+        }
+        assert!(shortcuts > 50, "only {shortcuts} shortcuts were found");
     }
 
     #[test]

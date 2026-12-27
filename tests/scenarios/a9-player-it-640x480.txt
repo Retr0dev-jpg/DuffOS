@@ -47,6 +47,8 @@ key spc
 wait-serial "player| paused /Home/Musica/02-Passeggiata.flac" 20
 key f10
 wait-serial "desktop| menu at" 10
+# Every key as it is printed on an Italian keyboard.
+wait-serial "desktop| menu names the keys: Invio | Ctrl+O | Spazio | Ctrl+Freccia sinistra | Ctrl+Freccia destra | R" 10
 wait-idle
 shot a9-player-it-3-menu
 key esc

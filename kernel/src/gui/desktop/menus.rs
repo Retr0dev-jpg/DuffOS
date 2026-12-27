@@ -58,7 +58,8 @@ pub(super) enum MenuOwner {
 
 /// The keys of a shortcut, such as "Ctrl+Shift+N", with the names that are
 /// printed on the keyboards of the language in use. A program names them in
-/// English, whatever it speaks itself.
+/// English, whatever it speaks itself. A test of `xtask` (`words`) holds this against
+/// all the shortcuts that the programs of the system have.
 fn keys_in_words(keys: &str) -> String {
     let names: Vec<&str> = keys
         .split('+')
@@ -69,6 +70,7 @@ fn keys_in_words(keys: &str) -> String {
             "Del" => tr("Del"),
             "Delete" => tr("Delete|key"),
             "Left" => tr("Left|key"),
+            "Right" => tr("Right|key"),
             other => other,
         })
         .collect();
@@ -95,6 +97,10 @@ impl Desktop {
                 .map(|item| item.label.as_str())
                 .collect();
             mirror!("menu at {} {}: {}", menu.rect.x, menu.rect.y, labels.join(" | "));
+            let keys: Vec<&str> = menu.items.iter().map(|item| item.shortcut.as_str()).filter(|keys| !keys.is_empty()).collect();
+            if !keys.is_empty() {
+                mirror!("menu names the keys: {}", keys.join(" | "));
+            }
         }
         self.menu = Some((owner, menu));
         self.menu_untouched = true;
