@@ -300,6 +300,7 @@ nothing but Cargo is needed to build.
 | `cargo xtask catalogue <folder>` | the list of the programs and of the DuffOS there are in a folder, `catalogue.txt`, for a web server that shows the folder (see [Keys of whoever publishes DuffOS](#keys-of-whoever-publishes-duffos)). It names the newest package of each program and the newest update, with their lengths and sums, and is signed (`catalogue.sig`) if `--key` or `DUFFOS_SIGNING_KEY` names a key |
 | `cargo xtask volume <what> <file>` | a volume in a file, a disk image or a disk of this computer: `make` an empty one or one with a folder in it, `list` it (on DuffFS with the owner and the rights of each file), `read` a file out of it, `write` one into it, `check` or `repair` it. It knows FAT32 and DuffFS; for DuffFS there is no other program that could do this. `--partition` names another partition than `DuffOS`, by its name or its number, and `--password` opens one that is encrypted, with its password or its recovery key |
 | `cargo xtask words` | nothing: it says which texts of the system and its programs have no translation in one of the languages in `languages/`, and what is wrong in the files there |
+| `cargo xtask licences` | `build/licences.txt`, as it goes on the volume; and it says which crates of others are in the system and its programs, under which licences, what those want, and which crates only the build needs (see [Dependencies](#dependencies)) |
 | `cargo xtask acpi-tables` | the ACPI tables of the tests, in `tests/acpi/`, made anew from their sources, and what another interpreter answers about them. It needs `iasl` and `acpiexec` of ACPICA, and nobody needs it who only runs the tests. With `--check` it changes nothing and says what is not as it would be made |
 
 `--file-system fat32` behind `image`, `run`, `vmware`, `test` or `script` gives
@@ -1249,7 +1250,7 @@ file if it was opened with one; the others can be open several times. Twelve
 programs with a window can be open at once. More programs
 can be installed; see [Programs](#programs) below. A program can also open more
 than one window, up to eight; of these only the PDF Viewer does, for the
-licences of its parts.
+licences of what others have written.
 
 **Windows**
 
@@ -1576,6 +1577,18 @@ top of a disk as well.
   the list then, whether it is still plugged in or not; to have it back, pull
   it out and plug it in again. If a program is still at work with something on
   it, or if it is being checked, a message says so, and it stays open.
+* **Cards.** A card is opened when it is put into a reader, and is gone when it is taken
+  out; a reader with several slots shows each card as a disk of its own. A card that is
+  changed for another one, also in the middle of a copy, is a new disk: nothing that
+  was meant for the first one gets to it.
+* **A stick or a card whose switch against writing is on** can be read, and the
+  File Explorer, *Properties* and Disks say that it is write-protected. What would have
+  to be put in order on it is so in memory alone. After the switch was moved it is
+  opened anew. DuffOS itself starts from such a stick too, and says that nothing can be
+  saved.
+* **A disk with two partition tables that contradict each other** is not opened, and a
+  notice says why: whichever of the two one believes, the other may be in the way of
+  what is written. Such a disk was divided anew by a system that left the old table.
 * **A stick can be pulled out at any moment.** Whoever is copying to it is told
   that the device is no longer connected, and a notice says so if something may
   be missing. What was written in the last seconds may not be on it. When it
@@ -1791,6 +1804,28 @@ than the screen has room for, they are closer together.
 
 Two things shut the computer down by themselves, a battery that is nearly empty
 and too much heat: see the next section.
+
+**Saving power**
+
+While there is little to do the processors rest as deep as the computer allows, and
+while nobody works the clock does not tick: on a quiet desktop something happens some
+11 to 15 times in a second, where it was a hundred times for each processor. Nothing
+has to be switched on for that. On processors that can be told how fast they should be
+(those of Intel since about 2015), the page *Power* has a row *Processor*:
+
+| Choice | What it does |
+|---|---|
+| *Saving* | the processor is in no hurry: less power, less heat |
+| *Balanced* | what holds if nothing was chosen |
+| *Fast* | the full speed is there at once |
+
+Below 20 % on the battery, and when the computer is getting too hot, it is *Saving*
+whatever was chosen, and the page says so. Where the processor cannot be told, the row
+is not there. The log says what the computer can do, in the line `Started processor
+power management (...)`, and at the shutdown how long the processors have rested. In
+safe mode and with `acpi=off` all of it is left alone. **How much power it saves has
+not been measured, and no real computer has run it yet**: the emulator has none of the
+deeper ways to rest and no speed to choose.
 
 **The battery, the brightness and the heat**
 
@@ -2307,7 +2342,7 @@ wrapped again at the new width.
 | Language | the languages the system has texts in, and how each of them writes a date, a time and a number. The window speaks a new language at once, and asks in it whether to take the keyboard that goes with it |
 | Notifications | *Do not disturb*: what is told goes only to the list above the clock |
 | Date and time | the time from the network, on or off. With it off there are fields for the date and the time, and **Set** writes what they hold into the clock of the computer. The time zone is chosen by a place, from a list of 54 lines ("Rome, Paris, Berlin, Madrid"), and the page says when the clocks are changed there next; or it is *Automatic*, which is the one the clock of the computer stands in |
-| Power | what the computer has of this: the battery, with how full it is, how long it lasts and how much it still holds of what it once did; the brightness of the screen; what the power button does, and closing the lid; the per cent beside the sign of the battery; the temperature. A computer on a desk has the line for the button only |
+| Power | what the computer has of this: the battery, with how full it is, how long it lasts and how much it still holds of what it once did; the brightness of the screen; what the power button does, and closing the lid; whether the processor is to save power or to be fast, if it can be told; the per cent beside the sign of the battery; the temperature. A computer on a desk has the line for the button only |
 | Sound | how loud it is and whether anything is heard; what the sound comes out of, *Automatic* or one of the outputs, with a word about those that nothing is plugged into; and **Test**, a tone at the left and one at the right |
 | Printers | the printers there are, *Save as PDF* first: **Add a printer...** by its address, **Remove**, **Use as standard**, **Print a test page**; and the paper that is in them (see **Printing** above). Those on a USB cable come and go by themselves |
 | System | whether disks that are plugged in are opened (see **Sticks and other disks** above); **Manage disks...** opens [Disks](#disks) |
@@ -3123,6 +3158,7 @@ disks and Bluetooth have are these:
 | `system/bluetooth/on` | whether an adapter for [Bluetooth](#bluetooth) is used: `yes` or `no` | `yes` |
 | `system/power/power button` | what a press of the power button does: `shut down` or `nothing` | `shut down` |
 | `system/power/lid` | what closing the lid of a laptop does: `shut down` or `nothing` | `nothing` |
+| `system/power/processor` | what matters more where a processor can be told: `saving`, `balanced` or `fast` | `balanced` |
 | `system/power/brightness` | how bright the screen is, `0` to `100`, or `automatic`: as the firmware has it | `automatic` |
 | `system/power/battery percentage` | whether the per cent stand beside the sign of the battery: `yes` or `no` | `no` |
 | `system/sound/volume` | how loud everything together is, `0` to `100` | `60` |
@@ -3237,7 +3273,8 @@ inside, and `/samples` has
 files for the commands of the Command Prompt, seven programs and the two packages.
 `/Volumes` is there while a stick or another disk is open, and has a folder for
 each; it is on no disk itself, and nothing else can be put there. `/System/Apps`
-holds the programs of the system, `/System/Libraries` the code that several of them
+holds the programs of the system and `licences.txt`, which says what others have
+written in it (see [Dependencies](#dependencies)), `/System/Libraries` the code that several of them
 share, `/System/Registry` the registry, `/System/Fonts` the font in four sizes with
 its licence, `/System/Languages` the texts of the other languages,
 `/System/Certificates` the certificates of this computer (see [The
@@ -3343,7 +3380,7 @@ In safe mode this is different, and everything else is as always:
 | Backup | none is made by itself. The program can be opened, and puts back what one chooses |
 | Keyboard | the layouts that were chosen, and the American one besides, in case the wrong layout is what went wrong: System+Space changes to it where no other was chosen, and otherwise it stands in the list on the page *Keyboard* of Settings. What is changed with the key is not kept |
 | Taskbar | the words *Safe mode* beside the clock |
-| Tables of the firmware | the programs in them are not run (see [Drivers and services](#drivers-and-services)). An adapter or a controller that can only interrupt by a line is looked at a hundred times a second instead. The power button works, and does what was chosen for it; nothing else that the firmware reports is listened to, the lid included, and there is no battery, no brightness and no temperature. A touchpad on I2C is not found without them, so a mouse is needed then |
+| Tables of the firmware | the programs in them are not run (see [Drivers and services](#drivers-and-services)). An adapter or a controller that can only interrupt by a line is looked at a hundred times a second instead. The power button works, and does what was chosen for it; nothing else that the firmware reports is listened to, the lid included, and there is no battery, no brightness and no temperature; the processors rest in the simplest way, and the clock ticks on. A touchpad on I2C is not found without them, so a mouse is needed then |
 
 The disks, their check and repair, the keyboards, mice and disks on the USB,
 the notifications and the log are what they always are; and on a computer with
@@ -5541,6 +5578,18 @@ test fails, user space stays closed and the log says why.
   answer. Where it is, a table of its own says (ECDT), or its device in the
   tables. One that does not answer half a second, three times, is given up,
   with a line in the log; the start does not wait for it any further.
+* **The rest and the speed of the processors** (`kernel/src/economy.rs`, `idle.rs` and
+  `speed.rs` in `kernel/src/arch/`, `acpi/processors.rs`; what is decided stands in
+  `crates/kcore`: `idle.rs`, `speed.rs`, `ticks.rs`). The firmware names the ways to
+  rest (`_CST`); before each rest the deepest is taken whose way back costs at most a
+  third of the time that is expected. Deeper than the first one only where the timer
+  and the counter of the processor go on in it. The speed is left to the processor
+  (HWP), which is only told what matters more; without HWP it stays as the firmware
+  has set it. While nobody has anything to do the timer of the first processor
+  is set for the next moment somebody waits for, a second at most, and the others have
+  none; the time is worked out from the counter, which is measured once more
+  against the ACPI timer in the first ten seconds. Where a device has to be looked
+  at again and again, or while a key is held, the clock ticks on.
 * **The battery, the heat and the brightness** (`kernel/src/acpi/devices/`,
   `battery.rs`, `heat.rs` and `power.rs` in `crates/aml/src/`): found before the
   desktop comes, and looked after by the task `power`. Batteries and the plug
@@ -6250,7 +6299,9 @@ in files of their own). In order, each step with its own log line:
     Without one this step is one line, and so it is in safe mode.
 15. **The battery, the temperatures and the brightness**, a line for each that
     the tables of the firmware have, or one that says that there is no battery;
-    in safe mode there is none.
+    in safe mode there is none. When the desktop is there, a line says how the
+    processors rest, by what their speed is set, and whether the clock ticks while
+    nobody works (`Started processor power management`).
 16. **Who and in what language**: who is signed in, if there is one user without
     a password, or that nobody is yet; the languages, with the one in use. Both
     are known before anything can be plugged in that the user is told about.
@@ -8342,10 +8393,19 @@ The server that the tests and the scenarios talk to has the same protocol and
 the cryptography of
 [`rustls-rustcrypto`](https://crates.io/crates/rustls-rustcrypto) 0.1.0-pre.0
 (Apache-2.0, ISC or MIT), so that both ends do not have the same mistakes in
-the piece that joins the two; it is in no program. Most of these licences ask
-for their text beside a program that is handed on. **So far that of the
-font is on the volume, and the PDF Viewer shows those of its own parts**
-(*Licences...* in its menu); the others are owed.
+the piece that joins the two; it is in no program.
+
+**Most of these licences ask for their text beside a program that is handed
+on.** The build tool collects them with every image and every update: it asks
+Cargo which crates are in the kernel, the boot manager and the programs, reads
+the texts and the names in the folders of those crates, and writes one file,
+`/System/Apps/licences.txt`, with the library of Rust and the font in it as
+well. *Settings > About > Licences...* opens it, and so does *Licences...* in the
+menu of the PDF Viewer. A package has a `licences.txt` of its own, with what is in
+that program. A crate without a licence, with one that nobody has looked at (the
+list is `crates/licences/src/known.rs`), or without its text stops the build
+and is named. `cargo xtask licences` says all of it, with the crates that only
+the build needs apart.
 
 **The PDF Viewer** has 38 crates from outside in it: the font and `zeroize`,
 which every program with a window has, 34 others from crates.io, and two that
@@ -8598,7 +8658,10 @@ How far each part could be run:
 | Low-speed devices, which many keyboards and mice with a cable are | written, **never run**: the emulated keyboards and mice are full-speed or high-speed. The code differs from that for full-speed devices in the packet size it starts with |
 | A SuperSpeed port that needs a second, "warm" reset | written, **never run** |
 | A disk that refuses a transfer on a bulk endpoint (a stall), and the recovery from it | written, **never run**: QEMU's disk reports its failures in the status of the command. The same recovery on the control endpoint was run |
-| USB disks larger than 2 TiB, card readers without a card, devices with several logical units | written, **never run** |
+| USB disks larger than 2 TiB | written, **never run** |
+| Card readers, with a card, without one and with two slots; cards and sticks whose switch against writing is on | run with a reader that is played in the emulator, which changes its cards at the worst moment; **never run** with a real one |
+| How deep the processors rest, and the choice of their speed | the first way to rest (`mwait`) runs in QEMU, and the choice of the others is tested with the answers of a laptop on the build machine; a deeper one and a speed that is set: **never run**, and what it saves was never measured |
+| The clock that does not tick while nobody works | run in QEMU for 25 minutes without anybody: as right as the clock outside to a second, and nobody waited too long; **never run** on a real computer, nor for a day |
 | More than eight xHCI controllers, a controller that fails while it runs | the lines of the log exist; **never run** |
 | Network adapters of Intel that the driver `e1000` knows, but for the 82540EM, the 82545EM and the 82574L: 80 models, from the 82571 to the I219 of the newest chipsets | written from documents, **never run**. What the driver does for a chipset alone was run in QEMU against an 82574L (a test build takes it for an I219), its interrupts included, which shows that it is in nobody's way, and no more. So was emptying the rings before an I219 is reset, without which such an adapter can hang the computer |
 | Network adapters of Intel that the driver `igb` knows, but for the 82576 with one adapter on the card: 82576NS, 82580, I350, I210, I211, I225, I226 | written from documents, **never run**, nor their interrupts, which the I225 and the I226 have in other registers. What is for the I210 alone was run in QEMU against an 82576, in the same way; what puts the clock of an I210 or I211 right is tested against a made-up adapter |
@@ -9474,9 +9537,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   on SATA and NVMe are looked for once, when the system starts. A USB disk can
   come and go, but for the one the system runs from: if that is pulled out,
   every command that needs it says that the device is no longer connected, and
-  putting it back does not help before a restart. A card reader has to be
-  plugged in again after a card was put in. A stick with its lock on is opened
-  like any other, and only what is saved on it fails. A stick that was ejected
+  putting it back does not help before a restart. A stick that was ejected
   comes back when it is pulled out and plugged in again. The sectors of a disk
   have 512, 1024, 2048 or 4096 bytes; one with others, such as 520, is named in
   the log and not used. A SATA disk that is slow to spin up may be missed,
