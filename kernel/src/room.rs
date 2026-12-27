@@ -123,7 +123,7 @@ pub fn text(write: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result) -> Result<St
 pub fn text_in_one_piece(write: impl Fn(&mut dyn fmt::Write) -> fmt::Result) -> Result<String, NoMemory> {
     let mut length = Length(0);
     write(&mut length).map_err(|_| NoMemory)?;
-    check(length.0)?;
+    let _aside = check(length.0)?;
     let mut text = Growing::default();
     text.0.try_reserve_exact(length.0)?;
     write(&mut text).map_err(|_| NoMemory)?;
