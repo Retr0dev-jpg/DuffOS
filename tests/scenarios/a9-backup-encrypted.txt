@@ -25,6 +25,7 @@ key ret
 wait-serial "guard| volume: SAFE, field empty" 20
 wait-idle
 shot a9-backup-encrypted-2-asked
+sleep 1500
 key esc
 wait-serial "guard| closed" 10
 sleep 2000
