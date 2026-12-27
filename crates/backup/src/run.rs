@@ -4,7 +4,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
+use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode, path};
 use duffos_lang::t;
 use duffos_pack::{Sha256, Sum};
 
@@ -46,6 +46,9 @@ pub struct Done {
     pub torn: Vec<String>,
     /// What could not be read, and why.
     pub unread: Vec<(String, FsError)>,
+    /// Folders of which a part is damaged or cannot be read. What there is is in the backup,
+    /// and nobody knows what is missing.
+    pub cut: Vec<(String, FsError)>,
     /// The backup is whole, but what is not needed any more could not be taken away. The
     /// next one tries that again.
     pub untidy: Option<BackupError>,
@@ -143,7 +146,7 @@ impl<'s, 'a> Run<'s, 'a> {
             name.number += 1;
         }
         let done =
-            Done { name, files: 0, bytes: 0, unchanged: 0, written: 0, torn: Vec::new(), unread: Vec::new(), untidy: None };
+            Done { name, files: 0, bytes: 0, unchanged: 0, written: 0, torn: Vec::new(), unread: Vec::new(), cut: Vec::new(), untidy: None };
         Ok(Self {
             lines: Lines::new(made, store.piece_bytes),
             store,
@@ -191,6 +194,13 @@ impl<'s, 'a> Run<'s, 'a> {
                     continue;
                 }
             };
+            if let Some(why) = found.missing {
+                self.done.cut.push((path.into(), why));
+            }
+            if path == path::ROOT {
+                // It is there on every volume, and has no line in the list.
+                continue;
+            }
             let bytes = if is.is_dir { 0 } else { is.size };
             let read = if is.is_dir {
                 Read::File(Thing {
@@ -214,6 +224,9 @@ impl<'s, 'a> Run<'s, 'a> {
                 Read::File(mut thing) => {
                     thing.access = source.access(path).ok();
                     self.enter(&thing)?;
+                    if found.missing.is_some() {
+                        self.lines.thing(&Thing { kind: Kind::Unread, pieces: Vec::new(), ..thing });
+                    }
                 }
                 Read::Gone => {}
                 Read::Unread(error) if is_the_end(error) => return Err(BackupError::Source(path.into(), error)),

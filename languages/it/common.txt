@@ -135,6 +135,8 @@
 "{count} folders" = "{count} cartelle"
 "Nothing" = "Nulla"
 "nothing" = "nulla"
+"{contents}, and what cannot be read" = "{contents}, e quello che non si può leggere"
+"what cannot be read" = "quello che non si può leggere"
 "1 byte" = "1 byte"
 "{count} bytes" = "{count} byte"
 # When a file was changed.
@@ -178,6 +180,15 @@
 "Copied {name} to {folder}." = "Copiato {name} in {folder}."
 "Moved {count} things to {folder}." = "Spostati {count} elementi in {folder}."
 "Copied {count} things to {folder}." = "Copiati {count} elementi in {folder}."
+
+# What of a damaged disk cannot be read: names, or "una parte della cartella Foto".
+"a part of the folder {name}" = "una parte della cartella {name}"
+"a part of the disk" = "una parte del disco"
+"Not everything was copied" = "Non tutto è stato copiato"
+"Nothing was copied" = "Non è stato copiato nulla"
+"This could not be read, and there is no copy of it: {things}. {why}" = "Questo non si è potuto leggere, e non ce n'è una copia: {things}. {why}"
+"{name} stays where it is, because this cannot be read: {things}. Copy it instead to save the rest. {why}" = "{name} resta dov'è, perché questo non si può leggere: {things}. Copialo, invece di spostarlo, per salvare il resto. {why}"
+"Something in this folder cannot be read and is missing here. {why}" = "In questa cartella c'è qualcosa che non si può leggere, e qui manca. {why}"
 
 # --- Deleting, and the Recycle Bin ------------------------------------------------
 
@@ -238,6 +249,7 @@
 "There is not enough memory." = "Non c'è abbastanza memoria."
 "The disk holds something that makes no sense. It may be damaged." = "Sul disco c'è qualcosa che non ha senso. Forse è danneggiato."
 "The disk is of a kind that cannot be used." = "Il disco è di un tipo che non si può usare."
+"The disk reports an error where this is. It may be wearing out." = "Il disco segnala un errore nel punto in cui si trova. Forse si sta guastando."
 "The disk did not answer. It may have been taken out." = "Il disco non ha risposto. Forse è stato rimosso."
 "There is no disk to keep files on." = "Non c'è un disco su cui tenere i file."
 "That cannot be done from one disk to another." = "Non si può fare da un disco a un altro."

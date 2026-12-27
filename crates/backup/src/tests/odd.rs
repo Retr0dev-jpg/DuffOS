@@ -1,7 +1,7 @@
 //! Sources that change while they are read, and volumes that are full, fail or go away.
 
 use duffos_fs::block::BlockError;
-use duffos_fs::{FileSystem, FsError, Health, Metadata, VolumeInfo, VolumeKind, WriteMode};
+use duffos_fs::{FileSystem, FsError, Health, Listing, Metadata, VolumeInfo, VolumeKind, WriteMode};
 
 use super::memory::{Fails, State};
 use super::*;
@@ -168,6 +168,31 @@ fn a_folder_that_cannot_be_listed_is_named() {
     assert_eq!(error, BackupError::Source("/Home/Texts".into(), REMOVED));
 }
 
+/// What there is of a folder that has lost something is saved, and the folder is named.
+#[test]
+fn a_folder_that_is_not_whole_is_saved_and_named() {
+    let (mut source, mut target) = (files(), Memory::default());
+    let whole = back_up(&mut files(), &mut Memory::default(), NOW).unwrap().files;
+    source.lost = vec![("/Home/note.txt".into(), BROKEN)];
+    let done = back_up(&mut source, &mut target, NOW).unwrap();
+    assert_eq!((done.files, done.unread, done.cut), (whole - 1, vec![], vec![("/Home".to_string(), BROKEN)]));
+    // The list knows it as well, for whoever opens this backup later.
+    let snapshot = open(&mut target).read(done.name).unwrap();
+    let kinds: Vec<Kind> = snapshot.things.iter().filter(|thing| thing.path == "/Home").map(|thing| thing.kind).collect();
+    assert_eq!(kinds, [Kind::Folder, Kind::Unread]);
+    source.state.delete("/Home/note.txt");
+    assert_gives_back(&mut target, done.name, &source);
+
+    // The top of the volume has no line in the list, and is named all the same.
+    let mut source = files();
+    source.put("/lost.txt", b"1", NOW - DAY);
+    source.lost = vec![("/lost.txt".into(), BROKEN)];
+    let what = What { paths: &["/".to_string()], without: &[] };
+    let found = plan(&mut source, &what).unwrap();
+    let done = open(&mut target).back_up(&mut source, &found, &[], moment(NOW + DAY), &mut |_| true).unwrap();
+    assert_eq!((done.files, done.cut), (whole, vec![("/".to_string(), BROKEN)]));
+}
+
 /// A damaged volume: each folder has a file and `folders` folders in it, and there is no
 /// end to that.
 struct Endless {
@@ -175,10 +200,10 @@ struct Endless {
 }
 
 impl FileSystem for Endless {
-    fn list(&mut self, _: &str) -> Result<Vec<Metadata>, FsError> {
+    fn list_readable(&mut self, _: &str) -> Result<Listing, FsError> {
         let folder = |number: usize| Metadata { name: format!("f{number}"), is_dir: true, size: 0, modified: None };
         let file = Metadata { name: "file".into(), is_dir: false, size: 1, modified: None };
-        Ok((0..self.folders).map(folder).chain([file]).collect())
+        Ok(Listing::whole((0..self.folders).map(folder).chain([file]).collect()))
     }
     fn metadata(&mut self, _: &str) -> Result<Metadata, FsError> {
         Ok(Metadata { name: "Home".into(), is_dir: true, size: 0, modified: None })

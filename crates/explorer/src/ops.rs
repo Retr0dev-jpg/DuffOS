@@ -1,6 +1,10 @@
 //! What the explorer does with files and folders: copying, moving,
 //! removing and measuring them, with everything they contain.
 //!
+//! On a damaged disk not everything can be read. What can be is copied all the same, for
+//! that is how somebody saves his files, and he is told what is not among them
+//! ([`LeftOut`]). Nothing is moved or removed of which there may be more than can be seen.
+//!
 //! None of this calls itself for the folders inside a folder: the folders
 //! still to do are kept in a list, so that a deep tree does not need a deep
 //! stack.
@@ -9,7 +13,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use duffos_fs::{FsError, WriteMode, path, words};
+use duffos_fs::{FsError, Metadata, WriteMode, path, words};
 
 use crate::{Files, inside, names};
 
@@ -34,6 +38,48 @@ pub enum Halt {
 impl From<FsError> for Halt {
     fn from(error: FsError) -> Self {
         Halt::Error(error)
+    }
+}
+
+/// How many of the things that were left out are named.
+const MOST_NAMED: usize = 100;
+
+/// What was left out because it is damaged, or because the disk cannot read it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    first: Vec<Unread>,
+    count: usize,
+}
+
+/// One of these things.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    pub path: String,
+    /// It is a folder, and something in it is missing: nobody knows what.
+    pub is_folder: bool,
+    pub why: FsError,
+}
+
+impl LeftOut {
+    pub fn note(&mut self, path: &str, is_folder: bool, why: FsError) {
+        self.count += 1;
+        if self.first.len() < MOST_NAMED {
+            self.first.push(Unread { path: String::from(path), is_folder, why });
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// How many things there are, those that have no place in [`Self::first`] among them.
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// The first hundred of them.
+    pub fn first(&self) -> &[Unread] {
+        &self.first
     }
 }
 
@@ -83,21 +129,31 @@ fn room_for_a_piece(size: u64) -> Result<Vec<u8>, FsError> {
     Ok(piece)
 }
 
-/// Copies the file `from` to `to`, which must not exist.
+/// Copies the file `from` to `to`, which must not exist. If a part of it cannot be read there
+/// is no copy, and `left_out` has it: a file with a hole in it would look like a whole one.
+/// Returns whether there is a copy.
 fn copy_file(
     files: &mut dyn Files,
     from: &str,
     to: &str,
     size: u64,
+    left_out: &mut LeftOut,
     go_on: &mut dyn FnMut() -> bool,
-) -> Result<(), Halt> {
+) -> Result<bool, Halt> {
     let mut piece = room_for_a_piece(size)?;
     files.write(to, &[], WriteMode::Replace)?;
     let mut done = 0;
     loop {
-        let count = files.read_at(from, done, &mut piece)?;
+        let count = match files.read_at(from, done, &mut piece) {
+            Err(why) if why.is_of_one_place() => {
+                files.remove(to)?;
+                left_out.note(from, false, why);
+                return Ok(false);
+            }
+            read => read?,
+        };
         if count == 0 {
-            return Ok(());
+            return Ok(true);
         }
         if !go_on() {
             return Err(Halt::Stopped);
@@ -110,10 +166,20 @@ fn copy_file(
 /// Copies a file, or a folder with everything in it, to `to`, which must
 /// not exist. `go_on` is asked now and then whether to continue; what was
 /// copied until then stays.
-pub fn copy(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut() -> bool) -> Result<(), Halt> {
+///
+/// What cannot be read is no reason to stop: it is noted in `left_out`, and whoever says that
+/// something was copied says that too. Returns whether there is something at `to` now, which
+/// is not so for a file that could not be read.
+pub fn copy(
+    files: &mut dyn Files,
+    from: &str,
+    to: &str,
+    left_out: &mut LeftOut,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Result<bool, Halt> {
     let source = files.metadata(from)?;
     if !source.is_dir {
-        return copy_file(files, from, to, source.size, go_on);
+        return copy_file(files, from, to, source.size, left_out, go_on);
     }
     if inside(to, from) {
         return Err(Halt::Error(FsError::IntoItself));
@@ -121,7 +187,7 @@ pub fn copy(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut()
     let mut pending = vec![(String::from(from), String::from(to))];
     while let Some((from, to)) = pending.pop() {
         files.create_dir(&to)?;
-        for entry in files.list(&from)? {
+        for entry in list_noting(files, &from, left_out)? {
             if !go_on() {
                 return Err(Halt::Stopped);
             }
@@ -129,11 +195,24 @@ pub fn copy(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut()
             if entry.is_dir {
                 pending.push((from, to));
             } else {
-                copy_file(files, &from, &to, entry.size, go_on)?;
+                copy_file(files, &from, &to, entry.size, left_out, go_on)?;
             }
         }
     }
-    Ok(())
+    Ok(true)
+}
+
+/// What can be read of a folder. If there may be more in it, `left_out` has the folder.
+fn list_noting(files: &mut dyn Files, folder: &str, left_out: &mut LeftOut) -> Result<Vec<Metadata>, FsError> {
+    let (entries, missing) = match files.list_readable(folder) {
+        Ok(listing) => (listing.entries, listing.missing),
+        Err(why) if why.is_of_one_place() => (Vec::new(), Some(why)),
+        Err(error) => return Err(error),
+    };
+    if let Some(why) = missing {
+        left_out.note(folder, true, why);
+    }
+    Ok(entries)
 }
 
 /// Moves a file, or a folder with everything in it, to `to` on another volume, where no
@@ -143,10 +222,24 @@ pub fn copy(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut()
 /// the disk for good, and is only then removed where it was. So whatever comes in between,
 /// a power cut or a disk that is full, there is one whole in either of the two places. What
 /// is left of a copy that was not finished is taken away again, unless it was the power cut.
-pub fn move_across(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut() -> bool) -> Result<(), Halt> {
+///
+/// If not all of it can be read nothing is moved, for what cannot be read would be gone with
+/// the rest. Then `left_out` has what that is, and the error is that of the first thing.
+pub fn move_across(
+    files: &mut dyn Files,
+    from: &str,
+    to: &str,
+    left_out: &mut LeftOut,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Result<(), Halt> {
     let is_file = !files.metadata(from)?.is_dir;
     let unfinished = free_path(files, &path::join(path::parent(to), UNFINISHED))?;
-    let copied = copy(files, from, &unfinished, go_on).and_then(|()| {
+    let before = left_out.count;
+    let copied = copy(files, from, &unfinished, left_out, go_on).and_then(|_| {
+        if left_out.count > before {
+            let why = left_out.first.get(before).map_or(FsError::NotFound, |unread| unread.why);
+            return Err(Halt::Error(why));
+        }
         files.sync(&unfinished)?;
         if is_file && is_there(files, to)? {
             files.replace(&unfinished, to)?;
@@ -204,6 +297,18 @@ pub struct Measure {
     pub files: u32,
     /// The folders inside, not counting the folder itself.
     pub folders: u32,
+    /// Why there may be more: a part of one of the folders cannot be read.
+    pub missing: Option<FsError>,
+}
+
+impl Measure {
+    /// Adds what something else holds.
+    pub fn add(&mut self, other: Measure) {
+        self.bytes += other.bytes;
+        self.files += other.files;
+        self.folders += other.folders;
+        self.missing = self.missing.or(other.missing);
+    }
 }
 
 /// Adds up what a file is, or what a folder contains.
@@ -223,7 +328,7 @@ pub fn measure_while(files: &mut dyn Files, target: &str, go_on: &mut dyn FnMut(
         return Ok(Measure {
             bytes: found.size,
             files: 1,
-            folders: 0,
+            ..Measure::default()
         });
     }
     let mut measure = Measure::default();
@@ -232,7 +337,13 @@ pub fn measure_while(files: &mut dyn Files, target: &str, go_on: &mut dyn FnMut(
         if !go_on() {
             return Err(Halt::Stopped);
         }
-        for entry in files.list(&folder)? {
+        let (entries, missing) = match files.list_readable(&folder) {
+            Ok(listing) => (listing.entries, listing.missing),
+            Err(why) if why.is_of_one_place() => (Vec::new(), Some(why)),
+            Err(error) => return Err(error.into()),
+        };
+        measure.missing = measure.missing.or(missing);
+        for entry in entries {
             if entry.is_dir {
                 measure.folders += 1;
                 pending.push(path::join(&folder, &entry.name));
@@ -252,18 +363,30 @@ pub fn measure_while(files: &mut dyn Files, target: &str, go_on: &mut dyn FnMut(
 ///
 /// Returns the names the things have in `into`. If one of them cannot be
 /// done, the rest is left, and the error comes with the path it is about.
+/// What cannot be read of those that are copied is left out and noted in
+/// `left_out`, as in [`copy`]; what cannot be read whole is not moved to
+/// another volume ([`move_across`]).
 pub fn paste(
     files: &mut dyn Files,
     sources: &[String],
     cut: bool,
     into: &str,
+    left_out: &mut LeftOut,
     go_on: &mut dyn FnMut() -> bool,
 ) -> Result<Vec<String>, (String, Halt)> {
     let mut pasted = Vec::new();
     for source in sources {
         let fail = |halt: Halt| (source.clone(), halt);
         let name = path::file_name(source).ok_or_else(|| fail(Halt::Error(FsError::RootFolder)))?;
-        let found = files.metadata(source).map_err(|error| fail(error.into()))?;
+        let found = match files.metadata(source) {
+            Ok(found) => found,
+            // What cannot be read of this one is nothing the others have to do with.
+            Err(why) if !cut && why.is_of_one_place() => {
+                left_out.note(source, false, why);
+                continue;
+            }
+            Err(error) => return Err(fail(error.into())),
+        };
         if found.is_dir && inside(into, source) {
             return Err(fail(Halt::Error(FsError::IntoItself)));
         }
@@ -275,7 +398,7 @@ pub fn paste(
                     return Err(fail(Halt::Error(FsError::AlreadyExists)));
                 }
                 match files.rename(source, &target) {
-                    Err(FsError::OtherVolume) => move_across(files, source, &target, go_on).map_err(fail)?,
+                    Err(FsError::OtherVolume) => move_across(files, source, &target, left_out, go_on).map_err(fail)?,
                     moved => moved.map_err(|error| fail(error.into()))?,
                 }
             }
@@ -290,12 +413,16 @@ pub fn paste(
             Err(error) => Err(error),
         }
         .map_err(|error| fail(error.into()))?;
-        if let Err(halt) = copy(files, source, &target, go_on) {
-            // Half a copy is of no use to anyone.
-            let _ = remove(files, &target, &mut || true);
-            return Err(fail(halt));
+        match copy(files, source, &target, left_out, go_on) {
+            Ok(true) => pasted.extend(path::file_name(&target).map(String::from)),
+            // The file could not be read. The others can be saved all the same.
+            Ok(false) => {}
+            Err(halt) => {
+                // Half a copy is of no use to anyone.
+                let _ = remove(files, &target, &mut || true);
+                return Err(fail(halt));
+            }
         }
-        pasted.extend(path::file_name(&target).map(String::from));
     }
     Ok(pasted)
 }

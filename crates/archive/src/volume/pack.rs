@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use duffos_explorer::{Files, names};
-use duffos_fs::{FsError, Metadata, Timestamp, path};
+use duffos_fs::{FsError, Listing, Metadata, Timestamp, path};
 use duffos_net::time::Zone;
 
 use super::contents::rest_of;
@@ -133,9 +133,13 @@ fn gather(work: &Work<'_>, archive: &str, folder: &str, wanted: &[String], done:
             let Metadata { is_dir, size, modified, .. } = found;
             if is_dir {
                 work.tell(&name, 0, 0).map_err(|_| work.stopped())?;
-                match work.with(|files| files.list(&path)) {
+                match work.with(|files| files.list_readable(&path)) {
                     // The last one is the first that is taken out again.
-                    Ok(mut inside) => {
+                    Ok(Listing { entries: mut inside, missing }) => {
+                        // What can be read of a folder is packed, and the folder is named.
+                        if let Some(why) = missing {
+                            note(done, &path, why.into())?;
+                        }
                         inside.sort_by(|a, b| b.name.cmp(&a.name));
                         for found in inside {
                             let path = path::join(&path, &found.name);
