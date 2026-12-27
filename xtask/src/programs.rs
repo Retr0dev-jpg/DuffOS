@@ -432,6 +432,10 @@ fn port_tool(folder: &Path) -> Command {
 /// Why no program in C can be made on this computer, if so: DuffOS does not need the compiler for that. It is the first line of
 /// what the tool says. A tool that does not even come to look for the compiler is a mistake, and no reason to leave a scenario out.
 pub fn no_compiler(paths: &Paths) -> Result<Option<String>> {
+    // The test of `port` itself is left out there for the same reason (`a_program_in_c_is_one_that_the_system_starts`).
+    if cfg!(windows) {
+        return Ok(Some("nobody has tried yet to make programs in C on Windows".into()));
+    }
     let output = port_tool(&folder(paths)?).output()?;
     if output.status.success() {
         return Ok(None);
