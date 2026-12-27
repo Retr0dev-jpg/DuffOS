@@ -47,7 +47,7 @@ wait-serial "shell? /> " 20
 
 # The package.
 line "/System/Apps/installer.app /samples/lua-5.4.7.duff"
-wait-serial "installer| /samples/lua-5.4.7.duff holds Lua 5.4.7 (lua), 2 files, for /Apps/Lua" 30
+wait-serial "installer| /samples/lua-5.4.7.duff holds Lua 5.4.7 (lua), 3 files, for /Apps/Lua" 30
 wait-serial "installer| the program asks for: files, programs; new are: files, programs" 20
 wait-serial "installer| asks: Install Lua 5.4.7?" 20
 wait-idle
@@ -62,6 +62,11 @@ wait-aside "desktop| focus 2" 20
 wait-serial "shell? /> " 20
 line "cat /Apps/Lua/licence.txt | head -n 1"
 wait-serial "shell| Copyright (C) 1994-2024 Lua.org, PUC-Rio." 20
+wait-serial "shell? /> " 20
+# What the library for C has of others is beside it.
+line "head -n 1 /Apps/Lua/licences.txt; grep '^libm' /Apps/Lua/licences.txt"
+wait-serial "shell| The library for C: what others have written in it" 20
+wait-serial "shell| libm " 20
 wait-serial "shell? /> " 20
 
 # Its name is enough now, but it is in the place of nothing that the prompt has.
