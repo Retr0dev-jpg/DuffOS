@@ -9893,3 +9893,102 @@ Run along the way, on the parts, and not again on the merged source:
   both sides: whoever changes the stacks of the tasks or the test of the heap
   measures it anew. And a computer whose firmware has no room for the kernel shows
   nothing of DuffOS, not even a line.
+
+## What was built (phase 7, wave 9)
+
+A small wave on top of the eighth, so that it can be used soon: what saves power (6.12,
+6.13), and three of the corrections of what was still open (10.2, 10.12, 10.28).
+Each was read by somebody who had not written it, and so was the whole of it.
+
+**Saving power** (6.12, 6.13)
+
+* **The processors rest as deep as the firmware says and they themselves can.** What the
+  tables name for it is read (`_OSC` or `_PDC`, `_CST`), what a processor does not know
+  or in which its clock would stand still is left out, and before each rest the
+  deepest is taken whose way back is worth it.
+* **While nobody works the clock does not tick.** The first processor sets its timer
+  for the next moment somebody waits for, a second away at most; the others have none.
+  A quiet desktop has 11 to 15 interrupts in a second in all, before it was a
+  hundred for each processor.
+* **The time comes from the counter of the processor**, which is measured once more
+  against the timer of the firmware in the first ten seconds. The one measurement
+  at the start was wrong by up to an eighth on a busy computer.
+* **Saving, Balanced, Fast** on the page *Power*, where a processor can be told. A battery
+  below 20 % and too much heat go before what was chosen.
+* **Sleep is not built**, and nothing promises it.
+
+**Cards and write protection** (10.2)
+
+* **A card that is changed is a new disk**, also in the middle of a copy and if both are
+  called the same. Before, what was meant for the first one went on to the second and
+  damaged it, and the program that copied was told nothing.
+* **A reader can be plugged in empty**, and one with several slots has a disk for each.
+* **What is write-protected can be read, and says so**, encrypted or not. What would have
+  to be put in order on it is so in memory alone. DuffOS starts from such a stick too.
+* **A disk with two partition tables that contradict each other** is not opened. DuffOS
+  would have written to a partition that was not there any more.
+* **A FAT32 volume that Windows did not close** is looked through first.
+
+**Memory and log** (10.12)
+
+* **The Menu opens without memory**, and no number of installed programs, files or
+  devices stops the system for want of it: what can grow can be refused.
+* **Of two that want much memory at the same moment one is told that there is none.**
+  Before, both were told that there was enough, and the memory keeper ended a program.
+* **What a program does in a loop does not push everything else out of the log.**
+
+**Licences** (10.28)
+
+* **What others have written in DuffOS has its licence beside it**: `licences.txt` on the
+  volume, in the updates and in each package, made by the build from what is really in
+  there, and *Settings > About > Licences...* opens it. A crate whose licence nobody has
+  looked at stops the build.
+
+**Scenarios**: 904, of which 28 are new: five for the rest and the speed of the processors,
+seventeen for cards, sticks and disks, five for memory and the log, one for the licences.
+
+## Decisions that depart from the plan (phase 7, wave 9)
+
+* **`mwait` stands behind `sti`** and not with interrupts masked: QEMU says that it can
+  the second and does not, and the first loses nothing.
+* **The timer comes after a second at the latest**, though a computer could rest for
+  longer. For a deep rest it makes no difference, and a fault of it can never make anybody
+  wait for longer than that.
+* **No choice of speed on processors without HWP**, those of AMD among them: they stay as
+  their firmware has set them.
+* **The password of an encrypted disk is asked once**, also where the disk has to be opened
+  a second time because it hides that it is write-protected: the key is kept for that
+  as long as the volume is open.
+
+## Found on the way (phase 7, wave 9)
+
+* The test of the clock passed with a kernel in which whoever waited woke up as much as
+  a second too late: it compared the clock with the counter, and not how long
+  the waits were. `crash waits` measures those now.
+* An encrypted card had no number of its own, so the same one was called "SAFE 2" when it
+  came back at once; and an open question for the password of one card would have been
+  one for the next.
+* What the ninth union had brought meanwhile, keys of a Bluetooth keyboard that are held and a
+  click by touching, went by the ticks and would have come late.
+
+## Final checks (phase 7, wave 9)
+
+All on 27 December 2026, under Linux (Ubuntu 24.04, four processors, QEMU 8.2.2 without an
+accelerator, Rust 1.98.1). **The complete suite runs on GitHub, on what is published**; its
+numbers are put in here when it is through. On the merged source: the build, all nine calls
+of Clippy, the translations and the licences, the tests of the build machine (none
+failed), and 118 runs of scenarios with four processors, in which those that failed were
+corrected and have passed since: a key the keyboard of the lab does not have, an expectation
+from before the encrypted disk, a time that was too short for a busy computer, and one crash
+of QEMU itself.
+
+## Missing / open (phase 7, wave 9)
+
+* **No power was ever measured.** The emulator has none of the deeper ways to rest and no speed
+  to set. What to look at on a real computer is in `TESTING.md`: the temperature, the
+  battery, the clock after a day, and the two lines of the log.
+* **On most laptops with a processor of AMD** nothing deeper is used yet, for their
+  tables name ways that begin with the read of a port.
+* **No real card reader was tried**, nor a real stick with a switch. A reader that does
+  not say that its card was changed quickly cannot be found out.
+* **Under which licence DuffOS itself is given away is not said anywhere.** The user decides.

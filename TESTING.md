@@ -2984,6 +2984,21 @@ with SSE2 or on several processors, or stays as it is)
 | over 8 ms, more than half of it is `T1`, and `T1 * 1000 / D` is over 1 | a pixel costs more than it has to: step 8.21, painting with SSE2 |
 | over 8 ms, more than half of it is `T1`, and `D / P` is over 500,000 | there are many pixels: step 8.22, several processors that paint a part each |
 
+The rest and the speed of the processors (nothing of it was ever tried on a real one)
+
+- [ ] `Started processor power management (...)` in the log: which ways to rest are
+      named, and is it `speed by HWP`? In the line at the shutdown, after some minutes with
+      nothing to do, most of the seconds should be in the last of them.
+- [ ] The temperature in `power`, and the fan, ten minutes after the start with nothing
+      open: lower than with version 0.6.0? On a laptop: how long the battery is said to
+      last, once with *Saving* and once with *Fast*.
+- [ ] **The clock after a day**, compared with a telephone, with the network unplugged. Some
+      seconds are the quartz of the board; more than ten are worth a note.
+- [ ] Music with the hands off the mouse: no crackling and no gaps. The first key and the
+      first movement of the mouse after a minute without any: nothing is lost.
+- [ ] If something of this is wrong: is it gone with `acpi=off` or in safe mode, where
+      the clock ticks on?
+
 A laptop (none has ever run DuffOS; on any other computer the log says `No
 battery found; the computer runs from its plug`, or nothing if its firmware
 speaks of neither)
@@ -3127,6 +3142,11 @@ it ran). Each item with the lines of the log from `Detected USB device` on
       `disks`, which has to name its size rightly. One of 64 GB or more, which
       has exFAT: a notice says that DuffOS cannot read exFAT, and nothing is
       written to it.
+- [ ] A card reader: plugged in empty, a card put in, taken out and put back quickly,
+      and changed for another one while files are copied. Nothing may be damaged on
+      the second one. A reader with several slots: is each card there under its own name?
+- [ ] A card or a stick whose switch against writing is on: it opens, says that it is
+      write-protected, and is a usual one again after the switch was moved.
 - [ ] A folder of some hundred megabytes copied to it, `sync`, `eject`, pulled
       out: does another computer read all of it, without a remark that the
       stick was not taken out properly? How long the copy took is worth a
