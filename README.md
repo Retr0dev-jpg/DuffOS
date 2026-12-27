@@ -380,8 +380,11 @@ machine with 128 MiB of RAM there are 78 MiB free, but no single free block of
 46 MiB. Next to the image the kernel wants 16 MiB left for itself and refuses
 to load it otherwise, with a log line that says how much there is and how much
 it takes; the system then starts without a file system. With QEMU's firmware,
-which leaves all but some 50 MiB, that puts the limit at 112 MiB of RAM: 110
-are not enough. **128 MiB or more** is what the text file on the ISO asks for.
+which leaves all but some 50 MiB, that puts the limit a little above 112 MiB of
+RAM. (That is worked out from what the log says on a smaller machine. It was
+tried last with the kernel of the seventh wave, which was smaller: 112 were
+enough there, and 110 were not.) **128 MiB or more** is what the text file on the
+ISO asks for.
 
 What is in the file, in sectors of 2048 bytes:
 
@@ -9489,7 +9492,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **Live system (ISO image)**: the files are in memory, and what is written
   is lost at a restart or a power-off; there is no way to save it to the
   medium. The disk in memory has a fixed size of 44 MiB, of which some 5 MiB are
-  free. The machine needs 112 MiB of RAM, and 128 MiB leave room to work; where
+  free. The machine needs some 114 MiB of RAM, and 128 MiB leave room to work; where
   the image does not fit, DuffOS starts
   without a file system and the log says how much memory is missing. A
   read error of the medium during the boot has the same result. Only the
