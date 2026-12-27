@@ -18,6 +18,7 @@ wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
 wait-serial "backup| backups: 0 " 10
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "/System/Apps/backup.app --now"
 wait-serial "[  OK  ] Backed up {n} files in " 120
 wait-serial "shell| Backed up" 10

@@ -19,6 +19,7 @@ wait-serial "backup| ready: /Volumes/VAULT, called duffos" 30
 wait-serial "backup| backups: 0 " 10
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "/System/Apps/backup.app --now"
 wait-serial "[  OK  ] Backed up {n} files in " 120
 wait-serial "shell? /> " 10
@@ -49,6 +50,7 @@ wait-serial "backup| ready: /Volumes/VAULT, called duffos 2" 30
 wait-serial "backup| backups: 0 " 10
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "/System/Apps/backup.app --now; ls '/Volumes/VAULT/DuffOS Backup'"
 wait-serial "[  OK  ] Backed up {n} files in " 120
 wait-serial "<DIR>  duffos" 10

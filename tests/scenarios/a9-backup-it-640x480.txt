@@ -148,6 +148,7 @@ shot a9-backup-it-15-delete
 key esc
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "cat '/Home/Documents/Shopping list.txt'; ls /Home/Documents"
 wait-serial "shell| Latte" 10
 wait-serial "Shopping list - ripristinato.txt" 10
@@ -175,6 +176,7 @@ shot a9-backup-it-17-name
 key esc
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "/System/Apps/backup.app --help"
 wait-serial "shell| BACKUP è un nome dell'elenco" 20
 wait-serial "shell? /> " 10

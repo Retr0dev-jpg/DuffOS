@@ -112,6 +112,7 @@ wait-serial "picker| chose /Home/Desktop" 10
 wait-serial "backup| says: Restored: 2 files." 20
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "cat '/Home/Documents/Shopping list.txt'; ls /Home/Desktop/Documents"
 wait-serial "shell? /> " 10
 # What came back is in the next backup, and the pieces of it are there already.
