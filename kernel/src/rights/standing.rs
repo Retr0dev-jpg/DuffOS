@@ -68,7 +68,7 @@ use crate::sync::{Mutex, SpinLock};
 use crate::user::telling::REFUSALS;
 use crate::user::{Process, StartError};
 use crate::users::{self, Sitting};
-use crate::{boot, fs, registry, settings, task};
+use crate::{boot, fs, installer, registry, settings, task};
 
 /// The SHA-256 sums of the files of the programs that come with the system and lie outside of
 /// its folder, one after the other. The build makes it (`build.rs`).
@@ -330,7 +330,7 @@ impl Standing {
         }
         let here = installed.as_ref().and_then(|installed| identity::installed_as(installed, program.path, program.id));
         let has_own_id = match &installed {
-            Some(installed) => here.is_some() || is_free(program.id, installed) && !has_left_files(program.id),
+            Some(installed) => here.is_some() || is_free(program.id, installed) && !left::has_left(&mut installer::Kernel, program.id),
             // One of the system that limits itself keeps its settings like any other program. Whoever has started
             // it does not get at them that way.
             None => {
@@ -532,13 +532,6 @@ fn who_is(program: &Starting<'_>) -> Result<(Identity, bool, Vec<Installed>), No
     let signed = identity::installed_as(&installed, program.path, program.id)
         .and_then(|here| Some(Identity::Signed { id: here.id.clone(), key: here.key? }));
     Ok((signed.unwrap_or(Identity::File(sum)), is_vouched, installed))
-}
-
-/// Whether an installed program with this id was taken off and has left files with whoever is signed in. They are not for
-/// one that only says that it has the same id.
-fn has_left_files(id: &str) -> bool {
-    let is_there = |folder: String| !matches!(fs::metadata(&folder), Err(FsError::NotFound | FsError::NotAFolder));
-    text_at(&left::note_of(id)).is_some() && grants::data_folder(&users::view(), id).is_some_and(is_there)
 }
 
 /// Whether no program of the system and none that was `installed` has this id: then a program that

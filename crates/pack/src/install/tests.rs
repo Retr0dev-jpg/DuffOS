@@ -42,6 +42,8 @@ pub(crate) struct Fake {
     pub(crate) made: Vec<String>,
     /// The home folders of those who use the computer.
     homes: Vec<String>,
+    /// A program makes another folder in this one whenever somebody has looked at it.
+    grows: Option<String>,
 }
 
 const CUT: &str = "the power is off";
@@ -68,6 +70,7 @@ impl Fake {
             changes: 0,
             made: Vec::new(),
             homes: vec!["/Home".into()],
+            grows: None,
         };
         for folder in ["/Apps", "/System", "/Home", "/samples"] {
             fake.nodes.insert(folder.to_lowercase(), (folder[1..].to_string(), Node::Folder));
@@ -161,7 +164,7 @@ impl System for Fake {
             return Err(failed(format!("{folder} is no folder")));
         }
         let inside = format!("{}/", folder.to_lowercase());
-        Ok(self
+        let found = self
             .nodes
             .iter()
             .filter(|(path, _)| path.strip_prefix(&inside).is_some_and(|rest| !rest.contains('/')))
@@ -169,7 +172,11 @@ impl System for Fake {
                 name: name.clone(),
                 is_folder: *node == Node::Folder,
             })
-            .collect())
+            .collect();
+        if self.grows.as_deref() == Some(folder) {
+            self.put(&format!("{folder}/{}", self.steps), Node::Folder);
+        }
+        Ok(found)
     }
 
     fn create_dir(&mut self, path: &str) -> Result<(), Failure> {
@@ -1343,6 +1350,38 @@ fn whoever_takes_a_program_off_can_delete_its_files() {
     uninstall(&mut fake, "clock", Some("/Users/bruno")).unwrap();
     assert!(alarms(&fake).is_empty());
     assert!(fake.registry.is_empty());
+}
+
+/// One that was not installed and only says that it has the same id does not get them, nor a folder in the home of somebody
+/// who has none: at its next start that would be one of them. When the last one was deleted the id is free, for good.
+#[test]
+fn an_id_is_not_free_as_long_as_somebody_has_files_of_the_program() {
+    let mut fake = with_kept_files(&[&ANNA]);
+    assert!(!left::has_left(&mut fake, "clock"), "it is installed, and nothing is left of it");
+    uninstall(&mut fake, "clock", Some("/Users/anna")).unwrap();
+    assert!(left::has_left(&mut fake, "clock"), "Bruno has some");
+    assert!(!left::has_left(&mut fake, "clocks"));
+    let folder = "/Users/bruno/AppData/clock";
+    fake.remove(&format!("{folder}/more/alarms.txt")).unwrap();
+    fake.remove(&format!("{folder}/more")).unwrap();
+    assert!(left::has_left(&mut fake, "clock"));
+    fake.remove(folder).unwrap();
+    assert!(!left::has_left(&mut fake, "clock"));
+    assert_eq!(fake.key("system/left/clock"), None);
+    // The one that has the id now makes a folder, and still has it at its next start.
+    fake.create_dir(folder).unwrap();
+    assert!(!left::has_left(&mut fake, "clock"));
+}
+
+/// A program that still runs can put things into its folder faster than anybody deletes them.
+#[test]
+fn deleting_files_comes_to_an_end_while_there_are_more_of_them() {
+    let mut fake = with_kept_files(&[&ANNA]);
+    fake.grows = Some("/Users/anna/AppData/clock".into());
+    let removed = uninstall(&mut fake, "clock", Some("/Users/anna")).unwrap();
+    assert!(removed.kept.is_some());
+    assert_eq!(installed(&mut fake), []);
+    assert!(fake.key("system/left/clock").is_some());
 }
 
 /// They are where they were, or put aside with the other program there, whenever the power goes.

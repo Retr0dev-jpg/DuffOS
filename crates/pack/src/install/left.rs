@@ -13,8 +13,9 @@
 //! other they are put aside in the moment in which it is installed ([`Aside`]): nothing is lost, and nothing is
 //! handed to a stranger. That holds as well for files of which nobody knows whose they are.
 //!
-//! As long as the note and the files are there, the kernel gives them to no program that was not installed and only says
-//! that it has this id. While one is installed the note says nothing: it is written anew when that one goes.
+//! As long as the note and the folder of anybody are there, the kernel gives neither the files nor a new folder to a
+//! program that was not installed and only says that it has this id ([`has_left`]). While one is installed the note says
+//! nothing: it is written anew when that one goes.
 
 use alloc::format;
 use alloc::string::String;
@@ -104,28 +105,45 @@ pub(super) fn put_back(system: &mut impl System, Aside { from, to }: &Aside) -> 
 }
 
 /// Deletes a folder with everything in it, from the inside out. It goes down into the folders one by one, not by
-/// calling itself: a program can have made them as deep as it liked.
+/// calling itself: a program can have made them as deep as it liked. And it comes to an end while that program still runs
+/// and makes new ones: what was not there when its folder was looked at is in the way of deleting that.
 pub(super) fn delete(system: &mut impl System, folder: &str) -> Result<(), Failure> {
     if system.find(folder)?.is_none() {
         return Ok(());
     }
-    let mut open = Vec::from([String::from(folder)]);
-    while let Some(folder) = open.last().cloned() {
-        let before = open.len();
+    // A folder is listed first and removed when it comes up again, by which time it is empty.
+    let mut pending = Vec::from([(String::from(folder), false)]);
+    while let Some((folder, is_emptied)) = pending.pop() {
+        if is_emptied {
+            system.remove(&folder)?;
+            continue;
+        }
+        pending.push((folder.clone(), true));
         for entry in system.list(&folder)? {
             let path = format!("{folder}/{}", entry.name);
             if entry.is_folder {
-                open.push(path);
+                pending.push((path, false));
             } else {
                 system.remove(&path)?;
             }
         }
-        if open.len() == before {
-            system.remove(&folder)?;
-            open.pop();
-        }
     }
     Ok(())
+}
+
+/// Whether a program with this id was taken off and somebody still has the folder with its files: then the id is free for
+/// no program that was not installed. It would get the files, or make itself a folder that is taken for one of them at its
+/// next start. Once the last folder was deleted the note says nothing any more, and goes.
+pub fn has_left(system: &mut impl System, id: &str) -> bool {
+    if system.value(&note_of(id)).is_none() {
+        return false;
+    }
+    // Where nobody can look there may be one. What is in it does not matter, and there can be very much.
+    let has_left = system.homes().iter().any(|home| !matches!(system.find(&folder_in(home, id)), Ok(None | Some(false))));
+    if !has_left {
+        let _ = system.unset(&note_of(id));
+    }
+    has_left
 }
 
 /// Writes down whose the files are that the program with this id has left, `key` being that of its maker; or that

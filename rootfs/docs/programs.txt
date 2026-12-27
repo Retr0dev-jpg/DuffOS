@@ -227,6 +227,8 @@ Where it is written down
   system/installed/<name>/...   the name, the version and the folder of
                                 each program that was installed
   system/programs/<name>        the file the Menu starts
+  system/left/<name>            who has made a program that is gone, as long
+                                as somebody has files of it in AppData
   apps/<name>/...               what the program keeps for itself
   system/permissions/...        what is allowed for everybody, as it is
                                 when a program is installed

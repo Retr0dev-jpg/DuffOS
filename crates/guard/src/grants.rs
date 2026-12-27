@@ -100,7 +100,7 @@ impl Grant {
 
 /// The folder with the data of the program that has this id, a disk path. `None` if nobody has
 /// a home folder, or the id cannot be the name of such a folder.
-pub fn data_folder(view: &View, id: &str) -> Option<String> {
+fn data_folder(view: &View, id: &str) -> Option<String> {
     // The name becomes that of a folder, so it is looked at once more here.
     let is_plain = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
     let is_free = !OF_THE_SYSTEM.iter().any(|name| name.eq_ignore_ascii_case(id));
