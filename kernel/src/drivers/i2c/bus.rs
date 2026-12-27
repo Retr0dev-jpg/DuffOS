@@ -27,7 +27,7 @@ use super::played::Stage;
 use crate::acpi::firmware::{self, DeviceRef};
 use crate::drivers::pci;
 use crate::irq::{self, Irq, Kinds, Mode};
-use crate::klog::{log_ok, log_warn};
+use crate::klog::{log_info, log_ok, log_warn};
 use crate::mm::mmio::MmioRegion;
 use crate::sync::{InitCell, Mutex, Signal};
 use crate::time;
@@ -35,6 +35,8 @@ use crate::time;
 /// How long somebody sleeps before they look at the controller themselves, for an interrupt can get
 /// lost, or if there is none.
 const LOOK_AGAIN_MS: u64 = 10;
+/// What the log calls a controller.
+const WHAT: &str = "I2C controller";
 /// How long the first interrupt may take, which the controller is asked for.
 const FIRST_INTERRUPT_MS: u64 = 100;
 
@@ -214,10 +216,19 @@ impl fmt::Display for Interrupting {
 }
 
 fn set_up(controller: &DeviceRef, found: &Found, speed: Speed) -> Result<Bus, String> {
+    // What it forgets when it is switched on, be it by the tables or by the bus. Its registers can be read
+    // before that, too.
+    let before = found.function.map(|function| (function.power_state(), function.save()));
     // If that goes wrong it may be on all the same. If it is not, this is why.
     let switched_on = controller.power_on();
-    if let Some(function) = found.function {
-        function.wake();
+    if let (Some(function), Some((state, before))) = (found.function, before) {
+        // One that does not wake is found out by its registers below.
+        if function.wake() {
+            before.restore();
+            if state != 0 {
+                log_info!("Woke the {WHAT} at {} (it was left in power state D{state})", found.place);
+            }
+        }
         function.update_command(COMMAND_MEMORY | COMMAND_BUS_MASTER | COMMAND_INTERRUPT_DISABLE, 0);
     }
     #[cfg(feature = "played-i2c")]
@@ -257,7 +268,6 @@ fn clock_of(numbers: &Value) -> Option<Clock> {
 impl Bus {
     /// Has the controller interrupt, if one of the ways to do so works. Returns which.
     fn listen(&self, number: usize, found: &Found) -> Mode {
-        const WHAT: &str = "I2C controller";
         let irq = match (found.function, found.line) {
             (Some(function), _) => irq::try_attach(WHAT, function, Kinds { msi_x: false, msi: true }, on_interrupt, number),
             (None, Some(line)) => irq::attach_line(WHAT, line.number, line.level, line.active_low, on_interrupt, number)

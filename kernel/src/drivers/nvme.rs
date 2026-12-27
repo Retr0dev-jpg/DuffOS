@@ -136,6 +136,8 @@ fn on_interrupt(context: usize) -> bool {
 /// Why a controller could not be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NvmeError {
+    /// The controller sleeps and could not be woken.
+    Asleep(pci::Asleep),
     /// BAR 0, which locates the registers, is missing or not a memory BAR.
     NoRegisterBlock,
     /// The register block does not reach to the end of the doorbells.
@@ -161,6 +163,7 @@ pub enum NvmeError {
 impl fmt::Display for NvmeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            NvmeError::Asleep(error) => error.fmt(f),
             NvmeError::NoRegisterBlock => f.write_str("BAR 0 does not describe a register block"),
             NvmeError::RegisterBlockTooSmall(size) => write!(f, "register block of {size} bytes is too small"),
             NvmeError::Map(error) => write!(f, "cannot map the registers: {error}"),
@@ -328,6 +331,7 @@ impl Engine {
     /// Finds the registers of a controller and makes its queues. It is left as it
     /// is until [`Self::switch_on`].
     fn new(device: &pci::Device) -> Result<Self, NvmeError> {
+        device.rouse(WHAT).map_err(NvmeError::Asleep)?;
         let Some(Bar::Memory { address, size, .. }) = device.bar(0) else {
             return Err(NvmeError::NoRegisterBlock);
         };

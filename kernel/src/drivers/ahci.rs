@@ -16,6 +16,8 @@
 //!   with a device are pointed at the driver's own memory and started again.
 //! * A port whose link is not up at that moment counts as empty. There is no
 //!   hot-plug.
+//! * If the firmware has left the controller asleep, it begins anew when it is
+//!   woken, and so do the links. They are waited for then.
 //!
 //! Register and structure layouts follow the AHCI specification, revision
 //! 1.3.1. Nothing here is specific to one controller model.
@@ -118,6 +120,8 @@ const IS_ERRORS: u32 = 1 << 27 | 1 << 28 | 1 << 29 | 1 << 30;
 /// link established".
 const SSTS_DET: u32 = 0xF;
 const SSTS_DET_READY: u32 = 3;
+/// SSTS: no device has shown itself.
+const SSTS_DET_NOTHING: u32 = 0;
 /// SCTL: the detection control field; writing 1 resets the link.
 const SCTL_DET: u32 = 0xF;
 
@@ -141,6 +145,10 @@ const STRUCTURES_BYTES: usize = 4096;
 /// of sectors, whichever size those of the disk have.
 const BOUNCE_BYTES: usize = 64 * 1024;
 
+/// After a sleep of the controller: how long a device has to show itself, and how long the link to
+/// one that has may take.
+const LINK_SHOWN_MS: u64 = 300;
+const LINK_UP_MS: u64 = 2_000;
 const ENGINE_TIMEOUT_MS: u64 = 500;
 const READY_TIMEOUT_MS: u64 = 5_000;
 const IO_TIMEOUT_MS: u64 = 10_000;
@@ -269,6 +277,8 @@ fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
 /// Why a controller could not be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AhciError {
+    /// The controller sleeps and could not be woken.
+    Asleep(pci::Asleep),
     /// BAR 5, which locates the registers, is missing or not a memory BAR.
     NoRegisterBlock,
     /// The register block is too small to hold even one port.
@@ -281,6 +291,7 @@ pub enum AhciError {
 impl fmt::Display for AhciError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            AhciError::Asleep(error) => error.fmt(f),
             AhciError::NoRegisterBlock => f.write_str("BAR 5 does not describe a register block"),
             AhciError::RegisterBlockTooSmall(size) => write!(f, "register block of {size} bytes is too small"),
             AhciError::Map(error) => write!(f, "cannot map the registers: {error}"),
@@ -368,8 +379,28 @@ fn take_from_firmware(regs: &MmioRegion) -> Result<bool, AhciError> {
     Ok(owned_by_firmware)
 }
 
+/// Has the ports of a controller that begins anew look for their devices, and waits until
+/// they have found them. Nothing on a port says that it is empty, so an empty one takes
+/// all the time that a device has to show itself.
+fn bring_up_links(ports: &[(u8, MmioRegion)]) {
+    for (_, regs) in ports {
+        // A controller can have been made to wait with this, so that not all disks start to
+        // turn at once.
+        regs.write32(PORT_CMD, regs.read32(PORT_CMD) | CMD_POD | CMD_SUD);
+    }
+    let shown = Deadline::after_ms(LINK_SHOWN_MS);
+    wait_until(LINK_UP_MS, || {
+        ports.iter().all(|(_, regs)| match regs.read32(PORT_SSTS) & SSTS_DET {
+            SSTS_DET_READY => true,
+            SSTS_DET_NOTHING => shown.expired(),
+            _ => false,
+        })
+    });
+}
+
 /// Takes over an AHCI controller and probes its ports.
 pub fn init(device: &pci::Device) -> Result<Host, AhciError> {
+    let has_slept = device.rouse(WHAT).map_err(AhciError::Asleep)?;
     let Some(Bar::Memory { address, size, .. }) = device.bar(5) else {
         return Err(AhciError::NoRegisterBlock);
     };
@@ -390,13 +421,14 @@ pub fn init(device: &pci::Device) -> Result<Host, AhciError> {
 
     let capabilities = regs.read32(HOST_CAP);
     let implemented = regs.read32(HOST_PI);
-    let mut ports = Vec::new();
-    for port in (0..MAX_PORTS).filter(|port| implemented & (1 << port) != 0) {
-        // A port beyond the end of the register block cannot be driven.
-        if let Some(port_regs) = regs.subregion(PORT_BASE + port as usize * PORT_SIZE, PORT_SIZE) {
-            ports.push((port, AhciDisk::probe(&regs, port, port_regs)));
-        }
+    // A port beyond the end of the register block cannot be driven.
+    let registers_of = |port: u8| Some((port, regs.subregion(PORT_BASE + port as usize * PORT_SIZE, PORT_SIZE)?));
+    let found: Vec<(u8, MmioRegion)> =
+        (0..MAX_PORTS).filter(|port| implemented & (1 << port) != 0).filter_map(registers_of).collect();
+    if has_slept {
+        bring_up_links(&found);
     }
+    let ports = found.into_iter().map(|(port, port_regs)| (port, AhciDisk::probe(&regs, port, port_regs))).collect();
     Ok(Host {
         version: Version(regs.read32(HOST_VS)),
         port_count: implemented.count_ones(),

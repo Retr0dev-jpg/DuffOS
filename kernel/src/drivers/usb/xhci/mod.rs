@@ -152,6 +152,8 @@ const MAX_REPORT_BYTES: usize = 1024;
 const PAGE_BYTES: usize = 4096;
 const PAGESIZE_4K: u32 = 1 << 0;
 
+/// What the log calls a controller.
+const WHAT: &str = "USB controller";
 const HALT_TIMEOUT_MS: u64 = 1_000;
 const RESET_TIMEOUT_MS: u64 = 5_000;
 const HANDOFF_TIMEOUT_MS: u64 = 1_000;
@@ -188,6 +190,8 @@ fn write64(regs: &MmioRegion, offset: usize, value: u64) {
 /// Why a controller could not be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum XhciError {
+    /// The controller sleeps and could not be woken.
+    Asleep(pci::Asleep),
     /// BAR 0, which locates the registers, is missing or not a memory BAR.
     NoRegisterBlock,
     Map(MapError),
@@ -207,6 +211,7 @@ pub enum XhciError {
 impl fmt::Display for XhciError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            XhciError::Asleep(error) => error.fmt(f),
             XhciError::NoRegisterBlock => f.write_str("BAR 0 does not describe a register block"),
             XhciError::Map(error) => write!(f, "cannot map the registers: {error}"),
             XhciError::BadLayout(what) => write!(f, "its capability registers make no sense ({what})"),
@@ -901,6 +906,7 @@ fn take_from_firmware(regs: &MmioRegion, offset: usize) -> Handoff {
 /// Takes over an xHCI controller: resets it, gives it its memory and
 /// starts it. `index` is the number the driver knows the controller by.
 pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciError> {
+    device.rouse(WHAT).map_err(XhciError::Asleep)?;
     let Some(Bar::Memory { address, size, .. }) = device.bar(0) else {
         return Err(XhciError::NoRegisterBlock);
     };
@@ -1460,7 +1466,7 @@ pub fn rest_until_port_changes(host: u8) {
 pub fn let_interrupt(host: u8, device: &pci::Device) {
     // The message of the first interrupter is the first in the table.
     let kinds = Kinds { msi_x: true, msi: true };
-    let irq = irq::attach("USB controller", device, kinds, super::on_interrupt, host as usize);
+    let irq = irq::attach(WHAT, device, kinds, super::on_interrupt, host as usize);
     let mode = irq.mode();
     if mode == Mode::Polled {
         return;

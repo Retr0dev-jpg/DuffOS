@@ -11,7 +11,11 @@
 //!
 //! All 256 buses are scanned by brute force instead of following bridges:
 //! that takes a few milliseconds and cannot miss a bus the firmware numbered
-//! in an unusual way.
+//! in an unusual way. A bridge that sleeps is woken on the way: until then what is
+//! behind it cannot be seen.
+
+#[cfg(feature = "sleeping-controllers")]
+mod played;
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -21,9 +25,10 @@ use duffos_kcore::nvme;
 use duffos_kcore::pci::{self as layout, Bar, Kept, Message, Msi, MsiX, reg};
 
 use crate::arch::port::{inb, inl, inw, outb, outl, outw};
+use crate::klog::{log_info, log_warn};
 use crate::mm::mmio::MmioRegion;
 use crate::sync::{InitCell, SpinLock};
-use crate::time;
+use crate::time::{self, Deadline};
 
 const CONFIG_ADDRESS: u16 = 0xCF8;
 const CONFIG_DATA: u16 = 0xCFC;
@@ -31,6 +36,8 @@ const CONFIG_DATA: u16 = 0xCFC;
 const CONFIG_ENABLE: u32 = 1 << 31;
 /// Vendor ID read from a function that does not exist.
 const NO_DEVICE: u16 = 0xFFFF;
+/// The one that a port reads for a device that is not ready yet, if it was told to.
+const NOT_READY: u16 = 0x0001;
 
 /// Serializes the address/data port pair.
 static CONFIG_PORTS: SpinLock<()> = SpinLock::new("pci-config", ());
@@ -74,6 +81,13 @@ impl Location {
 
     /// Reads the 32-bit configuration register that contains `offset`.
     fn read32(self, offset: u8) -> u32 {
+        let value = self.read_itself(offset);
+        #[cfg(feature = "sleeping-controllers")]
+        let value = played::read(self, offset, value);
+        value
+    }
+
+    fn read_itself(self, offset: u8) -> u32 {
         let _guard = CONFIG_PORTS.lock();
         // SAFETY: the two ports are the standard PCI configuration mechanism;
         // reading configuration space has no side effects on devices.
@@ -98,6 +112,18 @@ impl Location {
     /// Configuration writes change how a device responds on the bus. The
     /// caller must write a value that is valid for that register.
     unsafe fn write32(self, offset: u8, value: u32) {
+        #[cfg(feature = "sleeping-controllers")]
+        if !played::write(self, offset, value) {
+            return;
+        }
+        // SAFETY: the caller's responsibility.
+        unsafe { self.write_itself(offset, value) };
+    }
+
+    /// # Safety
+    ///
+    /// As for [`Self::write32`].
+    unsafe fn write_itself(self, offset: u8, value: u32) {
         let _guard = CONFIG_PORTS.lock();
         // SAFETY: standard configuration ports; the value is the caller's
         // responsibility.
@@ -348,16 +374,74 @@ impl Device {
     /// Wakes the device, and puts back what it has forgotten of its
     /// configuration. Returns whether it is awake.
     pub fn wake(&self) -> bool {
+        // Where this is can be told only as long as the device answers.
+        let Some(control) = layout::power_control(self.reader()) else {
+            return true;
+        };
         // This can be read in every state.
         let before = self.save();
         self.set_power_state(0);
         // Until this is over the device is not to be touched.
         time::delay_us(layout::WAKING_MS * 1000);
-        let is_awake = self.power_state() == 0;
-        if is_awake {
-            before.restore();
+        // One that takes longer answers with ones until then, or is in its old state.
+        let patience = Deadline::after_ms(layout::WAKING_PATIENCE_MS);
+        while self.location.read32(control) & layout::POWER_STATE != 0 {
+            if patience.expired() {
+                return false;
+            }
+            time::delay_us(1000);
         }
-        is_awake
+        before.restore();
+        true
+    }
+
+    /// For a driver, before it does anything else with its device: wakes it if it sleeps,
+    /// and says so in the log, in which the device is a `what`. The firmware leaves
+    /// asleep what it has not used, and so may a system that was here before.
+    ///
+    /// Returns whether it slept. The firmware has set nothing in its registers then
+    /// that is still there.
+    pub fn rouse(&self, what: &str) -> Result<bool, Asleep> {
+        let state = self.power_state();
+        if state == 0 {
+            return Ok(false);
+        }
+        if !self.wake() {
+            return Err(Asleep(state));
+        }
+        log_info!("Woke the {what} at {} (it was left in power state D{state})", self.location);
+        Ok(true)
+    }
+
+    /// Wakes a bridge that sleeps, and waits until what is behind it can be asked for.
+    fn open_way(&self, bus: u8) {
+        let keeps_itself = layout::power_control(self.reader())
+            .is_none_or(|control| self.location.read32(control) & layout::KEEPS_ITSELF != 0);
+        match self.rouse(self.class_name()) {
+            Ok(false) => return,
+            Ok(true) => {}
+            Err(error) => {
+                log_warn!("{} at {} — {error}; what is behind it is not found", self.class_name(), self.location);
+                return;
+            }
+        }
+        let link = Deadline::after_ms(layout::LINK_MS);
+        let patience = Deadline::after_ms(layout::BEHIND_MS);
+        if !keeps_itself {
+            // It has reset what is behind it.
+            time::delay_us(layout::LINK_MS * 1000);
+        }
+        let answers = |device| {
+            let vendor = Location { bus, device, function: 0 }.read16(reg::VENDOR_ID);
+            vendor != NO_DEVICE && vendor != NOT_READY
+        };
+        while !(0..32).any(answers) && !patience.expired() {
+            // A link that is not up by now stays down.
+            if link.expired() && layout::has_nothing_behind(self.reader()) {
+                break;
+            }
+            time::delay_us(1000);
+        }
     }
 
     /// Does not let the link of a device of PCI Express sleep. Returns whether it
@@ -504,6 +588,16 @@ impl Device {
     }
 }
 
+/// A device that sleeps and does not wake, and its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Asleep(u8);
+
+impl fmt::Display for Asleep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "it sleeps (power state D{}) and does not wake", self.0)
+    }
+}
+
 /// How the configuration space of a device was at one moment.
 pub struct Saved {
     device: Device,
@@ -586,12 +680,22 @@ fn read_function(location: Location) -> Option<(Device, bool)> {
     Some((device, raw_header & layout::HEADER_MULTIFUNCTION != 0))
 }
 
-/// Finds every function on every bus. Called once during boot.
+/// Finds every function on every bus, and wakes the bridges on the way. Called once
+/// during boot.
 pub fn enumerate() -> Result<&'static [Device], PciError> {
     if !config_mechanism_present() {
         return Err(PciError::NoConfigMechanism);
     }
+    #[cfg(feature = "sleeping-controllers")]
+    played::put_to_sleep();
     let mut devices = Vec::new();
+    let mut add = |found: Device| {
+        // The bus behind a bridge has a higher number than its own, so it is still to come.
+        if let Some(bus) = found.secondary_bus.filter(|&bus| bus > found.location.bus) {
+            found.open_way(bus);
+        }
+        devices.push(found);
+    };
     for bus in 0..=u8::MAX {
         for device in 0..32 {
             let first = Location {
@@ -602,13 +706,13 @@ pub fn enumerate() -> Result<&'static [Device], PciError> {
             let Some((found, multifunction)) = read_function(first) else {
                 continue;
             };
-            devices.push(found);
+            add(found);
             if !multifunction {
                 continue;
             }
             for function in 1..8 {
                 if let Some((found, _)) = read_function(Location { function, ..first }) {
-                    devices.push(found);
+                    add(found);
                 }
             }
         }

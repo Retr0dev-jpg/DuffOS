@@ -184,9 +184,7 @@ impl Controller {
         if size < least as u64 {
             return Err(HdaError::TooFewRegisters(size));
         }
-        if !device.wake() {
-            return Err(HdaError::Gone);
-        }
+        device.rouse(WHAT).map_err(|_| HdaError::Gone)?;
         // It must answer at its registers. It moves nothing by itself as long as it may still
         // be at what the firmware wanted of it, and does not pull its line before somebody
         // listens there.

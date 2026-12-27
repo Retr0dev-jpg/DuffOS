@@ -372,8 +372,36 @@ impl MsiX {
 /// device, from 0 (it works) to 3 (it sleeps: nothing but its configuration space
 /// answers, and it may have forgotten what was set there when it wakes).
 pub const POWER_STATE: u32 = 0b11;
-/// How long it takes a device to wake.
+/// In the same register: the device keeps what was set in it while it sleeps. Without this
+/// mark it begins anew when it wakes, and what is behind a bridge does so with it.
+pub const KEEPS_ITSELF: u32 = 1 << 3;
+/// How long it takes a device to wake. Until then it is not to be asked anything.
 pub const WAKING_MS: u64 = 10;
+/// How much longer one is waited for that takes its time.
+pub const WAKING_PATIENCE_MS: u64 = 100;
+
+/// So long nobody asks for a device behind a bridge that has begun anew, and in that time
+/// a link comes up that can (PCI Express Base Specification, section 6.6.1).
+pub const LINK_MS: u64 = 100;
+/// After this at the latest a device behind a bridge answers.
+pub const BEHIND_MS: u64 = 1_000;
+
+/// Whether a port of PCI Express says that nothing is behind it: its slot is empty, or its
+/// link is not up. A bridge that does not know says nothing, so this is `false` then.
+pub fn has_nothing_behind(read: impl Fn(u8) -> u32) -> bool {
+    /// In the registers for the link and the slot: the port can tell whether the link is up;
+    /// it is; something is in the slot.
+    const TELLS_LINK: u32 = 1 << 20;
+    const LINK_IS_UP: u32 = 1 << 29;
+    const SLOT_IS_FULL: u32 = 1 << 22;
+    let Some(offset) = link_control_of_port(&read) else {
+        return false;
+    };
+    let capability = offset - 0x10;
+    let is_down = read(capability + 0x0C) & TELLS_LINK != 0 && read(offset) & LINK_IS_UP == 0;
+    let has_slot = read(capability) & HAS_SLOT != 0;
+    is_down || has_slot && offset.checked_add(8).is_some_and(|slot| read(slot) & SLOT_IS_FULL == 0)
+}
 
 /// The register for the state of the power of the device, if it has any other
 /// than on.
@@ -431,6 +459,9 @@ pub const fn link_awake(control: u32) -> u32 {
     // In the upper half are marks that a one takes back.
     control & 0xFFFF & !(MAY_SLEEP | CLOCK_MAY_STOP)
 }
+
+/// In the first register of the capability: the port leads to a slot.
+const HAS_SLOT: u32 = 1 << 24;
 
 /// Whether a device of PCI Express has a link, by the first register of the
 /// capability: end points, ports, and bridges to the older PCI; not what is part
@@ -542,7 +573,7 @@ fn kept_of(entry: Capability, first: u32) -> [Option<Kept>; 6] {
             // section 7.5.3).
             let version = first >> 16 & 0xF;
             let kind = first >> 20 & 0xF;
-            let has_slot = first & 1 << 24 != 0;
+            let has_slot = first & HAS_SLOT != 0;
             let has_link = has_link(first);
             let is_port_down = is_port_down(first);
             let is_root = matches!(kind, 4 | 10);
@@ -563,7 +594,7 @@ fn kept_of(entry: Capability, first: u32) -> [Option<Kept>; 6] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -640,7 +671,7 @@ mod tests {
 
     /// The first 256 bytes of the configuration space of devices of QEMU 8.2.2,
     /// after its firmware has set them up.
-    mod recorded {
+    pub(crate) mod recorded {
         pub type Space = [u32; 64];
 
         const fn space(parts: &[(usize, &[u32])]) -> Space {
@@ -708,7 +739,7 @@ mod tests {
     }
     use recorded::Space;
 
-    fn reader(space: &Space) -> impl Fn(u8) -> u32 + Copy + '_ {
+    pub(crate) fn reader(space: &Space) -> impl Fn(u8) -> u32 + Copy + '_ {
         |offset| {
             assert!(offset.is_multiple_of(4), "register {offset:#x} does not begin at a multiple of 4");
             space[offset as usize / 4]
@@ -836,6 +867,35 @@ mod tests {
         // Asleep; may wake the computer, and has done it.
         assert_eq!(in_power_state(0x1234_810B, 0), 0x0108);
         assert_eq!(in_power_state(0x1234_8108, 3), 0x010B);
+    }
+
+    #[test]
+    fn a_port_says_when_nothing_is_behind_it() {
+        // It can tell, its link is down and its slot is empty.
+        assert!(has_nothing_behind(reader(&recorded::ROOT_PORT)));
+        let port = |tells: bool, up: bool, full: bool, slot: bool| {
+            let mut space = recorded::ROOT_PORT;
+            let mark = |space: &mut Space, register: usize, bit: u32, set: bool| {
+                space[register / 4] = space[register / 4] & !bit | if set { bit } else { 0 };
+            };
+            mark(&mut space, 0x54, 1 << 24, slot);
+            mark(&mut space, 0x60, 1 << 20, tells);
+            mark(&mut space, 0x64, 1 << 29, up);
+            mark(&mut space, 0x6C, 1 << 22, full);
+            has_nothing_behind(reader(&space))
+        };
+        assert!(!port(true, true, true, true));
+        assert!(port(true, false, true, true));
+        assert!(port(true, true, false, true));
+        // Without a slot what the register of the slot says does not count, and a port that
+        // cannot tell about its link is not believed that it is down.
+        assert!(!port(true, true, false, false));
+        assert!(!port(false, false, true, true));
+        assert!(!port(false, false, false, false));
+        // One that is no port, and one that is gone.
+        assert!(!has_nothing_behind(reader(&recorded::E1000E)));
+        assert!(!has_nothing_behind(reader(&recorded::E1000)));
+        assert!(!has_nothing_behind(|_| u32::MAX));
     }
 
     #[test]
