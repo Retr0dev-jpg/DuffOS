@@ -11,7 +11,7 @@ use std::io::{Cursor, Read, Write};
 pub use duffos_fs::access::FIRST_USER;
 use duffos_fs::access::on_a_new_system;
 use duffos_fs::block::MemoryDisk;
-use duffos_fs::duff::{self, Duff, Format};
+use duffos_fs::duff::{self, BLOCKS_ASIDE, Duff, Format};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{Access, FileSystem, FsError, Timestamp, VolumeKind, WriteMode};
 
@@ -286,9 +286,10 @@ impl Files for Driven<'_> {
 
     fn free_at_the_end(&mut self) -> Result<u64> {
         let info = self.0.info().map_err(|e| e.to_string())?;
-        // The last block of a DuffFS volume is the copy of its superblock.
-        let behind = if self.0.kind() == VolumeKind::Duff { u64::from(info.cluster_bytes) } else { 0 };
-        Ok(info.free_bytes + behind)
+        // The last block of a DuffFS volume is the copy of its superblock, and some that are free do
+        // not count as room for files.
+        let behind = if self.0.kind() == VolumeKind::Duff { 1 + BLOCKS_ASIDE } else { 0 };
+        Ok(info.free_bytes + u64::from(behind) * u64::from(info.cluster_bytes))
     }
 }
 
