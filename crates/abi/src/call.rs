@@ -87,7 +87,8 @@ pub const WAIT: u64 = 33;
 /// `(program, bytes buffer, milliseconds)`: reads what a program that
 /// this one started with [`super::SPAWN_CAPTURE`] has written. Answers
 /// the number of bytes, zero if nothing came in time, and
-/// [`super::Error::Ended`] once the program is over and all was read.
+/// [`super::Error::Ended`] once the program is over and all was read. What others that
+/// were given its output ([`PROGRAM_START`]) write there after its end is lost.
 pub const OUTPUT_READ: u64 = 34;
 /// `(program)`: ends a program.
 pub const KILL: u64 = 35;
@@ -511,8 +512,9 @@ pub const FILE_OPEN: u64 = 176;
 /// `(handle, bytes buffer, offset, milliseconds)`: reads from this place in
 /// the file, or, with [`super::handle::CURRENT`], from where the handle is. Answers
 /// the number of bytes, zero at the end. Nobody waits for a file; the time is for
-/// what comes from others: whoever reads from a pipe gets what is there, and waits only
-/// if that is nothing. [`super::Error::TimedOut`] if nothing came in time.
+/// what comes from others: whoever reads from a pipe gets what is there, not always all of
+/// it at once, and waits only if that is nothing. [`super::Error::TimedOut`] if nothing came
+/// in time.
 pub const HANDLE_READ: u64 = 177;
 /// `(handle, bytes data, offset, milliseconds)`: writes, with the place given
 /// as in [`HANDLE_READ`]. What lies between the end of the file and that place is
@@ -558,7 +560,9 @@ pub const PIPE: u64 = 186;
 /// things happens: something can be read or written, a program has ended, the
 /// window has an event. Each is a [`super::PollRecord`]. Answers how many of them
 /// happened, zero if none did in time, and marks those. What is so already does not
-/// have to happen again.
+/// have to happen again. [`super::Error::Interrupted`] if the user wants the program to
+/// stop what it is doing, and its main window, where it is told so, is not among the things. The
+/// same goes for whoever waits in [`HANDLE_READ`] or [`HANDLE_WRITE`].
 pub const POLL: u64 = 187;
 
 // More windows, notifications, the look of the system and its screens. The

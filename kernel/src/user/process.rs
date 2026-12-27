@@ -71,11 +71,19 @@ pub(super) struct Pipe {
     pub(super) data: SpinLock<VecDeque<u8>>,
     /// The threads that wait for room.
     pub(super) writers: WaitList,
-    /// Nobody is going to read any more: what is written is thrown away.
+    /// Nobody is going to read any more, or the program is over: what is written is thrown away.
     pub(super) abandoned: AtomicBool,
 }
 
 impl Pipe {
+    /// Nothing more goes in. Either whoever has read it does not any more, or the program is over whose output
+    /// it is. Others can have been given that as theirs and write on; its reader would never come to the end.
+    pub(super) fn abandon(&self) {
+        self.abandoned.store(true, Ordering::Release);
+        // If somebody waits for room in the pipe, he need not.
+        self.writers.wake_all_soon();
+    }
+
     /// Whether whoever writes would not have to wait.
     pub(super) fn has_room(&self) -> bool {
         self.abandoned.load(Ordering::Acquire) || self.data.lock().len() < OUTPUT_BYTES
@@ -684,9 +692,7 @@ impl Child {
 impl Drop for Child {
     fn drop(&mut self) {
         if let Some(pipe) = &self.process.output {
-            pipe.abandoned.store(true, Ordering::Release);
-            // If the program waits for room in the pipe, it need not.
-            pipe.writers.wake_all_soon();
+            pipe.abandon();
         }
     }
 }

@@ -677,7 +677,7 @@ pub(super) fn pipe_write(process: &Process, writer: &Process, bytes: &[u8], star
     loop {
         pipe.writers.enter();
         if pipe.abandoned.load(Ordering::Acquire) {
-            // Nobody reads any more.
+            // Nobody reads any more, or the reader is told that this was all.
             done = bytes.len();
             break;
         }

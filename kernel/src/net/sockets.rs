@@ -135,6 +135,12 @@ pub(super) struct Table {
     seen: u64,
 }
 
+/// Whether every datagram there can be has room among those that wait to go out. The stack wants that room
+/// in one piece, and there are two of them: behind what waits, and in front of it.
+fn takes_a_datagram(socket: &udp::Socket) -> bool {
+    socket.can_send() && socket.payload_send_capacity() - socket.send_queue() >= 2 * abi::MAX_DATAGRAM
+}
+
 fn tcp_socket() -> Result<tcp::Socket<'static>, Error> {
     let buffer = |bytes| room::zeros(bytes).map(tcp::SocketBuffer::new).map_err(|_| Error::NoMemory);
     let mut socket = tcp::Socket::new(buffer(TCP_RECEIVE_BYTES)?, buffer(TCP_SEND_BYTES)?);
@@ -279,7 +285,7 @@ impl Net {
                 }
                 Kind::Udp => {
                     let socket = self.sockets.get::<udp::Socket>(entry.handle);
-                    (0, socket.can_recv(), socket.can_send())
+                    (0, socket.can_recv(), takes_a_datagram(socket))
                 }
             };
             let one = u64::from(entry.id) << 8 | state << 2 | u64::from(reads) << 1 | u64::from(writes);
@@ -583,8 +589,10 @@ pub fn found(program: u32, id: u32, wanted: u32) -> u32 {
                     tcp::State::SynSent | tcp::State::SynReceived => (false, false, false),
                     _ if !entry.was_connected => return None,
                     _ => {
-                        let (is_over, takes_nothing) = (!socket.may_recv(), !socket.may_send());
-                        (socket.can_recv() || is_over, socket.can_send() || takes_nothing, is_over)
+                        // Once the other side has nothing more to say, whoever reads is at the end. It
+                        // may still wait for an answer: it is over only when nothing can be sent either.
+                        let is_over = !socket.may_send();
+                        (socket.can_recv() || !socket.may_recv(), socket.can_send() || is_over, is_over)
                     }
                 }
             }
@@ -592,7 +600,7 @@ pub fn found(program: u32, id: u32, wanted: u32) -> u32 {
             Kind::Udp if entry.port == 0 && wanted & poll::READ != 0 => return None,
             Kind::Udp => {
                 let socket = net.sockets.get::<udp::Socket>(entry.handle);
-                (socket.can_recv(), socket.can_send() || !connected, false)
+                (socket.can_recv(), takes_a_datagram(socket) || !connected, false)
             }
         };
         let bit = |is_so: bool, bit: u32| if is_so { bit } else { 0 };

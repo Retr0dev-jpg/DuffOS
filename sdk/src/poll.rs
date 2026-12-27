@@ -97,8 +97,9 @@ impl<'a> Wait<'a> {
         Self::new(thing, poll::READ | poll::WRITE)
     }
 
-    /// Until it is over: a program has ended, or nobody has the other end any more. All the other
-    /// waits end with that too.
+    /// Until it is over: a program has ended, nobody has the other end of a pipe any more, or a connection
+    /// is broken. All the other waits end with that too. That the other side of a connection has said all it
+    /// had to say is for [`Self::to_read`].
     pub fn for_the_end(thing: &'a impl Awaited) -> Self {
         Self::new(thing, 0)
     }

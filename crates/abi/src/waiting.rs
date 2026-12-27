@@ -43,10 +43,13 @@ pub mod poll {
 
     /// To read would not wait: something is there, or it is known that nothing comes any more.
     pub const READ: u32 = 1;
-    /// To write would not wait: there is room, or it is known that nobody reads any more.
+    /// To write would not wait: there is room, or it is known that nobody reads any more. For a
+    /// datagram that is room for the longest one.
     pub const WRITE: u32 = 2;
-    /// It is over: the program has ended, or nobody has the other end of the pipe or of the
-    /// connection any more. What was written before can still be there to be read.
+    /// It is over: the program has ended, nobody has the other end of the pipe any more, or the
+    /// connection is broken. What was written before can still be there to be read. That the
+    /// other side of a connection has nothing more to say is not that, but an end for whoever wants
+    /// to [`READ`]: it may still wait for an answer.
     pub const ENDED: u32 = 4;
     /// There is nothing with this number, or it went wrong: whoever uses it finds out why.
     pub const FAILED: u32 = 8;

@@ -72,7 +72,7 @@ pub fn spawn_detached(path: &str, arguments: &[&str]) -> Result<Option<u32>, Err
 /// folder and the environment of this program, no input, and what it writes goes nowhere.
 ///
 /// ```ignore
-/// let child = Command::new("/System/Apps/lua.exe").args(&["sums.lua"]).stdin(&reader).capture().start()?;
+/// let child = Command::new("/Home/lua.app").args(&["sums.lua"]).stdin(&reader).capture().start()?;
 /// ```
 ///
 /// What it gets to read and write stays open here as well. Whoever wants the other program to come

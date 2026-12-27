@@ -3,7 +3,7 @@
 //!
 //! ```ignore
 //! let (reader, writer) = stream::pipe()?;
-//! let sort = Command::new("/System/Apps/sort.exe").stdin(&reader).capture().start()?;
+//! let sort = Command::new("/Home/sort.app").stdin(&reader).capture().start()?;
 //! drop(reader);
 //! writer.write_all(b"Eve\nAnna\nBruno\n")?;
 //! // From here on nobody writes any more, and the other program comes to the end.
@@ -106,8 +106,8 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// Reads what is there, and waits only as long as that is nothing. Zero is the end: nobody has
-    /// the other end any more, and everything was read.
+    /// Reads what is there, or a part of it, and waits only as long as that is nothing. Zero is the
+    /// end: nobody has the other end any more, and everything was read.
     pub fn read(&self, buffer: &mut [u8]) -> Result<usize, Error> {
         read(self.handle, CURRENT, buffer, FOREVER)
     }

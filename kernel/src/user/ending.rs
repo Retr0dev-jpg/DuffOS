@@ -138,6 +138,10 @@ fn wind_up(process: &Process, ended: Ended) {
     // The parts of disks it could write to are free for others.
     disks::closed(process);
     usb::closed(process);
+    // What it has written is all that it has said.
+    if let Some(output) = &process.output {
+        output.abandon();
+    }
     ENDED.fetch_add(1, Ordering::Relaxed);
     *process.ended.lock() = Some(ended);
 }
