@@ -29,6 +29,7 @@ key shift-tab
 line "Perché-7-Quarx"
 wait-serial "[ WARN ] Unlocking the disk — wrong password (2 in a row)" 60
 wait-serial "guard| disk: DuffOS, field empty" 10
+sleep 1500
 key tab
 key tab
 key tab

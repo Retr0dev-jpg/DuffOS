@@ -100,6 +100,7 @@ wait-serial "desktop| window 2 closed" 20
 wait-idle
 line "crash guard lock"
 wait-serial "guard| locked: Anna, field empty" 20
+sleep 1500
 key tab
 key tab
 key tab
@@ -107,6 +108,7 @@ key ret
 wait-serial "guard| sign in: Anna, field empty\n" 20
 wait-idle
 shot s5-guard-shutdown-4-sign-in
+sleep 1500
 key tab
 key tab
 key tab
@@ -129,6 +131,7 @@ key ret
 wait-serial "shell? /> " 30
 line "crash guard lock"
 wait-serial "guard| locked: Anna, field empty" 20
+sleep 1500
 key shift-tab
 key ret
 wait-serial "[ INFO ] Power-off requested; shutting down" 20

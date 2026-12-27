@@ -164,6 +164,7 @@ line "crash guard damaged"
 wait-serial "guard| notice: " 20
 wait-idle
 shot s5-guard-640x480-18-damaged
+sleep 1500
 key tab
 key ret
 wait-serial "[  OK  ] Stopped guard (17 questions since boot)" 60

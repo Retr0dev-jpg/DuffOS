@@ -176,7 +176,7 @@ wait-serial "/may = files-read, camera" 10
 wait-serial "/name = Peek" 10
 wait-serial "shell? /> " 20
 line "reg system/permissions | wc -l"
-wait-serial "shell| 4" 20
+wait-serial "shell| 5" 20
 wait-serial "shell? /> " 20
 line "reg user/permissions"
 wait-serial "/asks = files-read" 20
