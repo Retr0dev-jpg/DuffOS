@@ -2,6 +2,7 @@
 # half past two, every day. In the night in which summer time begins there is no half past two:
 # it rings at three. The clock is set on by months: the alarm is told as one that did not ring.
 # In the night in which summer time ends half past two comes twice: it rings the first time only.
+# When somebody sets the clock back it rings once more: he may only have tried it.
 # Then the computer is shut down with Clock open, which asks nobody anything, and is on again on
 # the next morning: Clock says when it is opened what was due meanwhile. The window that is
 # closed while the alarm is on asks whether that is meant.
@@ -119,12 +120,33 @@ key ret
 wait-serial "[  OK  ] Set the clock by hand (2027-10-31 02:29:00; it was 2027-10-31 02:0" 10
 wait-serial "clock| shows 02:30 on Sunday, 31 October 2027" 100
 wait-serial "clock| shows 02:31 on Sunday, 31 October 2027" 100
-# Another page is only shown while nothing rings.
+# Set on by hand, and back again: that is no end of summer time, and the alarm rings.
+key shift-tab
+wait-serial "keyboard on Hour" 10
+key tab
+wait-serial "keyboard on Minute" 10
+type "50"
+wait-serial "the fields say 2027-10-31 02:50, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-10-31 02:50:00; it was 2027-10-31 02:3" 10
+key shift-tab
+wait-serial "keyboard on Hour" 10
+key tab
+wait-serial "keyboard on Minute" 10
+type "29"
+wait-serial "the fields say 2027-10-31 02:29, zone Rome, keyboard on Minute" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2027-10-31 02:29:00; it was 2027-10-31 02:5" 10
+wait-serial "clock| rings: alarm 02:30 Night; the window comes to the front" 100
+wait-aside "clock| takes keys for an answer now" 10
+key ret
+wait-serial "clock| dismissed alarm 02:30 Night" 10
+key alt-tab
+wait-aside "desktop| focus 7" 10
 key alt-f4
 wait-serial "Stopped settings (window 7)" 20
-wait-aside "desktop| focus 2" 10
-key alt-tab
 wait-aside "desktop| focus 4 Clock" 10
+# Another page is only shown while nothing rings.
 key ctrl-1
 wait-serial "clock| page Clock; 24 hours, seconds yes, dial no; keyboard on Pages" 10
 key alt-tab
