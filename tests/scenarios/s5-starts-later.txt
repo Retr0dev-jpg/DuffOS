@@ -48,7 +48,9 @@ key down
 key down
 key down
 key ret
-wait-serial "shell| Good morning, Anna.\nshell| It is a new day.\nshell? /> " 30
+wait-serial "shell| Good morning, Anna." 30
+wait-serial "shell| It is a new day." 10
+wait-serial "shell? /> " 10
 # And he takes it away again.
 line "mv /Home/.profile /Home/old.txt; rm /Home/old.txt"
 wait-serial "shell? /> " 20
