@@ -351,8 +351,9 @@ const SCRIPT_ENDING: &str = ".sh";
 const PROMPT_FOR_MORE: &str = "> ";
 /// The most that can be typed for one command, in bytes.
 const MAX_TYPED: usize = 64 * 1024;
-/// Commands that run when a prompt begins, if there is such a file.
-const PROFILE: &str = "/Home/.profile";
+/// Commands that run when a prompt begins, if there is such a file. Only programs of the system
+/// may write it (`duffos_guard::rules`).
+pub const PROFILE: &str = "/Home/.profile";
 /// The folder `~` stands for.
 const HOME: &str = "/Home";
 

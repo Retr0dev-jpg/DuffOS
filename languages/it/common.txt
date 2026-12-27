@@ -895,6 +895,8 @@
 "only the program in front may use the clipboard" = "solo il programma in primo piano può usare gli appunti"
 "only programs of the system may do this" = "possono farlo solo i programmi del sistema"
 "only programs of the system may read this folder" = "solo i programmi del sistema possono leggere questa cartella"
+"it says what is started: only programs of the system may change it" = "dice che cosa viene avviato: solo i programmi del sistema possono modificarlo"
+"the system looks for this folder where it is: it keeps its name and its place" = "il sistema cerca questa cartella dove si trova: mantiene il suo nome e il suo posto"
 "only an administrator may do this" = "può farlo solo un amministratore"
 "it belongs to another user" = "appartiene a un altro utente"
 "a program can only use the keys of its own" = "un programma può usare solo le proprie chiavi"

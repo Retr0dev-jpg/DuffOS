@@ -263,7 +263,8 @@ Scripts:
   the variables, stays with it; ". hello.sh" runs the commands in this
   prompt instead. A message about a mistake names the file and the line.
 
-  /Home/.profile runs whenever a prompt begins, if you make one.
+  /Home/.profile runs whenever a prompt begins, if you make one. Only a
+  program of the system can: a prompt, or Notepad.
 
   /System/Apps/prompt.app hello.sh Anna   in a window of its own
   /System/Apps/prompt.app -c "ls; pwd"    the same with commands

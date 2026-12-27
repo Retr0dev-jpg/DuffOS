@@ -150,7 +150,10 @@ What a program may do
   system and are not asked about.
 
   No permission leads to the folders of the system, to the home folder of
-  somebody else, or to the settings of other programs. A program that is
+  somebody else, or to the settings of other programs. And with none can
+  a program say what is started next: only the programs of the system
+  write shortcuts, and the file .profile in your home folder, which each
+  prompt runs when it begins. A program that is
   started by another one has no more permissions than that one. And where
   nobody can answer, in safe mode for instance, nothing is allowed and
   nothing is remembered.

@@ -41,6 +41,16 @@
 //!
 //! A file the user has pointed at ([`Grant`]) needs no permission, in the zones
 //! where one would help. It opens nothing that is closed to all programs.
+//!
+//! # What the zones do not say
+//!
+//! A few files are more than what is in them: the prompt runs the commands in one of
+//! them whenever it begins, and the desktop what is behind an icon, with the rights of
+//! the user himself. Who writes such a file does not only write a file, so it is for the
+//! programs of the system alone, in every zone ([`says_what_starts`]).
+//!
+//! And a few folders are looked for where they are when the computer starts. Those no
+//! program takes away, whoever stands behind it ([`has_to_stay`]).
 
 use alloc::string::String;
 
@@ -52,7 +62,7 @@ use duffos_lang::t;
 
 use crate::asks::{Asks, Rights, Word};
 use crate::grants::Grant;
-use crate::view::{BIN, HOME, HOMES, KEPT, KEPT_BIN, View, below, same};
+use crate::view::{BIN, HOME, HOMES, KEPT, KEPT_BIN, KEPT_REGISTRY, View, below, same};
 
 /// The file the random numbers of the next start are made from.
 pub const RANDOM_SEED: &str = "/System/random seed";
@@ -76,6 +86,30 @@ const TEMPORARY: &str = "/tmp";
 const RECOVERED: &str = "/Recovered";
 /// Where the other volumes are.
 const VOLUMES: &str = "/Volumes";
+/// The commands that every prompt begins with, in the home folder of the user.
+const PROFILE: &str = ".profile";
+/// How the name of a shortcut ends. The desktop shows it without that, with a picture that it
+/// chooses itself, and opens what it names.
+const SHORTCUT: &str = "link";
+/// How the short name of a shortcut ends on FAT32, which has room for three letters.
+const SHORTCUT_IN_SHORT: &str = "lin";
+/// The folders that the system looks for where they are, and those of its programs with it. Without
+/// `/Home` it takes a computer without accounts for one whose list of users is lost, and lets
+/// nobody in. The Recycle Bin is not among them: it is made anew.
+const TO_STAY: [&str; 12] = [
+    SYSTEM,
+    "/System/Apps",
+    "/System/Fonts",
+    "/System/Languages",
+    "/System/Libraries",
+    "/System/Logs",
+    "/System/Versions",
+    REGISTRY,
+    KEPT,
+    APPS,
+    HOME,
+    TEMPORARY,
+];
 /// The program that prints.
 const PRINT: &str = "/System/Apps/print.app";
 /// What the registry has about the printers.
@@ -89,7 +123,8 @@ const HELPERS: [&str; 2] = ["/System/Apps/message.app", PRINT];
 // Why something is refused. It stands behind the error the program shows, and
 // is translated there.
 const NO_PROGRAM: &str = t!("no program may read this file");
-const HOLDS_SUCH_A_FILE: &str = t!("it holds a file that no program may read");
+const STAYS: &str = t!("the system looks for this folder where it is: it keeps its name and its place");
+const SAYS_WHAT_STARTS: &str = t!("it says what is started: only programs of the system may change it");
 const ONLY_THE_SYSTEM: &str = t!("only programs of the system may change this folder");
 const ONLY_THE_SYSTEM_DOES: &str = t!("only programs of the system may do this");
 const ONLY_THE_SYSTEM_READS: &str = t!("only programs of the system may read this folder");
@@ -164,6 +199,28 @@ pub fn zone(view: &View, path: &str) -> Zone {
     }
 }
 
+/// Whether the system starts by itself, or at one click, what stands in the file at `path`, a
+/// disk path that was looked up: the first commands of the prompt, and a shortcut. Those count
+/// wherever they lie, because the folder that they are in can be taken to another place.
+///
+/// Other files are run as well, but only by somebody who has chosen them and sees what they are:
+/// a script by its name, a program with a question about what it may do.
+fn says_what_starts(view: &View, path: &str) -> bool {
+    let ending = |name: &str| name.rsplit_once('.').is_some_and(|(before, ending)| !before.is_empty() && same(ending, SHORTCUT));
+    view.home().is_some_and(|home| below(path, &path::join(home, PROFILE)) == Some("")) || path::file_name(path).is_some_and(ending)
+}
+
+/// Whether a folder at `path`, a disk path that was looked up, stays what it is called and where it
+/// is: those that the start of the system looks for, and where there are accounts the home folder of
+/// each user and what is kept for him. Without accounts `/Users` has no meaning.
+fn has_to_stay(view: &View, path: &str) -> bool {
+    let is_at = |path: &str, folder: &str| below(path, folder) == Some("");
+    let above = path::parent(path);
+    let is_a_registry = || path::file_name(path).is_some_and(|name| same(name, KEPT_REGISTRY)) && is_at(path::parent(above), KEPT);
+    let is_of_users = || is_at(path, HOMES) || is_at(above, HOMES) || is_at(above, KEPT) || is_a_registry();
+    TO_STAY.iter().any(|folder| is_at(path, folder)) || view.has_accounts() && is_of_users()
+}
+
 /// Whether `path` is the folder of everything, or of all other volumes.
 pub fn holds_volumes(path: &str) -> bool {
     [path::ROOT, VOLUMES].iter().any(|folder| below(path, folder) == Some(""))
@@ -179,7 +236,7 @@ pub fn holds_volumes(path: &str) -> bool {
 /// the files that lie in the folder of the system itself. The names of those
 /// that are sealed are too long for a volume to have them as short ones, so a
 /// short one need not look like one: other systems can be told to make them
-/// without a `~`.
+/// without a `~`. The same goes for the files that say what is started.
 pub fn resolve<E>(
     view: &View,
     disk_path: &str,
@@ -196,8 +253,10 @@ pub fn resolve<E>(
         let leads_home = [view.home(), view.bin()].into_iter().flatten().any(|own| below(own, &real).is_some());
         ends |= !leads_home && matches!(zone(view, &real), Zone::Secret | Zone::OtherHomes);
         let may_be_short = path::leads_to(typed, "") == LeadsTo::AskTheVolume;
-        let may_be_sealed = names.peek().is_none() && below(&real, SYSTEM) == Some("") && zone(view, &path) != Zone::Sealed;
-        real = if !ends && (may_be_short || may_be_sealed) {
+        let is_last = names.peek().is_none();
+        let may_be_sealed = is_last && below(&real, SYSTEM) == Some("") && zone(view, &path) != Zone::Sealed;
+        let may_start = is_last && may_say_what_starts(view, &path);
+        real = if !ends && (may_be_short || may_be_sealed || may_start) {
             match look(&path)? {
                 Some(found) => path::join(&real, &found.name),
                 None => {
@@ -211,6 +270,14 @@ pub fn resolve<E>(
         };
     }
     Ok(real)
+}
+
+/// Whether the last name of `path` can be a short one of a file that says what is started, although it
+/// does not look like one.
+fn may_say_what_starts(view: &View, path: &str) -> bool {
+    let in_short = PROFILE.trim_start_matches('.');
+    let ends_like_one = path::file_name(path).and_then(|name| name.rsplit_once('.')).is_some_and(|(_, ending)| same(ending, SHORTCUT_IN_SHORT));
+    ends_like_one || view.home().is_some_and(|home| below(path, &path::join(home, in_short)) == Some(""))
 }
 
 /// Who asks: a program, for the user who is signed in.
@@ -309,6 +376,11 @@ pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
     }
     let granted = || asker.grants.iter().any(|grant| grant.covers(path, need));
     let has_accounts = asker.view.has_accounts();
+    let is_open_to_others = !matches!(zone, Zone::Sealed | Zone::Secret | Zone::System | Zone::Bin | Zone::OtherHomes);
+    if is_open_to_others && need != Need::Read && says_what_starts(asker.view, path) {
+        // Whatever the program was given: whoever hands it a folder does not think of this file in it.
+        return Verdict::No(SAYS_WHAT_STARTS);
+    }
     match (zone, need) {
         (Zone::Temporary, _) | (Zone::System | Zone::Open, Need::Read) => Verdict::Yes,
         (Zone::OtherHomes, _) => Verdict::No(ANOTHER_USER),
@@ -353,34 +425,47 @@ pub fn place<E>(
     Ok((real, verdict))
 }
 
+/// Whether the program may delete the file or the folder at `path`, a disk path that was
+/// looked up. `look` is that of [`resolve`], here and in [`rename`].
+pub fn remove<E>(
+    asker: &Asker<'_>,
+    path: &str,
+    look: impl FnMut(&str) -> Result<Option<Metadata>, E>,
+) -> Result<Verdict, E> {
+    taking_away(asker.view, path, file(asker, path, Need::Change), look)
+}
+
 /// Whether the program may take the file or folder at `from` to `to`, disk
 /// paths that were looked up.
-///
-/// The folder of a sealed file stays where it is as long as the file is there:
-/// under another name of the folder it could be read. With the other zones that
-/// cannot happen: whoever may move the folder above one may do what he likes
-/// with what is in it.
 pub fn rename<E>(
     asker: &Asker<'_>,
     from: &str,
     to: &str,
-    mut look: impl FnMut(&str) -> Result<Option<Metadata>, E>,
+    look: impl FnMut(&str) -> Result<Option<Metadata>, E>,
 ) -> Result<Verdict, E> {
     let verdicts = [from, to].map(|path| file(asker, path, Need::Write));
     // The user is not asked for something that is refused in the end.
-    for refused in verdicts {
-        if matches!(refused, Verdict::No(_)) {
-            return Ok(refused);
-        }
+    if let Some(refused) = verdicts.into_iter().find(|verdict| matches!(verdict, Verdict::No(_))) {
+        return Ok(refused);
     }
-    if below(from, SYSTEM) == Some("") {
-        for file in SEALED {
-            if look(file)?.is_some() {
-                return Ok(Verdict::No(HOLDS_SUCH_A_FILE));
-            }
-        }
-    }
-    Ok(if verdicts[0] == Verdict::Yes { verdicts[1] } else { verdicts[0] })
+    taking_away(asker.view, from, if verdicts[0] == Verdict::Yes { verdicts[1] } else { verdicts[0] }, look)
+}
+
+/// What becomes of `verdict` if there would be nothing at `path` any more. Whoever may not do that
+/// hears why he may not, and everybody else that a folder of the system has to stay. A file that is in the
+/// place of one is in the way.
+///
+/// So the files that no program may read stay where they are too: under another name of the folder of
+/// the system they could be read. With the other zones that cannot happen: whoever may move the
+/// folder above one may do what he likes with what is in it.
+fn taking_away<E>(
+    view: &View,
+    path: &str,
+    verdict: Verdict,
+    mut look: impl FnMut(&str) -> Result<Option<Metadata>, E>,
+) -> Result<Verdict, E> {
+    let stays = !matches!(verdict, Verdict::No(_)) && has_to_stay(view, path) && look(path)?.is_some_and(|found| found.is_dir);
+    Ok(if stays { Verdict::No(STAYS) } else { verdict })
 }
 
 /// Whether the program at `path`, a disk path that was looked up, is one of the

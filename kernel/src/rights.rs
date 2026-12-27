@@ -165,6 +165,13 @@ impl<'a> Judge<'a> {
         Ok(path)
     }
 
+    /// The same as [`Self::file`] for a file or a folder that is to be deleted.
+    pub fn remove(&self, named: &Named) -> Result<String, FsError> {
+        let path = rules::resolve(self.view, &self.view.to_disk(named.shown()), look)?;
+        self.go_on(rules::remove(&self.asker(), &path, look)?, named.shown())?;
+        Ok(path)
+    }
+
     /// The same as [`Self::file`] for two files, the second of which the first is to become.
     pub fn rename(&self, from: &Named, to: &Named) -> Result<[String; 2], FsError> {
         let find = |named: &Named| rules::resolve(self.view, &self.view.to_disk(named.shown()), look);
