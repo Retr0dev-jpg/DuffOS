@@ -113,6 +113,10 @@ wait-serial "shell| 3-2-1-" 30
 wait-serial "shell? /Home/Documents> " 20
 reject-serial "Started command prompt (window 3"
 reject-serial "Started command prompt (window 4"
+# A command that nobody waits for goes on when Lua has ended.
+line "lua -e 'io.popen(\"sleep 3; echo later > /tmp/later.txt\") os.exit(0)'; until [ -s /tmp/later.txt ]; do sleep 1; done; cat /tmp/later.txt"
+wait-serial "shell| later" 60
+wait-serial "shell? /Home/Documents> " 20
 
 # Dates go by the clock of the place that is chosen, with its summer time: on both sides of the night on which Rome puts its
 # clocks back, and back again. Noon in July and noon in January are not as far apart as the days between them.
