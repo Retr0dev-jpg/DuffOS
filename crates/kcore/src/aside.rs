@@ -104,7 +104,13 @@ impl<const TASKS: usize> Book<TASKS> {
             // way round it would not count at all.
             let others = (promised as u32).saturating_sub(has) as usize;
             if free() < others.saturating_add(pages).saturating_add(kept) {
-                return false;
+                // Whoever took his pages between the two looks was counted twice, and that must not be the
+                // reason for a no. So it is one only if nothing that is promised has changed meanwhile.
+                match self.promised.load(Ordering::Acquire) {
+                    now if now == promised => return false,
+                    now => promised = now,
+                }
+                continue;
             }
             let with_it = promised.wrapping_add(ONE_CHANGE).wrapping_add(more.into());
             match self.promised.compare_exchange_weak(promised, with_it, Ordering::AcqRel, Ordering::Acquire) {
@@ -150,6 +156,7 @@ impl<const TASKS: usize> Book<TASKS> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::thread;
 
     use super::*;
@@ -207,6 +214,27 @@ mod tests {
         book.took(0, 5);
         assert_eq!((book.asked(), book.promised()), (0, 0));
         book.give_up(0, before);
+        assert_eq!((book.asked(), book.promised()), (0, 0));
+    }
+
+    #[test]
+    fn what_somebody_takes_during_the_look_is_no_reason_to_refuse() {
+        let book = Book::<2>::new();
+        let first = book.ask(0, 40);
+        assert!(book.promise(0, 40, 10, has(100)));
+        let second = book.ask(1, 50);
+        // 100 are free, 40 of them promised. Those are taken after the promises were looked at and before the memory
+        // was: 60 are free now, and all of them are there for the second one.
+        let has_looked = Cell::new(false);
+        let free = || {
+            if !has_looked.replace(true) {
+                book.took(0, 40);
+            }
+            60
+        };
+        assert!(book.promise(1, 50, 10, free));
+        book.give_up(0, first);
+        book.give_up(1, second);
         assert_eq!((book.asked(), book.promised()), (0, 0));
     }
 
