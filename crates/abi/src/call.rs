@@ -485,7 +485,7 @@ pub const FS_SET_TIME: u64 = 164;
 /// count. Whoever may read what is there may ask. A program that shows a
 /// folder asks before it reads it, and again when [`FS_GENERATION`] says that
 /// something has changed somewhere.
-pub const FS_CHANGES: u64 = 166;
+pub const FS_CHANGES: u64 = 167;
 /// `(bytes buffer)`: the volumes the system knows, a record for each, its own
 /// one first. Answers how many bytes they take; if that is more than the
 /// buffer holds, nothing useful was written.
