@@ -1052,7 +1052,7 @@ fn damage_is_noticed_and_nothing_is_changed_any_more() {
         assert!(if index < 3 { left == files } else { left > 0 && left < files }, "block {block}: {left} of {files}");
         // Everything that is entered somewhere is listed, but for what is
         // damaged itself.
-        assert!(!volume.list("/").unwrap().is_empty(), "block {block}");
+        assert!(!volume.list_readable("/").unwrap().entries.is_empty(), "block {block}");
         for _ in 0..2 {
             let refusal = volume.write("/new", b"x", WriteMode::Replace);
             assert!(matches!(refusal, Err(FsError::Corrupt(_))), "{refusal:?}");
@@ -1095,14 +1095,14 @@ fn a_folder_that_is_longer_than_any_can_be_is_damaged() {
         disk.put(place, &node);
         let mut volume = Duff::mount(disk.clone(), clock).unwrap();
         let first = volume.list("/").err();
-        // It is known to be damaged now, and what is right is listed.
-        (first, volume.list("/").map(|entries| entries.len()))
+        // It is known to be damaged now, and nothing in it is right.
+        (first, volume.list_readable("/").map(|listing| listing.entries.len()))
     };
     let most = nodes / 510 + 1;
     let (longer, folder) = (FsError::Corrupt("size of a folder"), FsError::Corrupt("folder"));
     assert_eq!(with_blocks(blocks - data - 2), (Some(longer), Err(longer)));
     assert_eq!(with_blocks(most + 1), (Some(longer), Err(longer)));
-    assert_eq!(with_blocks(most), (Some(folder), Ok(0)));
+    assert_eq!(with_blocks(most), (Some(folder), Err(folder)));
 }
 
 /// A disk with a sector that it cannot read until it is written again.

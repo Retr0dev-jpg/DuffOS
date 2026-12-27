@@ -45,6 +45,7 @@ pub use format::{Format, FormatError, can_format, format, sectors_for};
 pub use node::MAX_NAME_BYTES;
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -67,7 +68,7 @@ use crate::name::validate;
 use crate::path;
 use crate::probe::{self, Content};
 use crate::access::{GoingDown, Who};
-use crate::{Access, FileSystem, FsError, Health, Metadata, Reach, Rights, VolumeInfo, VolumeKind, WriteMode};
+use crate::{Access, FileSystem, FsError, Health, Listing, Metadata, Reach, Rights, VolumeInfo, VolumeKind, WriteMode};
 
 /// The most bytes one piece of a record is about.
 const PIECE_BYTES: u64 = 1 << 30;
@@ -130,6 +131,8 @@ pub struct Duff<D: BlockDevice> {
     last_file: Option<(u32, Contents)>,
     /// Whose new things are, if not those of the owner of their folder.
     maker: Option<u32>,
+    /// The blocks of folders that the disk could not read when they were last asked for.
+    unread: BTreeSet<u32>,
 }
 
 impl<D: BlockDevice> Duff<D> {
@@ -161,6 +164,7 @@ impl<D: BlockDevice> Duff<D> {
             attic_waits: true,
             last_file: None,
             maker: None,
+            unread: BTreeSet::new(),
         };
         if superblock.only_to_read {
             volume.freeze(FsError::Unsupported("made by a newer version of DuffOS, it can only be read"));
@@ -267,19 +271,26 @@ impl<D: BlockDevice> Duff<D> {
     /// Passes a result on. If it says that something is damaged, the volume can
     /// only be read from now on, and says on the disk that it needs a check.
     fn noted<T>(&mut self, result: Result<T, FsError>) -> Result<T, FsError> {
-        match result {
-            Err(damage @ FsError::Corrupt(_)) => {
-                self.read_only.get_or_insert(damage);
+        if let Err(why) = &result {
+            self.note(*why);
+        }
+        result
+    }
+
+    /// The same for something that was wrong while the rest could be done.
+    fn note(&mut self, why: FsError) {
+        match why {
+            FsError::Corrupt(_) => {
+                self.read_only.get_or_insert(why);
                 if !self.needs_check() && !self.frozen {
                     self.journal.mark_damaged();
                     // If the disk refuses, `settle` tries again.
                     while self.journal.has_work() && self.empty_log().is_ok() {}
                 }
             }
-            Err(FsError::NoMemory) => self.give_memory_back(),
+            FsError::NoMemory => self.give_memory_back(),
             _ => {}
         }
-        result
     }
 
     /// There was no memory for something. What is only in memory to save time goes,
@@ -787,7 +798,7 @@ impl<D: BlockDevice> Duff<D> {
         while let Some((number, way)) = pending.pop() {
             let folder = self.node(&none, number)?;
             let mut closed = None;
-            self.each_child(&folder, 0, |child| {
+            let missing = self.each_child(&folder, 0, |child| {
                 let way = way.step(&child.name);
                 let rights = way.may(child.access);
                 if !rights.read {
@@ -799,6 +810,12 @@ impl<D: BlockDevice> Duff<D> {
             })?;
             if closed.is_some() {
                 return Ok(closed);
+            }
+            match missing {
+                // On a volume with damage nothing is moved, and what is lost is not copied.
+                Some(FsError::Corrupt(_)) if self.needs_check() => {}
+                Some(why) => return Err(why),
+                None => {}
             }
         }
         Ok(None)
@@ -882,12 +899,15 @@ fn describe(node: &Node) -> Metadata {
 }
 
 impl<D: BlockDevice> FileSystem for Duff<D> {
-    /// If something in the folder is damaged, the error says so the first time.
-    /// Once it is known that the volume needs a check, the rest is listed.
-    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
         let folder = self.resolve_folder(&path::normalize(path::ROOT, path));
+        // Whoever asks again wants to know whether the disk can read more by now.
+        self.unread.clear();
         let children = folder.and_then(|folder| self.children(&folder));
-        self.noted(children)
+        if let Ok(Listing { missing: Some(why), .. }) = &children {
+            self.note(*why);
+        }
+        self.noted(children.and_then(Listing::unless_empty))
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {

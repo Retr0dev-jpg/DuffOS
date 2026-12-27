@@ -144,6 +144,14 @@ pub enum FsError {
     Locked,
 }
 
+impl FsError {
+    /// Whether this says that one place on the disk is damaged or cannot be read, and
+    /// nothing about all others: whoever saves what is left goes on with those.
+    pub fn is_of_one_place(&self) -> bool {
+        matches!(self, FsError::Corrupt(_) | FsError::Disk(BlockError::DeviceError))
+    }
+}
+
 impl Say for FsError {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match *self {
@@ -199,6 +207,36 @@ pub struct Metadata {
     pub size: u64,
     /// Time of the last modification, if the entry records a valid one.
     pub modified: Option<Timestamp>,
+}
+
+/// What can be read of a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    pub entries: Vec<Metadata>,
+    /// Why there may be more in the folder than `entries` has; `None` if that is all of
+    /// it. Whoever shows or copies what there is has to say it.
+    pub missing: Option<FsError>,
+}
+
+impl Listing {
+    /// Everything that is in a folder.
+    pub fn whole(entries: Vec<Metadata>) -> Self {
+        Self { entries, missing: None }
+    }
+
+    /// The entries, for whoever has no use for a part of them.
+    pub fn all(self) -> Result<Vec<Metadata>, FsError> {
+        self.missing.map_or(Ok(self.entries), Err)
+    }
+
+    /// The same, unless nothing at all could be read: that is no folder without anything in
+    /// it, but an error.
+    fn unless_empty(self) -> Result<Self, FsError> {
+        match self.missing {
+            Some(why) if self.entries.is_empty() => Err(why),
+            _ => Ok(self),
+        }
+    }
 }
 
 /// How [`FileSystem::write`] treats existing contents.
@@ -290,8 +328,17 @@ const NOT_OFFERED: FsError = FsError::Unsupported("its file system does not do t
 /// [`FsError::Unsupported`], so that a file system says itself what it does
 /// not do; the comment of each says which step of `PLAN-PHASE-7.md` fills it.
 pub trait FileSystem {
-    /// Lists a folder. The entries `.` and `..` are not included.
-    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError>;
+    /// Lists a folder, or says why something in it may be missing from the list: whoever
+    /// calls this has all of it. The entries `.` and `..` are not included.
+    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        self.list_readable(path)?.all()
+    }
+
+    /// Lists what can be read of a folder where a part of it is damaged, or where the disk
+    /// cannot read a part of it, and says that this is not all. For whoever shows a folder,
+    /// or saves what is left. An error if nothing of it can be read, or if the disk does
+    /// not answer at all.
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError>;
 
     /// Describes one file or folder.
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError>;

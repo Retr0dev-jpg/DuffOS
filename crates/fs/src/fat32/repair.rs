@@ -230,6 +230,7 @@ impl<D: BlockDevice> Fat32<D> {
         write_report: WriteReport<'_>,
         say: &mut dyn FnMut(u32),
     ) -> Result<Repair, FsError> {
+        self.damaged = None;
         self.read_only = None;
         let result = self.put_in_order(damage, write_report, say);
         self.fat.forget_ahead();

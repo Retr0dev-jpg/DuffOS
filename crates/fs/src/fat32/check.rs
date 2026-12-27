@@ -363,6 +363,8 @@ impl<D: BlockDevice> Fat32<D> {
     /// Walks through all folders, and then through the FAT. Damage is a part of
     /// the result.
     pub(super) fn walk(&mut self, progress: &mut Progress<'_>) -> Result<Walk, FsError> {
+        // The disk may be able to read more of it by now, and a repair follows.
+        self.damaged = None;
         let mut walk = Walk {
             report: CheckReport::default(),
             owned: ClusterSet::new(self.geometry.cluster_limit())?,

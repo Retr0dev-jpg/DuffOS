@@ -1052,8 +1052,9 @@ fn what_a_folder_has_twice_is_listed_once() {
     {
         let mut volume = mount(&raw);
         assert_eq!(volume.list("/Home/Documents"), Err(FsError::Corrupt(what)));
-        // It is known now that something is wrong, and what is right can be read.
-        assert_eq!(volume.list("/Home/Documents").unwrap(), is_listed, "{what}");
+        // What is right can be read.
+        let listing = volume.list_readable("/Home/Documents").unwrap();
+        assert_eq!((listing.entries, listing.missing), (is_listed.clone(), Some(FsError::Corrupt(what))));
         let (report, _) = repair(&raw);
         assert!(report.damage.is_some());
     }

@@ -367,11 +367,24 @@ impl<D: BlockDevice> Duff<D> {
         change: &Change,
         node: &Node,
     ) -> Result<(Contents, Option<FsError>), FsError> {
+        match self.contents_until_unread(change, node)? {
+            (_, Some(error @ FsError::Disk(_))) => Err(error),
+            found => Ok(found),
+        }
+    }
+
+    /// The same up to the first thing that is wrong or that the disk cannot read. An
+    /// error is one that says nothing about a single place.
+    pub(super) fn contents_until_unread(
+        &mut self,
+        change: &Change,
+        node: &Node,
+    ) -> Result<(Contents, Option<FsError>), FsError> {
         let mut contents = Contents::default();
         let wrong = match self.follow_extents(change, node, &mut contents) {
             Ok(()) if contents.blocks() as u64 == node.blocks() => None,
             Ok(()) => Some(FsError::Corrupt("a file does not have as many blocks as its size says")),
-            Err(wrong @ FsError::Corrupt(_)) => Some(wrong),
+            Err(wrong) if wrong.is_of_one_place() => Some(wrong),
             Err(error) => return Err(error),
         };
         // The last extent block may have led to nothing that can be used.
