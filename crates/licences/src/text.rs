@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::choice::Expression;
-use crate::known::{self, APACHE, Known, words};
+use crate::known::{self, APACHE, KNOWN, Known, words};
 
 /// A text that a part wants to have beside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,11 +52,11 @@ fn clean(text: &str) -> Vec<String> {
             *line = without_marks(line).into();
         }
     }
-    let begins = |line: &String| line.len() - line.trim_start().len();
+    let begins = |line: &String| line.chars().take_while(|sign| sign.is_whitespace()).count();
     let common = lines.iter().filter(|line| !is_empty(line)).map(begins).min().unwrap_or(0);
     let mut cleaned: Vec<String> = Vec::new();
     for line in lines {
-        let line = line.get(common..).unwrap_or_default();
+        let line = line.char_indices().nth(common).map_or("", |(at, _)| &line[at..]);
         if !line.is_empty() || cleaned.last().is_some_and(|before| !before.is_empty()) {
             cleaned.push(line.into());
         }
@@ -74,13 +74,29 @@ fn without_marks(line: &str) -> &str {
     line.strip_prefix(' ').unwrap_or(line)
 }
 
-/// A line that says who has written something: with the word, a year, and a name behind it.
+/// A line that says who has written something: with the word, a year, and a name behind it. The sign alone
+/// is enough if the year stands right behind it.
 fn names_somebody(line: &str) -> bool {
-    let words = words(line);
-    let Some((_, behind)) = words.split_once("copyright") else { return false };
+    let line = line.to_lowercase();
+    let behind = |mark: &str| line.split_once(mark).map(|(_, behind)| words(behind)).unwrap_or_default();
     let is_year = |word: &str| word.len() == 4 && word.starts_with(['1', '2']) && word.bytes().all(|byte| byte.is_ascii_digit());
     let is_name = |word: &str| word.len() > 1 && word.bytes().any(|byte| !byte.is_ascii_digit());
-    behind.split(' ').any(is_year) && behind.split(' ').any(is_name)
+    let word = behind("copyright");
+    let has_a_year = |behind: &str| behind.split(' ').next().is_some_and(is_year);
+    (word.split(' ').any(is_year) && word.split(' ').any(is_name))
+        || ["(c)", "©"].map(behind).iter().any(|sign| has_a_year(sign) && sign.split(' ').any(is_name))
+}
+
+/// Whether somebody is allowed something in these words, as [`words`] gives them.
+fn is_a_grant(words: &str) -> bool {
+    let says = [
+        "permission is hereby granted",
+        "permission to use",
+        "redistribution and use",
+        "terms and conditions for",
+        "general public license version",
+    ];
+    says.iter().any(|says| words.contains(says))
 }
 
 /// The files of a folder and of those in it, in the order of their names; but for the folders with what only
@@ -116,9 +132,10 @@ pub fn has_a_licence(folder: &Path) -> bool {
     entries.map(|entry| entry.path()).any(|path| path.is_file() && is_a_licence(&path))
 }
 
+/// Reads a file as text. Nothing is read of one that is none, such as a picture: a text has no zeroes.
 fn read(file: &Path) -> Result<String, String> {
     let bytes = fs::read(file).map_err(|error| format!("{} cannot be read: {error}", file.display()))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(if bytes.contains(&0) { String::new() } else { String::from_utf8_lossy(&bytes).into_owned() })
 }
 
 /// The texts that a crate in this folder wants beside it, if its `Cargo.toml` says `licence`. `beside` are texts that
@@ -156,6 +173,14 @@ pub fn texts_of(folder: &Path, licence: &str, beside: &[&str]) -> Result<Vec<Tex
         }
         texts.push(text);
     }
+    // One that the crate does not name is of something in it.
+    let names = expression.names();
+    let has_unknown = names.iter().any(|name| KNOWN.iter().all(|known| known.id != *name));
+    for ((_, text), words) in own.iter().zip(&own_words) {
+        if let Some(known) = known::in_text(words).filter(|known| !names.contains(&known.id)) {
+            add(&mut texts, Text::new(known, text));
+        }
+    }
     // The folders with a licence of their own, and the texts that those are.
     let mut homes = HashMap::new();
     for file in further {
@@ -170,30 +195,37 @@ pub fn texts_of(folder: &Path, licence: &str, beside: &[&str]) -> Result<Vec<Tex
 
     // A file that only says who has written it is read as a comment is. The licences that were not
     // chosen are left out.
-    let says_who = |(file, text): (&Path, String)| known::in_text(&words(&text)).is_none().then_some((file.to_path_buf(), text));
-    let mut passages: Vec<(PathBuf, String)> = own.into_iter().filter_map(says_who).collect();
+    let is_left_out = |words: &str| known::in_text(words).is_some() || (has_unknown && is_a_grant(words));
+    let mut passages: Vec<(PathBuf, String)> = own
+        .into_iter()
+        .zip(&own_words)
+        .filter(|(_, words)| !is_left_out(words))
+        .map(|((file, text), _)| (file.to_path_buf(), text))
+        .collect();
     for file in &files {
-        let split = match file.extension().and_then(|ending| ending.to_str()) {
-            Some("rs") => comments,
-            Some("md") if !is_a_licence(file) => pieces,
-            _ => continue,
-        };
-        let about_copyright = split(&read(file)?).into_iter().filter(|passage| passage.lines().any(names_somebody));
-        passages.extend(about_copyright.map(|passage| (file.clone(), passage)));
+        let Some(split) = how_to_split(file) else { continue };
+        let says_something = |passage: &String| passage.lines().any(names_somebody) || is_a_grant(&words(passage)) || !stands_under(passage).is_empty();
+        passages.extend(split(&read(file)?).into_iter().filter(says_something).map(|passage| (file.clone(), passage)));
     }
     let mut named = Vec::new();
     for (file, passage) in &passages {
         let home = homes.get(&file.parent()).copied().unwrap_or(0);
         named.extend(passage.lines().map(str::trim).filter(|line| names_somebody(line)).map(|line| (home, up_to_the_name(line))));
-        let is_a_text = ["permission is hereby granted", "permission to use", "redistribution and use"];
-        let passage_words = words(passage);
-        if let Some(known) = known::in_text(&passage_words) {
+        let nobody_has_looked = || format!("nobody has looked at a licence in {}", file.display());
+        let words = words(passage);
+        if let Some(known) = known::in_text(&words) {
             let mut text = Text::new(known, passage);
             // What stands above the first name is about the source.
-            text.notices.drain(..text.notices.iter().position(|line| names_somebody(line)).unwrap_or(text.notices.len()));
+            let name = text.notices.iter().position(|line| line.to_lowercase().contains("copyright"));
+            text.notices.drain(..name.unwrap_or(text.notices.len()));
             add(&mut texts, text);
-        } else if is_a_text.iter().any(|begins| passage_words.contains(begins)) {
-            return Err(format!("nobody has looked at a licence in {}", file.display()));
+        } else if is_a_grant(&words) {
+            return Err(nobody_has_looked());
+        }
+        // Where a file only names a licence, there has to be a text of it, or it is one that the crate lets people choose.
+        for licence in stands_under(passage) {
+            let is_there = |known: &Known| names.contains(&known.id) || texts.iter().any(|text| text.known == known);
+            Expression::parse(&licence).and_then(|licence| licence.choose(&is_there)).ok_or_else(nobody_has_looked)?;
         }
     }
     for (home, line) in named {
@@ -204,6 +236,29 @@ pub fn texts_of(folder: &Path, licence: &str, beside: &[&str]) -> Result<Vec<Tex
         }
     }
     Ok(texts)
+}
+
+/// How to find in a file what somebody says about it, if it is one that can be in what is built: a source, a text, or a
+/// table that something was made of. The files that only tell tools what to do go nowhere.
+fn how_to_split(file: &Path) -> Option<fn(&str) -> Vec<String>> {
+    match file.extension()?.to_str()? {
+        "rs" | "c" | "h" => Some(comments),
+        _ if is_a_licence(file) => None,
+        "md" => Some(pieces),
+        "toml" | "orig" | "lock" | "json" | "yml" | "yaml" | "sh" | "py" => None,
+        _ => Some(runs),
+    }
+}
+
+/// The licences that a passage says something stands under and does not bring: behind the words that were agreed on
+/// for that (<https://spdx.org/licenses>), or in those that the Apache licence wants at the top of a file.
+fn stands_under(passage: &str) -> Vec<String> {
+    let named = passage.lines().filter_map(|line| line.split_once("SPDX-License-Identifier:"));
+    let mut licences: Vec<String> = named.map(|(_, licence)| licence.trim().trim_end_matches(['*', '/', '-', '>']).trim_end().into()).collect();
+    if words(passage).contains("licensed under the apache license version 2 0") {
+        licences.push(APACHE.into());
+    }
+    licences
 }
 
 /// A line about copyright up to where it begins to speak of a file.
@@ -246,6 +301,30 @@ fn comments(source: &str) -> Vec<String> {
         comments.push(String::new());
     }
     comments
+}
+
+/// What stands together in a text of any other kind: remarks behind one of the usual signs, or what stands between those.
+/// A line that is drawn ends it as well.
+fn runs(text: &str) -> Vec<String> {
+    let mut runs = vec![String::new()];
+    let mut were_remarks = false;
+    for line in text.lines().map(str::trim) {
+        let is_drawn = line.len() > 2 && words(line).is_empty();
+        let mark = ["#", "//", ";", "%", "--"].into_iter().find(|mark| line.starts_with(mark));
+        // An empty line belongs to what stands around it.
+        if is_drawn || (!line.is_empty() && mark.is_some() != were_remarks) {
+            runs.push(String::new());
+        }
+        if is_drawn {
+            continue;
+        }
+        were_remarks = if line.is_empty() { were_remarks } else { mark.is_some() };
+        let said = mark.map_or(line, |mark| line.trim_start_matches(mark));
+        let run = runs.last_mut().expect("there is always one");
+        run.push_str(said.strip_prefix(' ').unwrap_or(said));
+        run.push('\n');
+    }
+    runs
 }
 
 /// What stands between the lines ``` of a text such as a README, and what stands around that.
@@ -373,6 +452,81 @@ mod tests {
         assert!(texts[2].body.ends_with("is preserved."), "{}", texts[2].body);
     }
 
+    /// Tables that something was made of have remarks too, and neither the ending of a source nor of a text about it.
+    #[test]
+    fn what_stands_at_the_top_of_a_table_goes_along() {
+        let bsd: String = BSD.lines().map(|line| format!("# {line}\n")).collect();
+        let table = format!(
+            "# --------\n# Copyright 2002-2019 Eve (http://example.org/).\n#\n{bsd}# --------\n# Name: letters of Eve\n#\nA;0041\nB;0042\n# END\n"
+        );
+        let made = Crate::new("table", &[
+            ("LICENSE", MIT),
+            ("data/letters.txt", &table),
+            ("data/plain.txt", "Letters\n=======\nCopyright (c) 2003 Bruno\n\nA B C\n"),
+            // A picture, and what only tells a tool what to do.
+            ("data/picture.bin", "\0# Copyright 1999 Nobody\n"),
+            ("check.sh", "# Copyright 1999 Nobody\n"),
+        ]);
+        let texts = made.texts("MIT").unwrap();
+        assert_eq!(told(&texts), [
+            ("MIT", vec!["Copyright (c) 2003 Bruno"]),
+            ("BSD-3-Clause", vec!["Copyright 2002-2019 Eve (http://example.org/)."]),
+        ]);
+        // Neither the lines around it nor the table.
+        assert_eq!(texts[1].body, BSD.trim_end());
+        // One that nobody has looked at stops everything here as well.
+        let made = Crate::new("closed-table", &[("LICENSE", MIT), ("data/letters.txt", "# Permission to use this is only granted on Mondays.\nA;0041\n")]);
+        assert!(made.texts("MIT").unwrap_err().starts_with("nobody has looked at a licence in "));
+    }
+
+    #[test]
+    fn a_text_that_names_nobody_with_a_year_goes_along_all_the_same() {
+        let of = |head: &str| {
+            let grant: String = MIT.lines().map(|line| format!("// {line}\n")).collect();
+            let made = Crate::new("no-year", &[("LICENSE", BSD), ("src/lib.rs", &format!("// Sorts letters.\n{head}//\n{grant}\npub fn sort() {{}}\n"))]);
+            made.texts("BSD-3-Clause").unwrap()
+        };
+        assert_eq!(told(&of("// Copyright the friends of Eve\n")), [("BSD-3-Clause", vec![]), ("MIT", vec!["Copyright the friends of Eve"])]);
+        assert_eq!(told(&of("")), [("BSD-3-Clause", vec![]), ("MIT", vec![])]);
+    }
+
+    /// Right beside the text of the crate lies another one, which its `Cargo.toml` says nothing about.
+    #[test]
+    fn a_licence_in_the_folder_that_the_crate_does_not_name_is_not_passed_over() {
+        let letters = format!("Copyright 2002 Eve\n\n{BSD}");
+        let made = Crate::new("more", &[("LICENSE-MIT", MIT), ("LICENSE-APACHE", "Apache License\nVersion 2.0, January 2004\n"), ("LICENSE_LETTERS", &letters)]);
+        assert_eq!(told(&made.texts("MIT OR Apache-2.0").unwrap()), [("MIT", vec![]), ("BSD-3-Clause", vec!["Copyright 2002 Eve"])]);
+
+        let gpl = "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n\nTERMS AND CONDITIONS FOR COPYING\n";
+        let made = Crate::new("closed", &[("LICENSE", MIT), ("COPYING", gpl)]);
+        assert!(made.texts("MIT").unwrap_err().starts_with("nobody has looked at a licence in "));
+        // Who may choose does not need the text of the one that was not taken.
+        assert_eq!(told(&made.texts("MIT OR GPL-3.0-only").unwrap()), [("MIT", vec![])]);
+    }
+
+    #[test]
+    fn a_file_that_only_names_its_licence_is_held_to_it() {
+        let texts = |head: &str| {
+            let made = Crate::new("named", &[("LICENSE", MIT), ("src/lib.rs", &format!("{head}\npub fn sort() {{}}\n"))]);
+            made.texts("MIT")
+        };
+        for right in ["// SPDX-License-Identifier: MIT", "/* SPDX-License-Identifier: Apache-2.0 OR MIT */", "// what stands behind SPDX counts"] {
+            assert_eq!(told(&texts(right).unwrap()), [("MIT", vec![])], "{right}");
+        }
+        let apache = "// Copyright 2020 Eve\n// Licensed under the Apache License, Version 2.0 (the \"License\");\n// you may not use this file otherwise.";
+        for wrong in ["// SPDX-License-Identifier: GPL-2.0-only", "// SPDX-License-Identifier: ISC", "// SPDX-License-Identifier: what", apache] {
+            assert!(texts(wrong).unwrap_err().starts_with("nobody has looked at a licence in "), "{wrong}");
+        }
+        // Where the crate lets people choose the header names one of them.
+        let made = Crate::new("header", &[("LICENSE-MIT", MIT), ("LICENSE-APACHE", "Apache License\nVersion 2.0, January 2004\n"), ("src/lib.rs", apache)]);
+        assert_eq!(told(&made.texts("MIT OR Apache-2.0").unwrap()), [("MIT", vec!["Copyright 2020 Eve"])]);
+    }
+
+    #[test]
+    fn a_line_that_begins_with_a_wide_blank_is_not_lost() {
+        assert_eq!(clean(" one\n\u{a0}two\n\u{3000} three\n"), ["one", "two", " three"]);
+    }
+
     #[test]
     fn a_notice_goes_along_where_the_licence_wants_it() {
         let made = Crate::new("notice", &[
@@ -384,10 +538,16 @@ mod tests {
 
     #[test]
     fn a_line_names_somebody_with_a_year_and_a_name() {
-        for line in ["Copyright (c) 2014 The Rust Project Developers", "(c) copyright 1995-2022 Anna", "Copyright: 2019, Bruno"] {
+        for line in [
+            "Copyright (c) 2014 The Rust Project Developers",
+            "(c) copyright 1995-2022 Anna",
+            "Copyright: 2019, Bruno",
+            "Originally (c) 2014 Eve",
+            "© 2014 Eve",
+        ] {
             assert!(names_somebody(line), "{line}");
         }
-        for line in ["the above copyright notice", "Copyright (c) 2014", "written in 2014 by Eve"] {
+        for line in ["the above copyright notice", "Copyright (c) 2014", "written in 2014 by Eve", "(a) before, (b) or (c) after 1999 blanks", "(c) 2014"] {
             assert!(!names_somebody(line), "{line}");
         }
     }

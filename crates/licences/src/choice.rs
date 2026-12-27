@@ -25,6 +25,14 @@ impl Expression {
         words.next().is_none().then_some(read)
     }
 
+    /// The names of all licences in it, chosen or not.
+    pub fn names(&self) -> Vec<&str> {
+        match self {
+            Expression::One(id) => vec![id],
+            Expression::Any(more) | Expression::All(more) => more.iter().flat_map(Self::names).collect(),
+        }
+    }
+
     /// The licences that DuffOS takes the crate under: where there is a choice, those that stand
     /// first in [`KNOWN`]. Only those count that `is_there` says yes to.
     pub fn choose(&self, is_there: &impl Fn(&Known) -> bool) -> Option<Vec<&'static Known>> {
@@ -109,6 +117,12 @@ mod tests {
         assert_eq!(chosen("Apache-2.0 WITH LLVM-exception", &["Apache-2.0"]), None);
         // Where all of them hold, one is not enough.
         assert_eq!(chosen("MIT AND Unicode-3.0", &["MIT"]), None);
+    }
+
+    #[test]
+    fn all_that_are_named_are_told() {
+        let names = |text: &str| Expression::parse(text).unwrap().names().join(", ");
+        assert_eq!(names("(MIT OR Apache-2.0 WITH LLVM-exception) AND Unicode-3.0"), "MIT, Apache-2.0 WITH LLVM-exception, Unicode-3.0");
     }
 
     #[test]
