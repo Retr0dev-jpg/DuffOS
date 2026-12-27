@@ -75,6 +75,9 @@ key ret
 wait-serial "dialog| Shopping list.txt: There is a file with this name in " 20
 wait-idle
 shot a9-backup-fat32-08-there-already
+# The one that is there is newer: the keyboard is on "Keep both", and "Replace" is further left.
+key left
+key left
 key ret
 wait-serial "[  OK  ] Restored 1 files and 0 folders: 0 were there already, 0 were left as they are, 0 are damaged in the backup, 0 could not be written" 30
 wait-serial "backup| says: Restored: 1 file." 10

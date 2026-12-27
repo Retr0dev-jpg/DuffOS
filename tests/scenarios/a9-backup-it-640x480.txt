@@ -109,9 +109,16 @@ key ret
 wait-serial "dialog| Shopping list.txt: " 20
 wait-idle
 shot a9-backup-it-11-there-already
-key right
+key left
 key ret
 wait-serial "backup| says: Ripristinati: 0 file. Lasciati come sono: 1 file." 20
+# The one that is there is newer: Enter alone keeps both.
+key ret
+wait-serial "dialog| Ripristinare Shopping list.txt?: " 10
+key ret
+wait-serial "dialog| Shopping list.txt: " 20
+key ret
+wait-serial "backup| says: Ripristinati: 1 file." 20
 key tab
 key tab
 key ret
@@ -141,6 +148,10 @@ shot a9-backup-it-15-delete
 key esc
 key alt-f4
 wait-serial "backup| closed" 10
+line "cat '/Home/Documents/Shopping list.txt'; ls /Home/Documents"
+wait-serial "shell| Latte" 10
+wait-serial "Shopping list - ripristinato.txt" 10
+wait-serial "shell? /> " 10
 line "reg rm user/backup/id; reg rm user/backup/target"
 wait-serial "shell? /> " 10
 line "/System/Apps/backup.app"

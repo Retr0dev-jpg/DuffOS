@@ -117,18 +117,19 @@ wait-serial "archive| asks: letter.txt / There is a file with this name in /Home
 wait-log "New: 3 KB, 6 December 2026, 12:50 [Replace | Skip | Keep both | Cancel] ( ) For all that follow" 5
 wait-idle
 shot a9-archive-07-asks
-# Replace,
+# The files that are there are as old as those in the archive, so the keyboard is on
+# "Keep both". Replace,
+key left
+key left
 key ret
 wait-serial "archive| answer: Replace, box ( )" 10
 # skip,
 wait-serial "archive| asks: empty / " 10
-key right
+key left
 key ret
 wait-serial "archive| answer: Skip, box ( )" 10
 # keep both,
 wait-serial "archive| asks: caffè.txt / There is a file with this name in /Home/Work/photos/Pictures. / " 10
-key right
-key right
 key ret
 wait-serial "archive| answer: Keep both, box ( )" 10
 # and cancel: what was done stays.
@@ -144,7 +145,8 @@ key ret
 wait-serial "dialog| Extract all: " 10
 key ret
 wait-serial "archive| asks: letter.txt / " 20
-key shift-tab
+key tab
+key tab
 key spc
 wait-idle
 shot a9-archive-08-for-all
