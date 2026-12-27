@@ -93,8 +93,10 @@
 //!                               system is told to write, or that further one, and when
 //!                               it is told to empty its cache, for `host-cuts`. Not
 //!                               with `disk-fault`, and not with the ISO image
-//! option disk-locked            the switch of the disk with the system is on, as a stick
-//!                               can have one: nothing can be written to it. Only on USB
+//! option disk-locked [silently] the switch of the disk with the system is on, as a stick
+//!                               can have one: nothing can be written to it. Only on USB.
+//!                               With silently the disk says so to the first write, and not
+//!                               when it is asked
 //! option disk-size <MiB>        make the disk larger than the disk image, which then
 //!                               fills only its start: what a disk or a stick is
 //!                               like after the image has been written to it
@@ -284,7 +286,7 @@ use crate::disks::{self, BootChange, Contents, Damage, Newer, Original, Secrets,
 use crate::image::{Added, AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
-use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Special, Target};
+use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Lock, Media, Special, Target};
 use crate::scenarios::{Built, Wanted};
 use crate::usblab::Card;
 use crate::{Output, Paths, Result, accounts, lab_printer};
@@ -540,8 +542,12 @@ fn record_writes(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     name_special(options, words, 0)
 }
 
-fn disk_locked(options: &mut ScriptOptions, _: &Words) -> Result<()> {
-    options.config.disks.is_locked = true;
+fn disk_locked(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.config.disks.lock = match words.words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => Lock::On,
+        ["silently"] => Lock::Silent,
+        _ => return Err("a disk is locked, or locked silently".into()),
+    };
     Ok(())
 }
 
@@ -670,8 +676,13 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
         return Err("sector-size is about the disk image (media disk or iso+disk)".into());
     }
     let is_a_disk = config.disks.special.is_some() || media.has_disk_image() || media == Media::Target;
-    if config.disks.is_locked && !config.disks.bus.is_usb() {
-        return Err("only a disk on USB can be locked".into());
+    if config.disks.lock != Lock::Off {
+        if !config.disks.bus.is_usb() {
+            return Err("only a disk on USB can be locked".into());
+        }
+        if config.disks.is_recorded || config.disks.fault.is_some() {
+            return Err("disk-locked does not go together with record-writes and disk-fault".into());
+        }
     }
     if config.disks.is_recorded && (config.disks.fault.is_some() || !is_a_disk) {
         return Err("record-writes is about a disk with a volume, and one without a disk-fault".into());
@@ -1087,9 +1098,9 @@ fn host_cuts(runner: &mut Runner, words: &Words) -> Result<()> {
 /// on the disk it has started from, after a repair as well, and those with DuffFS on the
 /// further disks. A scenario that damages a disk so that it can start from the second
 /// copy of something, or whose disk does, says itself what is left; so does one with a
-/// volume that this version does not write to.
+/// volume that this version does not write to. A disk that takes nothing is as it was.
 pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> Result<()> {
-    if options.config.disks.fault.is_some() {
+    if options.config.disks.fault.is_some() || options.config.disks.lock != Lock::Off {
         return Ok(());
     }
     let look = |name: &str, file: &Path, partition: &str, kind| {
@@ -1413,6 +1424,8 @@ mod tests {
             "option record-writes\noption disk-fault read 5\n",
             "option media iso\noption record-writes\n",
             "option disk-locked\n",
+            "option disk-bus usb\noption disk-locked loudly\n",
+            "option disk-bus usb\noption disk-locked silently\noption disk-fault read 5\n",
             "option newer-volume unreadable\n",
             "option file-system fat32\noption newer-volume unreadable\n",
             "option repair-cut-off\n",

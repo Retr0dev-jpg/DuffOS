@@ -23,8 +23,8 @@ pub struct Disks {
     pub fault: Option<DiskFault>,
     /// Whether QEMU writes down what a disk is told to write.
     pub is_recorded: bool,
-    /// Whether the disk it starts from has its switch against writing on, as a stick can.
-    pub is_locked: bool,
+    /// The switch against writing of the disk it starts from, as a stick can have one.
+    pub lock: Lock,
     /// The further disk that this is about; without one it is the medium the system has its
     /// files on.
     pub special: Option<Special>,
@@ -40,11 +40,20 @@ impl Default for Disks {
             sector_bytes: USUAL_SECTOR_BYTES,
             fault: None,
             is_recorded: false,
-            is_locked: false,
+            lock: Lock::Off,
             special: None,
             targets: Vec::new(),
         }
     }
+}
+
+/// The switch of a stick or a card against writing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lock {
+    Off,
+    On,
+    /// It is on, and nobody hears of it before writing.
+    Silent,
 }
 
 /// What a virtual machine starts from.
@@ -169,6 +178,10 @@ impl DiskFault {
         rule.repeat(self.times.unwrap_or(1))
     }
 }
+
+/// The rule that has every write fail for want of room (ENOSPC). A stick of QEMU says "write
+/// protected" to that, and not before.
+const NOTHING_IS_WRITTEN: &str = "[inject-error]\nevent = \"write_aio\"\niotype = \"write\"\nerrno = \"28\"\n";
 
 /// Which sector it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,9 +321,11 @@ impl Disks {
         }
     }
 
-    /// Writes the rules for the sector that fails, if there is one, to the
-    /// folder the machine runs in.
+    /// Writes the rules for what fails, if anything does, to the folder the machine runs in.
     pub(super) fn write_fault_rules(&self, folder: &Path) -> Result<()> {
+        if self.lock == Lock::Silent {
+            fs::write(folder.join(FAULT_RULES), NOTHING_IS_WRITTEN)?;
+        }
         let Some(fault) = self.fault else {
             return Ok(());
         };
@@ -404,13 +419,15 @@ impl Disks {
         if let Some(file) = first {
             // What is written to the ISO image as a disk goes to a
             // temporary file.
-            let how = match self.media {
-                _ if self.is_locked => ",readonly=on",
-                Media::IsoAsDisk => ",snapshot=on",
-                _ => "",
+            let (how, contents) = match (self.lock, self.media) {
+                (Lock::On, _) => (",readonly=on", raw_file(file)),
+                // Without that QEMU would stop the machine and wait for room.
+                (Lock::Silent, _) => (",werror=report", faulty_file(file)),
+                (Lock::Off, Media::IsoAsDisk) => (",snapshot=on", contents(file)),
+                (Lock::Off, _) => ("", contents(file)),
             };
             add(
-                format!("id={FIRST_DRIVE},if=none{how},{}", contents(file)),
+                format!("id={FIRST_DRIVE},if=none{how},{contents}"),
                 devices(FIRST_DRIVE, usb::DISK, self.bus, 0, self.sector_bytes)?,
                 boot_order(),
             );
@@ -575,8 +592,10 @@ mod tests {
         for wrong in ["ide", "usb@", "usb@0", "sata@1", "usb2@1"] {
             assert_eq!(Bus::parse(wrong), None, "{wrong:?}");
         }
-        let locked = Disks { bus: Bus::Usb, is_locked: true, ..Disks::default() };
-        assert_eq!(arguments(&locked)[1], "id=disk0,if=none,readonly=on,format=raw,file=duffos.img");
+        let locked = |lock| arguments(&Disks { bus: Bus::Usb, lock, ..Disks::default() }).swap_remove(1);
+        assert_eq!(locked(Lock::On), "id=disk0,if=none,readonly=on,format=raw,file=duffos.img");
+        let silent = "id=disk0,if=none,werror=report,format=raw,file=blkdebug:blkdebug.conf:duffos.img";
+        assert_eq!(locked(Lock::Silent), silent);
         // Behind a hub.
         let disks = Disks { bus: Bus::parse("usb@1.3").unwrap(), ..Disks::default() };
         assert_eq!(arguments(&disks)[3], "usb-storage,id=usb-disk,drive=disk0,bus=xhci.0,port=1.3");

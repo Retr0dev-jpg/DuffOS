@@ -6,17 +6,21 @@
 //! `card`. What the machine writes goes to their files at once, so that `host-same` and `host-file`
 //! find afterwards what has reached which card.
 //!
-//! The words behind `plug` say what is in the slots, one after the other: the name of a card, or
-//! `empty`. Without any it has one empty slot. Among them can stand
+//! The words behind `plug` say what is in the slots, one after the other: the name of a card,
+//! `empty`, or `unusable` for a card that is broken, or of a kind that the reader does not know.
+//! Without any it has one empty slot. Among them can stand
 //!
 //! - `locked`: the switches of the cards are on. The reader says so when it is asked (MODE SENSE),
 //!   and refuses to write;
-//! - `locked-silently`: it does not know that question, and refuses to write nevertheless.
+//! - `locked-silently`: it does not know that question, and refuses to write nevertheless, also
+//!   what a cache would still have to write;
+//! - `restless`: it answers everything that is asked about a card, and says of every sector that is
+//!   to be read that the card may have been changed.
 //!
 //! Steps:
 //!
-//! - `card <name> [in <slot>]`: put this card in, after taking out the one that is there. The
-//!   slots are counted from 1, which is the usual one;
+//! - `card <name> [in <slot>]`: put this card in, or one that is `unusable`, after taking out the
+//!   one that is there. The slots are counted from 1, which is the usual one;
 //! - `card <name> [in <slot>] after <n> writes`: the same, as soon as so many further commands to
 //!   write to that slot were done. The next command already meets the other card;
 //! - `card out [of <slot>]`: take it out;
@@ -24,14 +28,16 @@
 //!   changed.
 //!
 //! After a card was put in, the first command that is about it fails, with "medium may have
-//! changed" as the reason; without a card every one fails, with "no medium". INQUIRY and REQUEST
-//! SENSE never do.
+//! changed" as the reason; without a card every one fails, with "no medium". With an unusable one
+//! every one fails as well, with "incompatible medium", and nothing says before that it is another
+//! card. INQUIRY and REQUEST SENSE never fail.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::Result;
+use crate::qemu::disk::Lock;
 
 use super::Device;
 use super::descriptors::{Answer, BULK, Descriptors, Setup, configuration, device, endpoint, interface_of};
@@ -58,6 +64,7 @@ const STATUS_BEGINS: &[u8] = b"USBS";
 type Sense = (u8, u8);
 const NO_SENSE: Sense = (0, 0);
 const NO_MEDIUM: Sense = (2, 0x3A);
+const UNUSABLE: Sense = (3, 0x30);
 const UNKNOWN_COMMAND: Sense = (5, 0x20);
 const OUT_OF_RANGE: Sense = (5, 0x21);
 const MEDIUM_CHANGED: Sense = (6, 0x28);
@@ -70,18 +77,13 @@ pub struct Card {
     pub file: PathBuf,
 }
 
-/// Whether the cards can be written to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Lock {
-    Off,
-    On,
-    /// It is on, and nobody hears of it before writing.
-    Silent,
-}
+/// What a scenario calls a card that the reader can do nothing with.
+const UNUSABLE_CARD: &str = "unusable";
 
 /// A card in its slot.
 struct Inserted {
     name: String,
+    is_usable: bool,
     /// `None` while the words of a scenario are only tried.
     file: Option<File>,
     sectors: u32,
@@ -104,6 +106,13 @@ struct Slot {
     /// Why its last command failed.
     sense: Sense,
     exchange: Option<Exchange>,
+}
+
+impl Slot {
+    /// One into which this card was just put.
+    fn with(card: Option<Inserted>) -> Self {
+        Self { is_new: card.as_ref().is_some_and(|card| card.is_usable), card, ..Self::default() }
+    }
 }
 
 /// Where in a command the reader is.
@@ -133,6 +142,7 @@ pub struct Reader {
     cards: Vec<Card>,
     slots: Vec<Slot>,
     lock: Lock,
+    is_restless: bool,
     phase: Phase,
     said: Vec<String>,
 }
@@ -155,7 +165,11 @@ impl Inserted {
         let in_words = |error| format!("the card {name}, {}: {error}", file.display());
         let file = OpenOptions::new().read(true).write(true).open(file).map_err(in_words)?;
         let sectors = u32::try_from(file.metadata().map_err(in_words)?.len() / SECTOR as u64)?;
-        Ok(Self { name: name.into(), file: Some(file), sectors, is_written_to: false })
+        Ok(Self { file: Some(file), sectors, ..Self::without_file(name) })
+    }
+
+    fn without_file(name: &str) -> Self {
+        Self { name: name.into(), is_usable: name != UNUSABLE_CARD, file: None, sectors: 0, is_written_to: false }
     }
 
     /// Whether all of these sectors are there.
@@ -188,6 +202,7 @@ impl Reader {
             cards: Vec::new(),
             slots: vec![Slot::default()],
             lock: Lock::Off,
+            is_restless: false,
             phase: Phase::Command,
             said: Vec::new(),
         }
@@ -195,8 +210,8 @@ impl Reader {
 
     /// The card with this name, to be put in.
     fn card(&self, name: &str) -> Result<Inserted> {
-        if self.cards.is_empty() {
-            return Ok(Inserted { name: name.into(), file: None, sectors: 0, is_written_to: false });
+        if self.cards.is_empty() || name == UNUSABLE_CARD {
+            return Ok(Inserted::without_file(name));
         }
         let card = self.cards.iter().find(|card| card.name == name).ok_or_else(|| format!("there is no card {name:?}"))?;
         Inserted::open(name, &card.file)
@@ -213,7 +228,7 @@ impl Reader {
             (None, Some(old)) => format!("slot {}: {} was taken out", index + 1, old.name),
             (None, None) => format!("slot {}: nothing was in it", index + 1),
         });
-        *slot = Slot { is_new: new.is_some(), card: new, ..Slot::default() };
+        *slot = Slot::with(new);
         Ok(())
     }
 
@@ -221,6 +236,9 @@ impl Reader {
     fn begin(&mut self, slot: usize) -> std::result::Result<&mut Inserted, Sense> {
         let Slot { card, is_new, .. } = &mut self.slots[slot];
         let card = card.as_mut().ok_or(NO_MEDIUM)?;
+        if !card.is_usable {
+            return Err(UNUSABLE);
+        }
         if std::mem::take(is_new) { Err(MEDIUM_CHANGED) } else { Ok(card) }
     }
 
@@ -242,6 +260,8 @@ impl Reader {
                 (data[0], data[2], data[7], data[12]) = (0x70, key, 10, code);
                 data
             }
+            // SYNCHRONIZE CACHE, by a reader that takes it for a write like any other.
+            0x35 if self.lock == Lock::Silent => self.begin(slot).and(Err(PROTECTED))?,
             // TEST UNIT READY, START STOP UNIT, PREVENT ALLOW MEDIUM REMOVAL, SYNCHRONIZE CACHE.
             0x00 | 0x1B | 0x1E | 0x35 => self.begin(slot).map(|_| Vec::new())?,
             // READ CAPACITY: the last sector, and how large they are.
@@ -253,6 +273,7 @@ impl Reader {
             0x1A | 0x5A if self.lock == Lock::Silent => return Err(UNKNOWN_COMMAND),
             0x1A => self.begin(slot).map(|_| vec![3, 0, is_locked, 0])?,
             0x5A => self.begin(slot).map(|_| vec![0, 6, 0, is_locked, 0, 0, 0, 0])?,
+            0x28 if self.is_restless => return Err(MEDIUM_CHANGED),
             // READ.
             0x28 => {
                 let count = usize::from(u16::from_be_bytes([block[7], block[8]]));
@@ -347,9 +368,10 @@ impl Device for Reader {
             match word.as_str() {
                 "locked" => new.lock = Lock::On,
                 "locked-silently" => new.lock = Lock::Silent,
+                "restless" => new.is_restless = true,
                 "empty" => new.slots.push(Slot::default()),
-                name if name.starts_with("target") => {
-                    new.slots.push(Slot { card: Some(new.card(name)?), is_new: true, ..Slot::default() });
+                name if name.starts_with("target") || name == UNUSABLE_CARD => {
+                    new.slots.push(Slot::with(Some(new.card(name)?)));
                 }
                 _ => return Err(format!("{NAME} cannot be plugged in as: {}", words.join(" ")).into()),
             }
@@ -614,12 +636,30 @@ mod tests {
             assert_eq!(ask(&mut reader, 0, &READY, 0), None);
             assert_eq!(ask(&mut reader, 0, &MODE, 192), tells.then(|| vec![3, 0, 0x80, 0]));
             assert!(!write(&mut reader, 0, 9) && sense(&mut reader, 0) == PROTECTED);
+            // Nor what a cache may still have, where the machine cannot know that there is nothing.
+            assert_eq!(ask(&mut reader, 0, &[0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0).is_some(), tells);
             assert_eq!(cards.contents(0), [1; 8 * SECTOR]);
         }
         let mut reader = reader(&cards, "target locked");
         reader.order(&words("unlock")).unwrap();
         assert!(ask(&mut reader, 0, &READY, 0).is_none() && ask(&mut reader, 0, &MODE, 192) == Some(vec![3, 0, 0, 0]));
         assert!(write(&mut reader, 0, 9) && cards.contents(0)[0] == 9);
+    }
+
+    #[test]
+    fn a_card_that_cannot_be_used_is_never_ready() {
+        let cards = Cards::new("unusable");
+        let mut reader = reader(&cards, "unusable");
+        for _ in 0..2 {
+            assert_eq!(ask(&mut reader, 0, &READY, 0), None);
+            assert_eq!(sense(&mut reader, 0), UNUSABLE);
+        }
+        assert!(ask(&mut reader, 0, &[0x12, 0, 0, 0, 36, 0], 36).is_some());
+        reader.order(&words("card target")).unwrap();
+        assert!(ask(&mut reader, 0, &READY, 0).is_none() && sense(&mut reader, 0) == MEDIUM_CHANGED);
+        assert!(ask(&mut reader, 0, &READY, 0).is_some());
+        reader.order(&words("card unusable")).unwrap();
+        assert!(ask(&mut reader, 0, &READY, 0).is_none() && sense(&mut reader, 0) == UNUSABLE);
     }
 
     #[test]
