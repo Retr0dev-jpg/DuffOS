@@ -258,6 +258,8 @@ pub fn measure_while(files: &mut dyn Files, target: &str, go_on: &mut dyn FnMut(
 ///
 /// Returns the names the things have in `into`. If one of them cannot be
 /// done, the rest is left, and the error comes with the path it is about.
+/// So it is when `go_on` says that it is enough: what comes with that is
+/// where it is as it was, and so is everything behind it.
 pub fn paste(
     files: &mut dyn Files,
     sources: &[String],
@@ -268,6 +270,9 @@ pub fn paste(
     let mut pasted = Vec::new();
     for source in sources {
         let fail = |halt: Halt| (source.clone(), halt);
+        if !go_on() {
+            return Err(fail(Halt::Stopped));
+        }
         let name = path::file_name(source).ok_or_else(|| fail(Halt::Error(FsError::RootFolder)))?;
         let found = files.metadata(source).map_err(|error| fail(error.into()))?;
         if found.is_dir && inside(into, source) {

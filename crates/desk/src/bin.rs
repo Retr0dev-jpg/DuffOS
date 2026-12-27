@@ -608,7 +608,8 @@ pub fn empty(files: &mut dyn Files, go_on: &mut dyn FnMut() -> bool) -> Emptied 
         }
     };
     for thing in things {
-        match remove(files, &thing, go_on) {
+        let removed = if go_on() { remove(files, &thing, go_on) } else { Err(Halt::Stopped) };
+        match removed {
             Ok(()) => emptied.gone += 1,
             Err(halt) => {
                 emptied.halt = Some((thing.name, halt));
