@@ -32,6 +32,7 @@ use super::telling::About;
 use super::{BY_TASK, Ended, Fault, MAX_PROGRAMS, Process, ending, level};
 use crate::gui::desktop::{self, Notification};
 use crate::mm::memmap::PAGE_SIZE;
+use crate::mm::swap;
 
 /// A program that is to give its memory.
 pub struct Program(Arc<Process>);
@@ -55,14 +56,19 @@ pub fn is_any_ended() -> bool {
 
 /// The program that has to go next. Not one of `tried`, which have done what they could.
 pub fn next_to_go(tried: &[u32]) -> Option<Program> {
+    // Then what comes back on the disk is as good as memory: pages of others can go there.
+    let is_disk_full = swap::is_full();
     let mut candidates = [Candidate::default(); MAX_PROGRAMS];
     let mut count = 0;
     for_each_thread(|process| {
         let is_known = candidates[..count].iter().any(|known| known.number == process.id);
         if count < MAX_PROGRAMS && !is_known && !tried.contains(&process.id) {
+            let pages = process.pages_to_come_back() as u64;
+            let away = process.away.load(Ordering::Relaxed) as u64;
             candidates[count] = Candidate {
                 number: process.id,
-                pages: process.pages_to_come_back() as u64,
+                pages: if is_disk_full { pages + away } else { pages },
+                away: if is_disk_full { 0 } else { away },
                 system: process.system,
                 front: level::is_in_front(process),
                 unsaved: process.windows.all().any(|window| window.has_unsaved()),

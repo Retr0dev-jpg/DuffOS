@@ -27,7 +27,7 @@ use crate::arch::fpu;
 use crate::gui::desktop::guard::trial;
 #[cfg(feature = "test-mirror")]
 use crate::gui::timing;
-use crate::mm::{heap, large, phys, refusals};
+use crate::mm::{heap, large, phys, refusals, scarce};
 use crate::sync::{Mutex, SpinLock};
 use crate::klog::log_warn;
 use crate::{acpi, crash, economy, firmware, fs, klog, power, rights, task, time, users};
@@ -148,6 +148,11 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
             let per_mille = u32::try_from(a).ok().filter(|&per_mille| per_mille <= 1000).ok_or(Error::BadArgument)?;
             let [small, larger] = refusals::begin(per_mille, b);
             Ok(u64::from(larger) << 32 | u64::from(small))
+        }
+        test::TAKE_THE_MOST => scarce::take_the_most(a).map(|pages| pages as u64).ok_or(Error::NoMemory),
+        test::TAKE_TOO_MUCH => {
+            let missing = usize::try_from(a).map_err(|_| Error::BadArgument)?;
+            scarce::take_too_much(missing, b).map(|pages| pages as u64).ok_or(Error::NoMemory)
         }
         test::STRESS => {
             let small = |number: u64| u16::try_from(number).map(u64::from).map_err(|_| Error::BadArgument);

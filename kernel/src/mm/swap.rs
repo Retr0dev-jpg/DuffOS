@@ -38,9 +38,9 @@
 //! moment (`swap-slots`), so whoever gives memory back does not wait for a disk.
 //!
 //! The task waits for the memory of a program for a moment only, and then goes to the next: somebody
-//! may have it who waits for the task. And the kernel never waits for the task, nor does the memory
-//! keeper ([`super::keeper`]): a disk that takes long, or does not answer any more, must not be what
-//! the last bit of memory depends on.
+//! may have it who waits for the task. And the kernel never waits for the task: a disk that takes long, or
+//! does not answer any more, must not be what the last bit of memory depends on. The memory keeper
+//! ([`super::keeper`]) does before it ends a program, as long as that is not yet at stake.
 //!
 //! # If the disk fails
 //!
@@ -106,6 +106,8 @@ static MOVED_OUT: AtomicU64 = AtomicU64::new(0);
 static MOVED_IN: AtomicU64 = AtomicU64::new(0);
 /// How many of those that went out were moved by the task, for others than the program they belong to.
 static MOVED_FOR_OTHERS: AtomicU64 = AtomicU64::new(0);
+/// How many pages are being written at this moment. Their frames are free as soon as the disk has them.
+static ON_THEIR_WAY: AtomicUsize = AtomicUsize::new(0);
 /// How many places the disk does not give back what was there from. Nobody gets them any more.
 static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
 /// How often the task has found no page that could go.
@@ -259,6 +261,33 @@ pub(super) enum Wish {
 /// Whether pages can be moved out at all.
 pub(super) fn is_on() -> bool {
     IS_ON.load(Ordering::Acquire)
+}
+
+/// Whether pages could be moved out if there were room for them on the disk. Whoever gives back places there makes
+/// room in memory, too.
+pub fn is_full() -> bool {
+    is_on() && !has_slots(Wish::Room)
+}
+
+/// How many pages are being written at this moment.
+pub(super) fn on_their_way() -> usize {
+    ON_THEIR_WAY.load(Ordering::Acquire)
+}
+
+/// So many pages are on their way to the disk, as long as this is there.
+pub(super) struct Leaving(usize);
+
+impl Leaving {
+    pub(super) fn new(pages: usize) -> Self {
+        ON_THEIR_WAY.fetch_add(pages, Ordering::AcqRel);
+        Self(pages)
+    }
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        ON_THEIR_WAY.fetch_sub(self.0, Ordering::AcqRel);
+    }
 }
 
 /// How many places are free for that.
@@ -468,22 +497,30 @@ impl Waiting {
     /// Waits a moment. Returns whether it is worth looking for memory again: not if nothing has gone
     /// for a while, if the caller cannot wait, or if his program is to end.
     pub(super) fn wait_for_room(&mut self) -> bool {
-        let Some(id) = swapper().filter(|&id| is_on() && id != task::current()) else {
-            return false;
-        };
         if !keeper::can_wait() || swapping::is_ending_here() {
             return false;
         }
-        let now = time::ticks();
-        let (moved, fruitless) = (MOVED_FOR_OTHERS.load(Ordering::Acquire), FRUITLESS.load(Ordering::Acquire));
-        if !self.0.lasts(now, PATIENCE_MS.div_ceil(time::MS_PER_TICK), moved, fruitless) {
+        let _passed_by = PassedBy::if_mine();
+        if !self.goes_on(PATIENCE_MS) {
             return false;
         }
-        let _passed_by = PassedBy::if_mine();
-        task::wake(id);
         // The caller may be about to wait for something else, and the wake-up for that may come
         // just now. It is not used up here.
-        task::hold(now + 1);
+        task::hold(time::ticks() + 1);
         true
+    }
+
+    /// Has the task go on, and returns whether that is of any use: not if nothing has gone for so long, or
+    /// if the task has found nothing that could go. Does not wait itself.
+    pub(super) fn goes_on(&mut self, longest_ms: u64) -> bool {
+        let Some(id) = swapper().filter(|&id| is_on() && id != task::current()) else {
+            return false;
+        };
+        let (moved, fruitless) = (MOVED_FOR_OTHERS.load(Ordering::Acquire), FRUITLESS.load(Ordering::Acquire));
+        let lasts = self.0.lasts(time::ticks(), longest_ms.div_ceil(time::MS_PER_TICK), moved, fruitless);
+        if lasts {
+            task::wake(id);
+        }
+        lasts
     }
 }

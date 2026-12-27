@@ -99,6 +99,7 @@ impl AddressSpace {
             *frame = page.value & ENTRY_ADDRESS;
         }
         let frames = &frames[..count];
+        let _leaving = swap::Leaving::new(count);
         // SAFETY: the frames were those of the pages, and are nobody else's. Nobody can write to them any more, as
         // the head of this file says.
         let written = unsafe { swap::write(slot, frames) };
@@ -185,15 +186,16 @@ impl AddressSpace {
         None
     }
 
-    /// Makes room by moving pages of this address space out. Returns whether any have gone.
-    fn move_own_out(&mut self, wish: Wish) -> bool {
+    /// Makes room by moving pages of this address space out, but for `stay` of those that could go. Returns
+    /// whether any have gone.
+    fn move_own_out(&mut self, stay: usize, wish: Wish) -> bool {
         // As long as there is place enough, many of them go at once.
         let wish = if swap::has_slots(Wish::Room) { Wish::Room } else { wish };
         // In the first round the marks of the pages that were used go away, and in the second the pages.
         // It begins somewhere in the middle, so that makes three times the end.
         let mut rounds = 0;
         while rounds < 3 && swap::has_slots(wish) {
-            let swept = self.sweep(usize::MAX, rules::STAY, wish);
+            let swept = self.sweep(usize::MAX, stay, wish);
             if swept.moved != 0 {
                 return true;
             }
@@ -215,7 +217,7 @@ impl AddressSpace {
             if let Some(frame) = alloc_user_frame_beyond_spare() {
                 return Some(frame);
             }
-            if self.move_own_out(wish) {
+            if self.move_own_out(rules::STAY, wish) {
                 continue;
             }
             if let Some(frame) = alloc_user_frame() {
@@ -232,14 +234,15 @@ impl AddressSpace {
     /// further than for a new one. If it has given all but what stays with it and there is still none, it
     /// takes one of those that are kept back for the kernel, and does not wait: it has to give that one back
     /// for the next page, so all programs together take no more than one for each. Only close to the mark
-    /// at which a program has to go, or if that one was set aside for somebody, it waits for the task, and
-    /// in the end until a program has gone.
+    /// at which a program has to go, or if that one was set aside for somebody, it waits for the task. At the
+    /// mark it gives one more page of its own for the one that it wants, and in the end it waits until a program
+    /// has gone.
     fn frame_for_return(&mut self) -> Option<u64> {
         loop {
             if let Some(frame) = alloc_user_frame_beyond_spare() {
                 return Some(frame);
             }
-            if !self.move_own_out(Wish::Exchange) {
+            if !self.move_own_out(rules::STAY, Wish::Exchange) {
                 break;
             }
         }
@@ -256,6 +259,13 @@ impl AddressSpace {
             // Somebody may have asked for more than there will ever be. He is refused in the end, and that is no
             // reason to end a program for want of a page that it had already. What was promised to somebody he
             // takes, though, and that does not last.
+            if let Some(frame) = take(aside::promised() + 1) {
+                return Some(frame);
+            }
+            // That would be the one for which a program has to go.
+            if self.move_own_out(rules::STAY - 1, Wish::Exchange) {
+                continue;
+            }
             if let Some(frame) = take(aside::promised()) {
                 return Some(frame);
             }

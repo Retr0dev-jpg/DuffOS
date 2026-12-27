@@ -333,6 +333,11 @@ impl AddressSpace {
         self.pages
     }
 
+    /// Those among them that are on the disk.
+    pub fn pages_on_the_disk(&self) -> usize {
+        self.away
+    }
+
     /// The most pages the program may have.
     pub fn limit_pages(&self) -> usize {
         self.limit_pages

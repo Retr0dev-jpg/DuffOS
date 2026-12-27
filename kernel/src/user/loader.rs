@@ -186,6 +186,10 @@ pub fn read(path: &str) -> Result<Vec<u8>, StartError> {
     if found.size > MAX_FILE_BYTES {
         return Err(StartError::TooLarge);
     }
+    // To read a file the file system has to know where it lies, and keeps that in mind. For a long one on a stick
+    // that takes a good deal of memory as well, and this is the time for it: not when the
+    // memory for the file is taken, and all that may be was given away for that.
+    users::on_disk(path, |path| fs::read_at(path, 0, &mut [0; 1])).map_err(StartError::File)?;
     // The whole file has to be in memory for a moment, beside the parts of the program that are made of
     // it. Where swap can make room for that, this waits until it has. If it cannot, the request below
     // may still be granted.

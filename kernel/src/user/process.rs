@@ -340,6 +340,8 @@ pub struct Process {
     /// How many of its pages would come back if the program ended, for whoever cannot wait for the
     /// lock ([`Self::pages_to_come_back`]). Written with the lock held.
     pub(super) pages: AtomicUsize,
+    /// How many of its pages are on the disk, for the same reason.
+    pub(super) away: AtomicUsize,
     /// How many pages are counted for it, those on the disk included, for the same reason.
     pub(super) counted: AtomicUsize,
     /// Whoever has the lock waits for the task that moves pages to the disk, which passes the program by
@@ -415,6 +417,7 @@ impl Process {
     /// Writes down how much memory the program has, for those who do not wait for the lock.
     pub(super) fn note_memory(&self, memory: &Memory) {
         self.pages.store(memory.space.frames_to_come_back(), Ordering::Relaxed);
+        self.away.store(memory.space.pages_on_the_disk(), Ordering::Relaxed);
         let pipes = memory.pipes.load(Ordering::Relaxed);
         self.counted.store(memory.space.counted_pages() + pipes, Ordering::Relaxed);
     }
@@ -586,7 +589,10 @@ impl Process {
         if let Some(memory) = self.memory.try_lock() {
             match memory.as_ref() {
                 Some(memory) => self.note_memory(memory),
-                None => self.pages.store(0, Ordering::Relaxed),
+                None => {
+                    self.pages.store(0, Ordering::Relaxed);
+                    self.away.store(0, Ordering::Relaxed);
+                }
             }
         }
         self.pages.load(Ordering::Relaxed)

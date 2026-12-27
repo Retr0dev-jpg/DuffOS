@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_kcore::heap::FreeList;
 
-use super::keeper::Request;
+use super::keeper::{self, Request};
 use super::memmap::PAGE_SIZE;
 use super::paging::{self, MapError};
 #[cfg(feature = "crash-test")]
@@ -209,9 +209,11 @@ fn take_from_heap(layout: Layout) -> Option<NonNull<u8>> {
         return block;
     }
     // Not enough contiguous space: grow, preferably by a generous step,
-    // otherwise by the bare minimum.
+    // otherwise by the bare minimum. That has to do as well where so little is left that a
+    // program would have to go for the step.
     let needed = (layout.size() as u64).saturating_add(layout.align() as u64);
-    let region = Region::map(needed.max(GROW_BYTES)).or_else(|_| Region::map(needed));
+    let step = if keeper::is_short_after((GROW_BYTES / PAGE_SIZE) as usize) { needed } else { needed.max(GROW_BYTES) };
+    let region = Region::map(step).or_else(|_| Region::map(needed));
     let mut heap = HEAP.lock();
     if let Ok(region) = region {
         // Added and used in one hold of the lock, so that nobody comes in
