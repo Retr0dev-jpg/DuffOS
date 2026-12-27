@@ -18,7 +18,8 @@ line "clear; cp -r /many/. /Volumes/CARD; echo; echo all over"
 wait-usb "slot 1: target2 instead of target" 60
 wait-aside "[ WARN ] Disk 1 — its medium was changed; what was not written to it yet is lost" 10
 wait-aside "disk error (device is no longer connected)" 10
-wait-aside "[  OK  ] Opened FAT32 volume \"CARD\" as /Volumes/CARD 2 (disk 1, partition 1; " 30
+# (It has the number of the first one again, or the next one if somebody still held on to that.)
+wait-aside "[  OK  ] Opened FAT32 volume \"CARD\" as /Volumes/CARD 2 (disk {n}, partition 1; " 30
 wait-aside "shell| all over\nshell? /> " 300
 line "clear; ls '/Volumes/CARD 2'"
 wait-serial "hello.txt" 20
@@ -29,7 +30,7 @@ wait-serial "its medium was taken out; what was not written to it yet is lost" 2
 # Nobody asks for either of them any more: the name is free again.
 sleep 5500
 usb-lab card target2
-wait-serial "[  OK  ] Opened FAT32 volume \"CARD\" as /Volumes/CARD (disk 1, partition 1; " 30
+wait-serial "[  OK  ] Opened FAT32 volume \"CARD\" as /Volumes/CARD (disk {n}, partition 1; " 30
 usb-lab card out
 wait-serial "its medium was taken out; what was not written to it yet is lost" 20
 line "shutdown"
