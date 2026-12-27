@@ -95,9 +95,10 @@ wait-serial "shell? /Home/Documents> " 20
 
 # From the Menu: a prompt with Lua in it.
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Lua | Settings | " 20
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Camera | Lua | Settings | " 20
 wait-idle
 shot a9-lua-4-menu
+key down
 key down
 key down
 key down
