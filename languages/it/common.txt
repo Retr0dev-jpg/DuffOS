@@ -485,6 +485,8 @@
 "No address yet" = "Ancora nessun indirizzo"
 "The network cable is out" = "Il cavo di rete è scollegato"
 "No network: DuffOS has no driver for Wi-Fi" = "Nessuna rete: DuffOS non ha un driver per il Wi-Fi"
+"No network: DuffOS has no driver for {adapter}" = "Nessuna rete: DuffOS non ha un driver per {adapter}"
+"{adapter} could not be started: {why}" = "{adapter} non si è potuta avviare: {why}"
 "No network adapter" = "Nessuna scheda di rete"
 "No network in safe mode" = "Niente rete in modalità provvisoria"
 "The network is not started in safe mode" = "In modalità provvisoria la rete non viene avviata"
@@ -502,6 +504,20 @@
 "no address" = "nessun indirizzo"
 "connected" = "connesso"
 "DuffOS has no driver for Wi-Fi; it reaches a network over a cable only" = "DuffOS non ha un driver per il Wi-Fi; raggiunge una rete soltanto con un cavo"
+"DuffOS has no driver for {adapter}" = "DuffOS non ha un driver per {adapter}"
+"{adapter}: {why}" = "{adapter}: {why}"
+
+# Why the network adapter is not used: "it" is the adapter.
+"DuffOS has no driver for it" = "DuffOS non ha un driver per questa scheda"
+"it has no block of registers in memory where one belongs" = "non ha i registri in memoria dove dovrebbero essere"
+"its registers could not be mapped" = "non è stato possibile raggiungerne i registri"
+"it sleeps and does not wake" = "è in risparmio energetico e non si risveglia"
+"it does not take the command to answer in memory and to use the bus" = "non accetta il comando di rispondere in memoria e di usare il bus"
+"it did not come out of its reset" = "non è uscita dal reset"
+"it has no address (MAC) that can be used" = "non ha un indirizzo (MAC) utilizzabile"
+"there is no memory for its rings below 4 GiB" = "non c'è memoria sotto i 4 GiB per le sue code"
+"it does not take the rings it was given into use" = "non prende in uso le code che le sono state date"
+"the task of the network could not be started" = "non è stato possibile avviare l'attività della rete"
 
 # --- The battery and the temperature ----------------------------------------------
 
@@ -706,6 +722,7 @@
 "something else has changed {part}" = "qualcos'altro ha modificato {part}"
 
 # Why nothing can be fetched while the computer is on no network.
+"The network adapter of this computer could not be started" = "Non è stato possibile avviare la scheda di rete di questo computer"
 "This computer has no network adapter that DuffOS knows" = "Questo computer non ha una scheda di rete che DuffOS conosca"
 "The network cable is not connected" = "Il cavo di rete non è collegato"
 "The computer has no address on the network yet" = "Il computer non ha ancora un indirizzo in rete"

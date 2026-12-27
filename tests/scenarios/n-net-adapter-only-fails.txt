@@ -1,0 +1,35 @@
+# The only network adapter of the computer is one that DuffOS drives, and it cannot be
+# started: it has an address that belongs to a group of machines and to no adapter
+# (as in n-net-adapter-fails). The log, the sign in the taskbar, the page "Network" of
+# Settings and "ipconfig" all say which adapter it is and what did not work, and not
+# that the computer has none.
+option features test-mirror,start-windows
+option qemu -netdev user,id=net1,restrict=on -device e1000,netdev=net1,id=nic1,mac=01:00:5e:00:00:01,romfile=
+wait-serial "[FAILED] Network adapter at 00:02.0 (Intel 82540EM Gigabit Ethernet) — it has no address (MAC) that can be used" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "ipconfig"
+wait-serial "shell| The network adapter of this computer could not be started." 20
+wait-serial "shell| Intel 82540EM Gigabit Ethernet (PCI 00:02.0): it has no address (MAC) that can be used." 10
+wait-serial "shell? /> " 10
+line "ping 10.0.2.2"
+wait-serial "shell| ping: The network adapter of this computer could not be started" 20
+wait-serial "shell? /> " 10
+mouse-to 1101 779
+wait-serial "desktop| network sign says: Intel 82540EM Gigabit Ethernet could not be started: it has no address (MAC) that can be used" 10
+sleep 300
+shot n-net-adapter-only-fails-sign
+mouse-click
+wait-serial "desktop| network sign: opens Settings on its page Network" 10
+wait-serial "settings| Network: the network adapter could not be started; adapter Intel 82540EM Gigabit Ethernet (PCI 00:02.0): it has no address (MAC) that can be used; address none" 20
+sleep 500
+shot n-net-adapter-only-fails-settings
+line "shutdown"
+wait-serial "[  OK  ] Stopped desktop" 60
+wait-exit 60
+reject-serial "is not used"
+reject-serial "No network adapter"
+reject-serial "Started network"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

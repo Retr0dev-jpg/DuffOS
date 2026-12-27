@@ -6,7 +6,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_lang::{Plain, Said, Say, Word, said, shown, t, tr};
-use duffos_net::status::{Clock, NO_WIFI};
+use duffos_net::status::Clock;
 use duffos_net::{Source, State, Status, words};
 
 use super::Command;
@@ -47,8 +47,8 @@ fn traffic(count: u64, bytes: u64) -> Plain<String> {
 fn show(status: &Status, all: bool, output: &mut Output<'_>) {
     if status.state == State::NoAdapter {
         output.line(&format!("{}.", tr(status.sentence())));
-        if status.wifi_unused {
-            output.line(&format!("{}.", tr(NO_WIFI)));
+        if let Some(why) = status.why_unused() {
+            output.line(&format!("{}.", shown(&why)));
         }
         return;
     }

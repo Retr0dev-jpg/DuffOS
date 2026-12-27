@@ -37,4 +37,4 @@ pub mod words;
 
 pub use addr::{Ipv4, Mac};
 pub use peers::PING_BYTES;
-pub use status::{Counters, Link, Source, State, Status};
+pub use status::{Counters, Link, Source, State, Status, Unused};

@@ -15,16 +15,21 @@ use duffos_kcore::adapter::Change;
 use duffos_kcore::network::{CLASS_NETWORK, is_wifi, wifi_maker};
 use duffos_kcore::pci::{self as layout, Bar};
 use duffos_net::status::NO_WIFI;
-use duffos_net::{Counters, Link, Mac};
+use duffos_net::{Counters, Link, Mac, Unused};
 
 use crate::drivers::pci::{self, Asleep, Device, Location};
 use crate::drivers::{e1000, igb, realtek};
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::mmio::MmioRegion;
+use crate::util::FixedString;
 
 /// A driver: says whether it knows a device, by the numbers of the device.
 type Driver = fn(&Device) -> Option<&'static dyn Model>;
+
+/// How long the name of an adapter may be: so much of it fits in the state of the network that
+/// programs are told.
+pub const ADAPTER_BYTES: usize = 48;
 
 /// The drivers there are.
 const DRIVERS: [Driver; 3] = [e1000::model, igb::model, realtek::model];
@@ -65,18 +70,29 @@ pub enum StartError {
     Rings,
 }
 
+impl StartError {
+    /// The same for whoever sees that there is no network, in the taskbar or in Settings.
+    pub fn why(self) -> Unused {
+        match self {
+            StartError::NoRegisters => Unused::NoRegisters,
+            StartError::Map => Unused::Map,
+            StartError::Asleep(_) => Unused::Asleep,
+            StartError::Command => Unused::Command,
+            StartError::ResetTimeout => Unused::ResetTimeout,
+            StartError::NoAddress => Unused::NoAddress,
+            StartError::NoMemory => Unused::NoMemory,
+            StartError::Rings => Unused::Rings,
+        }
+    }
+}
+
 impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            StartError::NoRegisters => "it has no block of registers in memory where one belongs",
-            StartError::Map => "its registers could not be mapped",
-            StartError::Asleep(error) => return error.fmt(f),
-            StartError::Command => "it does not take the command to answer in memory and to use the bus",
-            StartError::ResetTimeout => "it did not come out of its reset",
-            StartError::NoAddress => "it has no address (MAC) that can be used",
-            StartError::NoMemory => "there is no memory for its rings below 4 GiB",
-            StartError::Rings => "it does not take the rings it was given into use",
-        })
+        match self {
+            // The log says how deep it sleeps as well.
+            StartError::Asleep(error) => error.fmt(f),
+            _ => f.write_str(self.why().words()),
+        }
     }
 }
 
@@ -210,6 +226,17 @@ pub struct Found {
     pub without_cable: bool,
     /// There is an adapter for Wi-Fi, which nobody drives.
     pub wifi_unused: bool,
+    /// The one to talk of if none is used: the first that a driver knows and could not start, or
+    /// else the first with a socket for a cable that nobody drives.
+    pub unused: Option<NotUsed>,
+}
+
+/// An adapter that is there and is not used.
+#[derive(Clone, Copy)]
+pub struct NotUsed {
+    pub name: FixedString<ADAPTER_BYTES>,
+    pub place: Place,
+    pub why: Unused,
 }
 
 /// An adapter that was started, and its numbers for the log.
@@ -229,24 +256,30 @@ pub fn probe() -> Found {
     let mut started: Vec<Started> = Vec::new();
     let mut seen = 0;
     let mut wifi_unused = false;
+    let mut unused: Option<NotUsed> = None;
     for device in pci::devices().iter().filter(|device| device.class == CLASS_NETWORK) {
         let place = Place::Pci(device.location);
         let numbers = alloc::format!("[{:04x}:{:04x}]", device.vendor_id, device.device_id);
         seen += 1;
+        let mut keep = |name: &str, why: Unused| {
+            if unused.is_none_or(|first| first.why == Unused::NoDriver && why != Unused::NoDriver) {
+                unused = Some(NotUsed { name: name.into(), place, why });
+            }
+        };
         let Some(model) = DRIVERS.iter().find_map(|knows| knows(device)) else {
             if is_wifi(device.class, device.subclass) {
                 wifi_unused = true;
                 let maker = wifi_maker(device.vendor_id).map_or_else(String::new, |maker| alloc::format!("{maker} "));
                 log_info!("Wi-Fi adapter at {place} ({maker}{numbers}) is not used: {NO_WIFI}");
             } else if realtek::is_too_old(device) {
+                keep("Realtek RTL8139 Fast Ethernet", Unused::NoDriver);
                 log_info!(
                     "Network adapter at {place} ({numbers}) is not used: it is an RTL8139 without the C+ mode, which DuffOS has no driver for"
                 );
             } else {
-                log_info!(
-                    "Network adapter at {place} is not one DuffOS knows ({} {numbers}); it is not used",
-                    device.class_name()
-                );
+                let name = alloc::format!("{} {numbers}", device.class_name());
+                log_info!("Network adapter at {place} is not one DuffOS knows ({name}); it is not used");
+                keep(&name, Unused::NoDriver);
             }
             continue;
         };
@@ -259,7 +292,10 @@ pub fn probe() -> Found {
                 );
                 started.push(Started { adapter, numbers });
             }
-            Err(error) => log_fail!("Network adapter at {place} ({}) — {error}", model.name()),
+            Err(error) => {
+                log_fail!("Network adapter at {place} ({}) — {error}", model.name());
+                keep(model.name(), error.why());
+            }
         }
         if !model.tried() {
             log_info!(
@@ -302,6 +338,7 @@ pub fn probe() -> Found {
         adapter,
         without_cable: !with_cable,
         wifi_unused,
+        unused,
     }
 }
 

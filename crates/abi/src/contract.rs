@@ -342,7 +342,7 @@ pub const NUMBERS: &[Number] = numbers! {
         user::HAS_PASSWORD, user::KEEP_FILES, user::KIND, user::NAME, user::PICTURE, user::SIGNED_IN, user::STANDARD,
     ],
     // The network.
-    2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE],
+    2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED],
     // Power.
     2 => [
         window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR,

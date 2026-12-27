@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use duffos_fs::{FsError, Metadata, WriteMode};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo, SocketKind, SocketState};
 use duffos_net::status::{Clock, Counters, Link};
-use duffos_net::{Ipv4, Mac, Source, State, Status};
+use duffos_net::{Ipv4, Mac, Source, State, Status, Unused};
 use duffos_shell::net::NetError;
 use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
 
@@ -49,6 +49,7 @@ fn connected() -> Status {
         automatic: true,
         released: false,
         wifi_unused: false,
+        unused: None,
         safe_mode: false,
     }
 }
@@ -304,6 +305,30 @@ fn ipconfig_says_that_an_adapter_for_wifi_is_not_used() {
     // Beside an adapter that is used it is of no interest.
     status = Status { wifi_unused: true, ..connected() };
     assert!(!Lab::new(status).run("ipconfig /all").contains("Wi-Fi"));
+}
+
+#[test]
+fn an_adapter_that_could_not_be_started_is_named() {
+    let status = |unused| Status {
+        adapter: "Intel 82540EM Gigabit Ethernet".into(),
+        place: "00:02.0".into(),
+        unused: Some(unused),
+        ..Status::default()
+    };
+    let mut lab = Lab::new(status(Unused::ResetTimeout));
+    for command in ["ipconfig", "ipconfig /all"] {
+        assert_eq!(
+            lab.run(command),
+            "The network adapter of this computer could not be started.\n\
+             Intel 82540EM Gigabit Ethernet (PCI 00:02.0): it did not come out of its reset.\n"
+        );
+    }
+    assert_eq!(lab.run("ping 10.77.0.1"), "ping: The network adapter of this computer could not be started\n");
+    assert_eq!(
+        Lab::new(status(Unused::NoDriver)).run("ipconfig"),
+        "This computer has no network adapter that DuffOS knows.\n\
+         DuffOS has no driver for Intel 82540EM Gigabit Ethernet (PCI 00:02.0).\n"
+    );
 }
 
 #[test]
