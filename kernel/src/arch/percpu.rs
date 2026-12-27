@@ -99,14 +99,15 @@ pub struct PerCpu {
     /// Which of the ways to rest that are offered it can use, a bit for each. This and the
     /// four that follow are for [`super::idle`] alone.
     pub rests: AtomicU8,
-    /// Since when it rests, by the time-stamp counter of the first processor, and in which of
-    /// them. Zero while it works.
+    /// Since when it rests, by the time-stamp counter of the first processor, and how deep, as
+    /// the firmware counts that. Zero while it works.
     pub rests_since: AtomicU64,
     pub rests_in: AtomicU8,
     /// How long the next rest is expected to be, in microseconds.
     pub forecast_us: AtomicU32,
-    /// How long it has rested in each of them, in steps of the counter.
-    pub rested: [AtomicU64; idle::MOST],
+    /// How long it has rested so deep, in steps of the counter. Not for each way to rest: the
+    /// firmware can offer other ones, and then there is another one in the same place.
+    pub rested: [AtomicU64; idle::DEPTHS],
     /// Its timer does not tick while it rests. For [`crate::time`] alone.
     pub timer_rests: AtomicBool,
     /// What the interrupt controllers call this processor.
@@ -140,7 +141,7 @@ impl PerCpu {
             rests_since: AtomicU64::new(0),
             rests_in: AtomicU8::new(0),
             forecast_us: AtomicU32::new(0),
-            rested: [const { AtomicU64::new(0) }; idle::MOST],
+            rested: [const { AtomicU64::new(0) }; idle::DEPTHS],
             timer_rests: AtomicBool::new(false),
             apic_id: AtomicU32::new(0),
             counter_ahead: AtomicI64::new(0),

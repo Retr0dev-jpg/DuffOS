@@ -13,7 +13,7 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use duffos_kcore::idle::{self, Abilities, Enter, MOST, Rest, Rests};
+use duffos_kcore::idle::{self, Abilities, DEPTHS, Enter, MOST, Rest, Rests};
 
 use super::percpu::{self, PerCpu};
 use super::{cpu, smp, speculation};
@@ -52,17 +52,22 @@ fn offered() -> impl Iterator<Item = (usize, Rest)> {
     OFFERED.iter().enumerate().filter_map(|(place, bits)| Some((place, Rest::from_bits(bits.load(Ordering::Relaxed))?)))
 }
 
+/// Those of them that are in the set `can`, a bit for each place.
+fn usable(can: u8) -> impl Iterator<Item = Rest> {
+    offered().filter(move |(place, _)| can & 1 << place != 0).map(|(_, rest)| rest)
+}
+
 /// The best way for this processor to rest now. Most have only one, and nothing is worked out.
-fn choose(cpu: &PerCpu) -> (usize, Enter) {
+fn choose(cpu: &PerCpu) -> Rest {
     let can = cpu.rests.load(Ordering::Acquire);
-    let mut ways = offered().filter(|(place, _)| can & 1 << place != 0);
+    let mut ways = usable(can);
     let chosen = if can.count_ones() > 1 {
         let expected = cpu.forecast_us.load(Ordering::Relaxed).min(time::next_interrupt_us(cpu));
         idle::choose(ways, expected)
     } else {
         ways.next()
     };
-    chosen.map_or((0, Enter::Halt), |(place, rest)| (place, rest.enter))
+    chosen.unwrap_or(Rest::HALT)
 }
 
 /// Has this processor rest until the next interrupt. For its idle task, which has masked
@@ -73,8 +78,8 @@ fn choose(cpu: &PerCpu) -> (usize, Enter) {
 /// The same as for [`cpu::enable_interrupts`].
 pub unsafe fn rest(cpu: &PerCpu) {
     time::rest_begins(cpu);
-    let (place, enter) = choose(cpu);
-    cpu.rests_in.store(place as u8, Ordering::Relaxed);
+    let Rest { enter, depth, .. } = choose(cpu);
+    cpu.rests_in.store(depth, Ordering::Relaxed);
     // Zero stands for a processor that works.
     cpu.rests_since.store(time::stamp().max(1), Ordering::Relaxed);
     // SAFETY: guaranteed by the caller; and `mwait` with its number is only chosen where the
@@ -141,21 +146,26 @@ pub fn end_of_rest() {
 fn has_rested(cpu: &PerCpu) {
     let since = cpu.rests_since.swap(0, Ordering::Relaxed);
     let rested = time::stamp().saturating_sub(since);
-    cpu.rested[usize::from(cpu.rests_in.load(Ordering::Relaxed)) % MOST].fetch_add(rested, Ordering::Relaxed);
+    cpu.rested[usize::from(cpu.rests_in.load(Ordering::Relaxed)) % DEPTHS].fetch_add(rested, Ordering::Relaxed);
     let rested_us = u32::try_from(time::microseconds(rested)).unwrap_or(u32::MAX);
     let before = cpu.forecast_us.load(Ordering::Relaxed);
     cpu.forecast_us.store(idle::forecast(before, rested_us), Ordering::Relaxed);
 }
 
-/// The ways to rest that the first processor uses, and how long all of them together have
-/// rested in each, in milliseconds.
-pub fn used() -> impl Iterator<Item = (Rest, u64)> {
-    let can = percpu::of(0).rests.load(Ordering::Relaxed);
+/// The ways to rest that the first processor uses.
+pub fn used() -> impl Iterator<Item = Rest> {
+    let mut ways = usable(percpu::of(0).rests.load(Ordering::Relaxed)).peekable();
+    let only_halts = ways.peek().is_none().then_some(Rest::HALT);
+    only_halts.into_iter().chain(ways)
+}
+
+/// How long all processors together have rested, in milliseconds, for each depth that they use
+/// or have used.
+pub fn rested() -> impl Iterator<Item = (usize, u64)> {
+    let in_use = used().fold(0u8, |depths, rest| depths | 1 << (usize::from(rest.depth) % DEPTHS));
     let hz_per_ms = (time::tsc_hz() / 1000).max(1);
-    let mut ways = offered().filter(move |(place, _)| can & 1 << place != 0).peekable();
-    let only_halts = ways.peek().is_none().then_some((0, Rest::HALT));
-    only_halts.into_iter().chain(ways).map(move |(place, rest)| {
-        let steps: u64 = (0..percpu::MAX_CPUS).map(|number| percpu::of(number).rested[place].load(Ordering::Relaxed)).sum();
-        (rest, steps / hz_per_ms)
+    (0..DEPTHS).filter_map(move |depth| {
+        let steps: u64 = (0..percpu::MAX_CPUS).map(|number| percpu::of(number).rested[depth].load(Ordering::Relaxed)).sum();
+        (steps != 0 || in_use & 1 << depth != 0).then_some((depth, steps / hz_per_ms))
     })
 }

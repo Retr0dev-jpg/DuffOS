@@ -35,8 +35,9 @@ use crate::time;
 /// Below so many per cent a battery that nobody charges is to last for as long as it can.
 const LOW_PERCENT: u8 = 20;
 
-/// Whoever asks how the processors can rest holds this until they do: one at a time.
-static ASKING: Mutex<()> = Mutex::new("processor-rests", ());
+/// How the processors rest, in words. Whoever asks the firmware holds this until they do: one at
+/// a time.
+static RESTS: Mutex<String> = Mutex::new("processor-rests", String::new());
 
 /// The pace that the processors go by, as its place in [`Pace::ALL`] plus one. Zero while they
 /// go by nothing that they were told.
@@ -61,7 +62,11 @@ pub fn start() {
     }
     // What the firmware says from now on is heard.
     IS_STARTED.store(true, Ordering::Relaxed);
-    let rests = find_rests(true);
+    let rests = {
+        let mut rests = RESTS.lock();
+        *rests = find_rests(true);
+        rests.clone()
+    };
     let told = give_pace(wanted().0);
     let speed = match (pace(), told) {
         (Some(pace), 1) => format!("speed by HWP, {}", pace.name()),
@@ -77,9 +82,8 @@ pub fn start() {
 
 /// Asks the firmware how the processors can rest, and has them do it. The first time it is
 /// told before what the system knows how to use. Says in words how they rest now, and why not
-/// deeper, if they do not.
+/// deeper, if they do not. With [`RESTS`] held.
 fn find_rests(is_first: bool) -> String {
-    let _asking = ASKING.lock();
     let abilities = idle::abilities();
     let named = processors::ask_for_rests(abilities.mwait, is_first);
     if let Some(fault) = named.as_ref().and_then(|named| named.fault.as_ref()) {
@@ -90,7 +94,7 @@ fn find_rests(is_first: bool) -> String {
     }
     let mut told = String::new();
     let mut is_deep = false;
-    for (rest, _) in idle::used() {
+    for rest in idle::used() {
         is_deep |= !rest.is_light();
         let _ = write!(told, "{}{}", if told.is_empty() { "" } else { ", " }, describe(&rest));
     }
@@ -117,14 +121,18 @@ fn describe(rest: &Rest) -> String {
     }
 }
 
-/// The firmware says that the processors can rest in other ways now. For the task that listens
-/// to it.
+/// The firmware says that the processors can rest in other ways now, which is not always so. For
+/// the task that listens to it.
 pub fn rests_have_changed() {
     if !IS_STARTED.load(Ordering::Relaxed) {
         return;
     }
-    let rests = find_rests(false);
-    log_info!("The firmware has other ways to rest for the processors now: {rests}");
+    let mut rests = RESTS.lock();
+    let now = find_rests(false);
+    if *rests != now {
+        log_info!("The firmware has other ways to rest for the processors now: {now}");
+        *rests = now;
+    }
 }
 
 /// The pace for now, and why it is not what the user has chosen, if it is not.
@@ -189,9 +197,9 @@ pub fn log_stop() {
         return;
     }
     let mut told = String::new();
-    for (rest, milliseconds) in idle::used() {
+    for (depth, milliseconds) in idle::rested() {
         let seconds = milliseconds / 1000;
-        let _ = write!(told, "{}{seconds} s in C{}", if told.is_empty() { "" } else { ", " }, rest.depth);
+        let _ = write!(told, "{}{seconds} s in C{depth}", if told.is_empty() { "" } else { ", " });
     }
     let _ = write!(told, "; their timers have interrupted {} times", time::interrupt_count());
     if let Some(hz) = time::exact_hz() {

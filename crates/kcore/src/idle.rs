@@ -20,6 +20,8 @@ use crate::fpu::Answer;
 
 /// So many ways to rest are kept. More than five are not known to exist.
 pub const MOST: usize = 8;
+/// The firmware calls them C1 to C3. There is room for that many numbers, zero included.
+pub const DEPTHS: usize = 8;
 
 /// A rest has to be so many times as long as the way back takes.
 const WORTH: u32 = 3;
@@ -202,13 +204,13 @@ impl Rests {
 }
 
 /// The best way to rest for so long, out of those that `rests` has from the quickest to the
-/// deepest, each with its place: the deepest of which the way back takes no more than a third
-/// of the time. The first one if there is no such.
-pub fn choose(rests: impl Iterator<Item = (usize, Rest)>, expected_us: u32) -> Option<(usize, Rest)> {
+/// deepest: the deepest of which the way back takes no more than a third of the time. The first
+/// one if there is no such.
+pub fn choose(rests: impl Iterator<Item = Rest>, expected_us: u32) -> Option<Rest> {
     let mut best = None;
-    for (place, rest) in rests {
+    for rest in rests {
         if best.is_none() || rest.latency_us.saturating_mul(WORTH) <= expected_us {
-            best = Some((place, rest));
+            best = Some(rest);
         }
     }
     best
@@ -331,15 +333,14 @@ mod tests {
     #[test]
     fn the_deepest_that_is_worth_it() {
         let rests = Rests::new(LAPTOP);
-        let chosen = |expected| choose(rests.iter().copied().enumerate(), expected).unwrap();
-        assert_eq!([0, 449, 450, 3101, 3102, u32::MAX].map(|expected| chosen(expected).0), [0, 0, 1, 1, 2, 2]);
-        assert_eq!(chosen(10_000), (2, LAPTOP[2]));
-        // Some cannot be used on this processor: the places stay what they are.
-        let some = rests.iter().copied().enumerate().filter(|(place, _)| *place != 1);
-        assert_eq!(choose(some, 1_000).unwrap().0, 0);
+        let chosen = |expected| choose(rests.iter().copied(), expected).unwrap();
+        let [near, middle, deep] = LAPTOP;
+        assert_eq!([0, 449, 450, 3101, 3102, u32::MAX].map(chosen), [near, near, middle, middle, deep, deep]);
+        // One of them cannot be used on this processor.
+        assert_eq!(choose(rests.iter().copied().filter(|rest| *rest != middle), 1_000), Some(near));
         assert_eq!(choose(core::iter::empty(), 1_000), None);
         // One that takes for ever is never worth it.
-        assert_eq!(choose([(0, LAPTOP[0]), (1, mwait(0x60, 3, u32::MAX))].into_iter(), u32::MAX - 1).unwrap().0, 0);
+        assert_eq!(choose([near, mwait(0x60, 3, u32::MAX)].into_iter(), u32::MAX - 1), Some(near));
     }
 
     #[test]
