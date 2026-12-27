@@ -224,8 +224,9 @@ impl At {
 }
 
 /// Where the file is that somebody has open on the volume with this number, which knows it by
-/// the path `inside`. As long as he has it open the volume is not closed, so if it is not there
-/// its disk was pulled out.
+/// the path `inside`. As long as he has it open nobody closes the volume, so if it is not there
+/// its disk was pulled out, or could not be read any more when it turned out to be write-protected
+/// and the volume was opened anew.
 pub fn at(id: u32, inside: &str) -> At {
     if id == 0 {
         return At::Root;

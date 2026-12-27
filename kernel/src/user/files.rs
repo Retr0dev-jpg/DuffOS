@@ -525,7 +525,7 @@ pub(super) fn closed(process: &Process) {
 /// Puts as much of `bytes` into the pipe as there is room for, and waits for room for the rest,
 /// for `timeout_ms` at most. Returns how many bytes were taken. Without a reader they go
 /// nowhere, and are taken all the same.
-fn pipe_write(process: &Process, pipe: &Pipe, bytes: &[u8], started: u64, timeout_ms: u64) -> usize {
+pub(super) fn pipe_write(process: &Process, pipe: &Pipe, bytes: &[u8], started: u64, timeout_ms: u64) -> usize {
     let mut done = 0;
     loop {
         pipe.writers.enter();
