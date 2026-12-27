@@ -172,6 +172,7 @@ wait-serial "shell? /> " 20
 line "reg system/permissions"
 wait-serial "/asks = files-read, camera" 20
 wait-serial "/from = /Apps/Peek/peek.app" 10
+wait-serial "/id = peek" 10
 wait-serial "/may = files-read, camera" 10
 wait-serial "/name = Peek" 10
 wait-serial "shell? /> " 20
@@ -181,11 +182,12 @@ wait-serial "shell? /> " 20
 line "reg user/permissions"
 wait-serial "/asks = files-read" 20
 wait-serial "/from = /Apps/Peek/peek.app" 10
+wait-serial "/id = peek" 10
 wait-serial "/may = none" 10
 wait-serial "/name = Peek" 10
 wait-serial "shell? /> " 20
 line "reg user/permissions | wc -l"
-wait-serial "shell| 4" 20
+wait-serial "shell| 5" 20
 wait-serial "shell? /> " 20
 line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
 wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60
