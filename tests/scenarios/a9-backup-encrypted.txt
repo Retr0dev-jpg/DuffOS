@@ -80,7 +80,7 @@ line "eject SAFE; /System/Apps/backup.app --list; echo $?"
 wait-serial "guard| volume: SAFE, field empty" 20
 sleep 1500
 key esc
-wait-serial "guard| closed" 10
+wait-aside "guard| closed" 10
 wait-serial "shell| backup: The disk SAFE is locked." 20
 wait-serial "shell| 1" 10
 line "rm /Home/Documents/raven.txt; /System/Apps/backup.app --restore last /Home/Documents/raven.txt; cat /Home/Documents/raven.txt"
