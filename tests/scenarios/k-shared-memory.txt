@@ -1,7 +1,8 @@
 # Copies of a program that runs are started while the memory of the computer is full: at first there
 # is not one page for them, then there is one, and so on. So the memory runs out at each page
 # that is needed in turn, and what was taken until then comes back each time. A copy starts with
-# far less than a program that shares nothing.
+# less than a program that shares nothing. It is a program of its own that does this, a small one,
+# because it is started once for each page that it needs.
 option features test-mirror,crash-test,start-windows
 option memory 96
 wait-serial "shell? /> " 120
@@ -9,16 +10,16 @@ wait-log "explorer| /Home: 3 items" 20
 # Nobody else may want memory while it is counted.
 wait-log "icons| /Home/Desktop: " 20
 wait-idle
-line "/samples/faults.app shared-full"
-wait-serial "[FAILED] Starting /samples/faults.app — there is not enough memory" 120
+line "/samples/copies.app"
+wait-serial "[FAILED] Starting /samples/copies.app — there is not enough memory" 120
 # What one program starts in a loop has a line for each only at first, and then the log counts them.
-wait-serial "[ INFO ] Faults (program {n}) — 256 lines about programs by now, of which the first 32 are in the log" 120
-wait-serial "shell| faults: a copy of me starts with {n} pages, and once more with {n}; one that shares nothing needs {n}." 240
-wait-serial "shell| faults: my code is what it was, and I am still here." 20
+wait-serial "[ INFO ] Copies (program {n}) — 128 lines about programs by now, of which the first 32 are in the log" 120
+wait-serial "shell| copies: a copy of me starts with {n} pages, and once more with {n}; one that shares nothing needs {n}." 240
+wait-serial "shell| copies: my code is what it was, and I am still here." 20
 wait-serial "shell? /> " 20
 # Now there is memory again, and nothing of it is missing.
-line "crash programs 3 /samples/faults.app shared-full"
-wait-serial "shell| /samples/faults.app was started 3 times: 3 ended with code 0, 0 in another way, 0 did not start." 400
+line "crash programs 3 /samples/copies.app"
+wait-serial "shell| /samples/copies.app was started 3 times: 3 ended with code 0, 0 in another way, 0 did not start." 400
 wait-serial "(0 lost). The kernel's heap grew by {n} KiB." 20
 wait-serial "shell? /> " 20
 line "shutdown"
