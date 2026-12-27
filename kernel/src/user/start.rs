@@ -241,7 +241,9 @@ fn start_file(path: &str, arguments: &[u8], folder: &str, options: Options<'_>) 
     let from_file = loader::read(path).and_then(start);
     match (from_file, rescue::copy_of(path)) {
         (Err(error), Some(copy)) if error.is_about_the_file() => {
-            log_warn!("Starting {path} — {error}; the copy of it that the kernel carries is started in its place");
+            caller_tells(About::Programs, || {
+                log_warn!("Starting {path} — {error}; the copy of it that the kernel carries is started in its place");
+            });
             loader::copy(copy).and_then(start)
         }
         (result, _) => result,
