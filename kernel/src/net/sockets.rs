@@ -200,28 +200,6 @@ impl Table {
         }
     }
 
-    /// Whether something about the sockets of the programs that somebody could wait for is not as it
-    /// was at the last look. The stack says of what it has done itself that something has changed, but
-    /// not all: a connection can be cut from here, or be given up while nothing can be sent.
-    pub(super) fn has_changed(&mut self, sockets: &SocketSet<'static>) -> bool {
-        let now = self.entries.iter().fold(0u64, |sum, entry| {
-            let (state, reads, writes) = match entry.kind {
-                Kind::Tcp => {
-                    let socket = sockets.get::<tcp::Socket>(entry.handle);
-                    (socket.state() as u64, socket.can_recv(), socket.can_send())
-                }
-                Kind::Udp => {
-                    let socket = sockets.get::<udp::Socket>(entry.handle);
-                    (0, socket.can_recv(), socket.can_send())
-                }
-            };
-            let one = u64::from(entry.id) << 8 | state << 2 | u64::from(reads) << 1 | u64::from(writes);
-            // An odd number: what differs before the multiplication differs behind it.
-            (sum.rotate_left(5) ^ one).wrapping_mul(0x9e37_79b9_7f4a_7c15)
-        });
-        core::mem::replace(&mut self.seen, now) != now
-    }
-
     /// A port nobody has.
     pub(super) fn take_port(&mut self, sockets: &SocketSet<'static>) -> u16 {
         for _ in FIRST_PORT..u16::MAX {
@@ -286,6 +264,29 @@ impl Net {
     /// Whether anything can be sent.
     fn connected(&self) -> bool {
         self.link.up && self.lease.is_some()
+    }
+
+    /// Whether something about the sockets of the programs that somebody could wait for is not as it
+    /// was at the last look. The stack says of what it has done itself that something has changed, but
+    /// not all: a connection can be cut from here, or be given up while nothing can be sent. And who
+    /// waits for room for a datagram has not to wait any more when the cable is pulled out.
+    pub(super) fn sockets_changed(&mut self) -> bool {
+        let now = self.table.entries.iter().fold(u64::from(self.connected()), |sum, entry| {
+            let (state, reads, writes) = match entry.kind {
+                Kind::Tcp => {
+                    let socket = self.sockets.get::<tcp::Socket>(entry.handle);
+                    (socket.state() as u64, socket.can_recv(), socket.can_send())
+                }
+                Kind::Udp => {
+                    let socket = self.sockets.get::<udp::Socket>(entry.handle);
+                    (0, socket.can_recv(), socket.can_send())
+                }
+            };
+            let one = u64::from(entry.id) << 8 | state << 2 | u64::from(reads) << 1 | u64::from(writes);
+            // An odd number: what differs before the multiplication differs behind it.
+            (sum.rotate_left(5) ^ one).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        });
+        core::mem::replace(&mut self.table.seen, now) != now
     }
 
     /// Lets go of the sockets that have said what they had to say.

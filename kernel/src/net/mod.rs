@@ -469,7 +469,7 @@ impl Net {
         self.clock_turn(now_ms);
         self.table_upkeep(now_ms);
         self.publish();
-        let has_changed = self.table.has_changed(&self.sockets);
+        let has_changed = self.sockets_changed();
         let due = self.iface.poll_delay(instant(now_us), &self.sockets);
         Turn {
             sleep_ms: due
