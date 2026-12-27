@@ -56,9 +56,13 @@ of them can be installed from packages.
 * Backup: once a day the files of a user are copied to another disk or a stick,
   with older states of them, and each state can be looked through like a folder.
   What is on that disk is **not encrypted** (see [Backup](#backup)).
-* Input: keyboard and mouse, USB or PS/2, and tablets and touch screens on
-  USB. The keyboard has seven layouts (US, US International, UK, Italian,
-  German, French, Spanish), and System+Space changes between two of them.
+* Input: keyboard and mouse, USB, PS/2 or Bluetooth, tablets and touch screens on
+  USB, and touchpads that say where the fingers are, on USB and on the I2C bus of
+  a laptop: tapping, scrolling with two fingers, dragging. The keyboard has seven
+  layouts (US, US International, UK, Italian, German, French, Spanish), and
+  System+Space changes between two of them. **No real touchpad and no real
+  Bluetooth device was ever connected** (see **The touchpad** in [Using
+  DuffOS](#using-duffos), and [Bluetooth](#bluetooth)).
 * USB: a driver for xHCI controllers, written here like everything else, for
   keyboards, mice, tablets, disks, and headsets and loudspeakers, in the
   sockets of the computer and behind hubs. A program can drive a device of
@@ -1640,6 +1644,28 @@ menu of the desktop holds *Folder* and *Text file*. With the keys, the
 arrow to the right or Enter opens it, and the arrow to the left or Escape
 puts it away again.
 
+**The touchpad.** One that says where the fingers are is more than a mouse:
+
+| With the fingers | What it does |
+|---|---|
+| move one | the pointer goes with it, the further for the same way the faster the finger is |
+| tap | a click; with two fingers the right button, with three the middle one |
+| tap, and put the finger down again at once | drags, a window or across a text, until the finger is lifted |
+| move two | scrolls, and what is in the window goes the way the fingers go |
+| press the pad | the left button for as long as it is pressed; in the lower right corner, or with two fingers side by side, the right one. Buttons beside a pad are the left and the right one |
+
+The ball of the hand and a thumb that rests on the pad do nothing, and neither does
+a touch while somebody types and for 0.4 seconds after. On the page *Mouse and
+touchpad* of Settings the speed is chosen, tapping is switched off, the contents are
+made to go the other way, and the pad is made to listen during typing. That is each
+user's own. *Left-handed* there is for the mouse alone.
+
+This is for touchpads that follow Microsoft's description of a *precision touchpad*,
+as nearly all laptops have them since about 2015, over USB or over I2C, a bus inside
+the computer. Every other one is the mouse that it plays, and does what it does by
+itself. **No hand has ever tried it**: how fast the pointer is, how long a touch is a
+tap, how far two fingers go for a line, all of that was chosen on paper.
+
 **Copy and paste.** Ctrl+C, Ctrl+X and Ctrl+V work in every program and in
 every text field, and what is copied in one program can be pasted in
 another: a line from the Command Prompt into Notepad, a path from Notepad
@@ -2256,8 +2282,10 @@ wrapped again at the new width.
 | Printers | the printers there are, *Save as PDF* first: **Add a printer...** by its address, **Remove**, **Use as standard**, **Print a test page**; and the paper that is in them (see **Printing** above). Those on a USB cable come and go by themselves |
 | System | whether disks that are plugged in are opened (see **Sticks and other disks** above); **Manage disks...** opens [Disks](#disks) |
 | Start | what the system was started from, and what the next start does, just once: *As usual*, *Safe mode*, *Recovery*, *Show the choices*, *The version before*, *The settings of the computer*, *Check the disk*, as far as this computer can do them; and **Restart now** (see [The next start](#the-next-start)) |
+| Mouse and touchpad | how far the pointer goes for the hand, for a mouse and for a touchpad; the buttons of the mouse swapped for the left hand; and where there is a touchpad, *Tap to click*, *Natural scrolling* and *Ignore while typing* (see **The touchpad** above) |
 | Permissions | what the programs may do that are not of the system: for each program a switch for everything it asks for, and turned round (**Show the permissions**) for each permission the programs that ask for it. **Forget** takes back all that was said about one (see [Permissions of programs](#permissions-of-programs)) |
 | Users | who uses this computer: makes the first user and others, changes name, picture, password and rights, removes them; when the screen locks by itself; **Lock now** and **Sign out** (see [Users](#users)) |
+| Bluetooth | on or off; the keyboards and mice that are paired, and what is near: **Pair**, **Connect**, **Disconnect**, **Remove**, **Look again** (see [Bluetooth](#bluetooth)) |
 
 Everything takes effect at once and is kept for the next start, in the
 registry, with three exceptions. What is chosen on the page *Start* is for one
@@ -2285,12 +2313,14 @@ in safe mode; the page *Network* says that the network was not started.
 
 On a computer with [users](#users) the pages that are a matter of taste
 (*Desktop*, *Taskbar*, *Keyboard*, *Appearance*, *Language*, *Notifications*,
-*Sound*, and the per cent of the battery) change only what the one who is
-signed in sees and hears. The others change the computer for everybody, and but
-for the brightness of the screen the system asks for an administrator the first
-time that somebody changes something on them; his yes holds until Settings is
-closed. *Cancel* leaves everything as it was. A change to the users is asked
-about every time if whoever is signed in is no administrator. On *Permissions*
+*Sound*, *Mouse and touchpad*, and the per cent of the battery) change only what
+the one who is signed in sees and hears. The others change the computer for
+everybody, and but for the brightness of the screen the system asks for an
+administrator the first time that somebody changes something on them; his yes
+holds until Settings is closed. *Cancel* leaves everything as it was. A change to
+the users is asked about every time if whoever is signed in is no administrator.
+On *Bluetooth* looking for devices, connecting and disconnecting is for whoever
+sits there. On *Permissions*
 each user switches for himself, and with the box *For everybody on this computer*
 an administrator does it for all.
 
@@ -2787,7 +2817,7 @@ the program goes on where it was.
 
 | Who asks | When |
 |---|---|
-| Settings | the size of the screen, the processors, swap, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened, what the next start does, what programs may do for everybody; and the users |
+| Settings | the size of the screen, the processors, swap, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened, what the next start does, what programs may do for everybody, Bluetooth on or off, a device that is paired or removed; and the users |
 | the Installer | *Install* |
 | *Install DuffOS* | at its start, to look at the disks |
 | *Disks* | before the first change. Everybody can look |
@@ -2819,8 +2849,8 @@ the program goes on where it was.
 
 | | |
 |---|---|
-| each one's own | the home folder and the Recycle Bin; which program opens which files; what the programs keep in the registry, and what they may do; and of the settings the colours and the theme, the desktop, the taskbar, the keyboard, the mouse, the language, the notifications, what is heard and how loud, the per cent beside the battery, and what is backed up, where to and how often. What a user has not set is as the computer has it |
-| everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, swap, what the power button and the lid do, what the next start does, the printers; the programs that are installed, and the version of the system; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS*, *Disks* and the repair of a stick; the users themselves. A user can change his own name, picture and password without one |
+| each one's own | the home folder and the Recycle Bin; which program opens which files; what the programs keep in the registry, and what they may do; and of the settings the colours and the theme, the desktop, the taskbar, the keyboard, the mouse and the touchpad, the language, the notifications, what is heard and how loud, the per cent beside the battery, and what is backed up, where to and how often. What a user has not set is as the computer has it |
+| everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, swap, what the power button and the lid do, what the next start does, the printers, the devices that are paired by Bluetooth; the programs that are installed, and the version of the system; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS*, *Disks* and the repair of a stick; the users themselves. A user can change his own name, picture and password without one |
 
 Everybody can switch the computer off, restart it and choose the brightness of
 the screen. A program that is not of the system can do no more than whoever has
@@ -2904,22 +2934,27 @@ line in the log, and what holds when nothing is set holds in their place. Only
 the programs of the system may write there but for a program's own branch, and
 only they may read the files, or the branches of other programs; `system/...`
 and `types/...` everybody may read. On a computer with users a change to
-`system/...` needs an administrator besides. The Registry Editor (see [Using
-DuffOS](#using-duffos)) shows and changes the same in a window.
+`system/...` needs an administrator besides. **The file `secret.txt` no program
+reads or writes at all**, an administrator's neither, and what is below
+`secret/bluetooth`, the keys of the paired devices, no program can read, list, change
+or remove by its name: whoever has the key of a keyboard can read what is typed on
+it. An administrator can delete the file, and then every device has to be paired
+again. The Registry Editor (see [Using DuffOS](#using-duffos)) shows and changes the
+rest in a window.
 
-**What Settings has no page for yet.** Some keys are set at the prompt or in
-the Registry Editor only:
+What Settings shows can be set at the prompt and in the Registry Editor as well.
+The keys that its pages for the mouse and the touchpad, the power, the sound, the
+disks and Bluetooth have are these:
 
 | Key | What it holds | When nothing is set |
 |-----|---------------|---------------------|
 | `system/mouse/speed` | how far the pointer goes when the mouse is moved: `1`, slow, to `9`, fast | `5`: as far as the mouse says |
-| `system/mouse/left-handed` | whether the mouse lies in the left hand, and its two buttons change places: `yes` or `no`. It holds for mice, not for tablets and touch screens | `no` |
-
-What Settings shows can be set there as well. The keys that its pages for the
-power, the sound and the disks have are these:
-
-| Key | What it holds | When nothing is set |
-|-----|---------------|---------------------|
+| `system/mouse/left-handed` | whether the mouse lies in the left hand, and its two buttons change places: `yes` or `no`. It holds for mice, not for tablets, touch screens and touchpads | `no` |
+| `system/touchpad/speed` | how far the pointer goes when a finger moves on a touchpad: `1`, slow, to `9`, fast | `5` |
+| `system/touchpad/tap to click` | whether touching the pad for a moment is a click: `yes` or `no` | `yes` |
+| `system/touchpad/natural scrolling` | whether what is in a window goes the way two fingers go (`yes`), or the view does (`no`) | `yes` |
+| `system/touchpad/ignore while typing` | whether the pad does nothing while somebody types, and 0.4 seconds after: `yes` or `no` | `yes` |
+| `system/bluetooth/on` | whether an adapter for [Bluetooth](#bluetooth) is used: `yes` or `no` | `yes` |
 | `system/power/power button` | what a press of the power button does: `shut down` or `nothing` | `shut down` |
 | `system/power/lid` | what closing the lid of a laptop does: `shut down` or `nothing` | `nothing` |
 | `system/power/brightness` | how bright the screen is, `0` to `100`, or `automatic`: as the firmware has it | `automatic` |
@@ -3138,10 +3173,11 @@ In safe mode this is different, and everything else is as always:
 | Menu | the programs of the system alone. What was installed can still be started from the File Explorer and at the prompt; what it has no permission for yet it does not get, for nobody is asked |
 | Swap | not used |
 | USB devices for programs | none is given to a program, so no printer on a cable is in the list, and there is no camera |
+| Bluetooth | not started, so a paired keyboard does nothing: one with a cable is needed |
 | Backup | none is made by itself. The program can be opened, and puts back what one chooses |
 | Keyboard | the layouts that were chosen, and the American one besides, in case the wrong layout is what went wrong: System+Space changes to it where no other was chosen, and otherwise it stands in the list on the page *Keyboard* of Settings. What is changed with the key is not kept |
 | Taskbar | the words *Safe mode* beside the clock |
-| Tables of the firmware | the programs in them are not run (see [Drivers and services](#drivers-and-services)). An adapter or a controller that can only interrupt by a line is looked at a hundred times a second instead. The power button works, and does what was chosen for it; nothing else that the firmware reports is listened to, the lid included, and there is no battery, no brightness and no temperature |
+| Tables of the firmware | the programs in them are not run (see [Drivers and services](#drivers-and-services)). An adapter or a controller that can only interrupt by a line is looked at a hundred times a second instead. The power button works, and does what was chosen for it; nothing else that the firmware reports is listened to, the lid included, and there is no battery, no brightness and no temperature. A touchpad on I2C is not found without them, so a mouse is needed then |
 
 The disks, their check and repair, the keyboards, mice and disks on the USB,
 the notifications and the log are what they always are; and on a computer with
@@ -3878,6 +3914,76 @@ What it does not do: film, record what is said, change how bright or how sharp t
 picture is (the camera decides that by itself), or share one camera between two
 programs. In [safe mode](#safe-mode) there is none.
 
+### Bluetooth
+
+Keyboards and mice without a cable work on a computer that has an adapter for
+Bluetooth, inside it or as a stick. The page *Bluetooth* of Settings has a switch and
+one list: the devices that are paired, and behind them those that are near. It looks
+for a minute after it was opened, and again with **Look again**. A device that is new
+has to be told to show itself; most have a button for that, which is held down until a
+light blinks.
+
+**No real adapter, no real keyboard and no real mouse was ever connected to this.** It
+was written down and compared with the published specifications, and runs with an
+adapter and devices that the build tool plays (see [Real hardware](#real-hardware)).
+
+| To | Do this |
+|---|---|
+| pair a keyboard | **Pair**: the page shows six digits, which are typed on the keyboard itself, and then Enter. One with a display shows a number too, and the page asks whether it is the same |
+| pair a mouse | **Pair**. Nothing is asked |
+| use a device again | press a key or move it: it comes back by itself. **Connect** calls it, **Disconnect** ends that |
+| forget one | **Remove**: the computer does not know it any more, and the key is gone from the disk |
+| switch all of it off | the switch at the top. If something is connected it asks first, for that may be all there is to type and point with |
+
+* **Which adapters.** Those that say on the USB that they are one, by their class
+  (E0, 01, 01), and need nothing from their maker. **Many need a file of their maker,
+  those inside most notebooks among them, and DuffOS has none**: the page and the log
+  say so, with the name of the maker where it is known. One that only knows Bluetooth
+  Low Energy is refused as well. Of several, the first that works is used.
+* **Which devices.** Keyboards, mice and what is both, of the classic kind of
+  Bluetooth. Whatever only speaks Low Energy, as many small mice of today do, is in the
+  list with these words and cannot be paired. Headphones, telephones, files and all
+  the rest cannot be used.
+* **A device is paired with the computer, not with a user.** A keyboard has to work for
+  the name and the password, so it does on the panel for signing in and on the lock.
+  Where there are [users](#users), an administrator is asked before a device is paired
+  or removed and before Bluetooth is switched on or off. It is also paired with *this*
+  adapter: with another one it has to be paired again.
+* **Where it does not work**: before DuffOS runs, so not in the setup of the computer
+  and not in the list that F8 brings; and in [safe mode](#safe-mode). **Keep a keyboard
+  with a cable for that.**
+* **No program gets at it.** What a program sees is a key and a pointer, as from any
+  other keyboard. Only Settings may ask which devices are near: that says something
+  about who is, and many names have the name of their owner in them.
+
+**Who can listen, and who can type.** All that is typed goes through the air, so this
+is what the system insists on: a device gets in only if it was paired, if it has shown
+on this very connection that it has the key, if the connection is encrypted, and if
+the key has at least 7 bytes that nobody can guess. Until then nothing of it is read.
+Something that calls itself like a paired device and has not its key is turned away,
+with a warning in the log, and is never paired anew by itself. If the encryption ends
+in the middle, what is typed from then on goes nowhere, and after ten seconds the
+connection ends.
+
+* **A keyboard that can neither show a number nor take one** proves nothing: nobody
+  can tell whether it is yours or that of somebody nearby who pretends to be it, and who
+  could then type on this computer. Settings asks whether you want it all the same, and
+  Enter alone says no. What counts there is what a device can do, not what it calls
+  itself. A mouse is paired without a question, and only what a mouse can do is read
+  of it.
+* **Keyboards from before 2007** (before Bluetooth 2.1) hang on six digits: whoever
+  listens while such a one is paired can work its key out afterwards.
+* Whoever stands nearby can disturb a pairing as often as he likes, and can pretend to
+  be the computer to a keyboard that takes any. A keyboard that shows that it waits for
+  a number is the better one.
+* The keys are on the disk of the computer as they are, in a file that no program may
+  read (see [The registry](#the-registry)). Whoever has the disk in his hands has them.
+
+The log names each device that was paired, connected, turned away or removed, and has
+no key and nothing of what was typed. What does not work yet: the battery of a device
+is not shown, a touchpad by Bluetooth is a mouse, and a device with a fixed code other
+than `0000` cannot be paired.
+
 ## The log
 
 Before the desktop, DuffOS shows a full-screen text console with one line
@@ -4010,13 +4116,24 @@ kernel/              the kernel: the UEFI application that is the system without
   src/drivers/usb/     the xHCI controller, with its long transfers, its streams, and
                        transfers that end when their time is over (xhci/), what is
                        connected where (topology.rs), the list of the drivers for devices
-                       (class.rs), hubs, everything one types or points with (hid.rs),
-                       disks, also those that come and go while the system runs
-                       (storage.rs), headsets and loudspeakers (audio.rs); the devices
+                       (class.rs), hubs, everything one types or points with (hid.rs), and
+                       the same for what hangs on an I2C bus or comes by Bluetooth
+                       (hid/elsewhere.rs, hid/paired.rs), adapters for Bluetooth
+                       (bluetooth.rs), disks, also those that come and go while the
+                       system runs (storage.rs), headsets and loudspeakers (audio.rs); the devices
                        nobody has a driver for, which program has which part of them, what
                        such a device sends at a steady pace, and which programs have a
                        camera (programs.rs); the trial of the streams, which only test
                        builds have (stream_test.rs)
+  src/drivers/i2c/     touchpads, and keyboards and screens of tablets, on the I2C bus of a
+                       laptop: the tables of the firmware know them (hid.rs), and the
+                       controllers they hang on (bus.rs); one that is played, for test
+                       builds (played.rs)
+  src/bluetooth.rs     Bluetooth: the task that gives `crates/bluetooth` an adapter and a
+                       clock, keeps the keys of the paired devices, and has ready what
+                       Settings asks for
+  src/touchpad.rs      a touchpad, whatever bus it hangs on: from what the fingers do to the
+                       queue of the input, as the user has chosen it
   src/gui/             boot console, which remembers its letters; windows, with what is
                        new in the picture that a program hands over, and the small pictures
                        the taskbar shows of them, what the mouse carries from one window to
@@ -4131,7 +4248,8 @@ sdk/                 what a program is built against: the place it starts at, it
                      and opened again (disk.rs), the users, asking for an
                      administrator (rights.rs), what programs were allowed
                      (permissions.rs), who has signed a package and whom the
-                     user trusts (packages.rs), how the system was started and what its
+                     user trusts (packages.rs), the devices by Bluetooth
+                     (bluetooth.rs), how the system was started and what its
                      next start does (boot.rs), what there is for DuffOS on the network
                      (catalogue.rs), and the change to another version of it,
                      from the file it comes in to the next start (update.rs, update/)
@@ -4215,8 +4333,10 @@ crates/kcore/        hardware-independent logic: ACPI and ATA parsers, the keybo
                      addresses kept without any memory (ranges.rs); the queues, commands
                      and answers of NVMe; what the programs in the tables of the firmware
                      are kept from (acpi_reach.rs), which events ACPI has and when one
-                     comes too often (acpi_events.rs), and how one talks to the embedded
-                     controller of a laptop (ec.rs)
+                     comes too often (acpi_events.rs), how one talks to the embedded
+                     controller of a laptop (ec.rs), to the I2C controllers of its chipset
+                     (designware.rs) and to what hangs behind them (i2c_hid.rs), and the two
+                     played for the tests (i2c_played.rs)
 crates/net/          the network without an adapter and without a stack: addresses and
                      masks, how the network stands and the words for it, dates and zones,
                      the places a clock can be set to (places.rs), the rules of summer time
@@ -4280,12 +4400,15 @@ crates/hid/          what keyboards, mice, tablets, touch screens and touchpads 
                      their reports (the report descriptor of HID), what the fields of a
                      report make, and what is pressed, moved and touched by a report, the
                      keys for the volume, for music and for the brightness among it
-                     (controls.rs); the same for USB, I2C and Bluetooth (the touchpads wait
-                     for a driver)
+                     (controls.rs); fingers on a touchpad, from the reports of the pad to what
+                     they mean, pointer, clicks and wheel (frames.rs, setup.rs, touchpad.rs);
+                     whether a device sends what it has described (promise.rs). The same for
+                     USB, I2C and Bluetooth
 crates/aml/          runs the programs that the firmware brings in its ACPI tables (AML),
                      with limits for every one of them; the kernel asks them which line a
                      device interrupts by, what is to be done before the power goes, what an
-                     event means, whether the lid is closed, and all there is to know about
+                     event means, whether the lid is closed, where a touchpad is and how it
+                     gets its power, and all there is to know about
                      batteries, temperatures, fans and the brightness of a screen, with when
                      something has to be said or done about it
 crates/power/        what is said about the battery, the plug and the heat: how full, how
@@ -4339,10 +4462,13 @@ crates/catalogue/    the list of the programs and of the newest DuffOS that can 
                      reading it, whether it is signed, what is newer than what is there,
                      what a program needs besides; for the SDK, and the build tool makes one
                      with it
-(This one is written ahead; nothing in the running system uses it yet.)
-crates/bluetooth/    Bluetooth of the classic kind for keyboards and mice: what an adapter
-                     is told, what it says, looking for devices, pairing, and the reports,
-                     which `crates/hid` reads
+crates/bluetooth/    Bluetooth of the classic kind for keyboards and mice, without a radio and
+                     without a clock: what an adapter is told and what it says (hci.rs),
+                     starting it, looking for devices, pairing, who is let in, and whom to
+                     call (host/), the channels of a connection (l2cap.rs, sdp.rs, hidp.rs),
+                     what is kept of a paired device (bond.rs), and the reports, which
+                     `crates/hid` reads; for the tests and the build tool an adapter with
+                     devices around it that is played (played/)
 xtask/               build tool: the programs, the kernel, the boot manager, disk image,
                      ISO image, QEMU, VMware files, release files, the font files of the
                      volume, work with a volume in a file (`volume.rs`), the texts that
@@ -4391,9 +4517,8 @@ be written without touching hardware. They are `no_std` libraries that also
 build for the host, which is where their unit tests run. The kernel supplies
 what is left: the hardware, and the glue between it and those crates.
 (`crates/bootui` alone asks the firmware for keys and files, in two of its
-files.) One of them waits, `crates/bluetooth`: it is tested like the others, but
-neither the kernel nor a program depends on it so far, so nobody who uses the
-system meets anything of it.
+files.) None of them waits any more: the last one that was written before
+anything used it, `crates/bluetooth`, is in the kernel.
 
 ### The programs
 
@@ -4582,6 +4707,8 @@ clean registers and never sees what another one has calculated.
 | network | on a machine with a network adapter DuffOS knows: hands the frames that came in to the TCP/IP stack and sends what the stack has to send; watches the cable; gets, renews and gives up the address; asks for the time; wakes the programs that wait for something of the network |
 | sound | on a machine with a device that plays, and elsewhere while a program plays: takes 10 ms at a time from everybody who plays, makes one sound of it and hands that to the device, 30 ms ahead of what is heard; sleeps while nothing plays |
 | power | on a machine whose firmware reports events, or that has a battery, a fan or a temperature: does something about the events, the power button and the lid among them; reads the batteries, the plug and the temperatures, and has the computer shut down in time; sets the brightness of the screen, and keeps it for the next start |
+| touchpad | on a laptop whose firmware names something to type or point with on an I2C bus: looks for the first of them, gets its controller ready and reads what it sends, by its interrupt or by asking a hundred times a second while a finger is on it and 33 times otherwise (10 on the battery, once nobody has touched it for a minute). Each further one, eight at most, has a task of its own with the same name |
+| bluetooth | once an adapter for Bluetooth was found: starts it, looks for devices, pairs them and lets them in again, passes on what they send, keeps their keys in the registry, and does what Settings asks for |
 | password | only while the system looks at a password, or makes what is kept of a new one: works through it with 19 MiB of memory (12 on a computer with 128 MiB), which go back afterwards |
 | memory | the memory keeper: takes the pages of large pieces of the kernel's memory away that nobody could give back in the place where they were left, fills the cushion for when there is no more memory, and ends a program if the kernel has little left (see [Memory layout](#memory-layout)) |
 | swap | on a computer with a partition for it: goes round over the programs when little memory is free, and moves what nobody has used for a while there, up to 64 KiB with one request (see [Swap](#swap)) |
@@ -4688,17 +4815,17 @@ responding.
   `rax`, up to six arguments in registers, the answer in `rax`. The two
   instructions that lead into a kernel without an interrupt, `syscall` and
   `sysenter`, are switched off on every processor, whatever the firmware has
-  left in their registers. There are 138 calls: files and folders, memory,
+  left in their registers. There are 141 calls: files and folders, memory,
   time, starting and ending programs and reading what they write, threads, the
   registry, the windows (their events, drawing, menus), the clipboard, what the
   mouse carries from one window to another, notifications, the network (how it
   stands, names, echo requests, and nine calls for sockets), sound, the battery
   and the brightness, a few for the programs of the system (the list of tasks,
   the sizes of the screen, shutting down, what the next start does, the log,
-  the disks as such, the users, asking for an administrator), devices on the USB
-  that nobody has a driver for, the
+  the disks as such, the users, asking for an administrator, Bluetooth), devices
+  on the USB that nobody has a driver for, the
   volumes beside that of the system, and two that only a test build answers. 72
-  of them came with version 1 of the contract. The other 66 are new and belong
+  of them came with version 1 of the contract. The other 69 are new and belong
   to the next version:
 
   | Calls | What for |
@@ -4724,6 +4851,7 @@ responding.
   | 2 | having the user choose a file in the panel of the system; and, for the program that shows the panel, saying what he has chosen |
   | 1 | putting the settings back to those of a new computer, for the programs of the system, as administrator |
   | 3 | how the computer has its power: the plug, all batteries together, the lid, the temperature, the brightness; what each battery says of itself; and, for the programs of the system, the brightness and a new look at all of that |
+  | 3 | Bluetooth, for the programs of the system alone: how the adapter stands and which pairing is under way; the devices that are paired and those that are near; and looking for some, pairing, connecting and forgetting one |
 
   A call about a window names it in the upper half of `rax`; zero there is the
   main window of the program, which is what every program built before there
@@ -5103,7 +5231,45 @@ test fails, user space stays closed and the log says why.
   in a report of their own, go there too, and the desktop has them before any
   window. A USB keyboard does not repeat a held key, so the driver does
   (after 500 ms, then eleven times a second, as PS/2 keyboards start out),
-  and it sets the lights of the lock keys.
+  and it sets the lights of the lock keys. A device that refuses to be told which
+  of its two kinds of reports to send is used with those that it describes; if
+  twenty of them in a row are others, the log says so and it is left alone.
+* **Touchpads** (`crates/hid`, `kernel/src/touchpad.rs`): a pad that describes
+  itself as one is asked to say where the fingers are, since it plays a mouse from
+  the beginning. One that refuses stays the mouse, and the log says so. A pad with
+  more fingers than fit into a report sends them in several, which are put together
+  by the time that stands in each. What the fingers mean is counted in whole
+  numbers, hundredths of a millimetre and the clock of the pad, from the size that
+  the pad gives for itself; the numbers for it stand at the top of
+  `crates/hid/src/touchpad.rs`, each with what it means. Whatever a pad says, a
+  button that goes down is let go of once: by the finger, by the time, or when the
+  pad is gone. Where the fingers are is in no log.
+* **Touchpads and keyboards on I2C** (`kernel/src/drivers/i2c/`): no such bus can
+  say what is on it, but the tables of the firmware know (`PNP0C50`, HID over I2C).
+  They say behind which controller a device is, at which address and speed, by which
+  line it interrupts, and where its descriptor is (`_DSM`), and they switch it on
+  (`_PS0`). The controllers are the DesignWare ones that the chipsets of Intel and
+  AMD have; a transfer is late when nothing of it has moved for a tenth of a second,
+  not when the computer is busy. **In most laptops the line of a touchpad ends at a
+  chip for which there is no driver**, so it is asked again and again, a hundred
+  times a second as long as a finger is there. A device that answers nonsense fifty
+  times in a row is started anew, five times at most. What is there and cannot be used has a line
+  with the reason and the words "if it is the touchpad, a USB mouse is needed".
+  A computer whose tables name none of all that has not even a task for it.
+* **Bluetooth** (`kernel/src/drivers/usb/bluetooth.rs`, `kernel/src/bluetooth.rs`,
+  `crates/bluetooth`): the driver hands on what an adapter says and what it is told,
+  in a buffer of 64 KiB that is wiped as it is read, and leaves the interface for
+  speech alone. The crate knows the rest, without a radio and without a clock. The
+  channels of a connection (L2CAP), the questions what a device is (SDP) and the
+  reports of keyboards and mice (HID) are read there, and nothing that comes from
+  outside is believed: lengths, numbers and orders are held against what was asked.
+  The adapter does the encryption itself, as all of the classic kind do; the
+  computer decides whether it is good enough. An adapter that does not answer for three seconds is
+  begun again, three times at most. The reports go through the same readers as those
+  from USB, so the layout, the repeating, the lights and the keys of the system are
+  the same without a line of their own. The keys of the paired devices are kept
+  below the address of the adapter in the branch `secret` of the registry, and
+  buffers that had one, or what was typed, are wiped.
 * **Sound** (`kernel/src/audio/`, `kernel/src/drivers/hda/`): the driver for
   Intel HD Audio resets the controller, asks each codec behind it what it is
   made of, and looks for a way from a converter to each loudspeaker and each
@@ -5162,10 +5328,10 @@ test fails, user space stays closed and the log says why.
   get ready (`_INI`) at the start, by which line a PCI device interrupts
   (`_PRT`), what an event means and whether the lid is closed (see the next two
   entries), and at a power-off what the chipset wants to be told (`_S5`) and
-  what is to be done before (`_PTS`). The devices of a laptop on its I2C bus, a
-  touchpad for example, take more than that and are to come. If the tables have
-  no `_S5`, or are not run, the kernel reads the package out of the DSDT by
-  pattern, the way small kernels commonly do.
+  what is to be done before (`_PTS`). The touchpad of a laptop on its I2C bus is
+  found by them, switched on by them (`_PS0`) and asked where its descriptor is
+  (`_DSM`). If the tables have no `_S5`, or are not run, the kernel reads the
+  package out of the DSDT by pattern, the way small kernels commonly do.
 * **The events of the firmware** (`kernel/src/acpi/events.rs`, `task.rs`): the
   firmware has one interrupt for everything it reports, and registers that say
   what it was. The power button of most computers is one of the events; for the
@@ -5882,9 +6048,13 @@ in files of their own). In order, each step with its own log line:
 16. **Who and in what language**: who is signed in, if there is one user without
     a password, or that nobody is yet; the languages, with the one in use. Both
     are known before anything can be plugged in that the user is told about.
-17. **Input**: the USB keyboards, mice and tablets, and the USB task that
-    watches the ports from here on; the PS/2 controller, its keyboard, its
-    mouse; the input queue.
+17. **Input**: the USB keyboards, mice, tablets and touchpads, and the USB task that
+    watches the ports from here on; what the tables of the firmware have on an I2C
+    bus, which a task of its own looks for, so that its lines can come later; the
+    PS/2 controller, its keyboard, its mouse; the input queue. An adapter for
+    Bluetooth, if there is one, says that it was started when it has answered. If
+    there is no keyboard, the line that says so says as well whether one can still
+    come, over I2C or by Bluetooth.
 18. **Desktop**, part by part: the pictures of the icons are drawn; the
     clipboard; the program manager, with the programs it knows; a line that
     says that no program is opened; the window manager; the taskbar; the
@@ -6199,6 +6369,25 @@ lets go of it (these are from the camera that the build tool plays):
 [ INFO ] Camera (program 10) has let go of the camera on USB port 5
 ```
 
+A touchpad, on USB and on the I2C bus of a laptop, says what it can do, and the
+controller it hangs on how it is asked:
+
+```
+[  OK  ] Started touchpad driver for the device on port 5 (5 fingers, 105 x 65 mm, one button)
+...
+[  OK  ] Initialized I2C controller at 00:15.0 (DesignWare, 400 kHz, interrupts by MSI)
+[  OK  ] Started touchpad driver for ELAN0670 on I2C (5 fingers, 105 x 65 mm, one button, read 100 times a second)
+```
+
+With an adapter for Bluetooth there are lines for the adapter, for a device that was
+paired, and for one that is turned away. What the devices send is in none of them:
+
+```
+[  OK  ] Started Bluetooth adapter on port 5 (Bluetooth 4.0, address 00:1A:7D:DA:71:13)
+[  OK  ] Paired Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)
+[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)
+```
+
 What Backup has done is said with numbers, and never with the name of a file:
 
 ```
@@ -6255,9 +6444,11 @@ without anybody. It undoes the boot in reverse, with a log line per step:
    how many frames were sent and received), and the adapter is reset, so that
    it writes no more into memory; the sound, which fades out, with how long
    something was played; the random numbers, which write a seed for the next
-   start on a computer that has no generator;
-4. input: the queue, the USB and PS/2 keyboard and mouse drivers, the PS/2
-   controller's interrupts;
+   start on a computer that has no generator; Bluetooth, which says good-bye to
+   the devices, with how many there were;
+4. input: the queue, the USB and PS/2 keyboard and mouse drivers, the touchpads,
+   the PS/2 controller's interrupts; the controllers of the I2C buses, with how many
+   transfers each has made;
 5. the log on the disk, which is written for the last time; the variables of
    the firmware, with how often they were read and changed; the other volumes
    that are open, all at once, which may take 30 seconds together: one whose
@@ -7205,8 +7396,8 @@ decided in it:
 * **What can be written ahead is a library.** Seven more crates waited for
   their turn (`aml`, `setup`, `catalogue`, `backup`, `bluetooth`, `media`,
   `print`), and in the folder of the programs the one that draws PDF: each
-  whole and tested before anything of the system used it. All but `bluetooth`
-  have had their turn since, and so
+  whole and tested before anything of the system used it. All of them have had
+  their turn since, `bluetooth` as the last, and so
   have `archive`, `calc`, `picture`, `audio`, and most of `guard` and
   `secrets`, of those before. What they decide about data and about strangers
   was easier to get right without a computer around it.
@@ -7799,6 +7990,42 @@ the clock, Backup, and a desktop that paints less:
   serial port. What they say on a real screen nobody knows yet, so nothing was built
   that only helps if painting is what takes long.
 
+The eighth wave brought keyboards and mice by Bluetooth, and the touchpads of
+laptops:
+
+* **What Bluetooth is lies in a crate without a radio and without a clock**: it gets
+  bytes and the time, and says what is to be sent. So an adapter and the devices
+  around it can be played on the build machine, broken off at every moment and made to
+  lie, and the same played ones are plugged into the machines of the scenarios.
+* **It was written first and compared afterwards.** The specifications were laid
+  beside it three times, by three readers, chapter by chapter. To the first everything
+  seemed to agree; the two others found some twenty places where it did not, and the
+  played adapter had agreed with every one of them, for who writes both sides makes the
+  same mistake twice. The conversations of the document stand in the tests now, byte
+  by byte.
+* **A device is paired with the computer.** The other way, a keyboard that comes and
+  goes with a user, leaves a computer whose lock nobody can type at.
+* **What can type is asked about if it has proven nothing**, and by what its reports can
+  do. A "mouse" with keys would otherwise be paired without a word, and type.
+* **The keys are where no program reads them**, not even one of the system with an
+  administrator behind it: nothing that a program could want with them is as harmless
+  as it looks.
+* **The computer decides when a device has to go**, not the adapter: no proof, no
+  encryption, too short a key, and nothing of it is read.
+* **A touchpad is one engine for every bus.** What a pad says about itself is read by
+  the same code from USB, from I2C and in the tests, and the driver of a bus has two
+  functions to write: get a report, set a report. All of it is counted in whole
+  numbers from the size that the pad gives, so a finger goes as far on a small one as
+  on a large one.
+* **What a finger did while nobody could say what it meant is not made up for later.** A
+  stroke of three fingers that are lifted one after the other would otherwise turn the
+  wheel at its end.
+* **An I2C device is asked, because its interrupt cannot be had.** The pins it ends at
+  are a driver of its own for each chipset, and the difference is thirty milliseconds
+  for the first movement. Where the tables name a line that can be had, it is used.
+* **Late is what does not move.** With a clock for the whole transfer three of nine
+  devices were given up on a busy computer, though nothing was wrong with them.
+
 ## Dependencies
 
 The kernel has ten dependencies outside this repository: the five in this
@@ -7899,9 +8126,10 @@ these is pinned to one version and comes without default features:
 | [`argon2`](https://crates.io/crates/argon2) 0.6.0 and [`chacha20poly1305`](https://crates.io/crates/chacha20poly1305) 0.11.0, with [`base64ct`](https://crates.io/crates/base64ct) 1.8.3 (each MIT or Apache-2.0) and [`subtle`](https://crates.io/crates/subtle) 2.6.1 (BSD-3-Clause) | `crates/secrets`: a key made of a password (Argon2id), the key of a disk wrapped with it, the text that is kept of a password, two hashes compared in a time that does not say where they differ | a mistake in cryptography shows nowhere; these are the crates of the project RustCrypto and of those it builds on, and what comes out of them is held here against the examples of the standards |
 | [`aes`](https://crates.io/crates/aes) 0.9.4 (MIT or Apache-2.0) | `crates/crypt`: the cipher of the pages in swap, and of an encrypted disk; the mode around it, XTS, is written here, because the crate for it hands over one block at a time and is four times slower | as above |
 
-`zeroize` is in both of them as well, and in `guard`; `miniz_oxide` is in
-`backup`, by way of `archive`, and in `uvc`, by way of `picture`. `setup`, `disks`
-and `bluetooth` have no
+`zeroize` is in both of them as well, and in `guard`, `bluetooth` and `registry`,
+which have the keys of paired devices for a moment; `miniz_oxide` is in
+`backup`, by way of `archive`, and in `uvc`, by way of `picture`. `setup` and `disks`
+have no
 dependency outside this repository, and neither have `hid`, `aml`, `audio` and
 `power`, which the kernel uses, and `calc`; `catalogue` has only what checks
 its signature, by way of `pack`, and `print` only the font and
@@ -8007,9 +8235,11 @@ hardware layer was written so that it can run on one:
     lost at a restart.
 * A **keyboard and a mouse**, USB or PS/2, in any combination. USB ones
   need not offer the boot protocol any more. The keyboard of a laptop usually
-  is a PS/2 device and needs nothing; its touchpad often is not a mouse of
-  either kind (it hangs on a bus of its own, I2C), and a USB
-  mouse is needed then.
+  is a PS/2 device and needs nothing. Its touchpad hangs on a bus of its own, I2C,
+  in most that were made since about 2015; there is a driver for those of the kind
+  "precision touchpad" behind the controllers of Intel and AMD. If the log has a
+  line `I2C input device ...` with a warning, a USB mouse is needed. A keyboard by
+  Bluetooth is no help before DuffOS runs, so one with a cable should be there.
 * For anything USB, an **xHCI controller**, the one behind USB 3 sockets,
   which PCs have had since about 2013. Stick, keyboard and mouse may be
   behind a hub since phase 7: one that is plugged in, a docking station, the
@@ -8175,7 +8405,7 @@ How far each part could be run:
 | Signed packages | run in QEMU with the key of the tests: a maker who is known, one who is not, one who is trusted from then on, no signature, a wrong one, somebody else who wants to replace a program. On the build machine every bit of a key, a sum and a signature was changed, and signatures of OpenSSL were read. **There is no real key yet**, and the passphrase was never typed on Windows |
 | The report of a panic on the disk | run in QEMU on SATA and NVMe disks, with a page fault, a stack that ran over, a lock that was held, a disk that hangs and a sector that cannot be written. After a panic **no real disk** was ever written to |
 | The variables of the firmware, read and written while the system runs | run in QEMU with OVMF, also where only code in system management mode can write them, and with a firmware that is made to crash or to stand still. On a real board **never**: some of them fail there, which is what `/System/firmware.txt` is for |
-| Mice, keyboards, tablets and touch screens that describe their own reports | run in QEMU with its mouse and its tablet, and with devices of the build tool that no emulator has: a keyboard without the boot protocol, a touchpad, and a device that is wrong in 25 ways. A real one was **never** connected; how touch screens and pens of other makers describe themselves is tested as bytes on the build machine. VMware's mouse should work now, and was not tried |
+| Mice, keyboards, tablets and touch screens that describe their own reports | run in QEMU with its mouse and its tablet, and with devices of the build tool that no emulator has: a keyboard without the boot protocol, a touchpad, and a device that is wrong in 30 ways. A real one was **never** connected; how touch screens and pens of other makers describe themselves is tested as bytes on the build machine. VMware's mouse should work now, and was not tried |
 | The layouts of the keyboard | written down from those of Windows and compared with those of Linux. The Italian and the American ones were typed in QEMU; the British, the German, the French and the Spanish one were typed on the build machine only. No keyboard of any country was at hand |
 | USB: transfers of up to 1 MiB, streams, other settings of an interface | the long transfers run in QEMU with every disk at the speed of USB 3; the streams with a loudspeaker, a headset and a camera, and with a network adapter by a trial in a test build. **Never run**: a real controller, streams at the speed of USB 3, a controller that has no room for a stream |
 | HTTPS | run in QEMU against the server of the build tool, which shows good certificates and bad ones of every kind, and on the build machine against OpenSSL and seven servers of the internet. DuffOS itself has **never** spoken to a server of the internet over it |
@@ -8195,7 +8425,10 @@ How far each part could be run:
 | Summer time, and the clock of a computer that another system uses too | the changes of 54 lines of places until 2040 compared on the build machine with the time zone database, second by second around each of the 616 changes; in QEMU both changes in Rome, a restart in the hour that comes twice, and by a time server in Sydney. That Windows on the same computer changes the clock is played by a test, from what the registry says. **Never run**: beside a Windows that runs, or on a computer that was off in such a night |
 | Backup | run in QEMU: onto FAT32 and DuffFS, onto a stick and a second disk, with 4,000 files, over days, onto a disk that is full, closed, pulled out, away, or damaged; the power cut in the middle; a system whose own disk is damaged; two computers with one name; two users, and all of them by an administrator. What comes out was put together and compared by `gzip` and `sha256sum` of Linux. **No file of anybody's was ever saved with it**, on no real stick; how long it takes for a home folder of many gigabytes nobody knows |
 | Painting only what has changed | run in QEMU with every picture painted a second time in the other way and compared, in more than twenty scenarios, and on the build machine with 960,000 pictures of desks put together by chance: no pixel different. What was saved is counted in pixels. **How long a picture takes on a real screen was never measured**, and neither was how fast the way to a real graphics card is; the screen of the emulator is ordinary memory. How to measure both is in [TESTING.md](TESTING.md#6-a-first-try-on-a-pc) |
-| Bluetooth, an encrypted disk | the crate `bluetooth`, and what `crypt` and `secrets` have for a whole disk: tested on the build machine, and **nothing in the running system calls them yet**. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
+| Touchpads on USB | run in QEMU with a pad that the build tool plays: a good one, one that sends its fingers in several reports, one that refuses to be a touchpad, one that sends rubbish in between, and all of them pulled out while something was pressed. **A real one was never connected, and no hand has tried how it feels**: the speeds, how long a touch is a tap, how far two fingers go for a line. All of that are numbers at the top of `crates/hid/src/touchpad.rs` |
+| Touchpads and keyboards of laptops, on I2C | run in QEMU with a controller and a pad that the kernel of a test plays, by the same hand and from the same sources as the driver; the tables, the search, the interrupts and the desktop were the real ones. **No real controller and no real pad was ever used**, no document of the controller was at hand, and the clock where the tables say nothing, the private registers of Intel's chipsets, and whether AMD's controllers interrupt by the line that the tables name, are guesses that a laptop decides. What to look at is in [TESTING.md](TESTING.md#6-a-first-try-on-a-pc) |
+| Bluetooth | run in QEMU with an adapter that the build tool plays, and eight devices around it: found, paired in each way there is, typed on, away and back, over a restart, on the panel for signing in; and some that lie, fall silent, have too short a key, use the address of another one or stop encrypting. Compared chapter by chapter with the published specifications. **No real adapter was ever asked**: whether commands and events look like this on a stick from a shop, the radio, the timing, and the habits of real keyboards |
+| An encrypted disk | what `crypt` and `secrets` have for a whole disk: tested on the build machine, and **nothing in the running system calls them yet** |
 | The network: a DHCP server that refuses a renewal, two name servers of which the first is silent, a time server whose answer is wrong (a "kiss of death", a clock that is not set), more than sixteen machines on the cable | the lines and the paths exist; the SNTP answers are tested on the build machine; on a machine **never run** |
 
 ### What is still missing
@@ -8204,16 +8437,20 @@ How far each part could be run:
   that says *never run*.
 * The older USB controllers (UHCI, OHCI, EHCI), which a PC from before
   about 2012 would need.
-* What a touchpad of a laptop needs: those on USB describe themselves and
-  are not set up as one yet, and those on I2C have no driver.
+* What a touchpad of a laptop needs to interrupt: a driver for the pins of each
+  chipset, at which its line ends. Until then it is asked again and again. Pads
+  behind SMBus go on as PS/2 mice, and screens behind Intel's touch host controller
+  are not used.
+* Bluetooth Low Energy, which many mice and keyboards of today speak and nothing
+  else; the files that most adapters in notebooks want from their makers; headphones,
+  telephones and files by Bluetooth.
 * SATA controllers in RAID mode.
 * Network adapters of other makers than Intel and Realtek, adapters on the
   USB, and Wi-Fi.
 * A signature by Microsoft on the kernel, for computers whose Secure Boot can
   neither be switched off nor be given another key.
-* What the tables of the firmware know about and no driver uses yet: the devices
-  of a laptop on its I2C bus, and slower or faster processors. The brightness of
-  a laptop whose tables have no program for it.
+* What the tables of the firmware know about and no driver uses yet: slower or
+  faster processors. The brightness of a laptop whose tables have no program for it.
 * Sound over the cable to a screen and from a microphone, and the amplifiers of
   laptops that only their makers know how to switch on.
 * The keys of DuffOS, without which no update can be taken and no package is
@@ -8981,7 +9218,8 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   because a port without an established link counts as empty.
 * **USB**: xHCI controllers only (not UHCI, OHCI or EHCI), at most eight of
   them. Hubs, five in a row at most; keyboards, mice, tablets, touch screens,
-  disks, headsets and loudspeakers; every other device is named in the log and
+  touchpads, disks, headsets, loudspeakers and adapters for Bluetooth; every other
+  device is named in the log and
   left to programs, of which Print uses printers and Camera cameras. Of a disk, the
   first logical unit only, by the bulk-only transport (not UAS). Nothing is
   ever put to sleep to save power.
@@ -9029,14 +9267,25 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   Spanish), one at a time for all keyboards; System+Space changes between two.
   An accent goes onto the letters that the languages of Western Europe have,
   and there is no way to type by the number of a character. The middle button
-  of a mouse and the button "forward" have no use, nor has a wheel that tilts;
-  how fast the pointer is and which hand the mouse lies in are set in the
-  registry. A touch screen has one finger: no gestures. Touchpads are not used,
-  but for those that play a mouse. Of the keys that many keyboards have besides,
+  of a mouse and the button "forward" have no use, nor has a wheel that tilts.
+  A touch screen has one finger: no gestures. Of the keys that many keyboards have besides,
   those for the volume, for music and for the brightness do something; the
   others, for a browser or the calculator, do nothing. The signs in the taskbar
   cannot be reached with the keyboard. Each USB keyboard has its own Caps Lock
   and Num Lock.
+* **Touchpads**: those that follow Microsoft's description, on USB and on I2C. Two
+  fingers that go to the side are understood, and no window knows a wheel for that;
+  no zooming with two fingers, no gestures with three. One on I2C is asked 33 times
+  a second as long as nobody touches it, 10 times on the battery after a minute, for
+  in most laptops its interrupt ends at a chip DuffOS has no driver for: the first
+  movement can come that much late. A pad that is taken off and put back, as the
+  keyboard of some tablets is, comes back with the next start only.
+* **Bluetooth**: keyboards and mice of the classic kind. No Low Energy, no sound, no
+  files, no telephones; no adapter that needs a file of its maker, as most of those in
+  notebooks do. One adapter is used, with seven connections and 32 paired devices at
+  most. A device that is out of reach is noticed after about two seconds, in which a
+  key that was held goes on repeating. Whether an adapter still answers is noticed
+  only when something is wanted of it. The battery of a device is not shown.
 * **Graphics**: the firmware's framebuffer, drawn by the CPU, in one of
   the sizes the firmware offers. No mode switch after boot (another size
   needs a restart), no acceleration, no scaling: text and icons have the
