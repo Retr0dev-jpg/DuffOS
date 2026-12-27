@@ -380,10 +380,10 @@ machine with 128 MiB of RAM there are 78 MiB free, but no single free block of
 46 MiB. Next to the image the kernel wants 16 MiB left for itself and refuses
 to load it otherwise, with a log line that says how much there is and how much
 it takes; the system then starts without a file system. With QEMU's firmware,
-which leaves all but some 50 MiB, that puts the limit a little above 112 MiB of
-RAM. (That is worked out from what the log says on a smaller machine. It was
-tried last with the kernel of the seventh wave, which was smaller: 112 were
-enough there, and 110 were not.) **128 MiB or more** is what the text file on the
+which leaves all but some 50 MiB, that puts the limit at 114 MiB of RAM: 112
+are too few. That is only enough to start. At 116 the File Explorer or the
+Command Prompt has room, at 124 both, and the icons of the desktop only at
+128 (each measured once). **128 MiB or more** is what the text file on the
 ISO asks for.
 
 What is in the file, in sectors of 2048 bytes:
@@ -2510,8 +2510,8 @@ DuffOS is not started, and the prompt or the notice says so (*it was made
 for a newer DuffOS*).
 
 **Installing.** A program is distributed as a package: one file whose
-name ends with `.duff`. Two are in `/samples`, `clock-2.0.0.duff` and
-`clock-2.1.0.duff`. Opening a package starts the Installer, which reads
+name ends with `.duff`. Two are in `/samples`, `clock-2.2.0.duff` and
+`clock-2.3.0.duff`. Opening a package starts the Installer, which reads
 all of it first and says what it holds. It asks in its own window, the
 way the installers of other systems do: the question at the top, what
 is known of the package below it, and the buttons at the lower right.
@@ -2537,7 +2537,7 @@ the question now.)
   the space bar, clears it, and the program is in the Menu alone. (The
   box is the last stop of Tab, behind the two buttons, so Shift+Tab
   reaches it in one step.)
-* When it is done the same window says how it went ("Clock 2.0.0 is
+* When it is done the same window says how it went ("Clock 2.2.0 is
   installed", and below the facts "It is in the Menu and on the desktop
   now."), with one button, **Close**. In safe mode it says that safe mode does
   not show the program in the Menu; the next usual start does.
@@ -2574,7 +2574,7 @@ the question now.)
   *Install* is pressed, once for the program and for a maker who is to be
   trusted.
 * A program that is installed already is replaced after a question ("Replace
-  Clock 2.0.0 with version 2.1.0?"). One that was signed is replaced only by a
+  Clock 2.2.0 with version 2.3.0?"). One that was signed is replaced only by a
   package of the same maker; for that of somebody else it has to be uninstalled
   first. What the program kept for itself stays, and so does the desktop: that
   question has no box, no icon is added, and the one that is there starts the
@@ -2588,14 +2588,14 @@ the question now.)
   whoever publishes DuffOS](#keys-of-whoever-publishes-duffos)). The two in
   `/samples` are signed by nobody.
 
-![Clock 2.1.0, installed from its package and started from the Menu: the page Clock, and its icon on the desktop](docs/clock.png)
+![Clock 2.3.0, installed from its package and started from the Menu: the page Clock, and its icon on the desktop](docs/clock.png)
 
 **Clock** is the program these packages hold. It has four pages, listed
 at the left as in Settings (Ctrl+1 to Ctrl+4 go to them):
 
 * **Clock**: the time in large digits, or on a dial, and the date below
   it. Switches choose 24 hours or twice 12 (or the key H), the seconds
-  (in 2.1.0 only) and the dial.
+  (in 2.3.0 only) and the dial.
 * **Alarms**: up to six, each with a time, a name, the days of the week
   it rings on (none: once, and then it is off) and how long *Snooze*
   puts it off (5, 10 or 15 minutes). A switch on each row turns it off
@@ -2609,11 +2609,15 @@ at the left as in Settings (Ctrl+1 to Ctrl+4 go to them):
   time of each lap and the total; the fastest and the slowest are
   marked.
 
-Clock makes no sound yet: an alarm, or a timer that is over, rings with a panel
-in the window of Clock that blinks until it is answered (*Snooze* or
-*Dismiss*; *Again* or *OK* for the timer), and brings that window to the
-front, also from where it was put away. A notification says it too, and is
-in the list afterwards. Alarms ring while Clock runs. `/Apps/Clock/clock.app
+An alarm, or a timer that is over, rings: with a sound, also behind other windows
+and while the screen is locked, and with a panel in the window of Clock that blinks
+until it is answered (*Snooze* or *Dismiss*; *Again* or *OK* for the timer; the
+keys Stop and Play/Pause do as well), and brings that window to the front, also
+from where it was put away. An alarm grows louder and rings for ten minutes at
+most; where the sound is off or there is no device, Clock says so beforehand. A
+notification says it too, and is in the list afterwards. Alarms ring while Clock
+runs, so closing it asks first. After the clock was set, or in the night in which
+summer time begins, what is up to an hour late rings, and what is older is told. `/Apps/Clock/clock.app
 Timer` at the prompt opens it on that page, and the names of the other three
 do the same. What it keeps (12 or 24 hours, the seconds, the dial, the
 alarms) is in `apps/clock`.
@@ -4005,7 +4009,7 @@ the build tool plays.
 
 **What there is to play with** is Player, for music in files (see [Using
 DuffOS](#using-duffos)), the test on the page *Sound* of Settings, and a sample
-program. Clock and the notifications are silent still.
+program. Clock rings with it; the notifications are silent still.
 
 ```
 /> /samples/beep.app 440 1000
@@ -6498,8 +6502,8 @@ reason. A change to the registry outside the programs' own branches is a line
 programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator,
 Player, Camera, Settings, Task Manager, Registry Editor, Disks, Backup, Install
 DuffOS, Programs and Updates, Clock)`), an
-installation (`Installed Clock 2.0.0 in /Apps/Clock (from
-/samples/clock-2.0.0.duff)`), a removal (`Uninstalled Clock 2.1.0
+installation (`Installed Clock 2.2.0 in /Apps/Clock (from
+/samples/clock-2.2.0.duff)`), a removal (`Uninstalled Clock 2.3.0
 (/Apps/Clock)`), a program that was ended from the Task Manager, and one that
 the system ended for what it did:
 
@@ -7087,7 +7091,7 @@ taken:
 * **A package is not compressed.** It is a word by which it is known, a short
   text about the program, the list of the files with the length and the SHA-256
   sum of each, a sum over all of that, the signatures of that sum if it has
-  any, and the files. The largest package so far is Clock 2.x, about 333 KiB; a
+  any, and the files. The largest package so far is Clock 2.x, about 414 KiB; a
   decompressor in the kernel's trusted code would cost more than it saves.
   SHA-256 is written here (`crates/pack`), tested against the published
   examples.
@@ -7125,7 +7129,9 @@ taken:
 * **Clock with alarms, a timer and a stopwatch is 2.0.0 and 2.1.0**, not
   a change of 1.0.0 and 1.1.0: those two are released as packages on
   GitHub, and a package of the same name with another program in it
-  would say something false.
+  would say something false. For the same reason the Clock that makes a sound
+  is 2.2.0 and 2.3.0; what was published stands in `published.txt` of
+  `DuffOS Apps`, and a number in it cannot be used again.
 * **An alarm rings by bringing its window to the front.** There was no sound
   in DuffOS when this was decided, and there were no notices of programs
   that stay. The system call that brings a window to the front was for
@@ -9516,8 +9522,8 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **Live system (ISO image)**: the files are in memory, and what is written
   is lost at a restart or a power-off; there is no way to save it to the
   medium. The disk in memory has a fixed size of 44 MiB, of which some 5 MiB are
-  free. The machine needs a little more than 112 MiB of RAM, and 128 MiB leave room
-  to work; where the image does not fit, DuffOS starts
+  free. The machine needs 114 MiB of RAM to load it, and 128 for the File Explorer,
+  the Command Prompt and the icons together; where the image does not fit, DuffOS starts
   without a file system and the log says how much memory is missing. A
   read error of the medium during the boot has the same result. Only the
   firmware reads the medium, so it must be one the firmware can start from.
@@ -9673,8 +9679,8 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   click now and then; one that has met a bus without room stays with the
   smaller form of sound until it is plugged in again. Nothing goes to a screen
   over its cable or to a digital output. There is no volume for each program in
-  the taskbar; Player has one of its own. The alarm of Clock and the
-  notifications make no sound yet (see [Sound](#sound)).
+  the taskbar; Player has one of its own. Notifications
+  make no sound yet (see [Sound](#sound)).
 * **Time**: one place for the whole computer, out of 54 lines with one or several
   towns; whoever lives elsewhere takes one with the same time, and there is no
   search in the list. The rules for summer time are part of the system: when a
