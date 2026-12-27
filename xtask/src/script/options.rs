@@ -38,7 +38,7 @@ use crate::qemu::disk::{Bus, Media};
 use crate::qemu::firmware::{self, SecureBoot};
 use crate::secure_boot::Signature;
 use crate::qemu::{self, Need, QemuConfig};
-use crate::scenarios;
+use crate::scenarios::{self, Asked};
 use crate::usblab::Wanted;
 
 use super::disk::DiskOptions;
@@ -119,13 +119,18 @@ impl ScriptOptions {
         scenarios::Wanted { features: self.features.as_deref(), signature: self.signature() }
     }
 
-    /// What [`scenarios::obstacle`] has to be asked before the scenario can run:
+    /// All that the scenario needs and this computer may not have.
+    pub fn asked(&self) -> impl Iterator<Item = Asked> {
+        let of_qemu = self.asked_of_qemu().map(|(accel, need)| Asked::Qemu(accel.into(), need));
+        of_qemu.chain(self.disk.ports.iter().map(|port| Asked::Port(port.folder.clone(), port.part)))
+    }
+
+    /// What [`qemu::obstacle`] has to be asked before the scenario can run:
     /// the accelerator alone, and with each thing the scenario needs.
     pub fn asked_of_qemu(&self) -> impl Iterator<Item = (&str, Option<&'static Need>)> {
         let accel = self.config.machine.accel.as_str();
         let needs = self.needs.iter().copied().chain(self.config.firmware.secure_boot.map(|_| &firmware::SECURE_BOOT));
         let needs = needs.chain(self.usb_lab.as_ref().map(|_| &qemu::usb::LAB));
-        let needs = needs.chain((!self.disk.ports.is_empty()).then_some(&qemu::COMPILER));
         std::iter::once((accel, None)).chain(needs.map(move |need| (accel, Some(need))))
     }
 

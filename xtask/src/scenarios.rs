@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use crate::disks::files;
 use crate::qemu::Need;
-use crate::script::{ForAll, PackageToMake, PortToMake, ScriptOptions};
+use crate::script::{ForAll, PackageToMake, PartOfPort, PortToMake, ScriptOptions};
 use crate::secure_boot::Signature;
 use crate::{Output, Paths, Result, disks, image, iso, languages, licences, programs, qemu, script, update};
 
@@ -50,8 +50,8 @@ pub struct Built {
     /// The program that plays another system, if one of the scenarios has a
     /// disk with one.
     stand_in: Option<PathBuf>,
-    /// The programs in C that the scenarios put on their volumes, by the folder of each port.
-    ports: Vec<(String, PathBuf)>,
+    /// The programs in C that the scenarios put on their volumes and what belongs to them, by the folder of each port.
+    ports: Vec<(String, PartOfPort, PathBuf)>,
 }
 
 /// What a machine is to start with, of all that was built.
@@ -71,10 +71,38 @@ fn signed(program: &Path, signature: Signature) -> PathBuf {
     }
 }
 
-/// What stands in the way of a scenario on this computer that wants this accelerator and, if one is named, needs
-/// this, in words. Nothing if it can run.
-pub fn obstacle(paths: &Paths, accel: &str, need: Option<&Need>) -> Result<Option<String>> {
-    if need == Some(&qemu::COMPILER) { programs::no_compiler(paths) } else { qemu::obstacle(accel, need) }
+/// Adds a file under this path on the volume, or everything that is in a folder.
+fn add_with_all_in_it(from: &Path, volume_path: &[String], files: &mut Vec<image::AddedFile>) -> Result<()> {
+    if !from.is_dir() {
+        files.push(image::AddedFile { file: from.into(), volume_path: volume_path.into() });
+        return Ok(());
+    }
+    let mut entries = fs::read_dir(from)?.collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
+        let name = entry.file_name().into_string().map_err(|name| format!("{name:?} is no name for a file on the volume"))?;
+        add_with_all_in_it(&entry.path(), &[volume_path, &[name]].concat(), files)?;
+    }
+    Ok(())
+}
+
+/// What a scenario needs that not every computer has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// This accelerator and, if one is named, what QEMU needs besides.
+    Qemu(String, Option<&'static Need>),
+    /// This of a port, a program in C: the folder of the port says which.
+    Port(String, PartOfPort),
+}
+
+impl Asked {
+    /// What stands in the way of it on this computer, in words. Nothing if it can be had.
+    pub fn obstacle(&self, paths: &Paths) -> Result<Option<String>> {
+        match self {
+            Asked::Qemu(accel, need) => qemu::obstacle(accel, *need),
+            Asked::Port(folder, part) => programs::no_port(paths, folder, *part),
+        }
+    }
 }
 
 impl Built {
@@ -94,7 +122,7 @@ impl Built {
         let boot_manager = build_boot_manager(None, "bootmgr.efi")?;
         // Nothing here needs it, but whoever looks at a volume that a machine has left.
         crate::build_duff_reader(paths)?;
-        let mut ports: Vec<(String, PathBuf)> = Vec::new();
+        let mut ports: Vec<(String, PartOfPort, PathBuf)> = Vec::new();
         let mut next_boot_manager = None;
         let mut kernels: Vec<(String, PathBuf)> = Vec::new();
         let mut stand_in = None;
@@ -103,10 +131,19 @@ impl Built {
         for options in scripts {
             let signature = options.signature();
             for port in &options.disk.ports {
-                if !ports.iter().any(|(known, _)| *known == port.folder) {
-                    let file = folder.join(format!("port-{}.app", ports.len()));
-                    programs::build_port(paths, &port.folder, &file)?;
-                    ports.push((port.folder.clone(), file));
+                if !ports.iter().any(|(known, part, _)| *known == port.folder && *part == port.part) {
+                    let number = ports.len();
+                    let made = folder.join(match port.part {
+                        PartOfPort::Program => format!("port-{number}.app"),
+                        PartOfPort::Package => format!("port-{number}.{}", duffos_pack::ENDING),
+                        PartOfPort::Tests => format!("port-{number}-tests"),
+                    });
+                    // From another run, with the tests of another port perhaps.
+                    if made.is_dir() {
+                        fs::remove_dir_all(&made)?;
+                    }
+                    programs::build_port(paths, &port.folder, port.part, &made)?;
+                    ports.push((port.folder.clone(), port.part, made));
                 }
             }
             if options.disk.needs_stand_in() && stand_in.is_none() {
@@ -158,11 +195,13 @@ impl Built {
 
     /// The programs in C that a scenario puts on its volume.
     pub fn ports(&self, wanted: &[PortToMake]) -> Result<Vec<image::AddedFile>> {
-        let made = |port: &PortToMake| {
-            let (_, file) = self.ports.iter().find(|(known, _)| *known == port.folder)?;
-            Some(image::AddedFile { file: file.clone(), volume_path: port.volume_path.clone() })
-        };
-        wanted.iter().map(|port| made(port).ok_or_else(|| format!("{} was not made", port.folder).into())).collect()
+        let mut files = Vec::new();
+        for port in wanted {
+            let made = self.ports.iter().find(|(known, part, _)| *known == port.folder && *part == port.part);
+            let (.., made) = made.ok_or_else(|| format!("{} was not made", port.folder))?;
+            add_with_all_in_it(made, &port.volume_path, &mut files)?;
+        }
+        Ok(files)
     }
 
     fn kernel(&self, features: Option<&str>) -> Result<&Path> {
@@ -451,10 +490,10 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
     // Whether QEMU gives what the scenarios ask for. It is asked once for
     // each thing.
     let mut answers: Vec<Answer> = Vec::new();
-    for (accel, need) in chains.iter().flatten().flat_map(|scenario| scenario.options.asked_of_qemu()) {
-        if !answers.iter().any(|known| known.is_about(accel, need)) {
-            let obstacle = obstacle(paths, accel, need)?;
-            answers.push(Answer { accel: accel.into(), need, obstacle });
+    for asked in chains.iter().flatten().flat_map(|scenario| scenario.options.asked()) {
+        if !answers.iter().any(|known| known.asked == asked) {
+            let obstacle = asked.obstacle(paths)?;
+            answers.push(Answer { asked, obstacle });
         }
     }
 
@@ -528,26 +567,15 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
 
 /// What QEMU said about something the scenarios ask of it.
 struct Answer {
-    /// The accelerator it was asked with.
-    accel: String,
-    need: Option<&'static Need>,
+    asked: Asked,
     /// What stands in the way of it on this computer, if anything.
     obstacle: Option<String>,
-}
-
-impl Answer {
-    fn is_about(&self, accel: &str, need: Option<&Need>) -> bool {
-        self.accel == accel && self.need == need
-    }
 }
 
 /// Why a scenario cannot run on this computer, if it cannot: what stands in
 /// the way of the first thing it asks for that QEMU does not give.
 fn reason_to_skip<'a>(options: &ScriptOptions, answers: &'a [Answer]) -> Option<&'a str> {
-    options.asked_of_qemu().find_map(|(accel, need)| {
-        let answer = answers.iter().find(|answer| answer.is_about(accel, need))?;
-        answer.obstacle.as_deref()
-    })
+    options.asked().find_map(|asked| answers.iter().find(|answer| answer.asked == asked)?.obstacle.as_deref())
 }
 
 /// The same for each scenario of a chain. One that goes on with the disks or
@@ -800,7 +828,7 @@ mod tests {
         let x2apic = qemu::NEEDS.iter().find(|need| need.name == "x2apic");
         assert!(x2apic.is_some());
         let answer = |accel: &str, need: Option<&'static Need>, obstacle: Option<&str>| {
-            Answer { accel: accel.into(), need, obstacle: obstacle.map(String::from) }
+            Answer { asked: Asked::Qemu(accel.into(), need), obstacle: obstacle.map(String::from) }
         };
         let answers = [
             answer("tcg", None, None),

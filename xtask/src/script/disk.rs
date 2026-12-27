@@ -113,7 +113,11 @@
 //! option port <folder> <guest>  make the program of a port, one in C, and put it on
 //!                               the volume of the system as `add-file` does. <folder> is
 //!                               that with its `port.txt`, from the folder of the programs.
-//!                               This needs clang; without it the scenario is skipped
+//!                               If <guest> ends in .duff it is the package.
+//!                               This needs clang, and the sources: nothing is fetched for
+//!                               a test, so without one of them the scenario is skipped
+//! option port-tests <folder> <guest>  put the tests that the authors of a port have made
+//!                               for it into the folder <guest>, if they were fetched
 //! option users <name>[:<password>][:standard] ...  let the system have these users, as
 //!                               Anna:secret Bruno::standard. The first one is an
 //!                               administrator and has the files that are in /Home
@@ -317,6 +321,7 @@ pub(super) const AREA: Area = Area {
         ("zero-sector", zero_sector),
         ("add-file", add_file),
         ("port", port),
+        ("port-tests", port_tests),
         ("users", users),
         ("target-disk", target_disk),
         ("boot-files", boot_files),
@@ -347,11 +352,21 @@ pub(super) const AREA: Area = Area {
 /// What `host-on` calls the disk image.
 const IMAGE: &str = "image";
 
-/// A program in C that is made for the volume.
+/// What of a port is made for the volume.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartOfPort {
+    Program,
+    Package,
+    /// The tests of its authors, a folder.
+    Tests,
+}
+
+/// A program in C that is made for the volume, or what belongs to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortToMake {
     /// The folder of the port, from that of the programs.
     pub folder: String,
+    pub part: PartOfPort,
     pub volume_path: Vec<String>,
 }
 
@@ -603,8 +618,16 @@ fn add_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 }
 
 fn port(options: &mut ScriptOptions, words: &Words) -> Result<()> {
-    let port = PortToMake { folder: words.text(0)?.into(), volume_path: names_in(words.text(1)?)? };
-    options.disk.ports.push(port);
+    let is_package = Path::new(words.text(1)?).extension().is_some_and(|ending| ending == duffos_pack::ENDING);
+    add_port(options, words, if is_package { PartOfPort::Package } else { PartOfPort::Program })
+}
+
+fn port_tests(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    add_port(options, words, PartOfPort::Tests)
+}
+
+fn add_port(options: &mut ScriptOptions, words: &Words, part: PartOfPort) -> Result<()> {
+    options.disk.ports.push(PortToMake { folder: words.text(0)?.into(), part, volume_path: names_in(words.text(1)?)? });
     Ok(())
 }
 
@@ -1287,6 +1310,7 @@ mod tests {
             "option keep-image\noption users Anna\n",
             "option keep-image\noption port libc/tests/every /every.app\n",
             "option port libc/tests/every\n",
+            "option port-tests ports/lua\n",
             "option users\n",
             "option users Anna Bruno:secret:guest\n",
         ] {

@@ -241,10 +241,6 @@ pub const NEEDS: &[Need] = &[
     },
 ];
 
-/// What a scenario with `option port` needs, and no QEMU has: a compiler for C. Whether it is there is for
-/// [`crate::scenarios::obstacle`] to find out.
-pub static COMPILER: Need = Need { name: "clang", what: "a compiler for C", arguments: &[], takes_secure_boot: false };
-
 /// What stands in the way of a machine with the accelerator `accel` and, if
 /// one is named, with `need` on this computer. Returns `None` if nothing
 /// does, and otherwise a sentence with what is missing or what QEMU said

@@ -30,6 +30,7 @@ use duffos_pack::host::Made;
 use duffos_pack::published;
 use duffos_registry::programs as known;
 
+use crate::script::PartOfPort;
 use crate::{Paths, Result, languages};
 
 /// The Rust target the programs are built for.
@@ -429,29 +430,39 @@ fn port_tool(folder: &Path) -> Command {
     command
 }
 
-/// Why no program in C can be made on this computer, if so: DuffOS does not need the compiler for that. It is the first line of
-/// what the tool says. A tool that does not even come to look for the compiler is a mistake, and no reason to leave a scenario out.
-pub fn no_compiler(paths: &Paths) -> Result<Option<String>> {
+/// Why this of a port cannot be had on this computer, if so: the compiler for C is not there, which DuffOS does not need for
+/// anything else, or what others have written was not fetched, which no test does. It is the first line of what the tool says.
+/// A tool that does not even come to look for that is a mistake, and no reason to leave a scenario out.
+pub fn no_port(paths: &Paths, port: &str, part: PartOfPort) -> Result<Option<String>> {
     // The test of `port` itself is left out there for the same reason (`a_program_in_c_is_one_that_the_system_starts`).
     if cfg!(windows) {
         return Ok(Some("nobody has tried yet to make programs in C on Windows".into()));
     }
-    let output = port_tool(&folder(paths)?).output()?;
+    let mut tool = port_tool(&folder(paths)?);
+    tool.args([port_name(port), "--look"]).args((part == PartOfPort::Tests).then_some("--tests"));
+    let output = tool.output()?;
     if output.status.success() {
         return Ok(None);
     }
     let said = String::from_utf8_lossy(&output.stderr);
     let reason = said.lines().find_map(|line| line.strip_prefix("error: "));
-    match reason.filter(|_| output.stdout.starts_with(b"Ports: ")) {
+    match reason.filter(|_| output.stdout.starts_with(b"Port: ")) {
         Some(reason) => Ok(Some(reason.into())),
-        None => Err(format!("the tool of the programs cannot be asked for a compiler for C:\n{said}").into()),
+        None => Err(format!("the tool of the programs cannot be asked about {port}:\n{said}").into()),
     }
 }
 
-/// Makes the program of a port, which is named by its folder in that of the programs, and writes it to `file`.
-pub fn build_port(paths: &Paths, port: &str, file: &Path) -> Result<()> {
-    if !port_tool(&folder(paths)?).arg(port).arg(std::path::absolute(file)?).status()?.success() {
-        return Err(format!("the program in C of {port} was not made").into());
+/// What the tool calls a port, whose folder is named from that of the programs: what lies in `ports` it knows by the name alone.
+fn port_name(port: &str) -> &str {
+    port.strip_prefix("ports/").unwrap_or(port)
+}
+
+/// Makes the program of a port or its package, or unpacks the tests of its authors, and writes that to `to`.
+pub fn build_port(paths: &Paths, port: &str, part: PartOfPort, to: &Path) -> Result<()> {
+    let mut tool = port_tool(&folder(paths)?);
+    tool.arg(port_name(port)).args((part == PartOfPort::Tests).then_some("--tests")).arg(std::path::absolute(to)?);
+    if !tool.status()?.success() {
+        return Err(format!("what a scenario wants of the program in C of {port} was not made").into());
     }
     Ok(())
 }
