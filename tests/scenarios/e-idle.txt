@@ -2,7 +2,8 @@
 # in a second, for those who wait for a time, and not a hundred times on every processor. The
 # clock is as far afterwards as the counter of the processor, whoever has worked in between:
 # somebody with the mouse and the keyboard, the network, a program that computes on every
-# processor. A key that is held down repeats.
+# processor. Nobody waits for longer than he has asked to, also not on another processor than
+# the one with the clock.
 option features test-mirror,start-windows,crash-test
 option network lab
 option adapter e1000e
@@ -16,6 +17,12 @@ wait-serial "The timers interrupt {n:quiet} times in a second. The clock went on
 at-most quiet 30
 at-most clock counter 1 20
 at-most counter clock 1 20
+wait-serial "shell? /> " 20
+# A wait that the clock sleeps through is over with its next look, a second after the last. So
+# most of them are too long then. A single one can be, if the computer has much else to do.
+line "crash waits"
+wait-serial "shell| {n} waits of 4 threads: {n:late} were more than 100 ms too long, the worst {n} ms." 60
+at-most late 10
 wait-serial "shell? /> " 20
 
 # Something happens all the time.
