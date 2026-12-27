@@ -41,7 +41,7 @@ wait-idle
 shot d8-settings-scroll-3-bar
 mouse-to 157 106
 mouse-click
-wait-serial "settings| Notifications: do not disturb no" 10
+wait-serial "settings| Power: button shut down" 10
 
 # Every page in this little room.
 key home
