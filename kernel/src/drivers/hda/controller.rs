@@ -445,9 +445,10 @@ impl Controller {
             if answer.is_some() || is_over || self.is_gone {
                 return answer;
             }
-            match soon.expired() {
-                true => waiting::rest(&self.interrupting.answered, self.irq.is_some()),
-                false => cpu::pause(),
+            if soon.expired() {
+                waiting::rest(&self.interrupting.answered, self.irq.is_some());
+            } else {
+                cpu::pause();
             }
         }
     }

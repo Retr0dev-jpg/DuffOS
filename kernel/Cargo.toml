@@ -82,6 +82,9 @@ force-msi-x = []
 # not exist, by message or by its line. That is what it looks like if the chipset or
 # the firmware keeps them from arriving, or if the firmware names the wrong line.
 lose-messages = []
+# Test builds only: loses every interrupt that a PCI device sends after its first hundred.
+# So it looks as if all were well at the start, and then the controllers fall silent.
+messages-stop = []
 # Test builds only: has every device interrupt by its line, as if none of them had
 # messages. Most adapters and controllers that QEMU has do.
 no-messages = []

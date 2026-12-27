@@ -1,0 +1,28 @@
+# The controller of the SATA disk interrupts, and after a while it does not any more. A
+# build for this test loses every message of a PCI device after its first hundred, which
+# is still during the start. Whoever waits for the disk looks at it itself every ten
+# milliseconds, so everything goes on, and slowly. The log says why, and it says so
+# once and not with every request.
+option features test-mirror,start-windows,messages-stop
+wait-serial "[  OK  ] Routed the interrupt of the AHCI controller at 00:1f.2 (MSI, vector 0x" 120
+wait-serial "[ WARN ] AHCI controller at 00:1f.2 — its interrupts do not arrive any more; whoever waits for it looks every 10 ms, and each request can take that much longer" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+line "cat samples/numbers.txt samples/numbers.txt > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+line "dmesg | grep -c \"its interrupts do not arrive any more\""
+wait-serial "shell| 1\nshell? /> " 60
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped storage driver (1 disk)" 60
+wait-serial "[  OK  ] Released the interrupts of 1 device (00:1f.2 100)" 10
+wait-exit 60
+reject-serial "did not arrive"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/a" "line 0500: the quick brown fox jumps over the lazy dog\nline 0501: the quick brown fox jumps over the lazy dog"

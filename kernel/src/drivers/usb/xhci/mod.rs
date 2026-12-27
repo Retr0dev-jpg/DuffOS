@@ -44,6 +44,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
+use duffos_kcore::unheard::{self, Unheard};
 use duffos_kcore::usb::path::Path;
 use duffos_kcore::usb::{self, Setup, Speed, TransferType, hub};
 use duffos_kcore::xhci::{
@@ -165,6 +166,9 @@ const INTERRUPT_TIMEOUT_MS: u64 = 100;
 /// How long whoever waits for an interrupt sleeps before it looks at the event
 /// ring itself.
 const LOOK_AGAIN_MS: u64 = 10;
+/// So many seconds in a row the system tick may be the first to see what a controller has to
+/// say that interrupts. After that it is said not to interrupt any more.
+const SECONDS_UNHEARD: u32 = 4;
 
 /// Waits until `done` returns true, for at most `timeout_ms`.
 fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
@@ -847,6 +851,8 @@ pub struct Host {
     irq: Option<Irq>,
     /// Set when it has interrupted for the first time.
     has_interrupted: bool,
+    /// Whether it still does.
+    unheard: Unheard,
     /// Set when the last look at the event ring ended before the ring did.
     behind: bool,
     /// Set when the controller reported a fatal error or stopped answering.
@@ -1017,6 +1023,7 @@ pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciErr
         next_serial: 1,
         irq: None,
         has_interrupted: false,
+        unheard: Unheard::new(),
         behind: false,
         failed: false,
         stopped: false,
@@ -1264,6 +1271,7 @@ impl Host {
         let mine = status != u32::MAX && status & STS_EVENT != 0;
         if mine {
             self.has_interrupted = true;
+            self.unheard.has_interrupted();
             // The bit for all interrupters before that of this one, or an
             // interrupt in between would be lost (xHCI 1.2, section 5.4.2).
             self.operational.write32(OP_USBSTS, STS_EVENT);
@@ -1288,6 +1296,19 @@ impl Host {
     ///
     /// Returns whether something came up that the USB task has to look at.
     pub fn process_events(&mut self) -> bool {
+        self.look(1)
+    }
+
+    /// The same for the system tick, which looks at a controller that interrupts once
+    /// a second. What it finds may have waited for all of that second, so if it is
+    /// always the first to find something, that is soon said.
+    pub fn process_late_events(&mut self) -> bool {
+        self.look(unheard::LIMIT / SECONDS_UNHEARD)
+    }
+
+    /// Does the work of both. `weight` is what something counts for that was found in
+    /// this way although the controller interrupts.
+    fn look(&mut self, weight: u32) -> bool {
         if !self.usable() {
             return false;
         }
@@ -1295,7 +1316,12 @@ impl Host {
         if any {
             self.tell_position(ERDP_BUSY);
         }
-        attention
+        attention || any && self.interrupts() && self.unheard.found_by_looking(weight)
+    }
+
+    /// Whether the controller was to interrupt and does not do so any more.
+    pub fn has_fallen_silent(&self) -> bool {
+        self.usable() && self.interrupts() && self.unheard.is_told()
     }
 
     /// Tells the controller how far the event ring has been read. With
@@ -1486,6 +1512,16 @@ pub fn let_interrupt(host: u8, device: &pci::Device) {
     if wait_until(INTERRUPT_TIMEOUT_MS, has_arrived) {
         return;
     }
+    give_interrupt_back(host);
+    log_warn!(
+        "{WHAT} at {} — an interrupt by {mode} that it was asked for did not arrive; it is looked at {} times a second instead",
+        device.location,
+        time::TICK_HZ
+    );
+}
+
+/// Has a controller not interrupt any more. From here on the system tick looks at it.
+fn give_interrupt_back(host: u8) {
     let irq = with_host(host, |host| {
         host.forbid_interrupts();
         Ok(host.irq.take())
@@ -1493,9 +1529,14 @@ pub fn let_interrupt(host: u8, device: &pci::Device) {
     if let Ok(Some(irq)) = irq {
         irq::detach(irq);
     }
+}
+
+/// Goes over to looking at a controller at `location` whose interrupts do not arrive any more
+/// ([`Host::has_fallen_silent`]): until then a key that was pressed could take a second.
+pub fn do_without_interrupts(host: u8, location: pci::Location) {
+    give_interrupt_back(host);
     log_warn!(
-        "USB controller at {} — an interrupt by {mode} that it was asked for did not arrive; it is looked at {} times a second instead",
-        device.location,
+        "{WHAT} at {location} — its interrupts do not arrive any more; it is looked at {} times a second from now on",
         time::TICK_HZ
     );
 }

@@ -1,0 +1,32 @@
+# As b-irq-disk-stops, with a USB controller that has the disk of the system, the
+# keyboard and the mouse. Nobody waits for a key, so nobody would look for one but the
+# system tick, once a second. So the controller is looked at a hundred times a second
+# from the moment on in which its messages are missed, as one that cannot interrupt
+# at all.
+option features test-mirror,start-windows,messages-stop
+option disk-bus usb
+option usb keyboard mouse
+option qemu -machine i8042=off
+wait-serial "[  OK  ] Routed the interrupt of the USB controller at 00:02.0 (MSI-X, vector 0x" 120
+wait-log "[ WARN ] USB controller at 00:02.0 — its interrupts do not arrive any more; it is looked at 100 times a second from now on" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "echo typed on a USB keyboard > tmp/a"
+wait-serial "shell? /> " 20
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "dmesg | grep -c \"its interrupts do not arrive any more\""
+wait-serial "shell| 1\nshell? /> " 60
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped USB controller at 00:02.0" 60
+wait-exit 60
+reject-serial "Released the interrupts"
+reject-serial "did not arrive"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/a" "typed on a USB keyboard"

@@ -67,6 +67,7 @@ pub mod tasks;
 pub mod threads;
 pub mod ticks;
 pub mod turns;
+pub mod unheard;
 pub mod usb;
 pub mod vectors;
 pub mod xhci;

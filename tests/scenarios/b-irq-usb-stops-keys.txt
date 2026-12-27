@@ -1,0 +1,32 @@
+# As b-irq-usb-stops, and nothing but the keyboard and the mouse is on the USB
+# controller. Nobody waits for anything there, so it takes some seconds until the
+# messages are missed: the system tick, which looks once a second, is then always the first
+# to see that a key was pressed.
+option features test-mirror,start-windows,messages-stop
+option usb keyboard mouse
+option qemu -machine i8042=off
+wait-serial "[  OK  ] Routed the interrupt of the USB controller at 00:02.0 (MSI-X, vector 0x" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+# Every one of these is two reports: the hundred messages are soon over, and after them
+# it is one report a second.
+repeat 60
+  key shift
+  sleep 100
+end
+wait-log "[ WARN ] USB controller at 00:02.0 — its interrupts do not arrive any more; it is looked at 100 times a second from now on" 30
+sleep 2000
+line "echo typed on a USB keyboard > tmp/a"
+wait-serial "shell? /> " 20
+line "dmesg | grep -c \"USB controller at 00:02.0 — its interrupts do not arrive any more\""
+wait-serial "shell| 1\nshell? /> " 60
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped USB controller at 00:02.0" 60
+wait-serial "[  OK  ] Released the interrupts of 1 device (00:1f.2 100)" 10
+wait-exit 60
+reject-serial "did not arrive"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/a" "typed on a USB keyboard"

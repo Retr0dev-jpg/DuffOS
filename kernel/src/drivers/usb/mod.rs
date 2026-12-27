@@ -118,7 +118,10 @@ pub fn on_tick() {
         NEXT.store(now + time::TICK_HZ, Ordering::Relaxed);
     }
     visit(
-        |host| (is_time || host.needs_a_look()) && (host.check_health() || host.process_events()),
+        |host| match host.needs_a_look() {
+            true => host.check_health() || host.process_events(),
+            false => is_time && (host.check_health() || host.process_late_events()),
+        },
         |_| (),
     );
     hid::repeat_keys();
@@ -315,6 +318,7 @@ fn task_main() {
     while !is_stopping() {
         let mut records = topology::PORTS.lock();
         report_failed_controllers(&mut reported, &mut records);
+        look_at_silent_controllers();
         topology::scan(&mut records, false);
         topology::service(&mut records);
         drop(records);
@@ -344,6 +348,16 @@ fn report_failed_controllers(reported: &mut u32, records: &mut Vec<Record>) {
         *reported |= 1 << host;
         log_fail!("USB controller at {location} — it stopped working; its devices cannot be reached any more");
         topology::detach_all(host, records);
+    }
+}
+
+/// Has the system tick look at those controllers whose interrupts do not arrive any more.
+fn look_at_silent_controllers() {
+    let silent: Vec<(u8, pci::Location)> = poll(|hosts| {
+        hosts.iter().filter(|host| host.has_fallen_silent()).map(|host| (host.index(), host.location())).collect()
+    });
+    for (host, location) in silent {
+        xhci::do_without_interrupts(host, location);
     }
 }
 

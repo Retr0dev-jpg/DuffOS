@@ -34,7 +34,8 @@ use duffos_kcore::ata::{self, COMMAND_FIS_BYTES, FlushCommand, IDENTIFY_BYTES, I
 use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
 
 use crate::arch::cpu;
-use crate::drivers::{pci, waiting};
+use crate::drivers::pci;
+use crate::drivers::waiting::{self, Listening};
 use crate::irq::{Interrupts, Kinds};
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
@@ -173,6 +174,7 @@ struct Interrupting {
     ports: Vec<Arc<Events>>,
     /// Raised by every interrupt of the controller, whatever it was about.
     arrived: Signal,
+    listening: Listening,
 }
 
 /// Takes from every port that has interrupted why it has, and has the task that
@@ -180,7 +182,7 @@ struct Interrupting {
 /// controller may have been it.
 fn on_interrupt(context: usize) -> bool {
     let controller = INTERRUPTING.lock().get(context).cloned();
-    let Some(Interrupting { regs, ports, arrived }) = controller.as_deref() else {
+    let Some(Interrupting { regs, ports, arrived, listening }) = controller.as_deref() else {
         return false;
     };
     let interrupted = regs.read32(HOST_IS);
@@ -189,6 +191,7 @@ fn on_interrupt(context: usize) -> bool {
         any |= port.on_interrupt(interrupted & port.bit != 0);
     }
     if any {
+        listening.has_interrupted();
         arrived.raise();
     }
     any
@@ -456,6 +459,7 @@ impl Host {
             regs: self.regs.clone(),
             ports: disks.iter().map(|disk| disk.port.events.clone()).collect(),
             arrived: Signal::new(),
+            listening: Listening::new(WHAT, device.location),
         });
         // Until now nobody was to be interrupted, so nothing is still to come.
         for port in &controller.ports {
@@ -478,6 +482,7 @@ impl Host {
             disk.port.events.forget();
             disk.port.regs.write32(PORT_IE, IS_REGISTERS | IS_PIO | IS_ERRORS);
             disk.port.interrupts = irq.interrupts();
+            disk.port.controller = Some(controller.clone());
         }
         self.regs.write32(HOST_GHC, self.regs.read32(HOST_GHC) | GHC_IE);
         // A command that changes nothing. The disk has answered it before, and
@@ -522,6 +527,8 @@ struct Port {
     events: Arc<Events>,
     /// Whether the controller interrupts when the port has done a command.
     interrupts: Interrupts,
+    /// The controller, once it was to interrupt.
+    controller: Option<Arc<Interrupting>>,
     structures: DmaBuffer,
     bounce: DmaBuffer,
 }
@@ -548,6 +555,7 @@ impl Port {
             regs,
             events: Arc::new(events),
             interrupts: Interrupts::NONE,
+            controller: None,
             structures,
             bounce,
         };
@@ -613,6 +621,7 @@ impl Port {
         self.regs.write32(PORT_CI, 1);
 
         let deadline = Deadline::after_ms(timeout_ms);
+        let mut in_vain = false;
         let outcome = loop {
             // The clock is looked at first: if other tasks had the processor until
             // the time was over, there is one more look at what has happened.
@@ -627,8 +636,11 @@ impl Port {
             if late {
                 break Err(BlockError::Timeout);
             }
-            waiting::rest(&self.events.happened, self.interrupts.arrive());
+            in_vain = waiting::rest(&self.events.happened, self.interrupts.arrive());
         };
+        if let Some(controller) = self.controller.as_ref().filter(|_| in_vain && outcome != Err(BlockError::Timeout)) {
+            controller.listening.found_by_looking();
+        }
         match outcome {
             Ok(()) => {}
             // The device has not answered. It may still do so later, and
