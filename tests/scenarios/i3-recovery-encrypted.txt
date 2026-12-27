@@ -1,0 +1,85 @@
+# Recovery on an encrypted disk. It is a start like any other, so the password of the disk is asked
+# for first, and without it there is no Recovery. Then it does to the volume what it does to one that is
+# not encrypted: the settings are put back, what the computer starts with is compared with what the
+# system keeps, and the next start looks through the whole volume as soon as it has the password.
+option media target
+option target-disk 600 setup
+option encrypt Quark-7-Zebra
+option features test-mirror,start-windows
+wait-serial "guard| disk: DuffOS, field empty" 180
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "reg set system/taskbar/date = no"
+wait-serial "shell? /> " 20
+line "reboot recovery"
+wait-serial "Starting DuffOS {n} (duffos manager safe recovery root=" 90
+wait-serial "guard| disk: DuffOS, field empty" 120
+wait-idle
+shot i3-recovery-encrypted-1-asked
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
+wait-serial "[ INFO ] Recovery is opened in place of the icons of the desktop" 60
+wait-serial "recovery| lines: " 60
+# The system says that this start is good.
+wait-serial "recovery| lines: (Go back to the version before: The boot record names no version before this one.) | Check the disk" 60
+wait-idle
+key down
+key down
+wait-serial "; keyboard on Put the settings back" 10
+key ret
+wait-serial "dialog| Put the settings back: How the desktop looks" 10
+wait-idle
+key left
+key ret
+wait-serial "[  OK  ] Put the settings back (the files as they were are in /System/Registry/old)" 20
+wait-serial "dialog| Put the settings back: The settings are those of a new computer." 10
+wait-idle
+key esc
+wait-serial "dialog| answer: Later" 10
+wait-idle
+key down
+key down
+wait-serial "; keyboard on Repair the start" 10
+key ret
+wait-serial "dialog| Repair the start: What the computer starts DuffOS with" 10
+wait-idle
+key ret
+wait-serial "[ INFO ] Repairing what the computer starts DuffOS with" 20
+wait-serial "[  OK  ] Repaired the start. The files that start DuffOS were in order." 120
+wait-serial "dialog| Repair the start: " 10
+wait-idle
+shot i3-recovery-encrypted-2-start
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-idle
+key up
+key up
+key up
+wait-serial "; keyboard on Check the disk" 10
+key ret
+wait-serial "[  OK  ] The next start was asked for a check of the volume (boot record on disk 0, partition 1)" 20
+wait-serial "dialog| Check the disk: " 10
+wait-idle
+key ret
+wait-serial "Starting DuffOS {n} (duffos manager check root=" 90
+wait-serial "guard| disk: DuffOS, field empty" 120
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; nothing is wrong with it)" 60
+wait-serial "[  OK  ] Wrote the report of the check (/System/Logs/check.txt)" 60
+wait-serial "shell? /> " 120
+line "cat /System/Logs/check.txt; reg system/taskbar/date"
+wait-serial "shell| No errors were found (files: " 20
+wait-serial "shell| reg: system/taskbar/date: nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Quark-7"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Registry/old/system.txt" "taskbar/date = no"
+host-absent "No errors were found"
