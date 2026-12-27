@@ -38,9 +38,10 @@ key ret
 wait-aside "guard| closed" 20
 wait-serial "faults: I may read /Home/Documents/Welcome.txt" 30
 
-# The page, from the Menu, while that one runs.
+# The page, from the Menu, while that one runs. Peek is in it too, above Settings.
 key ctrl-esc
 wait-serial "desktop| menu at" 10
+key down
 key down
 key down
 key down
