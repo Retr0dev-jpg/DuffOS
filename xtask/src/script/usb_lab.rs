@@ -46,11 +46,13 @@
 //! usb-pages <number> ["<text>" ...]  read the document that came as the so-manyth to the
 //!                               printer, as `lab-pages` does, and fail unless each text
 //!                               is in what there is to say about it
-//! usb-lab plug [<card> | empty] ... [locked | locked-silently]
+//! usb-lab plug [<card> | empty] ... [locked | locked-silently | restless]
 //!                               the same for the card reader (`usblab/reader.rs`): what is
-//!                               in its slots, one after the other, and whether it writes.
-//!                               A card is a disk of `option target-disk ... card`. The
-//!                               words can also stand behind its name in `option usb-lab`
+//!                               in its slots, one after the other, whether it writes, and
+//!                               whether it says of every sector that the card was changed.
+//!                               A card is a disk of `option target-disk ... card`, or
+//!                               unusable: one that is broken. The words can also stand
+//!                               behind its name in `option usb-lab`
 //! usb-lab card <card> [in <slot>] [after <n> writes]
 //!                               put a card in, for the one that is there, now or when so
 //!                               many further writes to that slot were done
