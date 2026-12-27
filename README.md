@@ -298,7 +298,7 @@ nothing but Cargo is needed to build.
 | `cargo xtask keygen <file>` | a key that packages, updates and a catalogue of programs are signed with: a file with the secret half, which a passphrase opens (see [Keys of whoever publishes DuffOS](#keys-of-whoever-publishes-duffos)) |
 | `cargo xtask sign <file>...` | nothing new: it signs packages (`.duff`) and updates (`.dsu`), which have the signature inside, and a catalogue, which has it in a file beside it (`.sig`). `--key <file>` or `DUFFOS_SIGNING_KEY` names the key |
 | `cargo xtask catalogue <folder>` | the list of the programs and of the DuffOS there are in a folder, `catalogue.txt`, for a web server that shows the folder (see [Keys of whoever publishes DuffOS](#keys-of-whoever-publishes-duffos)). It names the newest package of each program and the newest update, with their lengths and sums, and is signed (`catalogue.sig`) if `--key` or `DUFFOS_SIGNING_KEY` names a key |
-| `cargo xtask volume <what> <file>` | a volume in a file, a disk image or a disk of this computer: `make` an empty one or one with a folder in it, `list` it (on DuffFS with the owner and the rights of each file), `read` a file out of it, `write` one into it, `check` or `repair` it. It knows FAT32 and DuffFS; for DuffFS there is no other program that could do this. `--partition` names another partition than `DuffOS`, by its name or its number |
+| `cargo xtask volume <what> <file>` | a volume in a file, a disk image or a disk of this computer: `make` an empty one or one with a folder in it, `list` it (on DuffFS with the owner and the rights of each file), `read` a file out of it, `write` one into it, `check` or `repair` it. It knows FAT32 and DuffFS; for DuffFS there is no other program that could do this. `--partition` names another partition than `DuffOS`, by its name or its number, and `--password` opens one that is encrypted, with its password or its recovery key |
 | `cargo xtask words` | nothing: it says which texts of the system and its programs have no translation in one of the languages in `languages/`, and what is wrong in the files there |
 | `cargo xtask acpi-tables` | the ACPI tables of the tests, in `tests/acpi/`, made anew from their sources, and what another interpreter answers about them. It needs `iasl` and `acpiexec` of ACPICA, and nobody needs it who only runs the tests. With `--check` it changes nothing and says what is not as it would be made |
 
@@ -8797,14 +8797,18 @@ In short:
   in every place of the list; whose files and settings go along to a new disk; what
   of the settings goes into a backup, which backups are kept, and when one is due;
   and desks that are put together by chance and painted twice, from the back to the
-  front and without what is covered, which must give the same picture. The four
-  crates that were written ahead of what uses them, of which three are in use now,
-  have 254 tests more: the examples of the standards for the ciphers of a
-  disk, and all of them fed with damaged data. (`cargo test` counts 3801,
-  because 33 of them, for the ciphers, run once more in the form that the
-  kernel would use.) Another 55 take long, or need a program that not everybody
-  has, and are run by hand.
-* `cargo xtask test`: 811 scripted sessions that boot the real images in QEMU
+  front and without what is covered, which must give the same picture; and,
+  with the eighth, a hand on a touchpad, in every speed and with a pad that
+  lies, and the way of its reports over an I2C bus that is slow, held or
+  silent; an adapter for Bluetooth with devices around it, broken off at every
+  step and up to no good; and an encrypted disk whose key lies in two places,
+  each cut, damaged and unreadable in turn. The four crates that were written
+  ahead of what uses them, all in use now, have 254 tests more: the examples of
+  the standards for the ciphers of a disk, and all of them fed with damaged
+  data. (`cargo test` counts 3801, because 33 of them, for the ciphers, run
+  once more in the form that the kernel would use.) Another 55 take long, or
+  need a program that not everybody has, and are run by hand.
+* `cargo xtask test`: 869 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -9042,11 +9046,19 @@ In short:
   cut off, pulled out, full, damaged and from a damaged disk, with two users and two
   computers, and looked at from outside; what the desktop paints, counted, and every
   picture of it compared with one that is painted whole; and a live system on which
-  somebody saves something. Six
-  hundred and seventy-two of all run with a test build that opens the two windows of
-  the old start, so that they test what they tested. Several machines run at
-  once, each in a folder of its own, and each can have several processors
-  (`--smp 4`). How long all of them take
+  somebody saves something. Fifty-eight more came with the eighth wave: a
+  touchpad on USB that points, taps, scrolls and is set as somebody likes it,
+  and one that sends rubbish; one on an I2C bus that the kernel plays, by its
+  interrupt and without, and devices there that cannot be used; keyboards and
+  mice by Bluetooth, paired in each way there is, away and back, at the panel
+  for signing in, and strangers who type and are not heard; DuffOS installed on
+  an encrypted disk, alone and beside another system, started with its password
+  and with its recovery key, with a disk that fails, bad sectors, a panic and
+  an update on the way; and sticks that are locked when they are ejected and
+  when somebody signs out. Seven hundred and twenty-three of all run with a
+  test build that opens the two windows of the old start, so that they test
+  what they tested. Several machines run at once, each in a folder of its own,
+  and each can have several processors (`--smp 4`). How long all of them take
   is in [PROGRESS.md](PROGRESS.md). A scenario that needs something the QEMU at
   hand does not have is skipped, and the reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
