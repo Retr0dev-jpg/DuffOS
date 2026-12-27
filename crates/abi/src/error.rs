@@ -98,6 +98,8 @@ pub enum Error {
     /// The end of the pipe that is read from is closed: nobody would ever
     /// read what is written.
     BrokenPipe = 56,
+    /// The volume has room, but as many files and folders as it can have.
+    TooManyFiles = 57,
 
     // The registry.
     /// The text is not a key of the registry.
@@ -193,6 +195,7 @@ impl Error {
             54 => Error::BadHandle,
             55 => Error::TooManyOpen,
             56 => Error::BrokenPipe,
+            57 => Error::TooManyFiles,
             64 => Error::BadKey,
             65 => Error::BadValue,
             66 => Error::BranchFull,
@@ -269,6 +272,7 @@ impl Error {
             Error::BadHandle => t!("nothing is open under that number"),
             Error::TooManyOpen => t!("too many files are open"),
             Error::BrokenPipe => t!("nobody reads from the pipe any more"),
+            Error::TooManyFiles => t!("the volume has as many files as it can have"),
             Error::BadKey => t!("not a key of the registry"),
             Error::BadValue => t!("not a value the registry can hold"),
             Error::BranchFull => t!("the branch of the registry is full"),

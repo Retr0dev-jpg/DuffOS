@@ -64,6 +64,7 @@ pub(in crate::user) fn file_error(error: FsError) -> (Error, &'static str) {
         FsError::RootFolder => (Error::RootFolder, ""),
         FsError::IntoItself => (Error::IntoItself, ""),
         FsError::NoSpace => (Error::NoSpace, ""),
+        FsError::TooManyFiles => (Error::TooManyFiles, ""),
         FsError::FileTooLarge => (Error::FileTooLarge, ""),
         FsError::BeyondEnd => (Error::BadArgument, ""),
         FsError::NotAllowed(why) => (Error::NotAllowed, why),

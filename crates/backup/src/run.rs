@@ -114,7 +114,7 @@ impl Store<'_> {
         let result = run.everything(source, plan, extras, say);
         // Whatever goes wrong here is less important than why it is done.
         let _ = match result {
-            Err(BackupError::NoRoom) => run.give_up(),
+            Err(BackupError::NoRoom | BackupError::Store(_, FsError::TooManyFiles)) => run.give_up(),
             Err(BackupError::Stopped | BackupError::Source(..)) => run.pause(),
             _ => Ok(()),
         };
@@ -400,7 +400,7 @@ impl<'s, 'a> Run<'s, 'a> {
         // One that is there and cannot be what it should be.
         self.pieces.set_aside(self.store.volume, &sum).map_err(|(path, error)| BackupError::store(&path, error))?;
         let mut result = self.pieces.put(self.store.volume, sum, &self.piece[..bytes], &mut self.packed);
-        if result == Err(FsError::NoSpace) && self.make_room()? {
+        if result.is_err_and(|error| error.is_full()) && self.make_room()? {
             result = self.pieces.put(self.store.volume, sum, &self.piece[..bytes], &mut self.packed);
         }
         let room = result.map_err(|error| BackupError::store(&self.store.folder, error))?;

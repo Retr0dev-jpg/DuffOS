@@ -135,9 +135,9 @@ mod tests {
         assert_eq!(DirEntry::record_len(0), 24);
         assert_eq!(DirEntry::record_len(1), 32);
         assert_eq!(DirEntry::record_len(8), 32);
-        assert_eq!(VolumeRecord::HEADER, 64);
-        assert_eq!(VolumeRecord::record_len(0), 64);
-        assert_eq!(VolumeRecord::record_len("STICK/Volumes/STICK".len()), 88);
+        assert_eq!(VolumeRecord::HEADER, 72);
+        assert_eq!(VolumeRecord::record_len(0), 72);
+        assert_eq!(VolumeRecord::record_len("STICK/Volumes/STICK".len()), 96);
         assert_eq!(core::mem::size_of::<ExitInfo>(), 176);
         assert_eq!(core::mem::size_of::<StartInfo>(), 48);
     }
@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(size_of::<BluetoothInfo>(), 2 * 8 + 4 + 4 + 24 + 64);
         assert_eq!(size_of::<BluetoothRecord>(), 8 + 4 + 4 + 112);
         assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
-        assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 4 * 8 + 4 + 2 * 2);
+        assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 4 * 8 + 3 * 4 + 2 * 2);
         assert_eq!(size_of::<NewDiskLock>(), 8 + 48 + 64 + 4096);
         assert_eq!(size_of::<DiskLockInfo>(), 2 * 4);
     }

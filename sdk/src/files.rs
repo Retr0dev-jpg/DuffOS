@@ -52,6 +52,7 @@ pub fn error(error: Error) -> FsError {
         Error::RootFolder => FsError::RootFolder,
         Error::IntoItself => FsError::IntoItself,
         Error::NoSpace => FsError::NoSpace,
+        Error::TooManyFiles => FsError::TooManyFiles,
         Error::FileTooLarge => FsError::FileTooLarge,
         Error::Corrupt => FsError::Corrupt(detail()),
         Error::Unsupported => FsError::Unsupported(detail()),
@@ -135,6 +136,8 @@ pub fn info() -> Result<VolumeInfo, FsError> {
         label: volume.label,
         total_bytes: volume.total_bytes,
         free_bytes: volume.free_bytes,
+        // [`crate::volumes::of`] knows it.
+        files: None,
         cluster_bytes: volume.cluster_bytes,
     })
 }

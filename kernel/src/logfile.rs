@@ -127,7 +127,7 @@ impl LogFile {
             // The rest waits until the desktop shows.
             Some(Ok(())) => {}
             // The next start may find room, or this one later on.
-            Some(Err(FsError::NoSpace)) if at == FILES[0] => file.tell_of_room(),
+            Some(Err(error)) if error.is_full() && at == FILES[0] => file.tell_of_room(),
             Some(Err(error)) => {
                 log_warn!("Log on disk — {at}: {error}; the log is not written to a file");
                 return None;
@@ -202,7 +202,7 @@ impl LogFile {
         if self.at.line() < end.line() && !self.sheet.is_full() {
             match fs::quietly(timeout_ms, |volume| self.write_to(volume, end))? {
                 Ok(()) => {}
-                Err(FsError::NoSpace) => self.tell_of_room(),
+                Err(error) if error.is_full() => self.tell_of_room(),
                 Err(error) => {
                     // Before the line about it, which is a warning.
                     KEPT.store(false, Ordering::Relaxed);

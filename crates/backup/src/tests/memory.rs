@@ -429,7 +429,7 @@ impl FileSystem for Memory {
 
     fn info(&mut self) -> Result<VolumeInfo, FsError> {
         let free_bytes = self.room.saturating_sub(self.state.bytes());
-        Ok(VolumeInfo { label: "MEMORY".into(), total_bytes: self.room, free_bytes, cluster_bytes: 1 })
+        Ok(VolumeInfo { label: "MEMORY".into(), total_bytes: self.room, free_bytes, cluster_bytes: 1, files: None })
     }
 
     fn kind(&self) -> VolumeKind {

@@ -52,8 +52,8 @@ use alloc::vec::Vec;
 use folder::{Child, Place};
 use journal::Journal;
 use layout::{
-    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Block, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK, Superblock,
-    VolumeId, empty_block,
+    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Block, FIRST_FREE_NODE, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK,
+    Superblock, VolumeId, empty_block,
 };
 use maps::Space;
 use node::{ALL_RIGHTS, Contents, Kind, Node};
@@ -68,7 +68,7 @@ use crate::name::validate;
 use crate::path;
 use crate::probe::{self, Content};
 use crate::access::{GoingDown, Who};
-use crate::{Access, FileSystem, FsError, Health, Listing, Metadata, Reach, Rights, VolumeInfo, VolumeKind, WriteMode};
+use crate::{Access, FileCount, FileSystem, FsError, Health, Listing, Metadata, Reach, Rights, VolumeInfo, VolumeKind, WriteMode};
 
 /// The most bytes one piece of a record is about.
 const PIECE_BYTES: u64 = 1 << 30;
@@ -977,11 +977,13 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
 
     fn info(&mut self) -> Result<VolumeInfo, FsError> {
         let data = self.store.layout.data_blocks();
+        let most = self.store.layout.nodes - FIRST_FREE_NODE;
         Ok(VolumeInfo {
             label: self.label.clone(),
             total_bytes: data.len() as u64 * BLOCK_BYTES as u64,
             free_bytes: self.space.free_blocks() as u64 * BLOCK_BYTES as u64,
             cluster_bytes: BLOCK_BYTES as u32,
+            files: Some(FileCount { there: most.saturating_sub(self.space.free_nodes()), most }),
         })
     }
 

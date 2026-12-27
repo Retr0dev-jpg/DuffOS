@@ -18,7 +18,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::{Error, VolumeRecord, call, volume as abi};
-use duffos_fs::{Metadata, path};
+use duffos_fs::{FileCount, Metadata, path};
 pub use duffos_fs::probe::Content;
 use duffos_lang::{Plain, Said, said, tf, tr};
 
@@ -47,6 +47,9 @@ pub struct Volume {
     pub sectors: u64,
     /// Bytes of the pieces it hands out to files.
     pub cluster_bytes: u32,
+    /// How many files and folders there are on it, and how many there can be; `None` if there
+    /// can be as many as there is room for.
+    pub files: Option<FileCount>,
     /// The system runs from it.
     pub is_root: bool,
     /// Its disk may be taken out once it is closed.
@@ -240,6 +243,7 @@ pub fn parse(mut bytes: &[u8]) -> Vec<Volume> {
             first_sector: record.first_sector,
             sectors: record.sectors,
             cluster_bytes: record.cluster_bytes,
+            files: (record.most_files > 0).then_some(FileCount { there: record.files, most: record.most_files }),
             is_root: has(abi::ROOT),
             is_removable: has(abi::REMOVABLE),
             is_read_only: has(abi::READ_ONLY),
@@ -373,6 +377,8 @@ mod tests {
             free_bytes: 1 << 20,
             first_sector: 2048,
             sectors: 1 << 21,
+            files: 12,
+            most_files: if content == abi::DUFF { 78_000 } else { 0 },
             cluster_bytes: 4096,
             name_len: name.len() as u16,
             path_len: path.len() as u16,
@@ -397,6 +403,7 @@ mod tests {
         assert_eq!(names, ["Caffè", "STICK", "Disk 2 partition 1", "new", "safe", "open"]);
         assert_eq!(volumes[0].path.as_deref(), Some("/Volumes/Caffè"));
         assert_eq!((volumes[0].is_removable, volumes[0].progress), (true, Some(250)));
+        assert_eq!((volumes[0].files, volumes[1].files), (None, Some(FileCount { there: 12, most: 78_000 })));
         assert_eq!((volumes[0].first_sector, volumes[0].sectors), (2048, 1 << 21));
         assert_eq!((volumes[1].content, &volumes[1].path, volumes[1].progress), (Content::Duff, &None, None));
         assert_eq!(volumes[3].content, Content::Unknown);

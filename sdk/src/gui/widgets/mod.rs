@@ -74,6 +74,7 @@ fn plain_words(error: FsError) -> &'static str {
         FsError::RootFolder => t!("That cannot be done with the disk as a whole."),
         FsError::IntoItself => t!("A folder cannot be put into itself."),
         FsError::NoSpace => t!("There is no room left on the disk."),
+        FsError::TooManyFiles => t!("The disk has as many files as it can have. Delete some that are not needed any more."),
         FsError::FileTooLarge => t!("The file would be larger than this disk can store."),
         FsError::BeyondEnd => t!("The file is shorter than that."),
         FsError::NotAllowed(user::NEEDS_ADMINISTRATOR) => t!("Only an administrator may do this."),

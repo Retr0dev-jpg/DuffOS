@@ -11,7 +11,7 @@ use duffos_fs::block::{BlockError, Partition, SECTOR_SIZE};
 use duffos_fs::parts::Part;
 use duffos_fs::probe::{self, Content};
 use duffos_fs::upkeep::Upkeep;
-use duffos_fs::{FsError, VolumeKind};
+use duffos_fs::{FileCount, FsError, VolumeKind};
 use duffos_lang::{shown, tf, tr};
 
 use super::check::Report;
@@ -31,6 +31,7 @@ struct Facts {
     total_bytes: u64,
     free_bytes: u64,
     cluster_bytes: u32,
+    files: Option<FileCount>,
     is_read_only: bool,
     is_damaged: bool,
     /// What it turned out to hold. `None` if it was never open.
@@ -92,6 +93,7 @@ pub struct Info {
     pub first: u64,
     pub sectors: u64,
     pub cluster_bytes: u32,
+    pub files: Option<FileCount>,
 }
 
 impl Volume {
@@ -434,6 +436,7 @@ impl Volume {
         if let Ok(info) = mounted.volume.info() {
             (facts.total_bytes, facts.free_bytes, facts.cluster_bytes) =
                 (info.total_bytes, info.free_bytes, info.cluster_bytes);
+            facts.files = info.files;
         }
         *self.facts.lock() = facts;
     }
@@ -462,6 +465,7 @@ impl Volume {
             first: self.part.first,
             sectors: self.part.sectors,
             cluster_bytes: facts.cluster_bytes,
+            files: facts.files,
         }
     }
 

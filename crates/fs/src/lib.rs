@@ -118,6 +118,8 @@ pub enum FsError {
     IntoItself,
     /// The volume or the folder is full.
     NoSpace,
+    /// There is room on the volume, but it has as many files and folders as it can have.
+    TooManyFiles,
     /// The file would exceed the 4 GiB limit of FAT32.
     FileTooLarge,
     /// The file ends before the place that was asked for, in an operation
@@ -150,6 +152,11 @@ impl FsError {
     pub fn is_of_one_place(&self) -> bool {
         matches!(self, FsError::Corrupt(_) | FsError::Disk(BlockError::DeviceError))
     }
+
+    /// Whether nothing new fits on the volume, and it helps to delete something.
+    pub fn is_full(&self) -> bool {
+        matches!(self, FsError::NoSpace | FsError::TooManyFiles)
+    }
 }
 
 impl Say for FsError {
@@ -165,6 +172,7 @@ impl Say for FsError {
             FsError::RootFolder => say!(to, "not possible for the root folder"),
             FsError::IntoItself => say!(to, "a folder cannot be moved into itself"),
             FsError::NoSpace => say!(to, "no space left"),
+            FsError::TooManyFiles => say!(to, "the volume has as many files as it can have"),
             FsError::FileTooLarge => say!(to, "file would be larger than 4 GiB"),
             FsError::BeyondEnd => say!(to, "beyond the end of the file"),
             FsError::NotAllowed(why) => say!(to, "not allowed ({why})", why = Word(why)),
@@ -255,6 +263,15 @@ pub struct VolumeInfo {
     pub total_bytes: u64,
     pub free_bytes: u64,
     pub cluster_bytes: u32,
+    /// `None` if there can be as many as there is room for, or nobody knows.
+    pub files: Option<FileCount>,
+}
+
+/// How many files and folders there are on a volume, and how many there can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileCount {
+    pub there: u32,
+    pub most: u32,
 }
 
 /// The file systems there are.

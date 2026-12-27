@@ -251,7 +251,7 @@ pub const FAILURES: &[Failure] = failures! {
     // file that is open and an interface that is taken.
     2 => [InUse, NotOffered, FirmwareError],
     // Disks and file systems.
-    2 => [OtherVolume, ReadOnlyVolume, VolumeLocked],
+    2 => [OtherVolume, ReadOnlyVolume, VolumeLocked, TooManyFiles],
     // The core of the kernel.
     2 => [TooManyThreads, WrongVersion],
     // Security and users.
@@ -502,7 +502,7 @@ pub const RECORDS: &[Record] = records! {
     // Disks and file systems.
     2 => VolumeRecord {
         id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,
-        first_sector: u64, sectors: u64, cluster_bytes: u32, name_len: u16, path_len: u16,
+        first_sector: u64, sectors: u64, files: u32, most_files: u32, cluster_bytes: u32, name_len: u16, path_len: u16,
     },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },

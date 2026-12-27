@@ -105,6 +105,11 @@ impl Space {
         self.total[BLOCKS]
     }
 
+    /// How many more files and folders there can be.
+    pub fn free_nodes(&self) -> u32 {
+        self.total[NODES]
+    }
+
     pub fn is_any_waiting(&self) -> bool {
         self.waiting_blocks > 0
     }
@@ -365,7 +370,7 @@ impl<D: BlockDevice> Duff<D> {
         let more = |index: u32| change.more_free[NODES].get(&index).copied().unwrap_or(0);
         let index = (0..layout.node_map_blocks)
             .find(|index| self.space.free[NODES][*index as usize] as i32 + more(*index) > 0)
-            .ok_or(FsError::NoSpace)?;
+            .ok_or(FsError::TooManyFiles)?;
         let map = self.store.image(change, layout.node_map + index, Part::Map(NODES))?;
         let at = (0..WORDS)
             .find_map(|at| Some(word(map, at)).filter(|used| *used != ALL).map(|used| at * 64 + used.trailing_ones()))

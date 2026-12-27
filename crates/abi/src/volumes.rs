@@ -86,6 +86,10 @@ pub struct VolumeRecord {
     /// Where it is on its disk: its first sector and how many it has, in units of 512 bytes.
     pub first_sector: u64,
     pub sectors: u64,
+    /// How many files and folders there are on it, and how many there can be. Both are zero
+    /// if it is not open, or if there can be as many as there is room for.
+    pub files: u32,
+    pub most_files: u32,
     /// Bytes of the pieces it hands out to files. Zero if it is not open.
     pub cluster_bytes: u32,
     pub name_len: u16,

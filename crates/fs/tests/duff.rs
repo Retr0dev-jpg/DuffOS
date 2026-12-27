@@ -32,7 +32,7 @@ use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole};
 use duffos_fs::duff::{Duff, Format, FormatError, format, sectors_for};
 use duffos_fs::fat32::{self, Fat32};
 use duffos_fs::probe::{self, Content};
-use duffos_fs::{Access, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode, words};
+use duffos_fs::{Access, FileCount, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode, words};
 
 use common::{GlitchDisk, bytes_at, driver_operation, refused_operations};
 use cut::Rng;
@@ -723,18 +723,24 @@ fn a_full_volume_says_so_and_goes_on() {
 
 #[test]
 fn every_node_can_be_used() {
+    let files = |volume: &mut Duff<MemoryDisk>| volume.info().unwrap().files;
     let mut volume = mount(new_image(8 * MIB));
+    assert_eq!(files(&mut volume), Some(FileCount { there: 0, most: 509 }));
     assert_eq!(sectors_for(509) * SECTOR_SIZE as u64, 8 * MIB);
     assert_eq!(sectors_for(510) * SECTOR_SIZE as u64, 8 * MIB + 4 * BLOCK as u64);
     for index in 0..509 {
         volume.write(&format!("/{index}"), b"", WriteMode::Replace).unwrap();
     }
-    assert_eq!(volume.write("/one more", b"x", WriteMode::Replace), Err(FsError::NoSpace));
-    assert_eq!(volume.create_dir("/one more"), Err(FsError::NoSpace));
+    assert_eq!(volume.write("/one more", b"x", WriteMode::Replace), Err(FsError::TooManyFiles));
+    assert_eq!(volume.create_dir("/one more"), Err(FsError::TooManyFiles));
+    assert_eq!(files(&mut volume), Some(FileCount { there: 509, most: 509 }));
+    // There is much room left, which is why it has an error of its own.
+    assert!(volume.info().unwrap().free_bytes > 7 * MIB);
     volume.write("/17", b"longer", WriteMode::Append).unwrap();
     volume.remove("/400").unwrap();
+    assert_eq!(files(&mut volume), Some(FileCount { there: 508, most: 509 }));
     volume.create_dir("/one more").unwrap();
-    assert_eq!(volume.create_dir("/and another"), Err(FsError::NoSpace));
+    assert_eq!(volume.create_dir("/and another"), Err(FsError::TooManyFiles));
     let (image, checked) = unmount(volume);
     assert_eq!((checked.files, checked.folders), (508, 1));
     assert_eq!(mount(image).list("/").unwrap().len(), 509);

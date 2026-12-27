@@ -93,6 +93,7 @@ impl Failure {
             Failure::Disk(error) => matches!(
                 error,
                 FsError::NoSpace
+                    | FsError::TooManyFiles
                     | FsError::NoMemory
                     | FsError::NotMounted
                     | FsError::Disk(_)

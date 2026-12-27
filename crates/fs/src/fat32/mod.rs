@@ -1448,6 +1448,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             total_bytes: self.geometry.cluster_count as u64 * cluster_bytes,
             free_bytes: free as u64 * cluster_bytes,
             cluster_bytes: cluster_bytes as u32,
+            files: None,
         })
     }
 
