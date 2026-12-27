@@ -9590,7 +9590,7 @@ Settings have `argon2` and `aes`, by way of `secrets` and `crypt`.
 
 **Scenarios**: 869, of which 58 are new: seven for Bluetooth, six for touchpads
 on the USB and four on I2C, 39 for the encrypted disk and what goes with it, and
-two for where the lines meet. 35 older ones were changed, most of them
+two for where the lines meet. 33 older ones were changed, most of them
 because Settings has three pages more and the installer a box.
 
 ## Decisions that depart from the plan (phase 7, wave 8)
