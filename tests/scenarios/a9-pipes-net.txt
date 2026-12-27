@@ -29,6 +29,16 @@ wait-serial "shell| knock: 10.77.0.1:7 answered over UDP: half a line" 20
 lab connect 5000 "me too"
 wait-serial "said: me too" 20
 wait-lab "connect 5000: the guest answered \"knock heard: me too\"" 20
+# Somebody who connects and says nothing keeps nobody waiting, and goes in the end.
+lab connect 5000 ""
+wait-serial "shell| knock: 10.77.0.1:{n} connected" 20
+type "still there"
+key ret
+wait-aside "shell| knock: 10.77.0.1:7 answered over UDP: still there" 20
+wait-lab "connect 5000: no answer" 30
+wait-aside "shell| knock: 10.77.0.1:{n}: " 20
+lab connect 5000 "and me"
+wait-lab "connect 5000: the guest answered \"knock heard: and me\"" 20
 key ctrl-d
 wait-serial "shell| knock: that was all" 20
 wait-serial "shell? /> " 20

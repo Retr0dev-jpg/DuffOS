@@ -99,6 +99,21 @@ wait-serial "shell! ^D" 20
 wait-serial "shell| Those were 1." 20
 wait-serial "shell? /> " 20
 
+# A program with a window of its own, which waits for a pipe and hears nothing but what is pressed there:
+# Ctrl+C ends its wait, or is what it has waited for, and so does closing the window.
+line "/samples/faults.app pipes window"
+wait-serial "shell| faults: I read what nobody writes" 20
+wait-log "desktop| focus {n} Pipes" 20
+wait-idle
+key ctrl-c
+wait-serial "shell| faults: that was Ctrl+C, and I wait for the window as well now" 20
+key ctrl-c
+wait-serial "shell| faults: that was Ctrl+C again, and I wait without it" 20
+key alt-f4
+wait-serial "shell| faults: that was the end, as it should be" 20
+wait-serial "shell? /> " 20
+wait-log "desktop| focus {n} Command Prompt" 20
+
 # The window goes while a line is typed, and the program with it.
 line "/samples/faults.app asks"
 wait-serial "shell| Your name? " 20

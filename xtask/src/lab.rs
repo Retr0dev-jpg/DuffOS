@@ -901,6 +901,7 @@ impl Machine {
 
     // --- A connection to the guest ----------------------------------------------
 
+    /// Without a text the lab connects and says nothing.
     fn serve_call(&mut self, now_ms: u64) {
         let Some(call) = &mut self.call else {
             let Some((port, text)) = locked(&self.shared).calls.pop_front() else {
@@ -944,7 +945,7 @@ impl Machine {
         }
         match socket.state() {
             tcp::State::Established | tcp::State::CloseWait => {
-                if !call.sent && socket.send_slice(format!("{}\n", call.text).as_bytes()).is_ok() {
+                if !call.sent && !call.text.is_empty() && socket.send_slice(format!("{}\n", call.text).as_bytes()).is_ok() {
                     call.sent = true;
                 }
                 let mut buffer = [0u8; 2048];
