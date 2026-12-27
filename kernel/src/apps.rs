@@ -414,7 +414,8 @@ type Stamp = Option<(u64, Option<Timestamp>)>;
 /// The programs the Menu lists, and what they were made of.
 struct Listing {
     /// What the registry named when the list was made, each with the
-    /// stamp of its file; nothing before it was made for the first time.
+    /// stamp of its file; nothing before it was made for the first time, or if there was no memory
+    /// for all of it then.
     named: Option<Vec<(programs::Known, Stamp)>>,
     /// Whoever reads the list has it as it is: it is made anew only when it changes.
     programs: Option<Arc<Vec<Listed>>>,
@@ -454,8 +455,8 @@ fn is_at_hand(file: &str) -> Result<(), StartError> {
 /// as the note of its file describes it. For the kernel's own task, which
 /// reads the files.
 ///
-/// The more programs there are, the more memory that takes. If there is none, the list stays what it is.
-/// Returns after how many milliseconds this is to be tried again then.
+/// The more programs there are, the more memory that takes. If there is none, the list stays what it is; only
+/// the first one is made of what there is. Returns after how many milliseconds this is to be tried again then.
 pub fn refresh() -> Option<u64> {
     if !LIST_STALE.swap(false, Ordering::AcqRel) || make_list().is_ok() {
         return None;
@@ -492,19 +493,28 @@ fn make_list() -> Result<(), NoMemory> {
         if listing.named.as_ref() == Some(&named) {
             return Ok(());
         }
-        listing.named.is_none()
+        listing.programs.is_none()
     };
     // The files are read with the list let go of: the Menu opens meanwhile.
-    let mut listed = room::list(named.len())?;
+    let (mut listed, mut left_out) = (room::list(named.len())?, Vec::new());
+    let mut is_whole = true;
     for (known, _) in &named {
         let identity = is_at_hand(&known.file).and_then(|()| Identity::read(&known.file));
+        // Without memory for what its file says nobody knows whether a program belongs into the Menu. It must not be
+        // missing there until the registry changes the next time.
+        if let Err(StartError::Memory(_) | StartError::File(FsError::NoMemory)) = identity {
+            if !first {
+                return Err(NoMemory);
+            }
+            is_whole = false;
+        }
         let program = match (identity, programs::of_the_system(&known.id)) {
             (Ok(identity), _) => identity,
             // A program of the system is listed whatever became of its
             // file; starting it says what is wrong with the file.
             (Err(_), Some(own)) => Identity::of_the_system(own),
             (Err(error), None) => {
-                log_warn!("Program {} ({}) — {error}; it is not in the Menu", known.id, known.file);
+                room::push(&mut left_out, (known, error))?;
                 continue;
             }
         };
@@ -513,10 +523,14 @@ fn make_list() -> Result<(), NoMemory> {
             program: Arc::new(program),
         });
     }
+    // Not before the list is made, or the log would have it at each try.
+    for (known, error) in left_out {
+        log_warn!("Program {} ({}) — {error}; it is not in the Menu", known.id, known.file);
+    }
     let listed = Arc::new(listed);
     {
         let mut listing = LISTING.lock();
-        listing.named = Some(named);
+        listing.named = is_whole.then_some(named);
         listing.programs = Some(listed.clone());
     }
     if first && boot::safe_mode() {
@@ -528,7 +542,7 @@ fn make_list() -> Result<(), NoMemory> {
         log_ok!("Changed the programs of the Menu ({})", Joined(", ", || listed.iter().map(|listed| listed.program.title())));
     }
     desktop::programs_changed();
-    Ok(())
+    if is_whole { Ok(()) } else { Err(NoMemory) }
 }
 
 /// The programs the Menu lists: those of the system in their order, then
