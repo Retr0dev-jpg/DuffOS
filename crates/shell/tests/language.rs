@@ -353,6 +353,9 @@ fn programs_and_commands_work_together() {
     assert_eq!(env.run(&mut shell, "a.app | while read x; do echo \"<$x>\"; done"), "<one>\n<two>\n");
     env.script = writes("a value\n\n", 0);
     assert_eq!(env.run(&mut shell, "x=$(a.app); echo \"[$x]\""), "[a value]\n");
+    // What the user types for it is nothing that it writes.
+    env.script = vec![Step::Reads("Anna"), Step::Write(b"Hello Anna\n".to_vec()), Step::End(ProgramEnd::Exited(0))];
+    assert_eq!(env.run(&mut shell, "x=$(a.app); echo \"[$x]\""), "Anna\n[Hello Anna]\n");
     // It cannot be given anything to read yet, and is not started then.
     let refused = "a.app: a program cannot be given input yet\n";
     let started = env.started.len();
