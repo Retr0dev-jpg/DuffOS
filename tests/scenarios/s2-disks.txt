@@ -56,8 +56,12 @@ wait-serial "selected DUFFOS" 10
 key end
 wait-serial "selected Disk 4" 10
 wait-log "explorer| kind of Disk 4: Disk, Locked" 10
+# It says that it is encrypted, and has no key area that anybody could try a password on.
 key ret
-wait-serial "status \"Disk 4 cannot be opened: Locked\"" 10
+wait-serial "explorer| Disk 4 was not opened: file system is damaged (both copies of the key area of the disk)" 10
+wait-serial "dialog| Disk 4 was not opened: The disk holds something that makes no sense. It may be damaged. [OK]" 10
+key ret
+wait-serial "dialog| answer: OK" 10
 key up
 wait-serial "selected Disk 2 partition 3" 10
 
