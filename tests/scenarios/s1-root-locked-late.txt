@@ -1,0 +1,24 @@
+# DuffOS runs from a stick whose switch against writing is on, and which says so only when
+# something is written to it. Nothing has to be put in order on it, so that is only when the log
+# is to begin a new file. From then on it is as if the stick had said so at once: what can be read
+# can be read, whoever wants to save something hears why that does not work, and nobody calls the
+# disk damaged, also not at the shutdown.
+option features test-mirror,start-windows
+option disk-bus usb
+option disk-locked silently
+wait-serial "/System/Logs: disk error (device is write-protected); the log is not written to a file" 60
+wait-serial "[ INFO ] The report of a panic will not be saved: nothing can be changed on /" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "desktop| notice: The disk is write-protected. Your files can be read, but nothing can be saved on it." 10
+line "cat samples/hello.txt; echo new > /new.txt; disks"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell| echo: /new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "/ (write-protected)" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[ WARN ] Unmounted /, whose disk is write-protected; what was changed last is not on it" 60
+wait-exit 60
+reject-serial "is damaged"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

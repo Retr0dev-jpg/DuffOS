@@ -232,14 +232,24 @@ impl Disk for UsbDisk {
     }
 
     fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
-        self.flush()?;
+        let takes_nothing = match self.flush() {
+            Ok(()) => false,
+            // Whoever wanted something written has heard that it was refused, and nobody can do
+            // more about it. That is no reason to leave the disk running.
+            Err(BlockError::WriteProtected) => true,
+            Err(error) => return Err(error),
+        };
         if power_off {
             // A disk that is told beforehand parks its heads in an orderly
             // way; a stick may take it as the sign that it can be pulled.
             self.optional(&Command::stop_unit())?;
-            return Ok("write cache flushed, stopped");
         }
-        Ok("write cache flushed")
+        Ok(match (takes_nothing, power_off) {
+            (false, false) => "write cache flushed",
+            (false, true) => "write cache flushed, stopped",
+            (true, false) => "write-protected",
+            (true, true) => "write-protected, stopped",
+        })
     }
 }
 

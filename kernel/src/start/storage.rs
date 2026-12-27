@@ -13,14 +13,16 @@ use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::{FsError, VolumeKind, upkeep};
 use duffos_guard::view::View;
 use duffos_kcore::nvme::MOST_NAMESPACES;
+use duffos_kcore::settings::Language;
 
 use super::root;
 use crate::boot::{LiveImage, origin};
 use crate::drivers::ahci::{self, PortOutcome};
+use crate::drivers::disk::InUse;
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
-use crate::fs::open;
+use crate::fs::open::{self, Opened};
 use crate::logfile::LogFile;
 use crate::util::Mib;
 use crate::{crash, fs, users};
@@ -395,15 +397,9 @@ fn restore_partition_table(number: usize) -> bool {
     true
 }
 
-/// Mounts the root file system, starts the file system service and with it the
-/// log on the disk, which is the result if it can be kept. `settings` are those that were
-/// known before there was a disk: a repair leaves a report in the language of the user.
-pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
-    let Some(RootPartition { disk: number, partition, from_backup }) = find_root_partition() else {
-        log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
-        return None;
-    };
-    // The sectors belong to the volume for as long as it is mounted.
+/// Opens the volume of the system. The sectors belong to it for as long as it is mounted. If it
+/// cannot be opened the log says why.
+fn open_root(number: usize, partition: &GptPartition, language: Language) -> Option<(Opened, InUse)> {
     let (first, sectors) = (partition.first_lba, partition.sectors());
     let device = disk::open(number).and_then(|disk| {
         let in_use = disk.set_in_use(first, sectors)?;
@@ -416,13 +412,35 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return None;
     };
-    let opened = match root::open(device, partition.type_guid, first, settings.language) {
-        Ok(opened) => opened,
+    match root::open(device, partition.type_guid, first, language) {
+        Ok(opened) => Some((opened, in_use)),
         Err(error) => {
             log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
-            return None;
+            None
         }
+    }
+}
+
+/// Mounts the root file system, starts the file system service and with it the
+/// log on the disk, which is the result if it can be kept. `settings` are those that were
+/// known before there was a disk: a repair leaves a report in the language of the user.
+pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
+    let Some(RootPartition { disk: number, partition, from_backup }) = find_root_partition() else {
+        log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
+        return None;
     };
+    let first = partition.first_lba;
+    let is_protected = || disk::open(number).is_some_and(|disk| disk.is_write_protected());
+    let was_known = is_protected();
+    let mut opened = open_root(number, &partition, settings.language);
+    if !was_known && is_protected() {
+        // The disk has said that only now, when something was to be put in order on it. That is done
+        // in memory then.
+        drop(opened.take());
+        root::hear_anew();
+        opened = open_root(number, &partition, settings.language);
+    }
+    let (opened, in_use) = opened?;
     // The table has led to a volume, so it is right. A disk that fails is not
     // written to more than it has to be.
     let is_table_right = !(from_backup && opened.disk_works) || restore_partition_table(number);

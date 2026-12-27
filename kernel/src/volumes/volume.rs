@@ -231,6 +231,10 @@ impl Volume {
             Err(FsError::Disk(BlockError::Removed)) => {
                 log_warn!("Closed {path}, whose disk was removed; what was changed last may not be on it");
             }
+            // Some disks refuse to write out their cache as well, when nothing was given to them.
+            Err(FsError::Disk(BlockError::WriteProtected)) if !open.volume.health().unsynced => {
+                log_ok!("Closed {path} (nothing was changed on it)");
+            }
             Err(FsError::Disk(BlockError::WriteProtected)) => {
                 log_warn!("Closed {path}, whose disk is write-protected; what was changed last is not on it");
             }
@@ -316,10 +320,10 @@ impl Volume {
 
     /// A disk may say only when something is written to it that it is write-protected. What the
     /// file system has in memory by then is on no disk. So the volume is opened once more, to be
-    /// read, and the user is told.
-    fn open_anew_if_protected(&self, mounted: &mut Option<Mounted>) {
+    /// read, and the user is told. The result is whether that was so.
+    fn open_anew_if_protected(&self, mounted: &mut Option<Mounted>) -> bool {
         if !mounted.as_ref().is_some_and(|open| open.is_write_protected() && !open.is_sheltered) || self.disk.is_gone() {
-            return;
+            return false;
         }
         // Its sectors are free for that only when nobody has them.
         *mounted = None;
@@ -337,6 +341,7 @@ impl Volume {
             }
         }
         fs::note_change();
+        true
     }
 
     /// Lets `f` read something on the volume.
@@ -453,9 +458,10 @@ impl Volume {
                 return Some(BUSY_MS);
             };
             let open = mounted.as_mut()?;
-            let found = (open.look_after(), open.take_bad_news());
-            self.open_anew_if_protected(&mut mounted);
-            found
+            let (done, news) = (open.look_after(), open.take_bad_news());
+            // That a write was refused may look like damage to the file system.
+            let is_new = self.open_anew_if_protected(&mut mounted);
+            (done, news.filter(|_| !is_new))
         };
         // What a disk that is gone could not say any more is no damage.
         if let Some(damage) = news

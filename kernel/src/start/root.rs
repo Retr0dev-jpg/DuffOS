@@ -123,6 +123,12 @@ fn hear(news: u8) {
     NEWS.fetch_or(news, Ordering::Relaxed);
 }
 
+/// The volume is opened once more, from the beginning: what the first time has come to does not count.
+pub fn hear_anew() {
+    NEWS.store(0, Ordering::Relaxed);
+    *RECOVERED_IN.lock() = None;
+}
+
 /// The volume, or the partition table in front of it, was damaged and is in order
 /// again.
 pub fn was_repaired() {
