@@ -41,10 +41,13 @@ wait-log "[ INFO ] Refused Faults (program {n}): only programs of the system may
 wait-aside "faults| again refusals: 100 of 100 times" 300
 wait-log "[ INFO ] Refused Faults (program {n}): only programs of the system may change this folder — 100 times in all" 60
 wait-serial "shell? /> " 60
-# Each of these is refused it once.
+# Each of these is refused it once. What this one is refused after that, for another reason, is seen all the same, with
+# its count.
 line "/samples/faults.app again refused 40"
 wait-aside "faults| again refused: 40 of 40 times" 300
-wait-log "[ INFO ] Faults (program {n}) — 40 lines about refusals in all, of which the first 32 are in the log" 60
+wait-log "[ INFO ] Refused Faults (program {n}): a program can only use the keys of its own" 60
+wait-log "[ INFO ] Refused Faults (program {n}): a program can only use the keys of its own — 2 times in all" 60
+wait-log "[ INFO ] Faults (program {n}) — 42 lines about refusals in all, of which the first 32 are in the log" 60
 wait-serial "shell? /> " 60
 
 line "dmesg"

@@ -64,7 +64,7 @@ use crate::klog::log_info;
 use crate::mm::user::UserMapError;
 use crate::room::{self, NoMemory};
 use crate::sync::{Mutex, SpinLock};
-use crate::user::telling::{About, REFUSALS};
+use crate::user::telling::REFUSALS;
 use crate::user::{Process, StartError};
 use crate::users::{self, Sitting};
 use crate::{boot, fs, registry, settings, task};
@@ -287,12 +287,15 @@ struct Refused {
     count: u32,
     /// The log says so already.
     is_told: bool,
+    /// Nobody with whom the program is counted together ([`crate::user::telling`]) was refused anything for this
+    /// reason before: the log has it in any case.
+    is_first: bool,
 }
 
 /// Writes to the log what the program was refused, and `more` about it.
-fn tell_refused(process: &Process, why: &'static str, more: fmt::Arguments<'_>) {
+fn tell_refused(process: &Process, why: &'static str, in_any_case: bool, more: fmt::Arguments<'_>) {
     let what = Word::refused_with(why).map_or(why, Word::shown);
-    process.tells(About::Refusals, || log_info!("Refused {} (program {}): {what}{more}", process.name(), process.id()));
+    process.tells_refusal(in_any_case, || log_info!("Refused {} (program {}): {what}{more}", process.name(), process.id()));
 }
 
 impl Standing {
@@ -468,7 +471,7 @@ impl Standing {
         } else {
             log_info!("Refused {} (program {}): {words} (the user has said no)", process.name(), process.id());
             let words = WORDS.into_iter().filter(|word| asks.has(*word));
-            self.refused.lock().extend(words.map(|word| Refused { why: word.refusal(), count: 0, is_told: true }));
+            self.refused.lock().extend(words.map(|word| Refused { why: word.refusal(), count: 0, is_told: true, is_first: false }));
         }
         Ok(())
     }
@@ -479,24 +482,25 @@ impl Standing {
         if why.is_empty() || self.is_free() {
             return;
         }
+        let is_first = process.is_first_refused(why);
         let telling = {
             let mut refused = self.refused.lock();
             let known = refused.iter().position(|refused| refused.why == why);
             let index = known.unwrap_or_else(|| {
-                refused.push(Refused { why, count: 0, is_told: false });
+                refused.push(Refused { why, count: 0, is_told: false, is_first });
                 refused.len() - 1
             });
             let refused = &mut refused[index];
+            refused.is_first |= is_first;
             refused.count = refused.count.saturating_add(1);
-            match REFUSALS.at(refused.count) {
-                Telling::Whole if refused.is_told => Telling::Nothing,
-                telling => telling,
-            }
+            // Another thread may have been here in between, and have a line that was only counted.
+            let telling = if is_first { Telling::Whole } else { REFUSALS.at(refused.count) };
+            if telling == Telling::Whole && refused.is_told { Telling::Nothing } else { telling }
         };
         match (telling, path) {
-            (Telling::Whole, Some(path)) => tell_refused(process, why, format_args!(" ({})", users::in_log(path))),
-            (Telling::Whole, None) => tell_refused(process, why, format_args!("")),
-            (Telling::Count(count), _) => tell_refused(process, why, format_args!(" — {count} times by now")),
+            (Telling::Whole, Some(path)) => tell_refused(process, why, is_first, format_args!(" ({})", users::in_log(path))),
+            (Telling::Whole, None) => tell_refused(process, why, is_first, format_args!("")),
+            (Telling::Count(count), _) => tell_refused(process, why, false, format_args!(" — {count} times by now")),
             (Telling::Nothing, _) => {}
         }
     }
@@ -504,8 +508,8 @@ impl Standing {
     /// The program is over: writes to the log how often it was refused something, if that was more than once.
     pub fn tell_all_refusals(&self, process: &Process) {
         let refused = core::mem::take(&mut *self.refused.lock());
-        for Refused { why, count, .. } in refused.into_iter().filter(|refused| REFUSALS.is_more(refused.count)) {
-            tell_refused(process, why, format_args!(" — {count} times in all"));
+        for Refused { why, count, is_first, .. } in refused.into_iter().filter(|refused| REFUSALS.is_more(refused.count)) {
+            tell_refused(process, why, is_first, format_args!(" — {count} times in all"));
         }
     }
 }

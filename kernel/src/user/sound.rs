@@ -17,6 +17,7 @@ use super::access::{check, copy_in, length, record_out, records_out, unused};
 use super::net::stopped;
 use super::process::wait_for;
 use crate::audio::{self, Stream};
+use crate::room;
 use crate::settings;
 
 /// What is copied out of the memory of a program at once. It lies on the stack twice.
@@ -126,7 +127,7 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
             record.flags |= if is_so { flag } else { 0 };
         }
         record.set_name(&device.name);
-        records.push(record);
+        room::push(&mut records, record).map_err(|_| Error::NoMemory)?;
     }
     // What the system plays itself is nobody's.
     for stream in audio::all().into_iter().filter(|stream| stream.program != 0) {
@@ -139,7 +140,7 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
         record.level = stream.level().into();
         record.flags = if stream.is_paused() { abi::PAUSED } else { 0 };
         record.set_name(&stream.name);
-        records.push(record);
+        room::push(&mut records, record).map_err(|_| Error::NoMemory)?;
     }
     records_out(process, &records, buffer, buffer_len)
 }
