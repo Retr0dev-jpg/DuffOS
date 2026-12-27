@@ -1,0 +1,23 @@
+# Milestone 7: too little memory for the kernel. It has 1.6 MiB when it begins:
+# the heap is there, with its first mebibyte, but it cannot grow, and the boot
+# stops with a line that says so, and one for whoever does not know what a heap is.
+#
+# How much memory a computer needs for that depends on what its firmware keeps
+# for itself, and on how large the kernel is. So the scenario says what is left
+# (`free-memory`), and the machine has as much as any other.
+#
+# Measured in steps of 4 KiB: the heap cannot grow with 1120 to 2180 KiB. With less
+# there is none, and with more its test fails at a large piece of memory. (With 3248 to
+# 3376 KiB it does so again: the heap grows by a mebibyte if there is one, and nothing is
+# left beside it then.) The scenario stands in the middle, with half a mebibyte on
+# both sides. It was m7-memory-51m, for the size of the machine, up to 0.6.
+option features test-mirror,crash-test
+option free-memory 1648
+wait-serial "[ WARN ] Physical memory — this test build was told to take 1648 KiB of what is free, and leaves the rest alone" 120
+wait-serial "[FAILED] Kernel heap self-test — the heap could not grow" 120
+wait-serial "[FAILED] Boot — cannot continue without a working heap; system halted" 20
+wait-serial "[ INFO ] This computer has too little memory for DuffOS. It should have 128 MiB or more" 20
+wait-idle
+shot m7-memory-no-heap
+reject-serial "kernel panic"
+quit

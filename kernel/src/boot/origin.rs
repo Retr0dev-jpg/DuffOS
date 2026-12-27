@@ -347,4 +347,10 @@ impl Answers {
     pub fn load_options(&self) -> &[u8] {
         self.load_options.as_slice()
     }
+
+    /// How many KiB of the free memory a test build is to take, if somebody has said so in the file.
+    #[cfg(feature = "crash-test")]
+    pub fn free_memory(&self) -> Option<u64> {
+        duffos_boot::options::free_memory_in_file(self.file.as_ref()?.as_slice())
+    }
 }

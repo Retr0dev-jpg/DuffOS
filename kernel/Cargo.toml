@@ -68,7 +68,9 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
 
 [features]
 # Test builds only: adds the call behind the `crash` command of the Command
-# Prompt, which brings the kernel down on purpose to show the panic screen.
+# Prompt, which brings the kernel down on purpose to show the panic screen, and
+# takes no more of the free memory than the file with the options on the EFI
+# partition says (`free-memory=` and a number of KiB).
 crash-test = []
 # Test builds only: switches the local APIC to x2APIC mode if the processor
 # has it, the way some firmware hands it over, to run that way of access.

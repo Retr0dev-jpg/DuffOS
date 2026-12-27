@@ -1,0 +1,21 @@
+# Milestone 7: too little memory for the first task. The kernel has 2.4 MiB when it
+# begins: it and its heap fit, but nothing is left for the stacks of the first tasks
+# beside the one it runs on, and the boot stops with a line that says so.
+#
+# Measured in steps of 4 KiB: the first tasks have no stack with 2392 to 2616 KiB.
+# Those are the 128 KiB for each of the two that the test of the scheduler wants at the same
+# time, whatever the size of the kernel. With less a test of the heap fails, with
+# more the start gets as far as m7-memory-no-desktop shows. (With 3380 to 3604 KiB the
+# stacks are missing once more, because the heap has taken another mebibyte.) The
+# scenario stands in the middle, with 112 KiB on both sides, nearly a stack. It was
+# m7-memory-52m, for the size of the machine, up to 0.6.
+option features test-mirror,crash-test
+option free-memory 2504
+wait-serial "[ WARN ] Physical memory — this test build was told to take 2504 KiB of what is free, and leaves the rest alone" 120
+wait-serial "[FAILED] Task switching — cannot create a task: no stack (out of physical memory)" 120
+wait-serial "[FAILED] Boot — cannot continue without working task switches; system halted" 20
+wait-serial "[ INFO ] This computer has too little memory for DuffOS. It should have 128 MiB or more" 20
+wait-idle
+shot m7-memory-no-task
+reject-serial "kernel panic"
+quit

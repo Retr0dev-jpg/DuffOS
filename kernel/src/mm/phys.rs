@@ -8,7 +8,7 @@
 
 use core::fmt;
 
-use duffos_kcore::bitmap::FrameBitmap;
+use duffos_kcore::bitmap::{self, FrameBitmap};
 
 use super::memmap::{PAGE_SIZE, PhysicalMemoryMap, RegionKind};
 use crate::sync::SpinLock;
@@ -56,18 +56,21 @@ fn allocatable_range(start: u64, end: u64) -> Option<(u64, u64)> {
     (start < end).then_some((start, end))
 }
 
-/// Builds the frame bitmap from the firmware memory map.
-pub fn init(map: &PhysicalMemoryMap) -> Result<PmmReport, PmmError> {
+/// Builds the frame bitmap from the firmware memory map. Of the memory that is free only the first `most`
+/// bytes are taken, whole pages of them; the rest belongs to nobody. That is all of it but in a test.
+pub fn init(map: &PhysicalMemoryMap, most: u64) -> Result<PmmReport, PmmError> {
     let mut allocator = ALLOCATOR.lock();
     if allocator.is_some() {
         return Err(PmmError::AlreadyInitialized);
     }
 
     let usable = || {
-        map.regions()
+        let all = map
+            .regions()
             .iter()
             .filter(|region| region.kind == RegionKind::Usable)
-            .filter_map(|region| allocatable_range(region.start, region.end()))
+            .filter_map(|region| allocatable_range(region.start, region.end()));
+        bitmap::first_of(all, most / PAGE_SIZE * PAGE_SIZE)
     };
     let top = usable().map(|(_, end)| end).max().ok_or(PmmError::NoUsableMemory)?;
     let frames = (top / PAGE_SIZE) as usize;

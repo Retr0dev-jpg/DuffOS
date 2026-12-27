@@ -77,6 +77,7 @@ wait-serial "backup| closed" 10
 # And so does the prompt.
 line "eject SAFE; /System/Apps/backup.app --list; echo $?"
 wait-serial "guard| volume: SAFE, field empty" 20
+sleep 1500
 key esc
 wait-serial "guard| closed" 10
 wait-serial "shell| backup: The disk SAFE is locked." 20
