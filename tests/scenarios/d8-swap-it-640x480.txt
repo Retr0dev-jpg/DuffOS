@@ -19,9 +19,9 @@ key tab
 key tab
 wait-idle
 shot d8-swap-it-640x480-2-end
-line ""
 key alt-f4
-wait-serial "shell? /> " 20
+wait-serial "desktop| window 3 closed" 20
+wait-serial "desktop| focus 2" 10
 line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"
