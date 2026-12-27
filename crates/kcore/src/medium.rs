@@ -20,6 +20,12 @@ use crate::scsi::Sense;
 const EMPTY_MS: u64 = 1_000;
 const FULL_MS: u64 = 2_000;
 
+/// How soon a unit is looked into again: at once, but for one that says of the same medium again and
+/// again that it was changed, as soon as anybody reads from it. Something is wrong with that one,
+/// and every time costs a disk, tasks and lines in the log.
+const SHORTEST_PAUSE_MS: u64 = 1_000;
+const LONGEST_PAUSE_MS: u64 = 64_000;
+
 /// What the driver has made of the medium that is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Use {
@@ -49,7 +55,8 @@ pub struct Unit {
     number: u32,
     /// The device has said that a medium is there, and since then nothing else.
     has_medium: bool,
-    /// The medium can be taken out, as the device says of itself. Sticks say so as well.
+    /// The medium can be taken out: the device says so of itself, as sticks do too, or there was
+    /// none at some moment.
     is_removable: bool,
     /// What the driver has made of the medium with the number `known`.
     used_as: Use,
@@ -62,9 +69,10 @@ impl Unit {
     }
 
     /// Notes whether the medium can be taken out, which the device says when it is asked what
-    /// it is.
+    /// it is. Where there was none once it can, whatever is said later: a case that disks are
+    /// put into may call every one of them fixed.
     pub fn set_removable(&mut self, is_removable: bool) {
-        self.is_removable = is_removable;
+        self.is_removable |= is_removable;
     }
 
     /// Whether the medium can be taken out: then the unit has to be asked now and then
@@ -130,9 +138,12 @@ impl Unit {
         (self.known, self.used_as) = (number, Use::Disk);
     }
 
-    /// Nothing can be done with the medium that is there. Nobody looks at it again.
+    /// Nothing can be done with the medium that is there. Nobody looks at it again. If the
+    /// device has not even said that there is one, it is looked at as soon as it does: a card
+    /// that the reader cannot get to work is no medium to it, and the reader may not say that it
+    /// was taken out.
     pub fn is_of_no_use(&mut self) {
-        (self.known, self.used_as) = (self.number, Use::None);
+        (self.known, self.used_as) = (self.number, if self.has_medium { Use::None } else { Use::Unknown });
     }
 
     /// How many milliseconds may go by until it is asked again. `None` if there is nothing to
@@ -145,6 +156,29 @@ impl Unit {
 impl Default for Unit {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// How often a unit is looked into. Twice in a row the pause between is short, and then longer each
+/// time, until a medium has stayed for a while.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Pace {
+    /// When that was done last, in milliseconds since any moment, and how long to wait after it.
+    last_ms: Option<u64>,
+    pause_ms: u64,
+}
+
+impl Pace {
+    /// For how many milliseconds nobody is to look into the unit yet.
+    pub fn left_ms(&self, now_ms: u64) -> u64 {
+        self.last_ms.map_or(0, |last| (last + self.pause_ms).saturating_sub(now_ms))
+    }
+
+    /// Somebody looks into it now.
+    pub fn looks(&mut self, now_ms: u64) {
+        let is_soon = self.last_ms.is_some_and(|last| now_ms.saturating_sub(last) <= 2 * self.pause_ms);
+        self.pause_ms = if is_soon { (2 * self.pause_ms).min(LONGEST_PAUSE_MS) } else { SHORTEST_PAUSE_MS };
+        self.last_ms = Some(now_ms);
     }
 }
 
@@ -230,6 +264,14 @@ mod tests {
         assert_eq!(unit.due(), Next::Wait);
         assert!(!unit.hear(&sense(6, 0x28)));
         assert_eq!(unit.due(), Next::Look);
+        // One that the reader cannot get to work is asked again and again, and so is what is put in
+        // for it, whether the reader says that it is another one or not.
+        let mut broken = slot();
+        assert!(!broken.hear(&sense(3, 0x30)));
+        broken.is_of_no_use();
+        assert_eq!((broken.due(), broken.rests_ms()), (Next::Wait, Some(EMPTY_MS)));
+        broken.is_ready();
+        assert_eq!(broken.due(), Next::Look);
         // An empty slot that says it was ready is asked again and again.
         unit.has_no_sectors();
         assert_eq!((unit.due(), unit.rests_ms()), (Next::Wait, Some(EMPTY_MS)));
@@ -254,5 +296,31 @@ mod tests {
         // If it says that there is none, that is so.
         assert!(!disk.hear(&sense(2, 0x3A)));
         assert_eq!((disk.due(), disk.rests_ms()), (Next::Lost, Some(EMPTY_MS)));
+        // From then on somebody has to ask, also after the next one was put in and called fixed.
+        disk.is_ready();
+        disk.set_removable(false);
+        disk.is_disk(disk.number());
+        assert_eq!((disk.due(), disk.rests_ms()), (Next::Wait, Some(FULL_MS)));
+        assert!(!disk.hear(&sense(6, 0x28)));
+        assert_eq!(disk.due(), Next::Lost);
+    }
+
+    #[test]
+    fn a_unit_without_rest_is_looked_into_less_and_less() {
+        let mut pace = Pace::default();
+        assert_eq!(pace.left_ms(5), 0, "the first card is not kept waiting");
+        let mut now = 5;
+        let mut pauses = Vec::new();
+        for _ in 0..9 {
+            pace.looks(now);
+            pauses.push(pace.left_ms(now));
+            now += pace.left_ms(now);
+            assert_eq!(pace.left_ms(now), 0);
+        }
+        assert_eq!(pauses, [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 64_000, 64_000]);
+        // One that has stayed for a while is a card like any other, and so is the next.
+        now += 70_000;
+        pace.looks(now);
+        assert_eq!((pace.left_ms(now), pace.left_ms(now + 400), pace.left_ms(now + 3_000)), (1_000, 600, 0));
     }
 }

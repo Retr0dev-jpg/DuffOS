@@ -44,14 +44,14 @@ use alloc::vec::Vec;
 use core::mem;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use duffos_kcore::medium::Next;
+use duffos_kcore::medium::{Next, Pace};
 use duffos_kcore::usb::configuration::Group;
 use duffos_kcore::usb::{Kind, TransferType};
 
 use crate::drivers::disk::{self, DiskRef};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::Mutex;
-use crate::{task, volumes};
+use crate::{task, time, volumes};
 
 use super::class::{Claim, ClassDriver, DeviceInfo, Function, Stage, StartError};
 use super::topology::Place;
@@ -85,7 +85,7 @@ impl ClassDriver for Driver {
         Some(Claim {
             interfaces: vec![number],
             endpoints: vec![bulk_in, bulk_out],
-            function: Box::new(Storage { interface, device: None, is_watched: false }),
+            function: Box::new(Storage { interface, device: None, is_watched: false, is_told: false }),
         })
     }
 }
@@ -97,6 +97,8 @@ struct Storage {
     device: Option<Arc<Device>>,
     /// Somebody asks it for its media.
     is_watched: bool,
+    /// The log has that nobody could be found for that so far.
+    is_told: bool,
 }
 
 /// A device with what is made of its units.
@@ -161,10 +163,15 @@ impl Function for Storage {
         let Some(device) = self.device.as_ref().filter(|device| device.wants_a_watch()) else {
             return;
         };
-        self.is_watched = true;
         let own = device.clone();
-        if let Err(error) = super::run_aside("removable disk", move || own.watch()) {
-            log_warn!("USB {NAME} on port {} — {error}; what is put into it is not noticed", device.place);
+        match super::run_aside("removable disk", move || own.watch()) {
+            Ok(()) => self.is_watched = true,
+            // There may be room for a task in a second, when this is called again.
+            Err(_) if self.is_told => {}
+            Err(error) => {
+                self.is_told = true;
+                log_warn!("USB {NAME} on port {} — {error}; what is put into it is not noticed for now", device.place);
+            }
         }
     }
 
@@ -191,7 +198,8 @@ impl Device {
     }
 
     /// Asks the device for the first time what it is, and makes disks of what is in its units.
-    /// Fails if it is of no use, whatever is put into it.
+    /// Fails if it is of no use, whatever is put into it. A card that cannot be used says nothing
+    /// about its reader.
     fn begin(&self) -> Result<Vec<DiskRef>, StorageError> {
         let units = {
             let mut line = self.line.lock();
@@ -214,7 +222,8 @@ impl Device {
                 Err(error) => of_no_use.push((unit, error)),
             }
         }
-        if of_no_use.len() == units && !of_no_use.is_empty() {
+        let is_over = self.is_removed() || !self.line.lock().units.iter().any(|unit| unit.is_removable());
+        if of_no_use.len() == units && is_over {
             return Err(of_no_use.swap_remove(0).1);
         }
         of_no_use.into_iter().for_each(|(unit, error)| self.say_why_not(unit, error));
@@ -286,12 +295,17 @@ impl Device {
     fn watch(&self) {
         self.line.lock().watcher = Some(task::current());
         let units = self.line.lock().units.len();
+        let mut paces = vec![Pace::default(); units];
         while !self.is_removed() && !super::is_stopping() {
-            let rests = (0..units).filter_map(|unit| self.follow(unit)).min();
+            let rests = paces.iter_mut().enumerate().filter_map(|(unit, pace)| self.follow(unit, pace)).min();
             // Nothing is left to be asked for: it has said of itself that it has a medium for good.
             let Some(rests) = rests else {
                 break;
             };
+            // Whoever waits for the end of this has woken it once, maybe in the middle of that.
+            if super::is_stopping() {
+                break;
+            }
             task::wait_timeout(rests);
             for unit in 0..units {
                 // Who has the device at the moment hears what it has to say about its media.
@@ -307,12 +321,16 @@ impl Device {
 
     /// Does what there is to do about a unit. Returns after how many milliseconds it is to be
     /// asked again.
-    fn follow(&self, unit: usize) -> Option<u64> {
+    fn follow(&self, unit: usize, pace: &mut Pace) -> Option<u64> {
         loop {
             let (next, has_medium) = {
                 let unit = &mut self.line.lock().units[unit];
                 (unit.due(), unit.has_medium())
             };
+            if !has_medium {
+                // What is put in next has nothing to do with the one before.
+                *pace = Pace::default();
+            }
             match next {
                 Next::Wait => return self.line.lock().units[unit].rests_ms(),
                 Next::Lost => {
@@ -325,14 +343,21 @@ impl Device {
                         volumes::disk_lost(&disk, how);
                     }
                 }
-                Next::Look => match self.look_at(unit) {
-                    Ok(Some(disk)) => self.open(disk),
-                    // It went while it was being looked at. A reader that says so every time is
-                    // not asked faster than any other.
-                    Ok(None) => return self.line.lock().units[unit].rests_ms(),
-                    Err(_) if self.is_removed() => return None,
-                    Err(error) => self.say_why_not(unit, error),
-                },
+                Next::Look => {
+                    let now = time::uptime_ms();
+                    if pace.left_ms(now) > 0 {
+                        return Some(pace.left_ms(now));
+                    }
+                    pace.looks(now);
+                    match self.look_at(unit) {
+                        Ok(Some(disk)) => self.open(disk),
+                        // It went while it was being looked at. A reader that says so every time is
+                        // not asked faster than any other.
+                        Ok(None) => return self.line.lock().units[unit].rests_ms(),
+                        Err(_) if self.is_removed() => return None,
+                        Err(error) => self.say_why_not(unit, error),
+                    }
+                }
             }
         }
     }
