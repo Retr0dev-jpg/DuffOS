@@ -3,7 +3,7 @@
 use crate::address::Address;
 use crate::bond::LinkKey;
 use crate::class::{Class, Kind};
-use crate::hci::{self, Buffers, Command, Detail, Event, Features, Found, Paging, Status, Version};
+use crate::hci::{self, Buffers, Command, Detail, Event, Features, Found, Heard, Paging, Status, Version};
 use crate::name;
 use crate::pieces::{Header, Pieces};
 
@@ -24,7 +24,7 @@ fn commands_as_they_are_sent() {
         (Command::AllowSimplePairing, &[0x56, 0x0C, 1, 1]),
         (Command::ReportFound(Detail::Extended), &[0x45, 0x0C, 1, 2]),
         (Command::SetClass(Class::COMPUTER), &[0x24, 0x0C, 3, 0x04, 0x01, 0x00]),
-        (Command::Inquiry, &[0x01, 0x04, 5, 0x33, 0x8B, 0x9E, 4, 0]),
+        (Command::Inquiry, &[0x01, 0x04, 5, 0x33, 0x8B, 0x9E, 8, 0]),
         (Command::InquiryCancel, &[0x02, 0x04, 0]),
         (named, &[0x19, 0x04, 10, 0x01, 0x00, 0x00, 0x5D, 0x88, 0x34, 1, 0, 0x34, 0x92]),
         (Command::AskNameCancel(ADDRESS), &[0x1A, 0x04, 6, 0x01, 0x00, 0x00, 0x5D, 0x88, 0x34]),
@@ -33,21 +33,27 @@ fn commands_as_they_are_sent() {
         (Command::AllowCalls(false), &[0x1A, 0x0C, 1, 0]),
         (policy(true, true), &[0x0F, 0x08, 2, 5, 0]),
         (policy(false, true), &[0x0F, 0x08, 2, 4, 0]),
-        (Command::Disconnect { handle: 0x47 }, &[0x06, 0x04, 3, 0x47, 0x00, 0x13]),
+        (Command::Disconnect { handle: 0x47, why: Status::ENDED }, &[0x06, 0x04, 3, 0x47, 0x00, 0x13]),
+        (Command::EndAfterSilence { handle: 0x47, slots: 3200 }, &[0x37, 0x0C, 4, 0x47, 0x00, 0x80, 0x0C]),
         (Command::Prove { handle: 0x47 }, &[0x11, 0x04, 2, 0x47, 0x00]),
         (Command::Encrypt { handle: 0x47 }, &[0x13, 0x04, 3, 0x47, 0x00, 1]),
         (Command::ReadKeySize { handle: 0x47 }, &[0x08, 0x14, 2, 0x47, 0x00]),
+        (Command::SetLowEnergySearch, &[0x0B, 0x20, 7, 1, 0x60, 0, 0x60, 0, 0, 0]),
+        (Command::SearchLowEnergy(true), &[0x0C, 0x20, 2, 1, 1]),
+        (Command::SearchLowEnergy(false), &[0x0C, 0x20, 2, 0, 1]),
     ] {
         assert_eq!(command.packet(), bytes, "{command:?}");
     }
-    // Events 1 to 8, 14 to 16, 19, 22 to 24 for all; 34 with the strength of a signal;
-    // 47 with what a device says of itself; 49 to 53 and 59 for simple pairing.
+    // Events 1 to 8, 16, 18, 22 to 24 for all; 34 with the strength of a signal;
+    // 47 with what a device says of itself; 49 to 53 and 59 for simple pairing; 62 for
+    // Low Energy.
     for (features, mask) in [
-        (0, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x00, 0x00, 0x00]),
-        (1 << 30, [0xFF, 0xE0, 0xE4, 0x00, 0x02, 0x00, 0x00, 0x00]),
-        (1 << 48, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x40, 0x00, 0x00]),
-        (1 << 51, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x00, 0x1F, 0x04]),
-        (u64::MAX, [0xFF, 0xE0, 0xE4, 0x00, 0x02, 0x40, 0x1F, 0x04]),
+        (0, [0xFF, 0x80, 0xE2, 0x00, 0x00, 0x00, 0x00, 0x00]),
+        (1 << 30, [0xFF, 0x80, 0xE2, 0x00, 0x02, 0x00, 0x00, 0x00]),
+        (1 << 48, [0xFF, 0x80, 0xE2, 0x00, 0x00, 0x40, 0x00, 0x00]),
+        (1 << 51, [0xFF, 0x80, 0xE2, 0x00, 0x00, 0x00, 0x1F, 0x04]),
+        (1 << 38, [0xFF, 0x80, 0xE2, 0x00, 0x00, 0x00, 0x00, 0x20]),
+        (u64::MAX, [0xFF, 0x80, 0xE2, 0x00, 0x02, 0x40, 0x1F, 0x24]),
     ] {
         assert_eq!(Command::ChooseEvents(Features(features)).packet(), [&[0x01, 0x0C, 8], &mask[..]].concat());
     }
@@ -85,7 +91,7 @@ fn commands_about_a_device() {
     };
     let key = Command::Key {
         address,
-        key: LinkKey(core::array::from_fn(|index| index as u8)),
+        key: LinkKey::copy_of(&core::array::from_fn(|index| index as u8)),
     };
     let coded = [4, b'0', b'4', b'2', b'0', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     for (command, number, rest) in [
@@ -119,11 +125,12 @@ fn events_about_a_device() {
         address,
         is_for_data,
         handle,
+        is_encrypted: false,
     };
     let keyed = [&[7; 16][..], &[5]].concat();
     let new_key = Event::NewKey {
         address,
-        key: LinkKey([7; 16]),
+        key: LinkKey::copy_of(&[7; 16]),
         kind: 5,
     };
     let abilities = Event::Abilities {
@@ -144,6 +151,8 @@ fn events_about_a_device() {
         (0x08, vec![0x25, 0x47, 0, 1], Event::Encrypted { handle: 0x47, result: Err(Status(0x25)) }),
         (0x13, vec![2, 0x47, 0, 3, 0, 0x48, 0, 1, 0], Event::Sent(vec![(0x47, 3), (0x48, 1)])),
         (0x13, vec![9, 0x47, 0, 3, 0, 0x48, 0], Event::Sent(vec![(0x47, 3)])),
+        (0x12, with(&[0], &[0]), Event::PlacesChanged { address, is_leading: true }),
+        (0x12, with(&[0], &[1]), Event::PlacesChanged { address, is_leading: false }),
         (0x16, with(&[], &[]), Event::CodeWanted(address)),
         (0x17, with(&[], &[]), Event::KeyWanted(address)),
         (0x18, with(&[], &keyed), new_key),
@@ -161,7 +170,8 @@ fn events_about_a_device() {
             assert!(cut.is_none() || length >= bytes.len() - 2, "{code:#x}, {length}");
         }
     }
-    // The connection is still there.
+    // The connection is still there, and the two ends are where they were.
+    assert_eq!(Event::read(0x12, &with(&[0x0C], &[0])), None);
     assert_eq!(Event::read(0x05, &[0x0C, 0x47, 0, 0x13]), None);
 }
 
@@ -170,10 +180,10 @@ fn nothing_is_kept_of_packets_that_were_taken_out() {
     let mut pieces = Pieces::new(Header::Event);
     for _ in 0..1000 {
         pieces.add(&[0x01, 1, 0, 0x01], 0);
-        assert_eq!(pieces.next().unwrap(), [0x01, 1, 0]);
+        assert_eq!(*pieces.next().unwrap(), [0x01, 1, 0]);
         assert_eq!(pieces.next(), None);
         pieces.add(&[1, 0], 0);
-        assert_eq!(pieces.next().unwrap(), [0x01, 1, 0]);
+        assert_eq!(*pieces.next().unwrap(), [0x01, 1, 0]);
     }
     assert!(format!("{pieces:?}").len() < 200);
 }
@@ -189,7 +199,7 @@ fn how_much_room_there_is() {
 
 #[test]
 fn a_key_is_not_shown() {
-    assert_eq!(format!("{:?}", LinkKey([7; 16])), "LinkKey(..)");
+    assert_eq!(format!("{:?}", LinkKey::copy_of(&[7; 16])), "LinkKey(..)");
 }
 
 #[test]
@@ -315,4 +325,36 @@ fn names_that_play_tricks() {
     }
     let long = clean("\u{1F600}".repeat(100).as_bytes()).unwrap();
     assert_eq!(long.chars().count(), 60);
+}
+
+/// What devices say to everybody over Low Energy.
+#[test]
+fn devices_that_were_heard() {
+    let heard = |about: &[u8], strength: u8| {
+        let head = [2, 1, 0, 1, 0x01, 0x00, 0x00, 0x5D, 0x88, 0x34, about.len() as u8];
+        match Event::read(0x3E, &[&head[..], about, &[strength]].concat()) {
+            Some(Event::Heard(mut all)) if all.len() == 1 => all.remove(0),
+            other => panic!("{other:?}"),
+        }
+    };
+    let read = heard(b"\x02\x01\x06\x03\x19\xC2\x03\x05\x09Mick", 0xC4);
+    let expected = Heard {
+        address: ADDRESS,
+        is_only_low_energy: true,
+        kind: Some(Kind::Mouse),
+        name: Some("Mick".into()),
+        strength: Some(-60),
+    };
+    assert_eq!(read, expected);
+    assert!(!heard(b"\x02\x01\x02", 0).is_only_low_energy);
+    assert_eq!(heard(b"", 127).strength, None, "it does not say");
+    // By its service, whatever else there is; what it looks like says more.
+    assert_eq!(heard(b"\x05\x02\x0F\x18\x12\x18", 0).kind, Some(Kind::OtherInput));
+    assert_eq!(heard(b"\x03\x03\x12\x18\x03\x19\xC1\x03", 0).kind, Some(Kind::Keyboard));
+    assert_eq!(heard(b"\x03\x03\x0F\x18\x03\x19\x00\x04", 0).kind, None);
+    // Something about a connection, and pieces that are none.
+    assert_eq!(Event::read(0x3E, &[1, 0, 0, 0]), None);
+    assert_eq!(Event::read(0x3E, &[2]), None);
+    assert_eq!(Event::read(0x3E, &[2, 9, 0, 1, 1, 2, 3]), Some(Event::Heard(Vec::new())));
+    assert_eq!(Event::read(0x3E, &[2, 1, 0, 1, 1, 0, 0, 0x5D, 0x88, 0x34, 200, 1, 2]), Some(Event::Heard(Vec::new())));
 }

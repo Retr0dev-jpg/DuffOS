@@ -44,6 +44,7 @@
 extern crate alloc;
 
 pub mod appearance;
+pub mod bluetooth;
 #[cfg(feature = "gui")]
 pub mod boot;
 #[cfg(feature = "catalogue")]

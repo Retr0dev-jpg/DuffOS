@@ -60,6 +60,9 @@ duffos-lang = { path = "../crates/lang", features = ["std"] }
 # Dates, the time protocol and the words for amounts, which the lab of the
 # scenarios shares with the kernel.
 duffos-net = { path = "../crates/net" }
+# An adapter for Bluetooth and the devices around it, which the tests of that crate play and the
+# USB lab as well.
+duffos-bluetooth = { path = "../crates/bluetooth", features = ["played"] }
 # Signs the kernel and the boot manager for Secure Boot, on the computer that builds
 # them: RSA is what a firmware knows. The version the programs check certificates with
 # (crates/tls), here with random numbers of the operating system: a signature takes as

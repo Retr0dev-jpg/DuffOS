@@ -44,6 +44,7 @@ mod attribute {
     pub const CALLS_BACK: u16 = 0x0205;
     pub const VIRTUAL_CABLE: u16 = 0x0204;
     pub const DESCRIPTORS: u16 = 0x0206;
+    pub const LOST_AFTER: u16 = 0x020C;
     pub const BOOT_PROTOCOL: u16 = 0x020E;
 }
 
@@ -59,6 +60,9 @@ pub struct Record {
     pub calls_back: bool,
     /// It belongs to one computer at a time and can be told that this is over.
     pub has_virtual_cable: bool,
+    /// After how long without a sign of it the connection is to be over, in units of
+    /// 0.625 ms, if it has said that.
+    pub lost_after: Option<u16>,
 }
 
 /// How a question goes on.
@@ -208,6 +212,7 @@ fn read_record(mut values: Values) -> Option<Record> {
             (attribute::CALLS_BACK, Value::Bool(yes)) => record.calls_back = yes,
             (attribute::VIRTUAL_CABLE, Value::Bool(yes)) => record.has_virtual_cable = yes,
             (attribute::BOOT_PROTOCOL, Value::Bool(yes)) => record.has_boot_protocol = yes,
+            (attribute::LOST_AFTER, Value::Number(slots)) => record.lost_after = u16::try_from(slots).ok(),
             (attribute::DESCRIPTORS, Value::List(list)) => record.descriptor = find_descriptor(list).unwrap_or_default(),
             _ => {}
         }

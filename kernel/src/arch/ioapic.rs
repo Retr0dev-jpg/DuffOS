@@ -78,6 +78,11 @@ impl IoApic {
         let register = REG_REDIRECTION + line * 2;
         self.write(register, self.read(register) | REDIRECTION_MASKED);
     }
+
+    fn unmask(&self, line: u32) {
+        let register = REG_REDIRECTION + line * 2;
+        self.write(register, self.read(register) & !REDIRECTION_MASKED);
+    }
 }
 
 struct State {
@@ -212,6 +217,14 @@ pub fn mask(gsi: u32) {
     let state = STATE.lock();
     if let Some((io_apic, line)) = state.locate(gsi) {
         io_apic.mask(line);
+    }
+}
+
+/// Lets the interrupt line that ends at `gsi` through again after [`mask`].
+pub fn unmask(gsi: u32) {
+    let state = STATE.lock();
+    if let Some((io_apic, line)) = state.locate(gsi) {
+        io_apic.unmask(line);
     }
 }
 

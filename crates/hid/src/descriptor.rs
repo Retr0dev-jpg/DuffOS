@@ -23,8 +23,10 @@ pub const MAX_FIELDS: usize = 512;
 /// How deep collections can be in each other, and how often the global items
 /// can be put away.
 pub const MAX_DEPTH: usize = 32;
-/// The longest report, with its number.
+/// The longest report that is read, with its number. Some devices have a longer one that
+/// only their maker reads: that one is left out, and the others are read.
 pub const MAX_REPORT_BYTES: usize = 1024;
+const MAX_REPORT_BITS: u32 = MAX_REPORT_BYTES as u32 * 8;
 
 /// The first byte of an item, without the length of its data in the lowest two
 /// bits.
@@ -77,7 +79,6 @@ pub enum Fault {
     PushedTooOften,
     PopWithoutPush,
     TooManyFields,
-    ReportTooLong,
 }
 
 impl fmt::Display for Fault {
@@ -93,7 +94,6 @@ impl fmt::Display for Fault {
             Self::PushedTooOften => write!(f, "settings put away more than {MAX_DEPTH} times"),
             Self::PopWithoutPush => write!(f, "settings taken back that were not put away"),
             Self::TooManyFields => write!(f, "more than {MAX_FIELDS} fields"),
-            Self::ReportTooLong => write!(f, "a report of more than {MAX_REPORT_BYTES} bytes"),
         }
     }
 }
@@ -317,11 +317,13 @@ pub struct Report {
     pub kind: FieldKind,
     /// Its number, which is also its first byte; zero if it has none.
     pub number: u8,
+    /// More than [`MAX_REPORT_BITS`] while a report is read that is left out.
     bits: u32,
 }
 
 impl Report {
-    /// Its length, with the number.
+    /// Its length, with the number, and at most [`MAX_REPORT_BYTES`]. One that is longer has
+    /// no fields.
     pub fn bytes(&self) -> usize {
         self.bits.div_ceil(8) as usize
     }
@@ -635,21 +637,15 @@ impl Parser {
 
     fn field(&mut self, kind: FieldKind, data: Data) -> Result<(), Fault> {
         let Global { size, count, .. } = self.global;
-        // Neither can be more than the report they are to fit in, so what is
-        // multiplied and added below is small.
-        const MOST: u32 = MAX_REPORT_BYTES as u32 * 8;
         if size == 0 || count == 0 {
             return Ok(());
         }
-        if size > MOST || count > MOST {
-            return Err(Fault::ReportTooLong);
-        }
         let report = self.report(kind);
         let bit = report.bits;
-        if bit + size * count > MOST {
-            return Err(Fault::ReportTooLong);
+        report.bits = bit.saturating_add(size.saturating_mul(count));
+        if report.bits > MAX_REPORT_BITS {
+            return Ok(());
         }
-        report.bits += size * count;
 
         // Its place is counted; if nothing is known about what it is, that is
         // all.
@@ -695,6 +691,11 @@ impl Parser {
             // number could not be told from the others.
             self.descriptor.fields.retain(|field| field.report != 0);
             self.descriptor.reports.retain(|report| report.number != 0);
+        }
+        let Descriptor { fields, reports, .. } = &mut self.descriptor;
+        for report in reports.iter_mut().filter(|report| report.bits > MAX_REPORT_BITS) {
+            fields.retain(|field| (field.kind, field.report) != (report.kind, report.number));
+            report.bits = MAX_REPORT_BITS;
         }
         Ok(self.descriptor)
     }
@@ -1000,20 +1001,33 @@ mod tests {
         let many = |count| [&MOUSE[..], &[0x75, 0x01, 0x95, 0x01], &[0x09, 0x30, 0x81, 0x02].repeat(count), &[0xC0]].concat();
         assert_eq!(parse(&many(MAX_FIELDS)).unwrap().fields.len(), MAX_FIELDS);
         assert_eq!(fault(&many(MAX_FIELDS + 1)).1, Fault::TooManyFields);
-        // In the length of a report: 1024 bytes, with the number if there is one.
-        let long = |items: &[u8], count: u16| {
+    }
+
+    #[test]
+    fn a_report_that_is_too_long_is_left_out_alone() {
+        // A button; then so many bytes that fill the report up, the same in another report, and a button in a
+        // third one.
+        let long = |first: &[u8], count: u16| {
             let [low, high] = count.to_le_bytes();
-            [&MOUSE[..], items, &[0x75, 0x08, 0x96, low, high, 0x81, 0x01, 0xC0]].concat()
+            let button = [0x05, 0x09, 0x09, 0x01, 0x25, 0x01, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02];
+            let filled = [0x75, 0x08, 0x96, low, high, 0x81, 0x01];
+            parse(&[&MOUSE[..], first, &button, &filled, &[0x85, 0x02], &button, &[0xC0]].concat()).unwrap()
         };
-        assert_eq!(parse(&long(&[], 1024)).unwrap().longest(FieldKind::Input), MAX_REPORT_BYTES);
-        assert_eq!(fault(&long(&[], 1025)).1, Fault::ReportTooLong);
-        assert_eq!(parse(&long(&[0x85, 0x01], 1023)).unwrap().longest(FieldKind::Input), MAX_REPORT_BYTES);
-        assert_eq!(fault(&long(&[0x85, 0x01], 1024)).1, Fault::ReportTooLong);
-        // Numbers whose product does not fit in 32 bits.
-        let huge = [0x77, 0xFF, 0xFF, 0xFF, 0xFF, 0x97, 0xFF, 0xFF, 0xFF, 0xFF, 0x81, 0x02];
-        assert_eq!(fault(&huge), (10, Fault::ReportTooLong));
-        // A report that grows in small steps.
-        let step = [0x75, 0x20, 0x95, 0x64, 0x81, 0x01, 0x81, 0x01, 0x81, 0x01];
-        assert_eq!(fault(&step), (8, Fault::ReportTooLong));
+        let numbers = |descriptor: &Descriptor| descriptor.fields.iter().map(|field| field.report).collect::<Vec<_>>();
+        // The longest there can be: the number, the button, and 1022 bytes.
+        let fits = long(&[0x85, 0x01], 1022);
+        assert_eq!((numbers(&fits), fits.longest(FieldKind::Input)), (vec![1, 2], MAX_REPORT_BYTES));
+        for count in [1023, 0xFFFF] {
+            let left_out = long(&[0x85, 0x01], count);
+            assert_eq!((numbers(&left_out), left_out.longest(FieldKind::Input)), (vec![2], MAX_REPORT_BYTES));
+            assert_eq!(left_out.report(FieldKind::Input, 2).map(Report::bytes), Some(2));
+        }
+        // Numbers whose product does not fit in 32 bits, and a report that grows in small steps.
+        let huge = [&[0x77, 0xFF, 0xFF, 0xFF, 0xFF, 0x97, 0xFF, 0xFF, 0xFF, 0xFF][..], &[0x09, 0x30, 0x81, 0x02].repeat(3)].concat();
+        assert_eq!(fields(&huge), []);
+        let steps = [&[0x75, 0x20, 0x95, 0x64][..], &[0x09, 0x30, 0x81, 0x02].repeat(5)].concat();
+        assert_eq!(fields(&steps), []);
+        assert_eq!(fields(&steps[..steps.len() - 8]).len(), 0);
+        assert_eq!(fields(&steps[..steps.len() - 12]).len(), 2);
     }
 }

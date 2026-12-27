@@ -1,12 +1,12 @@
 //! Adapters that start and that do not, and the search for devices.
 
-use super::{HEADPHONES, KEYBOARD, MOUSE, World};
+use super::{HEADPHONES, KEYBOARD, MOUSE, World, address_of};
 use crate::address::Address;
 use crate::class::Class;
 use crate::hci::{Status, Version};
 use crate::played::adapter::{Make, Manner};
 use crate::played::{Device, Dice};
-use crate::{Adapter, Host, MAX_NEIGHBOURS, News, Order, Out, Trouble};
+use crate::{Adapter, Host, Kind, MAX_NEIGHBOURS, News, Order, Out, Trouble, Why};
 
 const RESET: u16 = 0x0C03;
 const VERSION: u16 = 0x1001;
@@ -198,7 +198,7 @@ fn the_neighbours() {
         // The names of those that do not tell them come after the inquiry.
         assert_eq!(world.neighbour("K480").is_some(), can_tell);
         for name in ["Earphones", "K480"] {
-            world.wait_for(10_000, |news| matches!(news, News::Seen(seen) if seen.name.as_deref() == Some(name)));
+            world.wait_for(15_000, |news| matches!(news, News::Seen(seen) if seen.name.as_deref() == Some(name)));
         }
         let keyboard = world.neighbour("K480").unwrap();
         assert_eq!(keyboard.address.to_string(), "34:88:5D:00:00:01");
@@ -238,7 +238,7 @@ fn a_device_that_does_not_say_its_name_is_not_asked_for_ever() {
     world.run(3000);
     world.adapter.devices[0].is_there = false;
     world.run(60_000);
-    assert!(world.adapter.heard.iter().filter(|&&opcode| opcode == INQUIRY).count() >= 7);
+    assert!(world.adapter.heard.iter().filter(|&&opcode| opcode == INQUIRY).count() >= 5);
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn an_adapter_that_does_not_ask_for_names() {
     device.tells_name = false;
     let mut world = World::on(Make::modern().with(NAME, Manner::Refuses(0x0C)), vec![device]);
     world.order(Order::Scan);
-    world.run(18_000);
+    world.run(40_000);
     let count = |wanted| world.adapter.heard.iter().filter(|&&opcode| opcode == wanted).count();
     assert_eq!((count(NAME), count(INQUIRY)), (3, 4), "that does not hold up the search");
 }
@@ -311,17 +311,17 @@ fn an_adapter_that_talks_nonsense() {
                     sent = u16::from_le_bytes([bytes[0], bytes[1]]);
                 }
             }
-            let mut bytes: Vec<u8> = (0..dice.below(40)).map(|_| dice.next() as u8).collect();
+            let mut bytes: Vec<u8> = (0..dice.below(40)).map(|_| dice.roll() as u8).collect();
             match dice.below(8) {
                 // An answer to what it was told, with any content.
                 0..=3 => {
                     let [low, high] = sent.to_le_bytes();
-                    let status = if dice.below(10) == 0 { dice.next() as u8 } else { 0 };
+                    let status = if dice.below(10) == 0 { dice.roll() as u8 } else { 0 };
                     bytes.splice(0..0, [0x0E, bytes.len() as u8 + 4, dice.below(3) as u8, low, high, status]);
                 }
                 // An event that is understood, with any content.
                 4..=6 => {
-                    let code = [0x01, 0x02, 0x07, 0x0E, 0x0F, 0x22, 0x2F][dice.below(7)];
+                    let code = [0x01, 0x02, 0x07, 0x0E, 0x0F, 0x22, 0x2F, 0x3E][dice.below(8)];
                     bytes.splice(0..0, [code, bytes.len() as u8]);
                 }
                 _ => {}
@@ -344,7 +344,7 @@ fn an_adapter_that_does_not_let_events_be_chosen() {
         // What it would not report is not switched on.
         assert!(!world.adapter.simple_pairing && world.adapter.inquiry_mode < 2);
         world.order(Order::Scan);
-        world.wait_for(10_000, |news| matches!(news, News::Seen(seen) if seen.name.as_deref() == Some("K480")));
+        world.wait_for(15_000, |news| matches!(news, News::Seen(seen) if seen.name.as_deref() == Some("K480")));
     }
     let world = World::on(Make::old(), Vec::new());
     assert_eq!(world.adapter.event_mask >> 0x2C, 0, "nothing of Bluetooth 2.1");
@@ -360,4 +360,84 @@ fn off_ends_the_search_too() {
     world.order(Order::On);
     world.run(1000);
     assert!(!world.adapter.heard.contains(&INQUIRY));
+}
+
+/// What a device that only speaks Low Energy says it is.
+const LOOKS_LIKE_KEYS: u16 = 0x03C1;
+const LOOKS_LIKE_A_MOUSE: u16 = 0x03C2;
+const LOOKS_LIKE_A_WATCH: u16 = 0x00C0;
+
+#[test]
+fn devices_that_only_speak_low_energy() {
+    let keys = Device::low_energy(1, LOOKS_LIKE_KEYS, "Modern Keys");
+    let watch = Device::low_energy(3, LOOKS_LIKE_A_WATCH, "Watch");
+    // One that speaks both is found in the usual way.
+    let mut both = Device::new(4, KEYBOARD, "Both");
+    both.low_energy = Device::low_energy(4, LOOKS_LIKE_KEYS, "Both").low_energy;
+    let devices = vec![keys.clone(), Device::low_energy(2, LOOKS_LIKE_A_MOUSE, "Modern Mouse"), watch, both];
+    let mut world = World::on(Make::modern(), devices.clone());
+    world.order(Order::Scan);
+    world.run(12_000);
+    let kind = |world: &World, name: &str| world.neighbour(name).map(|one| (one.class.kind(), one.is_low_energy));
+    assert_eq!(kind(&world, "Modern Keys"), Some((Kind::Keyboard, true)));
+    assert_eq!(kind(&world, "Modern Mouse"), Some((Kind::Mouse, true)));
+    assert_eq!(kind(&world, "Both"), Some((Kind::Keyboard, false)));
+    // It does say that it has the service of an input device, and looks like
+    // something else that is one.
+    assert_eq!(kind(&world, "Watch"), Some((Kind::OtherInput, true)));
+    // Nothing is asked about its name, and it cannot be paired.
+    assert!(!world.adapter.heard.contains(&NAME));
+    let address = address_of(&keys);
+    world.news.clear();
+    world.order(Order::Pair { address, chance: 0 });
+    assert_eq!(world.news, [News::NotPaired { address, why: Why::LowEnergy }]);
+    // It goes when it says nothing any more, and nobody listens when nobody looks.
+    world.adapter.devices[0].is_there = false;
+    world.run(75_000);
+    assert!(world.neighbour("Modern Keys").is_none() && world.neighbour("Modern Mouse").is_some());
+    world.order(Order::Stop);
+    assert_eq!(world.adapter.heard.iter().filter(|&&opcode| opcode == 0x200C).count() % 2, 0);
+
+    // An old adapter does not know any of this.
+    let mut world = World::on(Make::old(), devices);
+    world.order(Order::Scan);
+    world.run(25_000);
+    assert_eq!(world.host.neighbours().count(), 1);
+}
+
+/// An adapter that says it could and does not do it is not started again for that, and
+/// not asked again.
+#[test]
+fn an_adapter_that_does_not_listen() {
+    for (opcode, manner) in [0x200B, 0x200C].into_iter().flat_map(|opcode| [(opcode, Manner::Silent), (opcode, Manner::Refuses(0x01))]) {
+        let device = Device::new(1, KEYBOARD, "K480");
+        let mut world = World::on(Make::modern().with(opcode, manner), vec![device]);
+        world.order(Order::Scan);
+        world.run(65_000);
+        let count = |wanted| world.adapter.heard.iter().filter(|&&opcode| opcode == wanted).count();
+        assert_eq!((count(RESET), count(0x200B)), (1, 1), "{opcode:#x} {manner:?}");
+        assert!(count(INQUIRY) >= 5);
+        assert!(!world.has(|news| matches!(news, News::Failed(_) | News::Ready(_))));
+    }
+}
+
+/// Pairing begins while it listens, and so does the end.
+#[test]
+fn something_else_while_it_listens() {
+    let mut world = World::on(Make::modern(), vec![Device::new(1, KEYBOARD, "K480")]);
+    world.order(Order::Scan);
+    world.run(11_000);
+    assert_eq!(world.adapter.heard.last(), Some(&0x200C));
+    let address = address_of(&world.adapter.devices[0]);
+    world.order(Order::Pair { address, chance: 0 });
+    world.run(100);
+    assert!(world.adapter.heard.ends_with(&[0x200C, 0x200C, 0x0405]));
+    world.wait_for(5000, |news| matches!(news, News::NotPaired { .. } | News::Unproven(_)));
+}
+
+/// The makers whose adapters wait for a file are the ones that have a name here.
+#[test]
+fn makers_have_names() {
+    assert_eq!((crate::maker_name(2), crate::maker_name(93)), (Some("Intel"), Some("Realtek")));
+    assert_eq!(crate::maker_name(0xFFFF), None);
 }

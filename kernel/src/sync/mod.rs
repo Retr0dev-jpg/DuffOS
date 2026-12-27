@@ -72,10 +72,13 @@
 //!   clears the table of the volumes (`volume-table`) as well, and waits for no volume.
 //!   A headset that is plugged in is handed to the task that mixes (`sound-devices`), which
 //!   is started for it if there is none (`sound-task`). That task holds neither while it asks
-//!   the device for something.
+//!   the device for something. An adapter for Bluetooth goes to its task the same way
+//!   (`bluetooth-task`, `bluetooth-adapters`).
 //! * Among the spin locks: a driver, what it keeps about keyboards and mice, the
 //!   queue it hands their input to, the scheduler (`usb`, `usb-input`,
-//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). The threads of
+//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well, and so does what is
+//!   connected by Bluetooth, `paired-input`). What an adapter for Bluetooth says is put away
+//!   (`bluetooth-mail`) with `usb` held. The threads of
 //!   a program (`program-threads`) before the scheduler, too: as long as nobody
 //!   changes them, the level of each is given to the right task. Its windows
 //!   (`program-windows`) come in between: one of them may be in front. Who gets which interrupt,
@@ -153,7 +156,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 30] = [
+const RULES: [&[&str]; 33] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
     &["program-memory", "window-surface", "swap", "disk", "nvme"],
@@ -177,9 +180,12 @@ const RULES: [&[&str]; 30] = [
     &["usb-ports", "volume-table"],
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb-ports", "sound-task", "sound-devices"],
+    &["usb-ports", "bluetooth-task", "bluetooth-adapters"],
     &["usb-ports", "usb-interfaces"],
     &["usb-setup", "usb-control"],
     &["usb", "usb-input", "input-queue", "scheduler"],
+    &["usb", "bluetooth-mail"],
+    &["paired-input", "input-queue"],
     &["ps2", "input-queue"],
     &["program-threads", "program-windows", "scheduler"],
     &["interrupts", "io-apic"],

@@ -325,6 +325,7 @@
 
 "only programs of the system may change this folder" = "solo i programmi del sistema possono modificare questa cartella"
 "no program may read this file" = "nessun programma può leggere questo file"
+"no program may use this key" = "nessun programma può usare questa chiave"
 "it holds a file that no program may read" = "contiene un file che nessun programma può leggere"
 "the system refused the call" = "il sistema ha rifiutato la richiesta"
 "this folder is for the other volumes" = "questa cartella è per gli altri volumi"

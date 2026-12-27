@@ -668,6 +668,15 @@ impl Desktop {
         self.apply_buttons(buttons, packet.wheel);
     }
 
+    /// The same on a touchpad. What the user has chosen about the mouse does not hold for it: it has a
+    /// speed of its own, and it lies in the middle, where a finger is a finger of either hand.
+    pub(super) fn on_touchpad(&mut self, packet: MousePacket) {
+        if packet.dx != 0 || packet.dy != 0 {
+            self.move_pointer(packet.dx.into(), packet.dy.into());
+        }
+        self.apply_buttons(packet.buttons, packet.wheel);
+    }
+
     /// A pen or a finger is somewhere, or something on a tablet was pressed. The
     /// choices about the mouse do not hold here: a finger is the left button for
     /// everybody, and an emulator that plays a tablet has the hand of its user

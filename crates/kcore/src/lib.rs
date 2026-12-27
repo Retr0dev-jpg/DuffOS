@@ -7,6 +7,9 @@
 
 #![cfg_attr(not(test), no_std)]
 
+#[cfg(any(test, feature = "played"))]
+extern crate alloc;
+
 pub mod acpi;
 pub mod acpi_events;
 pub mod acpi_reach;
@@ -16,6 +19,7 @@ pub mod bitmap;
 pub mod cards;
 pub mod counters;
 pub mod deadline;
+pub mod designware;
 pub mod display;
 pub mod drag;
 pub mod e1000;
@@ -25,6 +29,9 @@ pub mod futex;
 pub mod heap;
 pub mod hid;
 pub mod holder;
+pub mod i2c_hid;
+#[cfg(any(test, feature = "played"))]
+pub mod i2c_played;
 pub mod igb;
 pub mod keyboard;
 pub mod label;

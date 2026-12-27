@@ -1,14 +1,17 @@
-# A touchpad of the precision kind, as most laptops have. Until a system tells it to
-# say where the fingers are it plays a mouse, and that is how DuffOS uses it: one
-# finger moves the pointer, and pressing the pad is the left button. The runner
-# plays it, for QEMU has none. The keyboard is a PS/2 one, and so is another
-# mouse, which nobody touches.
+# A touchpad that cannot be told to be one. Until a system tells it to say where the
+# fingers are, a touchpad plays a mouse; this one refuses every such request, so DuffOS says
+# that and uses the mouse: one finger moves the pointer, and pressing the pad is the left button.
+# The runner plays it, for QEMU has none. The keyboard is a PS/2 one, and so is another
+# mouse, which nobody touches. (What a touchpad can do is in b-touchpad.)
 option features test-mirror,start-windows
-option usb-lab touchpad
+option usb-lab touchpad stubborn
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Detected USB device on port 5: Lab Touchpad [1209:0002], full-speed, input device"
+expect-serial "[ INFO ] USB touchpad on port 5 stays a mouse: it cannot be told to say where the fingers are ("
 expect-serial "[  OK  ] Started USB mouse driver for the device on port 5 (report protocol, 2 buttons)"
+expect-usb "touchpad: its certificate was read"
+expect-usb "touchpad: does not want to be told anything"
 
 # From the middle of the screen, by ten points for each millimetre, up and to the
 # left onto the third row of the explorer. That takes two strokes.
@@ -31,16 +34,23 @@ wait-serial "desktop| window 2 frame 498 182 658 450" 20
 # It is pulled out and comes back.
 usb-lab unplug
 wait-serial "[ INFO ] USB device on port 5 was removed: Lab Touchpad [1209:0002], mouse" 20
-usb-lab plug
+usb-lab plug stubborn
 wait-serial "[  OK  ] Started USB mouse driver for the device on port 5 (report protocol, 2 buttons)" 20
 usb-lab touch 40,30 to 30,60 in 300
 usb-lab touch 50,30 in 100 pressed
 wait-serial "desktop| press Left at 600 498: Client(2)" 20
 
+# Without a mouse in it nothing is left of it, and the log says why.
+usb-lab plug stubborn without-mouse
+wait-serial "[ INFO ] USB input device on port 5 is not used: it is a touchpad that cannot be told to say where the fingers are: " 20
+usb-lab plug stubborn
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 5 (report protocol, 2 buttons)" 20
+
 line "shutdown"
 wait-exit 60
 expect-serial "[  OK  ] Stopped USB mouse driver"
 expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "Started touchpad driver"
 reject-serial "[ WARN ]"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"

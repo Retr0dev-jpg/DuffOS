@@ -52,7 +52,7 @@ use crate::gui::desktop;
 use crate::klog::{log_ok, log_warn};
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
-use crate::{boot, bootfile, registry, time};
+use crate::{bluetooth, boot, bootfile, registry, time, touchpad};
 
 /// How long nobody has to change the sound before the registry is told.
 const SOUND_RESTS_MS: u64 = 500;
@@ -248,6 +248,7 @@ pub fn refresh() {
     if boot::safe_mode() {
         settings = settings.in_safe_mode();
     }
+    touchpad::prefer(&settings.touchpad);
     let layout = settings.keyboard.layout;
     let (changed, other_layout) = {
         let mut current = CURRENT.lock();
@@ -289,5 +290,6 @@ pub fn refresh() {
         desktop::settings_changed();
         devices::settings_changed();
         audio::settings_changed();
+        bluetooth::settings_changed();
     }
 }

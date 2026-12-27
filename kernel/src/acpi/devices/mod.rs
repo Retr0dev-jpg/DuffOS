@@ -18,6 +18,10 @@
 //! * `batteries` has the batteries and the plug,
 //! * `heat` the temperatures and the fans,
 //! * `screen` the brightness.
+//!
+//! What a touchpad on an I2C bus needs is in the tables as well, so [`find`] notes such devices
+//! ([`Devices::inputs`]) and leaves the rest to [`crate::drivers::i2c`]. That way the tables are gone
+//! through once.
 
 mod batteries;
 mod heat;
@@ -37,7 +41,7 @@ use self::heat::Heat;
 use self::screen::Screen;
 pub use self::screen::keep_brightness;
 use super::events;
-use super::firmware::{is_reached, is_there};
+use super::firmware::{DeviceRef, is_reached, is_there};
 use super::host::KernelHost;
 use super::interpreter::{Firmware, ask};
 use crate::gui::desktop;
@@ -182,6 +186,8 @@ pub struct Devices {
     /// the system hears of it when it is pressed, that way or another.
     has_button_device: bool,
     has_button: bool,
+    /// Touchpads, keyboards and the like on I2C buses.
+    pub inputs: Vec<DeviceRef>,
 }
 
 /// The name a device has in the tables, without the way to it.
@@ -218,6 +224,7 @@ pub fn find() -> Devices {
                 Role::Backlight if devices.screen.is_none() && is_there(machine, host, device) => {
                     devices.screen = Screen::find(machine, host, device);
                 }
+                Role::Input if is_there(machine, host, device) => devices.inputs.push(DeviceRef(device)),
                 _ => {}
             }
         }

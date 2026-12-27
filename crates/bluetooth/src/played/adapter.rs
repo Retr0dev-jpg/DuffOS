@@ -40,8 +40,9 @@ pub struct Make {
 
 /// What a stick with a CSR8510 says that it can do.
 const FEATURES: u64 = 0x875B_FFDB_FE8F_FFFF;
-/// The same without telling strength, extended inquiry and simple pairing.
-const OLD_FEATURES: u64 = FEATURES & !(1 << 30 | 1 << 48 | 1 << 51);
+/// The same without telling strength, extended inquiry, simple pairing and Low
+/// Energy.
+const OLD_FEATURES: u64 = FEATURES & !(1 << 30 | 1 << 38 | 1 << 48 | 1 << 51);
 
 impl Make {
     /// Bluetooth 4.0, as a stick with a CSR8510 has it.
@@ -90,11 +91,20 @@ const PACKET_BYTES: u16 = 310;
 const PACKETS: u16 = 10;
 const SMALL_PACKET_BYTES: usize = 27;
 
+/// How long after a name that is not wanted any more it is free for something else.
+const BUSY_MS: u64 = 30;
+/// How long it waits for a sign of a device as long as nobody says anything else, in units
+/// of 0.625 ms.
+const LOST_AFTER: u16 = 0x7D00;
+
 /// A connection to a device.
 #[derive(Debug)]
 struct Line {
     handle: u16,
     device: usize,
+    /// The device leads, and this end follows it.
+    is_led: bool,
+    lost_after: u16,
     is_encrypted: bool,
     /// What was compared or typed counts for this number.
     number: u32,
@@ -121,6 +131,9 @@ pub struct Adapter {
     pub heard: Vec<u16>,
     /// It is looking for devices until then.
     inquiry_until: u64,
+    /// It listens to devices that speak Bluetooth Low Energy, once it was told how.
+    is_listening: bool,
+    knows_how_to_listen: bool,
     /// What it was told to do.
     pub event_mask: u64,
     pub inquiry_mode: u8,
@@ -129,11 +142,20 @@ pub struct Adapter {
     pub class: u32,
     pub scan_enable: u8,
     pub policy: u16,
+    /// It does nothing new before this time.
+    busy_until: u64,
+    /// The device whose name it asks for.
+    asking: Option<[u8; 6]>,
     /// The device that is being called, and one that has called and waits.
     calling: Option<[u8; 6]>,
     called: Option<usize>,
     lines: Vec<Line>,
     next_handle: u16,
+    /// What it told a device the last time it ended a connection.
+    pub ended_with: Option<u8>,
+    /// The key that the next pairing makes, for whoever wants to look where it goes. Otherwise it
+    /// is one by chance.
+    pub key: Option<[u8; 16]>,
     dice: Dice,
 }
 
@@ -146,6 +168,8 @@ impl Adapter {
             due: Vec::new(),
             heard: Vec::new(),
             inquiry_until: 0,
+            is_listening: false,
+            knows_how_to_listen: false,
             event_mask: 0x1FFF_FFFF_FFFF,
             inquiry_mode: 0,
             simple_pairing: false,
@@ -153,10 +177,14 @@ impl Adapter {
             class: 0,
             scan_enable: 0,
             policy: 0,
+            busy_until: 0,
+            asking: None,
             calling: None,
             called: None,
             lines: Vec::new(),
             next_handle: 0x47,
+            ended_with: None,
+            key: None,
             dice: Dice(99),
         }
     }
@@ -179,6 +207,9 @@ impl Adapter {
             // The call has led to something, or to nothing.
             self.calling = None;
         }
+        if matches!(&said, Said::Event(bytes) if bytes[0] == 0x07) {
+            self.asking = None;
+        }
         Some(said)
     }
 
@@ -186,9 +217,10 @@ impl Adapter {
         self.due.push((self.now + ms, what));
     }
 
-    /// Says an event, unless it was told not to.
+    /// Says an event, unless it was told not to. What becomes of a command, and that packets
+    /// have left, it says in any case.
     pub fn event_in(&mut self, ms: u64, code: u8, parameters: &[u8]) {
-        if self.event_mask >> (code - 1) & 1 != 0 {
+        if matches!(code, 0x0E | 0x0F | 0x13) || self.event_mask >> (code - 1) & 1 != 0 {
             let mut bytes = vec![code, parameters.len() as u8];
             bytes.extend(parameters);
             self.say_in(ms, Said::Event(bytes));
@@ -237,12 +269,13 @@ impl Adapter {
             (0x0C03, []) => {
                 self.due.clear();
                 self.inquiry_until = 0;
+                (self.is_listening, self.knows_how_to_listen) = (false, false);
                 self.event_mask = 0x1FFF_FFFF_FFFF;
                 self.inquiry_mode = 0;
                 self.simple_pairing = false;
                 self.scan_enable = 0;
                 self.lines.clear();
-                (self.calling, self.called) = (None, None);
+                (self.calling, self.called, self.asking, self.busy_until) = (None, None, None, 0);
                 self.complete(opcode, 0, &[]);
             }
             // What it is.
@@ -261,9 +294,13 @@ impl Adapter {
             (0x0C01, mask) => {
                 let mask = u64::from_le_bytes(mask.try_into().unwrap());
                 // Events that belong to something it cannot do: with the strength of a
-                // signal, with what a device says of itself, for simple pairing.
-                let later = [(30, 1 << 33), (48, 1 << 46), (51, 0x041F << 48)];
-                let is_known = later.iter().all(|&(ability, events)| self.make.features >> ability & 1 != 0 || mask & events == 0);
+                // signal, with what a device says of itself, for simple pairing, with
+                // Low Energy.
+                let later = [(30, 1 << 33), (48, 1 << 46), (51, 0x041F << 48), (38, 1 << 61)];
+                // Those that come in any case have no bit.
+                let has_no_bit = 1 << 13 | 1 << 14 | 1 << 18;
+                let is_known = mask & has_no_bit == 0
+                    && later.iter().all(|&(ability, events)| self.make.features >> ability & 1 != 0 || mask & events == 0);
                 if is_known {
                     self.event_mask = mask;
                 }
@@ -299,6 +336,7 @@ impl Adapter {
                 if self.now < self.inquiry_until {
                     return self.begun(opcode, 0x0C);
                 }
+                assert!(!self.is_listening, "it listens to others");
                 self.begun(opcode, 0);
                 self.begin_inquiry(units);
             }
@@ -308,14 +346,37 @@ impl Adapter {
                 self.due.retain(|(_, said)| !matches!(said, Said::Event(bytes) if matches!(bytes[0], 0x01 | 0x02 | 0x22 | 0x2F)));
                 self.complete(opcode, status, &[]);
             }
+            // Listening to devices of the other kind: asking them, all the time, with
+            // its own address, and all of them.
+            (0x200B, [1, 0x60, 0, 0x60, 0, 0, 0]) if self.make.features >> 38 & 1 != 0 => {
+                let status = if self.is_listening { 0x0C } else { 0 };
+                self.knows_how_to_listen = true;
+                self.complete(opcode, status, &[]);
+            }
+            (0x200C, &[on @ 0..=1, 1]) if self.knows_how_to_listen => {
+                self.is_listening = on == 1;
+                self.complete(opcode, 0, &[]);
+                if self.is_listening {
+                    self.listen();
+                } else {
+                    self.due.retain(|(_, said)| !matches!(said, Said::Event(bytes) if bytes[0] == 0x3E));
+                }
+            }
             // A name.
             (0x0419, &[a, b, c, d, e, f, _mode, 0, _, _]) => {
                 self.begun(opcode, 0);
+                self.asking = Some([a, b, c, d, e, f]);
                 self.ask_name([a, b, c, d, e, f]);
             }
             (0x041A, address) if address.len() == 6 => {
+                if self.asking.take().is_none_or(|asked| asked != address) {
+                    return self.complete(opcode, 0x12, address);
+                }
                 self.due.retain(|(_, said)| !matches!(said, Said::Event(bytes) if bytes[0] == 0x07));
                 self.complete(opcode, 0, address);
+                // It says that there is no name, and is not free before that.
+                self.busy_until = self.now + BUSY_MS;
+                self.event_in(BUSY_MS, 0x07, &[&[0x02][..], address, &[0; 248]].concat());
             }
             _ => self.obey_for_device(opcode, parameters),
         }
@@ -332,10 +393,23 @@ impl Adapter {
         let handle = u16::from_le_bytes([parameters[0], parameters[1]]);
         let line = self.lines.iter().position(|line| line.handle == handle);
         match (opcode, &parameters[2..], line) {
-            // It ends a connection.
-            (0x0406, [0x13], Some(line)) => {
+            // It ends a connection, because it wants to or because of the proof.
+            (0x0406, [why @ (0x13 | 0x05)], Some(line)) => {
+                self.ended_with = Some(*why);
                 self.begun(opcode, 0);
                 self.end(line, 0x16);
+            }
+            // How long it waits for a sign of a device. That is for the one that leads.
+            (0x0C37, &[low, high], Some(line)) => {
+                let slots = u16::from_le_bytes([low, high]);
+                // The least that every adapter has to be able to do.
+                assert!(slots >= 0x0190, "it ends a connection after {slots} slots");
+                let line = &mut self.lines[line];
+                if !line.is_led {
+                    line.lost_after = slots;
+                }
+                let status = if line.is_led { 0x0C } else { 0 };
+                self.complete(opcode, status, &handle.to_le_bytes());
             }
             // Both ends show who they are.
             (0x0411, [], Some(line)) => {
@@ -359,7 +433,7 @@ impl Adapter {
                 self.complete(opcode, 0, &[low, high, bytes]);
             }
             (0x0406 | 0x0411 | 0x0413, _, None) => self.begun(opcode, 0x02),
-            (0x1408, _, None) => self.complete(opcode, 0x02, &[]),
+            (0x1408 | 0x0C37, _, None) => self.complete(opcode, 0x02, &[]),
             other => panic!("a command nobody knows: {other:02x?}"),
         }
     }
@@ -370,11 +444,14 @@ impl Adapter {
             // It calls a device.
             (0x0405, [0x18, 0xCC, _mode, 0, _, _, 0 | 1]) => {
                 assert_eq!(self.calling, None, "it calls one after the other");
-                assert!(self.now >= self.inquiry_until, "it looks for devices");
+                assert!(self.now >= self.inquiry_until && !self.is_listening, "it looks for devices");
+                if self.now < self.busy_until {
+                    return self.begun(opcode, 0x0C);
+                }
                 self.begun(opcode, 0);
                 self.calling = Some(address);
                 match self.devices.iter().position(|device| device.address == address && device.is_there && device.answers) {
-                    Some(device) if line.is_none() => self.connect(device, 600),
+                    Some(device) if line.is_none() => self.connect(device, 600, false),
                     _ => self.event_in(5120, 0x03, &[&[0x04, 0, 0][..], &address, &[1, 0]].concat()),
                 }
             }
@@ -390,10 +467,10 @@ impl Adapter {
                 }
             }
             // It takes a call, or does not.
-            (0x0409, [0 | 1]) => match self.called.take() {
+            (0x0409, [follows @ (0 | 1)]) => match self.called.take() {
                 Some(device) if self.devices[device].address == address => {
                     self.begun(opcode, 0);
-                    self.connect(device, 50);
+                    self.connect(device, 50, *follows == 1);
                 }
                 _ => self.begun(opcode, 0x02),
             },
@@ -415,7 +492,7 @@ impl Adapter {
     /// who they are.
     fn on_reply(&mut self, line: usize, opcode: u16, rest: &[u8]) {
         let device = self.devices[self.lines[line].device].clone();
-        let number = (self.dice.next() % 1_000_000) as u32;
+        let number = (self.dice.roll() % 1_000_000) as u32;
         self.lines[line].number = number;
         let number = number.to_le_bytes();
         match (opcode, rest, device.way) {
@@ -469,7 +546,7 @@ impl Adapter {
 
     /// Both ends make a key.
     fn pair(&mut self, line: usize, kind: u8) {
-        let key = core::array::from_fn(|_| self.dice.next() as u8);
+        let key = self.key.unwrap_or_else(|| core::array::from_fn(|_| self.dice.roll() as u8));
         let device = &mut self.devices[self.lines[line].device];
         device.key = Some(key);
         let address = device.address;
@@ -486,6 +563,17 @@ impl Adapter {
             _ => return self.proven(line, 0x05),
         };
         self.pair(line, kind);
+    }
+
+    /// The digits that are to be typed on a device, as the user reads them at the
+    /// computer. `None` if it is not being paired.
+    pub fn digits_for(&self, address: [u8; 6]) -> Option<Vec<u8>> {
+        let line = self.lines.iter().find(|line| self.address_of_device(line.device) == address)?;
+        match (&line.code, line.number) {
+            (Some(code), _) => Some(code.clone()),
+            (None, 0) => None,
+            (None, number) => Some(format!("{number:06}").into_bytes()),
+        }
     }
 
     fn address_of_device(&self, device: usize) -> [u8; 6] {
@@ -507,8 +595,8 @@ impl Adapter {
         self.lines.iter_mut().find(|line| line.device == device).map(|line| &mut line.far)
     }
 
-    /// A connection comes about.
-    fn connect(&mut self, device: usize, ms: u64) {
+    /// A connection comes about. In one of them the device leads.
+    fn connect(&mut self, device: usize, ms: u64, is_led: bool) {
         self.next_handle += 1;
         let handle = self.next_handle;
         let (address, habits) = (self.devices[device].address, self.devices[device].habits.clone());
@@ -521,6 +609,8 @@ impl Adapter {
         self.lines.push(Line {
             handle,
             device,
+            is_led,
+            lost_after: LOST_AFTER,
             is_encrypted: false,
             number: 0,
             code: None,
@@ -551,17 +641,38 @@ impl Adapter {
         true
     }
 
+    /// The two ends change places, by the wish of the device. With that the time after
+    /// which it is lost is the usual one again.
+    pub fn change_places(&mut self, address: [u8; 6], is_led: bool) {
+        let line = self.lines.iter().position(|line| self.address_of_device(line.device) == address).unwrap();
+        (self.lines[line].is_led, self.lines[line].lost_after) = (is_led, LOST_AFTER);
+        self.event_in(5, 0x12, &[&[0][..], &address, &[u8::from(is_led)]].concat());
+    }
+
     /// A connection ends, for this reason.
     fn end(&mut self, line: usize, why: u8) {
+        self.end_in(5, line, why);
+    }
+
+    fn end_in(&mut self, ms: u64, line: usize, why: u8) {
         let line = self.lines.remove(line);
         let [low, high] = line.handle.to_le_bytes();
         if self.calling == Some(self.devices[line.device].address) {
             self.calling = None;
         }
-        self.event_in(5, 0x05, &[0, low, high, why]);
+        self.event_in(ms, 0x05, &[0, low, high, why]);
     }
 
-    /// A device ends its connection, or is out of reach.
+    /// A device is out of reach, or has no power any more. The adapter notices that only
+    /// after a while, as long as it was told to wait for a sign of the device.
+    pub fn go_out_of_reach(&mut self, address: [u8; 6]) {
+        if let Some(line) = self.lines.iter().position(|line| self.address_of_device(line.device) == address) {
+            let ms = u64::from(self.lines[line].lost_after) * 5 / 8;
+            self.end_in(ms, line, 0x08);
+        }
+    }
+
+    /// A device ends its connection, or the adapter has noticed that it is out of reach.
     pub fn lose(&mut self, address: [u8; 6], why: u8) {
         if let Some(line) = self.lines.iter().position(|line| self.address_of_device(line.device) == address) {
             self.end(line, why);
@@ -614,7 +725,10 @@ impl Adapter {
         }
         if line.far.is_unplugged {
             self.devices[line.device].key = None;
-            self.end(index, 0x13);
+            // Its channels are closed, one after the other.
+            if line.far.is_done() {
+                self.end(index, 0x13);
+            }
         }
     }
 
@@ -628,10 +742,9 @@ impl Adapter {
         let mut sent = Vec::new();
         for line in &mut self.lines {
             let garbles = match self.devices[line.device].fault {
-                // Some do it often, some rarely, so that they get further.
-                Some(Fault::Garbles { seed }) => {
+                Some(Fault::Garbles { seed, one_in }) => {
                     let dice = Dice(seed.wrapping_add(self.now).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-                    Some((dice, [12, 50, 200][seed as usize / 2 % 3]))
+                    Some((dice, one_in))
                 }
                 _ => None,
             };
@@ -692,6 +805,18 @@ impl Adapter {
         self.event_in(length, 0x01, &[0]);
     }
 
+    /// Every device that speaks Low Energy says what it is, and is asked for more.
+    fn listen(&mut self) {
+        for (place, device) in self.devices.clone().iter().enumerate().filter(|(_, device)| device.is_there) {
+            let said = device.low_energy.iter().flatten();
+            for (more, content) in said.enumerate() {
+                let head = [2, 1, if more == 0 { 0 } else { 4 }, 0];
+                let parameters = [&head[..], &device.address, &[content.len() as u8], content, &[device.strength as u8]].concat();
+                self.event_in(100 + 40 * place as u64 + 10 * more as u64, 0x3E, &parameters);
+            }
+        }
+    }
+
     fn ask_name(&mut self, address: [u8; 6]) {
         match self.devices.iter().find(|device| device.address == address && device.is_there) {
             Some(device) => {
@@ -710,15 +835,15 @@ fn garble(out: &mut Vec<(u16, Vec<u8>)>, dice: &mut Dice, one_in: usize) {
         match dice.below(one_in) {
             0 if !content.is_empty() => {
                 let at = dice.below(content.len());
-                content[at] = dice.next() as u8;
+                content[at] = dice.roll() as u8;
             }
             1 if !content.is_empty() => {
                 let at = dice.below(content.len());
                 content[at] ^= 1 << dice.below(8);
             }
             2 => content.truncate(dice.below(content.len() + 1)),
-            3 => content.extend((0..dice.below(40)).map(|_| dice.next() as u8)),
-            4 => *channel = dice.next() as u16 & 0x7F,
+            3 => content.extend((0..dice.below(40)).map(|_| dice.roll() as u8)),
+            4 => *channel = dice.roll() as u16 & 0x7F,
             _ => {}
         }
     }

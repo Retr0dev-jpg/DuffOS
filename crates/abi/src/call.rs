@@ -852,11 +852,22 @@ pub const USB_TRANSFER: u64 = 294;
 /// The device goes on between the calls, until [`USB_SETTING`] or [`USB_CLOSE`]. The system
 /// keeps what comes for a fifth of a second or less, and what comes after that is lost.
 pub const USB_STREAM: u64 = 295;
-/// `(address of a record)`: whether there is Bluetooth, and what it is doing.
+/// `(address of a [`super::BluetoothInfo`])`: whether there is Bluetooth, and what it is
+/// doing.
+///
+/// This call and the two behind it are for the programs of the system: which devices are
+/// near says something about who is there, and a number that is to be compared is nobody
+/// else's business. Whether Bluetooth is on is a value of the registry, `system/bluetooth/on`.
 pub const BLUETOOTH_INFO: u64 = 296;
-/// `(bytes buffer)`: the devices Bluetooth knows and those it has found
-/// nearby, a record for each.
+/// `(bytes buffer)`: the paired devices and those that were found nearby, a
+/// [`super::BluetoothRecord`] for each. Answers how many bytes they take; if that is more than the
+/// buffer has, nothing is written.
 pub const BLUETOOTH_LIST: u64 = 297;
-/// `(what, address)`: switches Bluetooth on or off, looks for devices, and
-/// joins with one of them or forgets it.
+/// `(what, address)`: looks for devices, pairs one, answers what the user was asked about it,
+/// connects a paired one or not any more, or forgets it: [`super::bluetooth::SCAN`] and those behind it.
+/// The answer comes at once, and [`BLUETOOTH_INFO`] and [`BLUETOOTH_LIST`] say what comes of it.
+///
+/// A pairing holds for the whole computer, before anybody has signed in as well. So where
+/// there are users, pairing a device and forgetting it need an administrator
+/// ([`super::user::NEEDS_ADMINISTRATOR`]).
 pub const BLUETOOTH_CONTROL: u64 = 298;

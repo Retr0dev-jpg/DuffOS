@@ -3,11 +3,14 @@
 # descriptor is. Two devices with one supply are switched on and off: the supply goes
 # off when nobody needs it any more. The one that is not there stays alone. And the
 # firmware is told when the computer is switched off.
+#
+# The controller of that bus is not there, so the touchpad cannot be used. That is said once.
 option features test-mirror,start-windows,crash-test
 option acpi-table i2c
 option acpi-table switch
 wait-serial "[  OK  ] Loaded the ACPI namespace (DSDT and 2 SSDTs: " 120
 wait-serial "shell? /> " 120
+wait-log "[ WARN ] I2C input device TEST0001 — its I2C controller could not be found (\\_SB.PCI0.I2C1); if it is the touchpad, a USB mouse is needed" 20
 
 line "crash acpi PNP0C50"
 wait-serial "[ INFO ] Device \\_SB.PCI0.I2C1.TPD0 uses address 0x2c on the I2C bus of \\_SB.PCI0.I2C1 (400 kHz)" 20
@@ -41,5 +44,6 @@ wait-serial "[  OK  ] Stopped scheduler (" 20
 wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
 wait-exit 60
 reject-serial "[FAILED]"
-reject-serial "[ WARN ]"
+reject-serial "[ WARN ] Devices of the firmware"
+reject-serial "[ WARN ] Preparing the firmware"
 reject-serial "kernel panic"

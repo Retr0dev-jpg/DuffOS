@@ -103,6 +103,10 @@ pub struct SystemState {
     /// How much was moved to the disk since the start, and how much has come back.
     pub swapped_out: u64,
     pub swapped_in: u64,
+    /// How many touchpads are in use as touchpads. One that plays a mouse is none.
+    pub touchpads: u32,
+    /// Zero, until it says something.
+    pub reserved_behind: u32,
 }
 
 // SAFETY: as above.

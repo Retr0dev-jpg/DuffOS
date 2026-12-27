@@ -11,6 +11,12 @@
 //! * It has neither: it is taken as it is. The user has chosen it from a list, and
 //!   that is all that can be known. For an old mouse the code is 0000.
 //!
+//! In the last case somebody between the two ends, or one who has given his device
+//! the name of another one, goes unseen. For a mouse that is little; but what can
+//! type can do whatever the user can. So a device that says of itself that it has
+//! keys, whatever it calls itself, is used only after the user was told and has
+//! said yes.
+//!
 //! Only the device that the user has chosen is paired, only while the connection
 //! that was made for it stands, and only one at a time. Whatever else asks for a
 //! key gets none, and that includes a device that is known already and says that it
@@ -18,6 +24,8 @@
 
 use alloc::format;
 use alloc::string::String;
+
+use duffos_hid::Role;
 
 use crate::address::Address;
 use crate::bond::{Bond, KeyKind, LinkKey};
@@ -49,7 +57,20 @@ pub(super) struct Pairing {
     is_plain: bool,
     /// The user was asked whether the number is the same.
     is_asked: bool,
+    /// The user has compared a number, and said that it is the same.
+    is_compared: bool,
     key: Option<(LinkKey, KeyKind)>,
+    /// What the device has said of itself after that.
+    record: Option<Record>,
+}
+
+/// What becomes of a device that has a key and has said what it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Verdict {
+    Use,
+    /// The user has to be asked.
+    Ask,
+    Useless,
 }
 
 impl Host {
@@ -61,7 +82,15 @@ impl Host {
     /// exchanging keys is now.
     fn pairing_now(&mut self, address: Address) -> Option<&mut Pairing> {
         let index = self.link_to(address)?;
-        let is_now = matches!(self.links[index].stage, Stage::Proving(_));
+        let is_now = self.links[index].stage == Stage::Proving;
+        self.pairing.as_mut().filter(|pairing| is_now && pairing.address == address)
+    }
+
+    /// The same for a device of the old kind. It can want a code before the
+    /// connection is announced: some show who they are first of all.
+    fn pairing_with_code(&mut self, address: Address) -> Option<&mut Pairing> {
+        let index = self.link_to(address)?;
+        let is_now = matches!(self.links[index].stage, Stage::Calling | Stage::Proving);
         self.pairing.as_mut().filter(|pairing| is_now && pairing.address == address)
     }
 
@@ -77,6 +106,8 @@ impl Host {
             Some(Why::AlreadyPaired)
         } else if self.pairing.is_some() || self.link_to(address).is_some() {
             Some(Why::Busy)
+        } else if self.sighting(address).is_some_and(|sighting| sighting.neighbour.is_low_energy) {
+            Some(Why::LowEnergy)
         } else if self.known.len() >= MAX_KNOWN || !self.has_room() {
             Some(Why::TooMany)
         } else {
@@ -104,17 +135,25 @@ impl Host {
             code: if class.kind().has_keys() { format!("{:06}", chance % NUMBERS) } else { USUAL_CODE.into() },
             is_plain: false,
             is_asked: false,
+            is_compared: false,
             key: None,
+            record: None,
         });
         self.call(address, paging);
     }
 
-    /// The user says that the number is the same.
+    /// The user says that the number is the same, or that a device about which nobody
+    /// can say anything is to be used.
     pub(super) fn confirm(&mut self, address: Address) {
         if let Some(pairing) = self.pairing_now(address)
             && core::mem::take(&mut pairing.is_asked)
         {
+            pairing.is_compared = true;
             self.tell(Command::Same(address));
+        } else if self.is_pairing(address)
+            && let Some(index) = self.link_to(address).filter(|&index| self.links[index].stage == Stage::Doubted)
+        {
+            self.keep_new(index);
         }
     }
 
@@ -135,11 +174,13 @@ impl Host {
     /// connected, so that what goes wrong in the adapter does not spread keys.
     pub(super) fn on_key_wanted(&mut self, address: Address) {
         let is_connected = self.link_to(address).is_some_and(|index| !self.links[index].is_leaving());
-        let known = self.known(address).filter(|_| is_connected);
-        let answer = match known {
-            Some(known) => Command::Key {
+        let known = self.known(address).map(|known| &known.bond.key);
+        // A key that was made just now has to be shown as well.
+        let new = || self.pairing.as_ref().filter(|pairing| pairing.address == address)?.key.as_ref().map(|(key, _)| key);
+        let answer = match known.or_else(new).filter(|_| is_connected) {
+            Some(key) => Command::Key {
                 address,
-                key: known.bond.key.clone(),
+                key: key.clone(),
             },
             None => Command::NoKey(address),
         };
@@ -148,7 +189,7 @@ impl Host {
 
     /// A device of the old kind is to be paired with a code.
     pub(super) fn on_code_wanted(&mut self, address: Address) {
-        let Some(pairing) = self.pairing_now(address) else {
+        let Some(pairing) = self.pairing_with_code(address) else {
             return self.tell(Command::NoCode(address));
         };
         let digits = pairing.code.clone();
@@ -157,6 +198,7 @@ impl Host {
             self.news.push_back(News::Type { address, digits });
         }
         self.tell(Command::Code { address, digits });
+        self.give_time_to_type(address);
     }
 
     pub(super) fn on_abilities_wanted(&mut self, address: Address) {
@@ -202,8 +244,10 @@ impl Host {
     }
 
     pub(super) fn on_new_key(&mut self, address: Address, key: LinkKey, kind: u8) {
-        if let Some(pairing) = self.pairing_now(address) {
-            match KeyKind::from_number(kind) {
+        let kind_of_key = KeyKind::from_number(kind);
+        let pairing = if kind_of_key == Some(KeyKind::Code) { self.pairing_with_code(address) } else { self.pairing_now(address) };
+        if let Some(pairing) = pairing {
+            match kind_of_key {
                 Some(kind) => pairing.key = Some((key, kind)),
                 None => {
                     if let Some(index) = self.link_to(address) {
@@ -235,20 +279,37 @@ impl Host {
         }
     }
 
+    /// Looks at what the device that is being paired has said of itself, and keeps
+    /// it for the end of the pairing.
+    pub(super) fn look_at(&mut self, record: Record) -> Verdict {
+        let Some(pairing) = &mut self.pairing else { return Verdict::Useless };
+        let kind = pairing.class.kind();
+        let Some((_, roles)) = hidp::choose(&record, kind) else { return Verdict::Useless };
+        // On an old device with keys the code was typed, and on others it is the
+        // same for all.
+        let is_proven = match pairing.key {
+            Some((_, KeyKind::Confirmed)) => true,
+            Some((_, KeyKind::Code)) => kind.has_keys(),
+            Some((_, KeyKind::Unconfirmed)) => pairing.is_compared,
+            None => return Verdict::Useless,
+        };
+        pairing.record = Some(record);
+        let can_type = roles.iter().any(|role| matches!(role, Role::Keyboard(_)));
+        if can_type && !is_proven { Verdict::Ask } else { Verdict::Use }
+    }
+
     /// Ends the pairing with what will be remembered. `None` if there is no key, or
-    /// if the device is of no use; then it is still being paired.
-    pub(super) fn finish_pairing(&mut self, record: Record) -> Option<Bond> {
-        let is_done = |pairing: &mut Pairing| pairing.key.is_some() && hidp::choose(&record, pairing.class.kind()).is_some();
-        self.pairing.take_if(is_done).and_then(|pairing| {
-            let (key, kind) = pairing.key?;
-            Some(Bond {
-                address: pairing.address,
-                name: pairing.name,
-                class: pairing.class,
-                key,
-                kind,
-                record,
-            })
+    /// if nothing is known of the device; then it is still being paired.
+    pub(super) fn finish_pairing(&mut self) -> Option<Bond> {
+        let pairing = self.pairing.take_if(|pairing| pairing.key.is_some() && pairing.record.is_some())?;
+        let (key, kind) = pairing.key?;
+        Some(Bond {
+            address: pairing.address,
+            name: pairing.name,
+            class: pairing.class,
+            key,
+            kind,
+            record: pairing.record?,
         })
     }
 }

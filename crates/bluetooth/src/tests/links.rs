@@ -54,7 +54,7 @@ fn a_keyboard_comes_back_by_itself() {
     world.wait_connected(&device);
     assert!(!world.has(|news| matches!(news, News::Paired(_) | News::Confirm { .. } | News::Type { .. })));
     assert!(world.report(&device, &AN_A));
-    assert_eq!(world.adapter.devices[0].key, Some(bond.key.0));
+    assert_eq!(world.adapter.devices[0].key, Some(*bond.key.bytes()));
 
     // It goes to sleep by closing a channel, and comes back.
     world.news.clear();
@@ -74,6 +74,68 @@ fn a_device_that_calls_and_opens_nothing() {
     assert!(world.adapter.call_from(device.address));
     world.wait_connected(&device);
     assert_eq!(world.adapter.far(device.address).unwrap().was_asked_for, [0x11, 0x13]);
+}
+
+/// A key is pressed on a keyboard that is asleep, while the user has it called: it calls,
+/// and is let in. The call from here would have taken five seconds and led to nothing.
+#[test]
+fn a_keyboard_that_is_being_called_and_calls() {
+    let (mut world, device, _) = away();
+    let address = address_of(&device);
+    world.adapter.devices[0].answers = false;
+    for after in [10, 500, 4000] {
+        world.news.clear();
+        world.order(Order::Connect(address));
+        world.run(after);
+        assert!(world.adapter.call_from(device.address));
+        world.run(1000);
+        assert!(matches!(world.news[..], [News::Connected { .. }]), "{:?}", world.news);
+        assert!(world.report(&device, &AN_A));
+        world.adapter.lose(device.address, 0x13);
+        world.run(100);
+    }
+}
+
+/// A device that goes away is missed after two seconds and not after twenty, or a key that
+/// was down on it would repeat for so long.
+#[test]
+fn a_device_goes_out_of_reach() {
+    let (mut world, keyboard, mouse) = both();
+    let is_lost = |world: &World, device: &Device| {
+        let lost = News::Lost {
+            address: address_of(device),
+            why: Why::Lost,
+        };
+        world.news.contains(&lost)
+    };
+    world.adapter.go_out_of_reach(keyboard.address);
+    world.run(1900);
+    assert!(!is_lost(&world, &keyboard));
+    world.run(200);
+    assert!(is_lost(&world, &keyboard));
+    // The device leads for a while, and the adapter has begun anew with the time then.
+    world.adapter.change_places(mouse.address, true);
+    world.run(100);
+    world.adapter.change_places(mouse.address, false);
+    world.run(100);
+    world.adapter.go_out_of_reach(mouse.address);
+    world.run(2100);
+    assert!(is_lost(&world, &mouse));
+    // One that leads from the beginning: only it could change the time.
+    let mut old = Make::modern();
+    old.features &= !(1 << 5);
+    let mut world = World::on(old, vec![keyboard.clone()]);
+    world.pair_well(&keyboard);
+    world.adapter.lose(keyboard.address, 0x13);
+    world.run(100);
+    world.news.clear();
+    assert!(world.adapter.call_from(keyboard.address));
+    world.wait_connected(&keyboard);
+    world.adapter.go_out_of_reach(keyboard.address);
+    world.run(19_000);
+    assert!(!is_lost(&world, &keyboard));
+    world.run(1100);
+    assert!(is_lost(&world, &keyboard));
 }
 
 #[test]
@@ -162,7 +224,7 @@ fn somebody_with_the_address_of_a_keyboard() {
         world.run(1000);
         assert_eq!(world.news.len(), 2);
         // The real one still gets in.
-        world.adapter.devices[0].key = Some(bond.key.0);
+        world.adapter.devices[0].key = Some(*bond.key.bytes());
         assert!(world.adapter.call_from(device.address));
         world.wait_connected(&device);
         // After it was there, the other one is worth a word again.
@@ -231,7 +293,7 @@ fn a_key_that_was_changed() {
     world.news.clear();
     world.adapter.event_in(1, 0x18, &changed);
     world.run(100);
-    let key = LinkKey([1; 16]);
+    let key = LinkKey::copy_of(&[1; 16]);
     assert_eq!(world.news, [News::Paired(Bond { key, ..bond })]);
 }
 
@@ -243,7 +305,10 @@ fn a_connection_that_is_not_encrypted_any_more() {
     world.news.clear();
     let [low, high] = world.adapter.handle(device.address).to_le_bytes();
     world.adapter.event_in(1, 0x08, &[0, low, high, 0]);
-    world.run(100);
+    // The two ends may be changing places, which takes a moment.
+    world.run(9000);
+    assert_eq!(world.news, []);
+    world.run(1100);
     let address = address_of(&device);
     assert_eq!(world.news, [News::Lost { address, why: Why::NotEncrypted }]);
     assert!(!world.adapter.is_connected(device.address));
@@ -284,7 +349,10 @@ fn a_device_that_was_told_to_go_and_stays() {
     let frames = crate::played::Fault::FallsSilent { after: 0 };
     world.adapter.devices[0].fault = Some(frames);
     world.order(Order::Forget(address_of(&keyboard)));
-    world.run(1000);
+    // It gets time to end it itself.
+    world.run(1900);
+    assert!(world.adapter.is_connected(keyboard.address));
+    world.run(200);
     assert!(!world.adapter.is_connected(keyboard.address));
 }
 
@@ -296,6 +364,10 @@ fn a_device_ends_it_for_good() {
     world.adapter.settle();
     world.run(100);
     assert_eq!(world.news, [News::Lost { address, why: Why::Ended }, News::Forgotten(address)]);
+    // It is this end that closes the channels, and the device that looks whether it does
+    // so in the right order.
+    assert!(world.adapter.far(keyboard.address).unwrap().is_done());
+    world.run(300);
     assert!(!world.adapter.is_connected(keyboard.address));
     assert_eq!(world.host.bonds().count(), 1);
 }
@@ -316,7 +388,7 @@ fn as_many_as_the_radio_has_room_for() {
             ..away().2
         };
         world.order(Order::Know(bond.clone()));
-        world.adapter.devices.iter_mut().for_each(|device| device.key = Some(bond.key.0));
+        world.adapter.devices.iter_mut().for_each(|device| device.key = Some(*bond.key.bytes()));
     }
     world.run(100);
     for (index, device) in devices.iter().enumerate() {
@@ -395,7 +467,7 @@ fn mice(count: u8) -> (World, Vec<Device>) {
     let mice: Vec<Device> = (0..count)
         .map(|index| {
             let mut mouse = mouse.clone();
-            (mouse.address[1], mouse.key, mouse.is_there) = (index, Some(bond.key.0), index == count - 1);
+            (mouse.address[1], mouse.key, mouse.is_there) = (index, Some(*bond.key.bytes()), index == count - 1);
             mouse
         })
         .collect();
@@ -472,4 +544,93 @@ fn everything_is_called_anew_after_a_pause() {
     world.order(Order::On);
     world.run(2000);
     assert!(world.host.is_connected(address_of(&mice[0])), "not in five minutes");
+}
+
+/// The user lets a mouse go, and it stays away until he wants it again. Everything
+/// else about it is kept.
+#[test]
+fn a_device_that_is_not_wanted_for_now() {
+    let (mut world, _, mouse) = both();
+    let address = address_of(&mouse);
+    world.order(Order::Disconnect(address));
+    world.run(100);
+    assert_eq!(world.news, [News::Lost { address, why: Why::ByUser }]);
+    assert!(!world.adapter.is_connected(mouse.address));
+    world.run(3_600_000);
+    assert!(!world.host.is_connected(address), "nobody calls it");
+    assert_eq!(world.host.bonds().count(), 2);
+    world.order(Order::Connect(address));
+    world.wait_connected(&mouse);
+    // From here on it is called again when it is gone.
+    world.adapter.lose(mouse.address, 0x08);
+    world.run(100);
+    world.news.clear();
+    world.wait_connected(&mouse);
+    // One that calls itself is let in all the same.
+    world.order(Order::Disconnect(address));
+    world.run(1000);
+    world.news.clear();
+    assert!(world.adapter.call_from(mouse.address));
+    world.wait_connected(&mouse);
+}
+
+/// The user wants a device now: also one that comes by itself as a rule, in the
+/// middle of a search, and before all others. If it does not come he hears of it,
+/// each time.
+#[test]
+fn a_device_that_is_wanted_now() {
+    let (mut world, device, bond) = away();
+    let address = bond.address;
+    world.order(Order::Scan);
+    world.run(1000);
+    world.order(Order::Connect(address));
+    world.wait_connected(&device);
+    world.order(Order::Connect(address));
+    world.adapter.lose(device.address, 0x08);
+    world.adapter.devices[0].is_there = false;
+    world.run(100);
+    world.news.clear();
+    for _ in 0..2 {
+        world.order(Order::Connect(address));
+        let not_used = world.wait_for(10_000, |news| matches!(news, News::NotUsed { .. }));
+        assert_eq!(not_used, News::NotUsed { address, why: Why::NoAnswer });
+        world.run(100);
+        world.news.clear();
+    }
+    world.run(60_000);
+    assert!(!world.has(|news| matches!(news, News::NotUsed { .. })), "it was wanted once");
+
+    let (mut world, mut all) = mice(6);
+    all[5].is_there = true;
+    world.order(Order::On);
+    world.wait_for(1000, |news| matches!(news, News::Ready(_)));
+    world.order(Order::Connect(address_of(&all[5])));
+    // The one that is being called has its time.
+    world.run(6500);
+    assert!(world.host.is_connected(address_of(&all[5])), "{:?}", world.news);
+
+    // Nobody can be called without an adapter, and nobody that is not known.
+    let mut world = World::new(Make::modern(), vec![device.clone()]);
+    world.order(Order::Connect(address));
+    world.order(Order::Know(bond));
+    world.order(Order::Connect(address));
+    assert_eq!(world.news, [News::NotUsed { address, why: Why::AdapterOff }]);
+}
+
+/// Some of what the adapter has said is gone, so that nobody knows what holds any
+/// more. Nothing of what was there is used from then on.
+#[test]
+fn something_was_missed() {
+    let (mut world, keyboard, mouse) = both();
+    world.host.missed(world.now);
+    world.settle();
+    assert!(!world.host.is_connected(address_of(&keyboard)) && !world.host.is_connected(address_of(&mouse)));
+    world.wait_for(1000, |news| matches!(news, News::Ready(_)));
+    world.wait_connected(&mouse);
+    assert!(world.report(&mouse, &A_BIT_RIGHT));
+    for _ in 0..3 {
+        world.host.missed(world.now);
+        world.settle();
+    }
+    assert!(world.has(|news| *news == News::Failed(Trouble::Missed)), "not for ever");
 }

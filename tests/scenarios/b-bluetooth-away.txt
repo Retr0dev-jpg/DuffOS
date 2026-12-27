@@ -1,0 +1,84 @@
+# Paired devices that go and come back: a keyboard that sleeps and wakes with the first key, which is
+# not lost; one that was carried out of reach; and the machine that is started again, whose devices
+# are there without anybody having to do anything. The keys they were paired with are kept where no
+# program can read them, and are gone with the device.
+option features test-mirror,crash-test,start-windows
+option usb-lab bluetooth
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started Bluetooth adapter on port 5" 20
+line "crash detached /System/Apps/settings.app bluetooth"
+wait-aside "shell? /> " 20
+wait-serial "devices Lab Keyboard (Keyboard, Nearby) | Lab Mouse (Mouse, Nearby), marked Lab Keyboard, looking yes, keyboard on Pages; " 40
+key tab
+key tab
+key ret
+wait-serial " on Lab Keyboard, and then Enter. [Cancel]" 30
+usb-lab type-the-number
+wait-serial "Lab Keyboard (Keyboard, Connected)" 20
+wait-serial "Lab Keyboard was paired." 30
+key end
+wait-serial "marked Lab Mouse, " 10
+key ret
+wait-serial "Lab Mouse (Mouse, Connected)" 20
+wait-serial "Lab Mouse was paired." 30
+
+# It sleeps. The key that wakes it arrives.
+usb-lab sleep keyboard
+wait-serial "[ INFO ] Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01) is not connected any more: it has ended the connection" 20
+wait-serial "devices Lab Keyboard (Keyboard, Away(None)) | Lab Mouse (Mouse, Connected), " 10
+key home
+wait-serial "marked Lab Keyboard, looking no, keyboard on Devices; Lab Keyboard is paired. It comes back by itself when it is used." 10
+wait-idle
+shot b-bluetooth-away-01-asleep
+usb-lab key end
+wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+wait-serial "marked Lab Mouse, " 10
+
+# Out of reach, with a key held down: it goes on until the connection is known to be lost, and not
+# after that. It is back with the next key.
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+usb-lab type "echo "
+usb-lab key x down
+sleep 1500
+usb-lab away keyboard
+wait-serial "[ INFO ] Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01) is not connected any more: the connection was lost" 20
+key ctrl-c
+wait-serial "shell? /> " 20
+usb-lab near keyboard
+usb-lab key x up
+usb-lab type "echo back\n"
+wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+wait-serial "shell! echo back\nshell| back\nshell? /> " 20
+
+# Nobody can read the keys, not even whoever may read everything else.
+line "cat /System/Registry/secret.txt"
+wait-serial "no program may read this file" 10
+wait-serial "shell? /> " 20
+line "reg list secret"
+wait-serial "nothing is stored at or below this key" 10
+wait-serial "shell? /> " 20
+line "cp /System/Registry/secret.txt /tmp/keys.txt"
+wait-serial "no program may read this file" 10
+wait-serial "shell? /> " 20
+
+# Another start. The mouse is called, and the keyboard calls when somebody types on it.
+line "reboot"
+wait-serial "[  OK  ] Stopped Bluetooth (2 devices were connected)" 60
+wait-serial "[  OK  ] Started Bluetooth adapter on port 5" 120
+wait-aside "[  OK  ] Connected Bluetooth mouse Lab Mouse (34:88:5D:00:00:02)" 60
+wait-aside "shell? /> " 60
+wait-idle
+usb-lab type "echo here\n"
+wait-serial "shell! echo here\nshell| here\nshell? /> " 20
+usb-lab type "shutdown\n"
+wait-serial "[  OK  ] Stopped Bluetooth (2 devices were connected)" 60
+wait-exit 60
+
+# Every key that the lab makes is "Do not tell anyo". It stands in that file, and nowhere in the log.
+host-file "/System/Registry/secret.txt" "bluetooth/001A7DDA7113/34885D000001"
+host-file "/System/Registry/secret.txt" "446f206e6f742074656c6c20616e796f"
+reject-serial "446f206e"
+reject-serial "Do not tell"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

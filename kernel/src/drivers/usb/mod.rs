@@ -8,6 +8,7 @@
 //! * [`hid`]: keyboards, mice, tablets and touch screens,
 //! * [`storage`]: disks and sticks (bulk-only transport, SCSI commands),
 //! * [`audio`]: headsets and loudspeakers,
+//! * [`bluetooth`]: adapters for Bluetooth,
 //! * [`programs`]: interfaces that no driver has taken, for the programs that know what to do
 //!   with them,
 //! * [`stream_test`]: for test builds, what plays sound and asks a network adapter.
@@ -23,8 +24,9 @@
 //! device up) runs in a task, between short visits to that lock.
 
 mod audio;
+pub mod bluetooth;
 mod class;
-mod hid;
+pub mod hid;
 mod hub;
 pub mod programs;
 mod storage;
@@ -318,8 +320,8 @@ fn report_failed_controllers(reported: &mut u32, records: &mut Vec<Record>) {
     }
 }
 
-/// Stops the drivers of the USB keyboards, mice and the like. Returns what they
-/// drove, and how many of each.
+/// Stops the drivers of the USB keyboards, mice and the like. Returns their names,
+/// and how many devices each had.
 pub fn stop_input() -> Vec<(&'static str, usize)> {
     hid::stop_all()
 }

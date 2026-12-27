@@ -119,8 +119,8 @@ fn log_faults(started: &Started) {
 }
 
 /// Finds the battery, the plug, the lid, what tells the temperature, and the brightness of
-/// the screen. After the registry, which says how bright it is to be, and before the desktop,
-/// which has a sign for the battery.
+/// the screen, and what the user works the computer with on I2C buses. After the registry, which
+/// says how bright it is to be, and before the desktop, which has a sign for the battery.
 pub fn find_devices() -> Devices {
     devices::find()
 }

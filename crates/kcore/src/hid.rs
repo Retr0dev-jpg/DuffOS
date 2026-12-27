@@ -23,6 +23,7 @@ pub const KEYBOARD_REPORT_BYTES: usize = 8;
 /// Shortest mouse report in the boot protocol; a mouse may send more.
 pub const MOUSE_REPORT_BYTES: usize = 3;
 
+const GET_REPORT: u8 = 0x01;
 const SET_REPORT: u8 = 0x09;
 const SET_IDLE: u8 = 0x0A;
 const SET_PROTOCOL: u8 = 0x0B;
@@ -73,6 +74,18 @@ pub const fn set_leds(interface: u8, report: u8, bytes: u16) -> Setup {
     Setup::class_interface(false, SET_REPORT, 0x0200 | report as u16, interface, bytes)
 }
 
+/// The request for a feature report: something that a device can say about itself or be told, and
+/// does not report by itself. `report` is its number, zero if its reports have none.
+pub const fn get_feature(interface: u8, report: u8, bytes: u16) -> Setup {
+    // Report type 3 (feature).
+    Setup::class_interface(true, GET_REPORT, 0x0300 | report as u16, interface, bytes)
+}
+
+/// The request that sends one.
+pub const fn set_feature(interface: u8, report: u8, bytes: u16) -> Setup {
+    Setup::class_interface(false, SET_REPORT, 0x0300 | report as u16, interface, bytes)
+}
+
 /// The LED byte of a USB keyboard for a combination of [`led`] bits.
 pub fn led_report(leds: u8) -> u8 {
     (if leds & led::NUM_LOCK != 0 { 1 << 0 } else { 0 })
@@ -85,7 +98,9 @@ pub fn led_report(leds: u8) -> u8 {
 const FIRST_MODIFIER: u8 = 0xE0;
 /// Number of keys a report can name besides the modifiers.
 const REPORT_KEYS: usize = 6;
-/// Highest usage that reports an error instead of a key.
+/// The usage that says that more keys are down than the keyboard can tell apart, and the
+/// highest one that reports an error instead of a key.
+const TOO_MANY_KEYS: u8 = 0x01;
 const LAST_ERROR_USAGE: u8 = 0x03;
 
 /// A key that went down or up, named by its usage (see
@@ -153,8 +168,9 @@ impl BootKeyboard {
     /// that were pressed. A key typed together with Shift therefore finds
     /// Shift already down.
     ///
-    /// A report that is too short, or one that says more keys are down
-    /// than it can name, changes nothing.
+    /// A report that is too short changes nothing. One that says that more keys are
+    /// down than it can name does so for the modifier keys alone: they have their own
+    /// byte, and what is said there is true.
     pub fn report(&mut self, report: &[u8]) -> KeyChanges {
         let mut changes = KeyChanges::new();
         if report.len() < KEYBOARD_REPORT_BYTES {
@@ -162,8 +178,13 @@ impl BootKeyboard {
         }
         let mut keys = [0; REPORT_KEYS];
         keys.copy_from_slice(&report[2..KEYBOARD_REPORT_BYTES]);
-        if keys.iter().any(|&usage| (1..=LAST_ERROR_USAGE).contains(&usage)) {
-            return changes;
+        match keys.iter().filter(|usage| (1..=LAST_ERROR_USAGE).contains(usage)).max() {
+            None => {}
+            Some(&TOO_MANY_KEYS) => {
+                self.apply(report[0], self.keys, &mut changes);
+                return changes;
+            }
+            Some(_) => return changes,
         }
         // A usage named twice counts once.
         for index in 1..REPORT_KEYS {
@@ -252,6 +273,11 @@ impl Typematic {
         self.usage = 0;
     }
 
+    /// Whether there is a key that repeats, so that somebody has to ask when it is due.
+    pub const fn is_held(&self) -> bool {
+        self.usage != 0
+    }
+
     /// The key to press once more, if a repeat is due at the time `now_ms`.
     /// Called less often than the repeat period, it does not catch up.
     pub fn due(&mut self, now_ms: u64) -> Option<u8> {
@@ -296,6 +322,8 @@ mod tests {
         assert_eq!(set_idle(2).to_u64().to_le_bytes(), [0x21, 0x0A, 0, 0, 2, 0, 0, 0]);
         assert_eq!(set_leds(0, 0, 1).to_u64().to_le_bytes(), [0x21, 0x09, 0x00, 0x02, 0, 0, 1, 0]);
         assert_eq!(set_leds(1, 3, 2).to_u64().to_le_bytes(), [0x21, 0x09, 0x03, 0x02, 1, 0, 2, 0]);
+        assert_eq!(get_feature(1, 8, 257).to_u64().to_le_bytes(), [0xA1, 0x01, 0x08, 0x03, 1, 0, 1, 1]);
+        assert_eq!(set_feature(2, 3, 2).to_u64().to_le_bytes(), [0x21, 0x09, 0x03, 0x03, 2, 0, 2, 0]);
         assert_eq!(set_report_protocol(1).to_u64().to_le_bytes(), [0x21, 0x0B, 1, 0, 1, 0, 0, 0]);
         assert_eq!(get_report_descriptor(2, 0x0134).to_u64().to_le_bytes(), [0x81, 0x06, 0x00, 0x22, 2, 0, 0x34, 0x01]);
         assert_eq!(led_report(0), 0);
@@ -323,6 +351,39 @@ mod tests {
         assert_eq!(length(&[9, 0x21, 0x11, 1, 0, 1, 0x23, 9, 0]), None);
         assert_eq!(length(&[8, 0x21, 0x11, 1, 0, 1, 0x22, 74]), None);
         assert_eq!(length(&[2, 0x21]), None);
+    }
+
+    /// Appendix E of the standard: a keyboard and a mouse in one device. How long the report descriptors are is
+    /// in the third kind of descriptor, and all of it has 0x3B bytes with the nine of the configuration.
+    #[test]
+    fn the_device_of_the_standard() {
+        #[rustfmt::skip]
+        let interfaces = [
+            9, 4, 0, 0, 1, 3, 1, 1, 0, 9, 0x21, 0x01, 0x01, 0, 1, 0x22, 0x3F, 0, 7, 5, 0x81, 3, 8, 0, 10,
+            9, 4, 1, 0, 1, 3, 1, 2, 0, 9, 0x21, 0x01, 0x01, 0, 1, 0x22, 0x32, 0, 7, 5, 0x82, 3, 8, 0, 10,
+        ];
+        assert_eq!(9 + interfaces.len(), 0x3B);
+        let found: Vec<(crate::usb::Kind, Option<u16>)> =
+            settings(&interfaces).map(|interface| (interface.header.code.kind(), report_descriptor_bytes(&interface))).collect();
+        assert_eq!(found, [(crate::usb::Kind::Keyboard, Some(63)), (crate::usb::Kind::Mouse, Some(50))]);
+    }
+
+    /// Appendix C and appendix F.5 of the standard, in the boot protocol.
+    #[test]
+    fn the_reports_of_the_standard() {
+        let mut keyboard = BootKeyboard::new();
+        for (report, expected) in [
+            ([0x40, 0, 0, 0, 0, 0, 0, 0], &[(0xE6, true)][..]),
+            ([0x40, 0, 0x04, 0x1B, 0, 0, 0, 0], &[(0x04, true), (0x1B, true)]),
+            ([0x40, 0, 1, 1, 1, 1, 1, 1], &[]),
+            ([0x00, 0, 1, 1, 1, 1, 1, 1], &[(0xE6, false)]),
+            ([0x00, 0, 0x1B, 0, 0, 0, 0, 0], &[(0x04, false)]),
+            ([0; 8], &[(0x1B, false)]),
+            // A, F1 and the five of the number pad.
+            ([0, 0, 0x04, 0x3A, 0x5D, 0, 0, 0], &[(0x04, true), (0x3A, true), (0x5D, true)]),
+        ] {
+            assert_eq!(changes(&mut keyboard, report), expected);
+        }
     }
 
     #[test]
@@ -374,10 +435,13 @@ mod tests {
     fn damaged_reports_change_nothing() {
         let mut keyboard = BootKeyboard::new();
         assert_eq!(changes(&mut keyboard, [0, 0, 0x04, 0x05, 0, 0, 0, 0]).len(), 2);
+        // The keyboard is broken.
+        assert_eq!(changes(&mut keyboard, [0x02, 0, 2, 2, 2, 2, 2, 2]), []);
+        assert_eq!(changes(&mut keyboard, [0x02, 0, 3, 3, 3, 3, 3, 3]), []);
         // Too many keys at once: the keyboard reports an error in every
-        // place. The keys that were down stay down.
-        assert_eq!(changes(&mut keyboard, [0x02, 0, 1, 1, 1, 1, 1, 1]), []);
-        assert_eq!(changes(&mut keyboard, [0, 0, 0x04, 0x05, 0, 0, 0, 0]), []);
+        // place. The keys that were down stay down, and Shift is held.
+        assert_eq!(changes(&mut keyboard, [0x02, 0, 1, 1, 1, 1, 1, 1]), [(0xE1, true)]);
+        assert_eq!(changes(&mut keyboard, [0, 0, 0x04, 0x05, 0, 0, 0, 0]), [(0xE1, false)]);
         // A short report.
         assert_eq!(keyboard.report(&[0, 0, 0x06]).as_slice(), []);
         assert_eq!(keyboard.report(&[]).as_slice(), []);

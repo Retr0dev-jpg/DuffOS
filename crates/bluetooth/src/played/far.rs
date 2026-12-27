@@ -24,6 +24,11 @@ pub struct Habits {
     pub is_picky: bool,
     /// It does not know the plain reports.
     pub refuses_boot: bool,
+    /// So many times it is busy when it is told to send them.
+    pub is_busy: u8,
+    /// It has room for the channels of its reports only when nobody asks it any more what
+    /// it is.
+    pub is_narrow: bool,
     /// It opens its channels itself when it has called.
     pub opens_itself: bool,
 }
@@ -62,8 +67,9 @@ pub struct Far {
     pub was_sent: Option<Vec<u8>>,
     /// The computer has told it that it does not belong to it any more.
     pub is_unplugged: bool,
-    /// Which services the computer has asked for.
+    /// Which services the computer has asked for, and which it did not get.
     pub was_asked_for: Vec<u16>,
+    pub was_refused: Vec<u16>,
     /// It has talked nonsense, so it does not wonder about what it hears.
     pub is_confused: bool,
 }
@@ -139,11 +145,24 @@ impl Far {
 
     /// Closes the channel for reports, as a device does that goes to sleep.
     pub fn close(&mut self) {
-        if let Some(channel) = self.channels.iter_mut().find(|channel| channel.service == INTERRUPT) {
-            channel.is_ending = true;
-            let (yours, mine) = (channel.yours, channel.mine);
+        self.close_first_of(&[INTERRUPT]);
+    }
+
+    /// Closes the first of these channels that there is.
+    fn close_first_of(&mut self, services: &[u16]) {
+        let mut indices = services.iter().filter_map(|&service| self.channels.iter().position(|channel| channel.service == service));
+        if let Some(index) = indices.next()
+            && !self.channels[index].is_ending
+        {
+            self.channels[index].is_ending = true;
+            let (yours, mine) = (self.channels[index].yours, self.channels[index].mine);
             self.ask(0x06, &words(&[yours, mine]));
         }
+    }
+
+    /// Whether no channel for reports is left.
+    pub fn is_done(&self) -> bool {
+        !self.channels.iter().any(|channel| [CONTROL, INTERRUPT].contains(&channel.service))
     }
 
     /// Hears a frame of the computer, which has to make sense.
@@ -170,11 +189,24 @@ impl Far {
         match (channel.service, content) {
             (DISCOVERY, content) => return self.on_question(channel.yours, content),
             (CONTROL, [0x70]) => {
-                self.is_plain = !self.habits.refuses_boot;
-                let answer = if self.habits.refuses_boot { 0x03 } else { 0x00 };
+                // The computer says so before it asks for the channel for reports.
+                ensure(!self.was_asked_for.contains(&INTERRUPT))?;
+                let answer = if self.habits.refuses_boot {
+                    0x03
+                } else if let Some(fewer) = self.habits.is_busy.checked_sub(1) {
+                    self.habits.is_busy = fewer;
+                    0x01
+                } else {
+                    self.is_plain = true;
+                    0x00
+                };
                 self.out.push((channel.yours, vec![answer]));
             }
-            (CONTROL, [0x15]) => self.is_unplugged = true,
+            // Whoever is told that it is over closes the channels: the one for reports first.
+            (CONTROL, [0x15]) => {
+                self.is_unplugged = true;
+                self.close_first_of(&[INTERRUPT, CONTROL]);
+            }
             (INTERRUPT, [0xA2, report @ ..]) => self.was_sent = Some(report.to_vec()),
             _ => return None,
         }
@@ -194,7 +226,11 @@ impl Far {
                 ensure([DISCOVERY, CONTROL, INTERRUPT].contains(&service) && yours >= 0x40)?;
                 self.was_asked_for.push(service);
                 let is_there = self.channels.iter().any(|channel| channel.service == service && !channel.is_ending);
-                if is_there {
+                // The one for speaking comes first.
+                ensure(service != INTERRUPT || self.channel(CONTROL).is_some())?;
+                let is_asked_what = self.channels.iter().any(|channel| channel.service == DISCOVERY);
+                if is_there || self.habits.is_narrow && is_asked_what {
+                    self.was_refused.push(service);
                     self.say(0x03, question, &words(&[0, yours, 4, 0]));
                     return Some(());
                 }
@@ -254,12 +290,17 @@ impl Far {
             0x06 => {
                 let (mine, yours) = (word(content, 0)?, word(content, 2)?);
                 let index = self.channels.iter().position(|channel| (channel.mine, channel.yours) == (mine, yours))?;
-                self.channels.remove(index);
+                let service = self.channels.remove(index).service;
+                // They are closed the other way round.
+                ensure(service != CONTROL || !self.channels.iter().any(|channel| channel.service == INTERRUPT))?;
                 self.say(0x07, question, content);
             }
             0x07 => {
                 let mine = word(content, 2)?;
                 self.channels.retain(|channel| channel.mine != mine);
+                if self.is_unplugged {
+                    self.close_first_of(&[INTERRUPT, CONTROL]);
+                }
             }
             // It can do nothing special.
             0x0B => ensure(content == [2, 0, 0, 0, 0, 0, 0, 0])?,

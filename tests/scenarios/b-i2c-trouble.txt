@@ -1,0 +1,30 @@
+# Touchpads and other devices on I2C buses that cannot be used, each for another reason. Each is said
+# once, with its name, and the computer starts as if it had none of them. One stays a mouse.
+#
+# Two of the controllers are not played: where the one is said to be there is nothing, and in the
+# place of the other there is a device of another kind, whose registers read as all ones there. That
+# is what those of a real one look like while it has no power.
+option features test-mirror,start-windows,played-i2c
+option acpi-table touchpad-trouble
+option qemu -device edu,addr=0x15
+wait-serial "shell? /> " 120
+wait-log "[ INFO ] The tables of the firmware have 9 input devices on I2C buses; the first 8 are used" 20
+wait-log "[ WARN ] I2C input device TEST0080 — its I2C controller could not be found (\\_SB.PCI0.I2C9); if it is the touchpad, a USB mouse is needed" 20
+wait-log "[ WARN ] I2C input device TEST0081 — its I2C controller at 00:15.0 (\\_SB.PCI0.I2C8) cannot be used: its registers do not answer, so it has no power or no clock; if it is the touchpad, a USB mouse is needed" 20
+wait-log "[ WARN ] I2C input device TEST0082 — its I2C controller at 0xfd6c1000 (\\_SB.I2C1) cannot be used: it is no DesignWare controller (its type is 0x12345678); if it is the touchpad, a USB mouse is needed" 20
+wait-log "[ WARN ] I2C input device TEST0083 — the bus does not get free; if it is the touchpad, a USB mouse is needed" 20
+wait-log "[ WARN ] I2C input device TEST0084 — nobody answers at address 0x2c, and the tables of the firmware could not switch it on: " 20
+wait-log "[ WARN ] I2C input device TEST0085 — what it says about itself makes no sense: version 2.00 of the protocol, which is not known; if it is the touchpad, a USB mouse is needed" 20
+wait-log "[ INFO ] I2C touchpad TEST0086 stays a mouse: it cannot be told to say where the fingers are (it did not take what was written to it)" 20
+wait-log "[  OK  ] Started I2C mouse driver for TEST0086 on I2C (report protocol, 2 buttons, read 100 times a second)" 20
+wait-log "[ WARN ] I2C input device TEST0087 — it answers with reports that cannot be right (of 23130 bytes); if it is the touchpad, a USB mouse is needed" 20
+# The slowest of the devices says how fast the bus of all of them is.
+expect-serial "[  OK  ] Initialized I2C controller at 0xfd6c3000 (DesignWare, 100 kHz, no interrupt)"
+reject-serial "TEST0088"
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped I2C mouse driver" 60
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

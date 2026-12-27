@@ -304,14 +304,13 @@ impl Desktop {
             return;
         };
         self.add_damage(panel.outer());
-        panel.state = state;
+        let before = core::mem::replace(&mut panel.state, state).percent();
         let (sign, work) = (self.sign_rect(panel.sign), self.work());
         let x = (sign.x + (sign.w - WIDTH) / 2).min(work.right() - LIFT - WIDTH).max(LIFT);
         let height = panel.height();
         let rect = Rect::new(x, work.bottom() - LIFT - height, WIDTH, height);
         let is_elsewhere = core::mem::replace(&mut panel.rect, rect) != rect;
         let percent = panel.state.percent();
-        let before = panel.slider.value();
         panel.slider.set(panel.slider_rect(), percent.into(), 100);
         self.add_damage(panel.outer());
         if is_elsewhere {
@@ -319,7 +318,7 @@ impl Desktop {
             let names = if names.is_empty() { name } else { names.join(" | ") };
             mirror!("sound panel at {} {} {} {}: {names}", rect.x, rect.y, rect.w, rect.h);
         }
-        if is_elsewhere || before != panel.slider.value() {
+        if is_elsewhere || before != percent {
             mirror!("sound panel: {percent} %");
         }
         self.sound_panel = Some(panel);

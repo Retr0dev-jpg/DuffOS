@@ -12,11 +12,12 @@ mod volumes;
 
 /// What the volume of a computer with two users has on it. Each file says in
 /// itself where it is.
-const WITH_USERS: [&str; 27] = [
+const WITH_USERS: [&str; 28] = [
     "/System/random seed",
     "/System/network secret",
     "/System/kernel log.txt",
     "/System/Registry/system.txt",
+    "/System/Registry/secret.txt",
     "/System/Registry/apps/clock.txt",
     "/System/Apps/notepad.app",
     "/System/Apps/message.app",
@@ -141,7 +142,12 @@ fn what_a_program_may_do_for_a_user() {
         PPA PPY PPS PPS PPS PPS PPS  /System/network secret
         AAA YYY RSS RSS RSS RSS RSS  /System/Registry
         AAA YYY RSS RSS RSS RSS RSS  /System/Registry/system.txt
-        AAA YYY RSS RSS RSS RSS RSS  /System/Registry/secret.txt
+        AAA PPY RSS RSS RSS RSS RSS  /System/Registry/secret.txt
+        AAA PPY RSS RSS RSS RSS RSS  /System/REGIST~1/Secret.TXT
+        AAA PPY RSS RSS RSS RSS RSS  /System/Registry/secret.new
+        AAA PPY RSS RSS RSS RSS RSS  /System/Registry/SECRET~1.NEW
+        AAA YYY RSS RSS RSS RSS RSS  /System/Registry/secrets.txt
+        AAA YYY RSS RSS RSS RSS RSS  /System/Registry/apps/secret.txt
         AAA YYY RSS RSS RSS RSS RSS  /System/Users
         AAA YYY RSS RSS RSS RSS RSS  /System/Users/users.txt
         AAA YYY RSS RSS RSS RSS RSS  /System/Users/1
@@ -220,6 +226,7 @@ fn what_a_program_may_do_without_accounts() {
         YYY YYY YYY YWW YYY LWW ???  /Home/Documents/letter.txt
         PPY PPY PPS PPS PPS PPS PPS  /System/random seed
         YYY YYY RSS RSS RSS RSS RSS  /System/Registry/system.txt
+        PPY PPY RSS RSS RSS RSS RSS  /System/Registry/secret.txt
         YYY YYY RSS RSS RSS RSS RSS  /System/Users/users.txt
         YYY YYY YSS YSS LSS LSS ?SS  /System/Recycle/old.txt
         YYY YYY YSS YSS YSS YSS YSS  /System/Apps/notepad.app
@@ -543,8 +550,9 @@ mod before {
 
 /// On a computer without accounts everything is as it was: for the programs of
 /// the system, and for one the user has allowed what programs could do before.
-/// With one difference that is meant: such a program does not read the registry
-/// any more, nor who the users are.
+/// With two differences that are meant: such a program does not read the registry
+/// any more, nor who the users are. And nobody reads what can be the file with the secrets of the
+/// registry, by its name or by one that FAT32 may have made up for it.
 #[test]
 fn without_accounts_the_rules_are_what_they_were() {
     const FILES: [&str; 14] = [
@@ -580,7 +588,11 @@ fn without_accounts_the_rules_are_what_they_were() {
             let real = disk.each_ref().map(|path| resolve(&view, path, |path| testing::look(&mut volume, path)).unwrap());
             let [from, to] = &real;
             for need in [Need::See, Need::Read, Need::Write, Need::Change] {
-                let is_closed = !system && zone(&view, from) == Zone::Secret && matches!(need, Need::See | Need::Read);
+                let is_closed = match zone(&view, from) {
+                    Zone::Secret => !system && matches!(need, Need::See | Need::Read),
+                    Zone::Keys => !system && need == Need::See || matches!(need, Need::Read | Need::Write),
+                    _ => false,
+                };
                 let may = file(&asker, from, need) == Verdict::Yes;
                 assert_eq!(may, !is_closed && before::may(&mut volume, system, &disk[0], need), "{system} {need:?} {typed:?}");
                 yes += usize::from(may);
@@ -588,7 +600,8 @@ fn without_accounts_the_rules_are_what_they_were() {
                 closed += usize::from(is_closed);
             }
             let may = rename(&asker, from, to, |path| testing::look(&mut volume, path)).unwrap() == Verdict::Yes;
-            assert_eq!(may, before::may_move(&mut volume, system, &disk[0], &disk[1]), "{system} {typed:?}");
+            let is_closed = real.iter().any(|path| zone(&view, path) == Zone::Keys);
+            assert_eq!(may, !is_closed && before::may_move(&mut volume, system, &disk[0], &disk[1]), "{system} {typed:?}");
             moves += usize::from(may);
         }
         assert!(yes > 5000 && no > 1000 && moves > 1000 && closed > 50, "{yes} {no} {moves} {closed}");
@@ -604,7 +617,8 @@ fn nobody_closes_what_is_there_for_all() {
     let anna = View::of_user(1, "anna");
     for who in ASKERS {
         let asker = asker(who, &anna, &[]);
-        for path in ["/System", "/system/apps/Notepad.app", "/Apps/clock", RANDOM_SEED, REGISTRY, "/System/Users/2/Registry"] {
+        let keys = path::join(REGISTRY, KEYS[0]);
+        for path in ["/System", "/system/apps/Notepad.app", "/Apps/clock", RANDOM_SEED, REGISTRY, &keys, "/System/Users/2/Registry"] {
             assert_eq!(rights(&asker, path), Verdict::No(RIGHTS_OF_THE_SYSTEM), "{who} {path}");
         }
         for path in ["/tmp/x.txt", "/tmp/a/b", "/Users/anna", "/Users/anna/notes.txt", "/Users/bruno/x", "/docs", "/x", "/Recovered/x", "/Recovered 2/x"] {
@@ -638,6 +652,9 @@ fn both_ends_of_a_move_count() {
         ("/Users/bruno/a", home, "AYUUUUU"),
         ("/System/random seed", temporary, "PPPPPPP"),
         (temporary, "/System/network secret", "PPPPPPP"),
+        ("/System/Registry/secret.txt", temporary, "APSSSSS"),
+        (temporary, "/System/Registry/secret.txt", "APSSSSS"),
+        ("/System/Registry", "/old", "AHSSSSS"),
         ("/System", "/old", "AHSSSSS"),
         (home, "/Volumes/STICK/a", "YYYWWW?"),
         // The folders above the backups of the users stay what they are called.
@@ -659,6 +676,8 @@ fn the_folder_of_the_system_moves_only_without_its_secrets() {
     for (files, letter_expected) in [
         (&["/System/random seed"][..], 'H'),
         (&["/System/network secret"], 'H'),
+        (&["/System/Registry/system.txt", "/System/Registry/secret.txt"], 'H'),
+        (&["/System/Registry/secret.new"], 'H'),
         (&["/System/kernel log.txt"], 'Y'),
         (&["/random seed", "/System/Apps/random seed"], 'Y'),
     ] {
@@ -882,7 +901,10 @@ fn a_program_has_the_keys_of_its_own() {
         ("System/name", "YNYYYNYN"),
         ("types/txt", "YYYYYNYN"),
         ("user/security/lock after", "YYYYNNNN"),
-        ("secret/bluetooth", "YYYYNNNN"),
+        ("secret/test/key", "YYYYNNNN"),
+        ("secret/bluetooth", "NNNNNNNN"),
+        ("Secret/BLUETOOTH/001A7DDA7113/34885D000001", "NNNNNNNN"),
+        ("secret/bluetooths", "YYYYNNNN"),
         ("knock", "YYYYNNNN"),
         ("", "YYYYNNNN"),
     ] {

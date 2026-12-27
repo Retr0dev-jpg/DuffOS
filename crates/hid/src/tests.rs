@@ -128,13 +128,15 @@ fn damaged_reports_of_a_keyboard_change_nothing() {
     let mut reader = keys(samples::BOOT_KEYBOARD);
     assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]).len(), 2);
     // Too many keys at once: the keyboard says so in every place. The keys that
-    // were down stay down.
-    assert_eq!(typed(&mut reader, &[0x02, 0, 1, 1, 1, 1, 1, 1]), []);
-    assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]), []);
-    // Every error counts, also in one place only and with keys beside it.
-    for error in 1..=3 {
+    // were down stay down, and Shift is held.
+    assert_eq!(typed(&mut reader, &[0x02, 0, 1, 1, 1, 1, 1, 1]), [(0xE1, true)]);
+    assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]), [(0xE1, false)]);
+    // Every error counts, also in one place only and with keys beside it. When the keyboard
+    // is broken nothing of it is believed.
+    for error in 2..=3 {
         assert_eq!(typed(&mut reader, &[0x02, 0, 0x04, error, 0x07, 0, 0, 0]), []);
     }
+    assert_eq!(typed(&mut reader, &[0, 0, 0x04, 1, 0x07, 0, 0, 0]), []);
     assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]), []);
     for length in 0..8 {
         assert_eq!(typed(&mut reader, &[0; 8][..length]), []);
@@ -763,17 +765,62 @@ struct Readers {
     pointers: Vec<(PointerReader, u8)>,
     touches: Vec<(TouchReader, u8)>,
     controls: Vec<ControlReader>,
+    /// With the buttons that are down.
+    pads: Vec<(FrameReader, Touchpad, u8)>,
+    now_ms: u64,
+}
+
+/// A device that hands over everything it is asked for, and has filled it with one byte. Every
+/// third thing it is told it does not take.
+struct Filled(u8);
+
+impl Features for Filled {
+    type Error = ();
+
+    fn get(&mut self, number: u8, report: &mut [u8]) -> Result<usize, ()> {
+        report.fill(self.0);
+        if number != 0
+            && let Some(first) = report.first_mut()
+        {
+            *first = number;
+        }
+        self.0 = self.0.wrapping_add(1);
+        Ok(report.len())
+    }
+
+    fn set(&mut self, _: u8, report: &[u8]) -> Result<(), ()> {
+        assert!(report.len() <= MAX_REPORT_BYTES);
+        self.0 = self.0.wrapping_mul(3);
+        if self.0.is_multiple_of(3) { Err(()) } else { Ok(()) }
+    }
+}
+
+/// Keeps the buttons that a touchpad has pressed: each goes down once, and up once.
+fn hear(held: &mut u8, action: Action) {
+    match action {
+        Action::Press(button) => {
+            assert!(button.is_power_of_two() && button <= button::MIDDLE && *held & button == 0);
+            *held |= button;
+        }
+        Action::Release(button) => {
+            assert!(*held & button != 0);
+            *held &= !button;
+        }
+        Action::Move { .. } | Action::Wheel(_) | Action::Pan(_) => {}
+    }
 }
 
 impl Readers {
-    fn new(roles: Vec<Role>) -> Self {
+    fn new(descriptor: &Descriptor) -> Self {
         let mut readers = Self {
             keys: Vec::new(),
             pointers: Vec::new(),
             touches: Vec::new(),
             controls: Vec::new(),
+            pads: Vec::new(),
+            now_ms: 0,
         };
-        for role in roles {
+        for role in roles(descriptor) {
             match role {
                 Role::Keyboard(map) => {
                     let _ = (map.most_keys(), map.light_report(7));
@@ -784,7 +831,13 @@ impl Readers {
                     readers.pointers.push((PointerReader::new(map), 0));
                 }
                 Role::TouchScreen(map) | Role::Touchpad(map) => {
-                    let _ = map.size();
+                    let facts = set_up(descriptor, &map, &mut Filled(descriptor.fields.len() as u8));
+                    let facts = facts.unwrap_or(PadFacts { most_fingers: None, kind: PadKind::Whole });
+                    assert!(facts.abilities(&map).len() < 80);
+                    let reader = FrameReader::new(map.clone(), facts.most_fingers);
+                    let preferences = Preferences { speed: 5, tap: true, natural: true, ignore_while_typing: false };
+                    let pad = Touchpad::new(reader.size(), facts.kind, preferences);
+                    readers.pads.push((reader, pad, 0));
                     readers.touches.push((TouchReader::new(map), 0));
                 }
                 Role::Controls(map) => readers.controls.push(ControlReader::new(map)),
@@ -815,6 +868,11 @@ impl Readers {
         for reader in &mut self.controls {
             reader.report(bytes, &mut |_| {});
         }
+        self.now_ms += 1 + self.now_ms % 97;
+        for (reader, pad, held) in &mut self.pads {
+            pad.tick(self.now_ms, &mut |action| hear(held, action));
+            reader.report(bytes, &mut |frame| pad.frame(frame, self.now_ms, None, &mut |action| hear(held, action)));
+        }
     }
 
     fn release_all(&mut self) {
@@ -830,6 +888,10 @@ impl Readers {
         }
         for (reader, buttons) in &mut self.touches {
             assert_eq!(reader.release_all().is_some(), *buttons != 0);
+        }
+        for (_, pad, held) in &mut self.pads {
+            pad.release_all(&mut |action| hear(held, action));
+            assert_eq!(*held, 0);
         }
     }
 }
@@ -850,7 +912,7 @@ fn try_out(bytes: &[u8], reports: usize, dice: &mut Dice) -> bool {
         assert!((1..=32).contains(&field.size) && field.count > 0 && field.logical.0 <= field.logical.1);
         assert!(end.div_ceil(8) as usize <= descriptor.report(field.kind, field.report).unwrap().bytes());
     }
-    let mut readers = Readers::new(roles(&descriptor));
+    let mut readers = Readers::new(&descriptor);
     for _ in 0..reports {
         let mut report = [0; 64];
         match dice.below(4) {
@@ -873,7 +935,7 @@ fn every_length_and_every_content_of_a_report() {
     let mut dice = Dice(1);
     for bytes in ALL {
         let descriptor = parse(bytes).unwrap();
-        let mut readers = Readers::new(roles(&descriptor));
+        let mut readers = Readers::new(&descriptor);
         for length in 0..=64 {
             for number in descriptor.reports.iter().map(|report| report.number).chain([0, 0xFF]) {
                 for fill in [0x00, 0xFF, dice.next() as u8] {
@@ -1068,7 +1130,7 @@ fn a_descriptor_made_to_cost_time() {
     bytes.extend([0x75, 0x01, 0x96, 0x00, 0x20, 0x81, 0x02, 0xC0]);
     let descriptor = parse(&bytes).unwrap();
     assert_eq!(descriptor.longest(FieldKind::Input), MAX_REPORT_BYTES);
-    let mut readers = Readers::new(roles(&descriptor));
+    let mut readers = Readers::new(&descriptor);
     for _ in 0..100 {
         let report: Vec<u8> = (0..MAX_REPORT_BYTES).map(|_| dice.next() as u8).collect();
         readers.report(&report);

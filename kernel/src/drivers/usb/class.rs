@@ -27,11 +27,11 @@ use crate::klog::{log_fail, log_info, log_warn};
 use super::hub::{self, Hub};
 use super::topology::Place;
 use super::xhci::{DeviceId, EndpointSpec};
-use super::{audio, hid, storage, stream_test};
+use super::{audio, bluetooth, hid, storage, stream_test};
 
 /// The drivers, in the order in which they are asked.
 static CLASSES: &[&dyn ClassDriver] =
-    &[&hub::Driver, &hid::Driver, &storage::Driver, &audio::Driver, &stream_test::Driver];
+    &[&hub::Driver, &hid::Driver, &storage::Driver, &audio::Driver, &bluetooth::Driver, &stream_test::Driver];
 
 /// A device, as its drivers get to know it.
 pub struct DeviceInfo {
@@ -41,6 +41,9 @@ pub struct DeviceInfo {
     /// The hub it is connected to; `None` for a port of the controller.
     pub hub: Option<DeviceId>,
     pub speed: Speed,
+    /// What the device is as a whole. Mostly that says nothing, and what its interfaces
+    /// are counts.
+    pub code: ClassCode,
     pub vendor: u16,
     pub product: u16,
     pub name: Option<UsbString>,

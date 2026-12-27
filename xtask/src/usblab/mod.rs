@@ -17,6 +17,7 @@
 //! - [`printer`]: one of several printers;
 //! - [`headset`]: something that plays, and has a clock of its own;
 //! - [`camera`]: one of several cameras, which films bars and counts;
+//! - [`bluetooth`]: an adapter for Bluetooth, with keyboards, mice and strangers around it;
 //! - [`liar`]: a device that is not as it should be, in one of many ways.
 //!
 //! What the device is told and what it refuses, the lab says in lines that begin
@@ -30,6 +31,7 @@
 //!
 //! A new device is a file with a [`Device`] in it and a line in [`DEVICES`].
 
+mod bluetooth;
 mod camera;
 mod descriptors;
 mod echo;
@@ -94,6 +96,9 @@ trait Device: Send {
         Answer::Stall
     }
 
+    /// Takes a report over an interrupt endpoint. What is worth a line in the lab's log goes to `said`.
+    fn be_told(&mut self, _endpoint: u8, _report: &[u8], _said: &mut Vec<String>) {}
+
     /// Takes a packet of a stream, over an isochronous endpoint.
     fn hear(&mut self, _endpoint: u8, _packet: &[u8]) {}
 
@@ -150,6 +155,7 @@ const DEVICES: &[Kind] = &[
     (printer::NAME, || Box::new(printer::Printer::new())),
     (headset::NAME, || Box::new(headset::Headset::new())),
     (camera::NAME, || Box::new(camera::Camera::new())),
+    (bluetooth::NAME, || Box::new(bluetooth::Bluetooth::new())),
     (liar::NAME, || Box::new(liar::Liar::new())),
 ];
 
@@ -471,6 +477,11 @@ impl Port {
                 } else {
                     Reply::Control(setup, &answer).write(number, &mut self.out);
                 }
+            }
+            Request::Interrupt { endpoint, data } => {
+                let mut said = Vec::new();
+                self.device.be_told(endpoint, &data, &mut said);
+                said.iter().for_each(|line| self.say(line));
             }
             Request::Bulk { .. } => self.waiting.push(Waiting { number, what: request }),
             Request::Cancel => {

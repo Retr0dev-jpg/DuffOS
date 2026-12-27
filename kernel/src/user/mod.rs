@@ -46,6 +46,7 @@
 //! share: which programs there are, and whether any can be started.
 
 mod access;
+mod bluetooth;
 #[cfg(feature = "crash-test")]
 mod stress_test;
 #[cfg(feature = "crash-test")]

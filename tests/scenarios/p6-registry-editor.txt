@@ -35,6 +35,8 @@ wait-serial "regedit| system: 1 value; chosen system/language = en (Text, defaul
 key down
 wait-serial "regedit| system/appearance: 2 values; chosen system/appearance/accent = Blue (Text, default); keyboard on Folders" 10
 key down
+wait-serial "regedit| system/bluetooth: 1 value; chosen system/bluetooth/on = yes (Yes or no, default); keyboard on Folders" 10
+key down
 wait-serial "regedit| system/desktop: 2 values; chosen system/desktop/colour = Mist (Text, default); keyboard on Folders" 10
 
 # Down to the taskbar, over to its values, and the date switched off.
@@ -168,6 +170,8 @@ key up
 wait-serial "regedit| types: 0 values; nothing chosen; keyboard on Folders" 10
 key up
 wait-serial "regedit| system/windows: 1 value; chosen system/windows/snap = yes (Yes or no, default); keyboard on Folders" 10
+key up
+wait-serial "regedit| system/touchpad: 4 values; chosen system/touchpad/ignore while typing = yes (Yes or no, default); keyboard on Folders" 10
 key up
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Folders" 10
 key right

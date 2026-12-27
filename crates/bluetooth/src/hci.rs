@@ -15,10 +15,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
+use zeroize::Zeroizing;
+
 use crate::address::Address;
 use crate::bond::LinkKey;
 use crate::bytes::Reader;
-use crate::class::Class;
+use crate::class::{Class, Kind};
 use crate::name;
 
 /// How a command ended, or why something came to its end: zero for well, or the
@@ -32,8 +34,10 @@ impl Status {
     /// The device refuses what it was asked for because it has no room.
     pub(crate) const NO_ROOM: Self = Self(0x0D);
     pub(crate) const NOT_WANTED: Self = Self(0x0F);
-    /// What whoever ends a connection says.
+    /// What whoever ends a connection says, and what he says if the other end has not
+    /// shown who it is.
     pub(crate) const ENDED: Self = Self(0x13);
+    pub(crate) const NOT_PROVEN: Self = Self(0x05);
     pub(crate) const PAIRING_NOT_ALLOWED: Self = Self(0x18);
     /// An answer that makes no sense counts as this one.
     pub(crate) const UNSPECIFIED: Self = Self(0x1F);
@@ -76,6 +80,7 @@ impl Status {
             0x1A => "the device cannot do that",
             0x22 => "the device has stopped answering",
             0x23 | 0x2A => "both ends wanted something at the same time",
+            0x24 | 0x32 => "not possible as long as the other end is at something else",
             0x25 => "the encryption is not possible",
             0x37 => "the device cannot be paired in this way",
             0x38 => "the device is being paired with another one",
@@ -99,14 +104,29 @@ pub struct Version(pub u8);
 /// Written as `4.0`.
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const NAMES: [&str; 15] = [
-            "1.0b", "1.1", "1.2", "2.0", "2.1", "3.0", "4.0", "4.1", "4.2", "5.0", "5.1", "5.2", "5.3", "5.4", "6.0",
+        const NAMES: [&str; 18] = [
+            "1.0b", "1.1", "1.2", "2.0", "2.1", "3.0", "4.0", "4.1", "4.2", "5.0", "5.1", "5.2", "5.3", "5.4", "6.0", "6.1", "6.2",
+            "6.3",
         ];
         match NAMES.get(usize::from(self.0)) {
             Some(name) => f.write_str(name),
             None => write!(f, "version {}", self.0),
         }
     }
+}
+
+/// The names of the companies that make most of the adapters there are, by their numbers.
+pub fn maker_name(maker: u16) -> Option<&'static str> {
+    Some(match maker {
+        2 => "Intel",
+        10 => "Cambridge Silicon Radio",
+        13 => "Texas Instruments",
+        15 => "Broadcom",
+        29 => "Qualcomm",
+        70 => "MediaTek",
+        93 => "Realtek",
+        _ => return None,
+    })
 }
 
 /// What an adapter can do, a bit for each thing.
@@ -122,6 +142,8 @@ impl Features {
     pub(crate) const STRENGTH: u32 = 30;
     /// It only knows Bluetooth Low Energy.
     pub(crate) const NOT_CLASSIC: u32 = 37;
+    /// It knows that one, too.
+    pub(crate) const LOW_ENERGY: u32 = 38;
     /// It hands on what a device says of itself while it is being looked for,
     /// such as its name.
     pub(crate) const EXTENDED_INQUIRY: u32 = 48;
@@ -183,7 +205,7 @@ pub(crate) enum Command {
     ReportFound(Detail),
     SetName(String),
     SetClass(Class),
-    /// Looks for devices, for a little more than five seconds.
+    /// Looks for devices, for about ten seconds.
     Inquiry,
     InquiryCancel,
     AskName { address: Address, paging: Paging },
@@ -202,7 +224,10 @@ pub(crate) enum Command {
     /// computer that has to follow one device cannot serve a second one.
     Accept { address: Address, as_central: bool },
     Refuse { address: Address, why: Status },
-    Disconnect { handle: u16 },
+    Disconnect { handle: u16, why: Status },
+    /// After how long without a sign of the device the connection is over, in units of
+    /// 0.625 ms. Only the end that leads may say that.
+    EndAfterSilence { handle: u16, slots: u16 },
     /// Has the two ends show that they have the same key, or make one.
     Prove { handle: u16 },
     Encrypt { handle: u16 },
@@ -224,16 +249,26 @@ pub(crate) enum Command {
     NoNumber(Address),
     /// Nothing was exchanged by another way than the radio.
     NothingElse(Address),
+    /// How it listens to devices that speak Bluetooth Low Energy, and that it does
+    /// so or stops.
+    SetLowEnergySearch,
+    SearchLowEnergy(bool),
 }
 
 /// The general inquiry: every device that wants to be found answers to this
 /// number.
 const EVERYBODY: [u8; 3] = [0x33, 0x8B, 0x9E];
 /// How long an inquiry takes, in units of 1.28 s. There are two trains of
-/// frequencies to call on; in this time each has had its turn once.
-const INQUIRY_UNITS: u8 = 4;
+/// frequencies to call on, each for 2.56 s at a time, and a device may listen for
+/// nothing but a moment in that time. In this one each train has had two turns, as the
+/// specification wants it (volume 3, part C, 6.1).
+const INQUIRY_UNITS: u8 = 8;
 /// The same in milliseconds.
 pub(crate) const INQUIRY_MS: u64 = INQUIRY_UNITS as u64 * 1280;
+
+/// How long devices that speak Bluetooth Low Energy are listened to. Those that
+/// want to be paired say who they are many times in a second.
+pub(crate) const LISTEN_MS: u64 = 1500;
 
 /// Packets of one, three and five slots, at the plain speed; the faster ones are
 /// allowed too, since the bits for those forbid.
@@ -252,6 +287,7 @@ impl Command {
         const BASEBAND: u16 = 3;
         const INFORMATION: u16 = 4;
         const STATE: u16 = 5;
+        const LOW_ENERGY: u16 = 8;
         match self {
             Self::Inquiry => opcode(LINK, 0x01),
             Self::InquiryCancel => opcode(LINK, 0x02),
@@ -280,6 +316,7 @@ impl Command {
             Self::SetName(_) => opcode(BASEBAND, 0x13),
             Self::AllowCalls(_) => opcode(BASEBAND, 0x1A),
             Self::SetClass(_) => opcode(BASEBAND, 0x24),
+            Self::EndAfterSilence { .. } => opcode(BASEBAND, 0x37),
             Self::ReportFound(_) => opcode(BASEBAND, 0x45),
             Self::AllowSimplePairing => opcode(BASEBAND, 0x56),
             Self::ReadVersion => opcode(INFORMATION, 0x01),
@@ -287,6 +324,8 @@ impl Command {
             Self::ReadBuffers => opcode(INFORMATION, 0x05),
             Self::ReadAddress => opcode(INFORMATION, 0x09),
             Self::ReadKeySize { .. } => opcode(STATE, 0x08),
+            Self::SetLowEnergySearch => opcode(LOW_ENERGY, 0x0B),
+            Self::SearchLowEnergy(_) => opcode(LOW_ENERGY, 0x0C),
         }
     }
 
@@ -304,6 +343,12 @@ impl Command {
                 | Self::Prove { .. }
                 | Self::Encrypt { .. }
         )
+    }
+
+    /// Whether it is about Bluetooth Low Energy, without which everything else
+    /// works.
+    pub(crate) fn is_low_energy(&self) -> bool {
+        matches!(self, Self::SetLowEnergySearch | Self::SearchLowEnergy(_))
     }
 
     fn parameters(&self) -> Vec<u8> {
@@ -354,10 +399,11 @@ impl Command {
             // Zero is the end that leads, one stays what it is.
             Self::Accept { address, as_central } => [&address.to_bytes()[..], &[u8::from(!*as_central)]].concat(),
             Self::Refuse { address, why } => [&address.to_bytes()[..], &[why.0]].concat(),
-            Self::Disconnect { handle } => [&handle.to_le_bytes()[..], &[Status::ENDED.0]].concat(),
+            Self::Disconnect { handle, why } => [&handle.to_le_bytes()[..], &[why.0]].concat(),
+            Self::EndAfterSilence { handle, slots } => [handle.to_le_bytes(), slots.to_le_bytes()].concat(),
             Self::Prove { handle } | Self::ReadKeySize { handle } => handle.to_le_bytes().to_vec(),
             Self::Encrypt { handle } => [&handle.to_le_bytes()[..], &[1]].concat(),
-            Self::Key { address, key } => [&address.to_bytes()[..], &key.0].concat(),
+            Self::Key { address, key } => [&address.to_bytes()[..], key.bytes()].concat(),
             Self::Code { address, digits } => {
                 let mut code = [0; MAX_CODE_BYTES];
                 let length = digits.len().min(code.len());
@@ -374,17 +420,27 @@ impl Command {
                 [&address.to_bytes()[..], &[DISPLAY_AND_YES_NO, 0, FOR_GOOD_AND_PROTECTED]].concat()
             }
             Self::MayNotPair(address) => [&address.to_bytes()[..], &[Status::PAIRING_NOT_ALLOWED.0]].concat(),
+            Self::SetLowEnergySearch => {
+                /// Every device is asked for the rest of what it says of itself: its
+                /// name mostly stands there.
+                const ACTIVE: u8 = 1;
+                /// How often it listens and for how long, in units of 0.625 ms:
+                /// all the time.
+                const ALWAYS: [u8; 2] = 0x0060_u16.to_le_bytes();
+                // With its own address, and to everybody.
+                [&[ACTIVE][..], &ALWAYS, &ALWAYS, &[0, 0]].concat()
+            }
+            // Bit by bit the same from one device is told once.
+            Self::SearchLowEnergy(yes) => vec![u8::from(*yes), 1],
         }
     }
 
     /// The command as the adapter gets it.
     pub(crate) fn packet(&self) -> Vec<u8> {
-        let parameters = self.parameters();
+        let parameters = Zeroizing::new(self.parameters());
         let [low, high] = self.opcode().to_le_bytes();
         // The longest parameters are the name with 248 bytes.
-        let mut packet = vec![low, high, parameters.len() as u8];
-        packet.extend(parameters);
-        packet
+        [&[low, high, parameters.len() as u8], parameters.as_slice()].concat()
     }
 }
 
@@ -407,6 +463,7 @@ mod event {
     pub const COMMAND_COMPLETE: u8 = 0x0E;
     pub const COMMAND_STATUS: u8 = 0x0F;
     pub const HARDWARE_ERROR: u8 = 0x10;
+    pub const PLACES_CHANGED: u8 = 0x12;
     pub const PACKETS_SENT: u8 = 0x13;
     pub const CODE_WANTED: u8 = 0x16;
     pub const KEY_WANTED: u8 = 0x17;
@@ -419,8 +476,11 @@ mod event {
     pub const NUMBER_WANTED: u8 = 0x34;
     pub const SOMETHING_ELSE_WANTED: u8 = 0x35;
     pub const NUMBER_TO_TYPE: u8 = 0x3B;
+    pub const LOW_ENERGY: u8 = 0x3E;
 
-    const ALL: [u8; 23] = [
+    /// Those that an adapter has to be asked for. What becomes of a command, and that packets
+    /// have left, it says in any case: their bits have to stay zero.
+    const ON_REQUEST: [u8; 22] = [
         INQUIRY_COMPLETE,
         INQUIRY_RESULT,
         CONNECTED,
@@ -429,10 +489,8 @@ mod event {
         PROVEN,
         REMOTE_NAME,
         ENCRYPTED,
-        COMMAND_COMPLETE,
-        COMMAND_STATUS,
         HARDWARE_ERROR,
-        PACKETS_SENT,
+        PLACES_CHANGED,
         CODE_WANTED,
         KEY_WANTED,
         NEW_KEY,
@@ -444,6 +502,7 @@ mod event {
         NUMBER_WANTED,
         SOMETHING_ELSE_WANTED,
         NUMBER_TO_TYPE,
+        LOW_ENERGY,
     ];
 
     /// The ability without which an adapter does not know an event.
@@ -454,6 +513,7 @@ mod event {
             ABILITIES_WANTED | ABILITIES | CONFIRMATION_WANTED | NUMBER_WANTED | SOMETHING_ELSE_WANTED | NUMBER_TO_TYPE => {
                 Some(Features::SIMPLE_PAIRING)
             }
+            LOW_ENERGY => Some(Features::LOW_ENERGY),
             _ => None,
         }
     }
@@ -461,7 +521,7 @@ mod event {
     /// A bit for each of them that the adapter knows: the event with the number one
     /// is bit zero.
     pub fn mask(features: Features) -> u64 {
-        let known = ALL.iter().filter(|&&code| needs(code).is_none_or(|bit| features.has(bit)));
+        let known = ON_REQUEST.iter().filter(|&&code| needs(code).is_none_or(|bit| features.has(bit)));
         known.fold(0, |mask, code| mask | 1 << (code - 1))
     }
 }
@@ -480,6 +540,18 @@ pub(crate) struct Found {
     pub(crate) name: Option<String>,
 }
 
+/// What a device that speaks Bluetooth Low Energy tells everybody.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Heard {
+    pub(crate) address: Address,
+    /// The device says that it speaks nothing else.
+    pub(crate) is_only_low_energy: bool,
+    /// What kind of input device it is, if it is one.
+    pub(crate) kind: Option<Kind>,
+    pub(crate) name: Option<String>,
+    pub(crate) strength: Option<i8>,
+}
+
 /// Something an adapter says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Event<'a> {
@@ -493,6 +565,7 @@ pub(crate) enum Event<'a> {
         is_begun: bool,
     },
     Found(Vec<Found>),
+    Heard(Vec<Heard>),
     InquiryOver,
     /// The name of a device that was asked for.
     Name { address: Address, name: Option<String> },
@@ -506,8 +579,13 @@ pub(crate) enum Event<'a> {
         address: Address,
         is_for_data: bool,
         handle: Result<u16, Status>,
+        /// The two ends have shown who they are before that, and what they say is
+        /// encrypted.
+        is_encrypted: bool,
     },
     Disconnected { handle: u16, why: Status },
+    /// The two ends have changed places. Whether this one leads now.
+    PlacesChanged { address: Address, is_leading: bool },
     /// Both ends have shown that they have the same key, or one has not.
     Proven { handle: u16, result: Result<(), Status> },
     /// The connection is encrypted from now on, or not any more.
@@ -555,6 +633,14 @@ impl<'a> Event<'a> {
                     is_begun: true,
                 }
             }
+            event::LOW_ENERGY => {
+                /// What there is about Low Energy has numbers of its own. This is a
+                /// device that says something to everybody; the others belong to
+                /// connections, of which there are none.
+                const SOMEBODY_SPEAKS: u8 = 0x02;
+                (reader.byte()? == SOMEBODY_SPEAKS).then_some(())?;
+                Self::Heard(read_all_heard(reader)?)
+            }
             event::INQUIRY_COMPLETE => Self::InquiryOver,
             event::INQUIRY_RESULT => Self::Found(read_all_found(reader, false)?),
             event::INQUIRY_RESULT_WITH_STRENGTH => Self::Found(read_all_found(reader, true)?),
@@ -563,7 +649,7 @@ impl<'a> Event<'a> {
                 // comes behind.
                 reader.byte()?;
                 let found = read_found(&mut reader, true)?;
-                let name = name_in(reader.rest());
+                let name = About::read(reader.rest()).name;
                 Self::Found(vec![Found { name, ..found }])
             }
             event::REMOTE_NAME => {
@@ -590,6 +676,7 @@ impl<'a> Event<'a> {
                     address: Address::from_bytes(reader.array()?),
                     is_for_data: reader.byte()? == FOR_DATA,
                     handle: status.check().map(|()| handle),
+                    is_encrypted: reader.byte()? != 0,
                 }
             }
             event::DISCONNECTED => {
@@ -598,6 +685,13 @@ impl<'a> Event<'a> {
                 Self::Disconnected {
                     handle: reader.number()?,
                     why: Status(reader.byte()?),
+                }
+            }
+            event::PLACES_CHANGED => {
+                Status(reader.byte()?).check().ok()?;
+                Self::PlacesChanged {
+                    address: Address::from_bytes(reader.array()?),
+                    is_leading: reader.byte()? == 0,
                 }
             }
             event::PROVEN => {
@@ -622,7 +716,7 @@ impl<'a> Event<'a> {
             event::CODE_WANTED => Self::CodeWanted(Address::from_bytes(reader.array()?)),
             event::NEW_KEY => Self::NewKey {
                 address: Address::from_bytes(reader.array()?),
-                key: LinkKey(reader.array()?),
+                key: LinkKey::copy_of(reader.take(16)?.try_into().ok()?),
                 kind: reader.byte()?,
             },
             event::ABILITIES_WANTED => Self::AbilitiesWanted(Address::from_bytes(reader.array()?)),
@@ -645,11 +739,8 @@ impl<'a> Event<'a> {
     }
 }
 
-/// Reads the devices of an inquiry, as many as are there whole.
-///
-/// If there are several, the specification can be read as if all addresses came
-/// first, then all classes and so on. Adapters send one device after the other,
-/// and nearly always a single one.
+/// Reads the devices of an inquiry, as many as are there whole. If there are several,
+/// one comes after the other, with everything that belongs to it.
 fn read_all_found(mut reader: Reader, has_strength: bool) -> Option<Vec<Found>> {
     let count = reader.byte()?;
     Some((0..count).map_while(|_| read_found(&mut reader, has_strength)).collect())
@@ -673,24 +764,75 @@ fn read_found(reader: &mut Reader, has_strength: bool) -> Option<Found> {
     })
 }
 
-/// Looks for the name in what a device says of itself (volume 3, part C,
-/// section 8): pieces with a length, a type and their bytes.
-fn name_in(bytes: &[u8]) -> Option<String> {
-    /// A name that was cut off to fit, and one that was not.
-    const SHORTENED: u8 = 0x08;
-    const COMPLETE: u8 = 0x09;
-    let mut reader = Reader::new(bytes);
-    let mut shortened = None;
-    // A piece with the length zero is the end.
-    while let Some(length @ 1..) = reader.byte() {
-        match reader.take(length.into()) {
-            Some([COMPLETE, name @ ..]) => return name::clean(name),
-            Some([SHORTENED, name @ ..]) => shortened = name::clean(name),
-            Some(_) => {}
-            None => break,
+/// Reads the devices that were heard, as many as are there whole. As above, one
+/// comes after the other.
+fn read_all_heard(mut reader: Reader) -> Option<Vec<Heard>> {
+    let count = reader.byte()?;
+    Some((0..count).map_while(|_| read_heard(&mut reader)).collect())
+}
+
+fn read_heard(reader: &mut Reader) -> Option<Heard> {
+    /// No strength is told.
+    const UNKNOWN: i8 = 127;
+    // Whether it lets itself be called, and whether its address is one of its
+    // maker's or one that it has thought of.
+    reader.take(2)?;
+    let address = Address::from_bytes(reader.array()?);
+    let length = reader.byte()?;
+    let about = About::read(reader.take(length.into())?);
+    Some(Heard {
+        address,
+        is_only_low_energy: about.is_only_low_energy,
+        kind: about.kind,
+        name: about.name,
+        strength: Some(reader.byte()? as i8).filter(|&strength| strength != UNKNOWN),
+    })
+}
+
+/// What a device says of itself without being asked.
+#[derive(Debug, Default)]
+struct About {
+    name: Option<String>,
+    is_only_low_energy: bool,
+    kind: Option<Kind>,
+}
+
+impl About {
+    /// Reads pieces with a length, a type and their bytes (volume 3, part C,
+    /// section 8, and the supplement for the types).
+    fn read(bytes: &[u8]) -> Self {
+        const FLAGS: u8 = 0x01;
+        const SOME_SERVICES: u8 = 0x02;
+        const ALL_SERVICES: u8 = 0x03;
+        /// A name that was cut off to fit, and one that was not.
+        const SHORTENED: u8 = 0x08;
+        const COMPLETE: u8 = 0x09;
+        const APPEARANCE: u8 = 0x19;
+        /// A bit of the flags: it does not know the classic Bluetooth.
+        const NOT_CLASSIC: u8 = 1 << 2;
+        /// The service of everything that somebody types or points with.
+        const INPUT_DEVICE: [u8; 2] = 0x1812_u16.to_le_bytes();
+
+        let mut reader = Reader::new(bytes);
+        let mut about = Self::default();
+        let mut shortened = None;
+        // A piece with the length zero is the end.
+        while let Some(length @ 1..) = reader.byte() {
+            match reader.take(length.into()) {
+                Some([COMPLETE, name @ ..]) => about.name = about.name.or_else(|| name::clean(name)),
+                Some([SHORTENED, name @ ..]) => shortened = name::clean(name),
+                Some([FLAGS, flags, ..]) => about.is_only_low_energy = flags & NOT_CLASSIC != 0,
+                Some(&[APPEARANCE, low, high]) => about.kind = Kind::from_appearance(u16::from_le_bytes([low, high])).or(about.kind),
+                Some([SOME_SERVICES | ALL_SERVICES, services @ ..]) if services.as_chunks().0.contains(&INPUT_DEVICE) => {
+                    about.kind = about.kind.or(Some(Kind::OtherInput));
+                }
+                Some(_) => {}
+                None => break,
+            }
         }
+        about.name = about.name.or(shortened);
+        about
     }
-    shortened
 }
 
 /// Reads the answer to [`Command::ReadVersion`]: the version, and the number of

@@ -18,6 +18,7 @@ use alloc::vec::Vec;
 use core::fmt::{self, Write};
 
 use duffos_lang::{Plain, Say, Speaker, say};
+use zeroize::Zeroize;
 
 /// The longest text a value can hold, in bytes.
 pub const MAX_TEXT_BYTES: usize = 2048;
@@ -190,6 +191,15 @@ impl Value {
         };
         value.check()?;
         Ok(value)
+    }
+
+    /// Writes over the texts of a value that nobody may know, before its memory is given back.
+    pub fn wipe(&mut self) {
+        match self {
+            Value::Text(text) => text.zeroize(),
+            Value::List(items) => items.iter_mut().for_each(Zeroize::zeroize),
+            Value::Number(_) | Value::YesNo(_) => {}
+        }
     }
 
     /// Whether the value can be stored: it is within the limits and holds

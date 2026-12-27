@@ -1,0 +1,123 @@
+# Somebody nearby who means no good. A device that calls itself like the paired keyboard, with its address,
+# and does not have its key; a keyboard that nobody has paired, which calls and types all the same; keys
+# that are too short to protect anything; a connection that is no longer encrypted; a report that nobody
+# has asked for, on a connection that is there and on one that is not; devices that say rubbish or fall
+# silent in the middle; and an adapter that says more than anybody can listen to. Not one letter of
+# theirs arrives, and what is paired stays paired.
+option features test-mirror,crash-test,start-windows
+option usb-lab bluetooth
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started Bluetooth adapter on port 5" 20
+line "crash detached /System/Apps/settings.app bluetooth"
+wait-aside "shell? /> " 20
+wait-serial "devices Lab Keyboard (Keyboard, Nearby) | Lab Mouse (Mouse, Nearby), marked Lab Keyboard, looking yes, keyboard on Pages; " 40
+key tab
+key tab
+
+# Its keys are too short: it is not paired, whatever is typed on it.
+usb-lab short-keys keyboard
+key ret
+wait-serial " on Lab Keyboard, and then Enter. [Cancel]" 30
+usb-lab type-the-number
+wait-serial "settings| not paired: NotEncrypted" 30
+wait-serial "dialog| Pair a device: Lab Keyboard was not paired: others could read what it sends. [OK]" 10
+wait-idle
+shot b-bluetooth-hostile-01-short-key
+key ret
+wait-serial "dialog| answer: OK" 10
+usb-lab good keyboard
+
+# Now as it should be, and with somebody who sends reports beside it.
+key ret
+wait-serial " on Lab Keyboard, and then Enter. [Cancel]" 30
+usb-lab type-the-number
+wait-serial "Lab Keyboard (Keyboard, Connected)" 20
+wait-serial "Lab Keyboard was paired." 30
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+type "echo it is "
+usb-lab intrudes mouse
+usb-lab stranger
+wait-usb "bluetooth: turns Stranger away\n" 20
+usb-lab type "quiet\n"
+wait-serial "shell! echo it is quiet\nshell| it is quiet\nshell? /> " 20
+
+# From one moment to the next it is not encrypted any more. What is typed goes nowhere from then on. Old
+# devices do that for a moment, so it gets ten seconds until the connection is ended; the next one
+# needs a new proof.
+usb-lab decrypts keyboard
+usb-lab type "in the open"
+wait-serial "[ WARN ] Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01) — the connection cannot be encrypted; not connected any more" 20
+usb-lab type "echo again\n"
+wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+wait-serial "shell! echo again\nshell| again\nshell? /> " 20
+
+# Somebody else with its address and its name.
+usb-lab sleep keyboard
+wait-serial "Lab Keyboard (34:88:5D:00:00:01) is not connected any more: it has ended the connection" 20
+usb-lab impostor keyboard
+key alt-tab
+wait-serial "desktop| focus {n} Settings" 10
+usb-lab wake keyboard
+wait-serial "[ WARN ] Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01) — it does not have the key, so it is another device; not used" 30
+usb-lab intrudes keyboard
+wait-serial "marked Lab Keyboard, looking no, keyboard on Devices; Lab Keyboard is not connected: something that is not this device uses its address." 10
+wait-idle
+shot b-bluetooth-hostile-02-impostor
+
+# It was reset, or paired with another computer, and somebody tries to connect it.
+usb-lab forgets keyboard
+key ret
+wait-serial "it does not know this computer any more; not used" 60
+wait-serial "Lab Keyboard is not connected: it does not know this computer any more. Remove it here and pair it again." 10
+wait-idle
+shot b-bluetooth-hostile-03-forgot
+key delete
+wait-serial "dialog| Remove a device: Remove Lab Keyboard?" 10
+wait-idle
+shot b-bluetooth-hostile-04-remove
+key ret
+wait-serial "[  OK  ] Removed Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+wait-serial "Lab Keyboard was removed." 10
+
+# A mouse that says rubbish from its first word on, and one that falls silent in the middle.
+usb-lab garbles mouse
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Look; " 10
+key ret
+wait-serial "Lab Keyboard (Keyboard, Nearby) | Lab Mouse (Mouse, Nearby) | Stranger (Keyboard, Nearby), marked Lab Keyboard, looking yes, keyboard on Devices; " 30
+key down
+wait-serial "marked Lab Mouse, " 10
+key ret
+wait-serial "settings| not paired: " 90
+wait-serial "dialog| Pair a device: Lab Mouse was not paired: " 10
+key ret
+wait-serial "dialog| answer: OK" 10
+usb-lab good mouse
+usb-lab falls-silent mouse
+key ret
+wait-serial "settings| not paired: " 90
+wait-serial "dialog| Pair a device: Lab Mouse was not paired: " 10
+key ret
+wait-serial "dialog| answer: OK" 10
+usb-lab good mouse
+key ret
+wait-serial "Lab Mouse (Mouse, Connected)" 20
+wait-serial "Lab Mouse was paired." 40
+
+# The adapter itself says things that nobody understands, without a pause, and then that it has
+# failed. That is heard behind all of it. The adapter is started again, and the mouse comes back.
+usb-lab babbles
+usb-lab fails
+wait-serial "[  OK  ] Connected Bluetooth mouse Lab Mouse (34:88:5D:00:00:02)" 90
+usb-lab take mouse
+usb-lab move 30,30
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped Bluetooth (1 device was connected)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

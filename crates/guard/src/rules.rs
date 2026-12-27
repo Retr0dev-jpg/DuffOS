@@ -22,6 +22,7 @@
 //! | Zone | Where | Other programs | Programs of the system |
 //! |---|---|---|---|
 //! | Sealed | the random seed, the secret of the network | see that it is there | that, and delete it as administrator |
+//! | Keys | what the registry keeps of things nobody may know, such as the keys of paired devices | nothing | see that it is there, and delete it as administrator |
 //! | Secret | the list of the users and what is kept for them, the registry | nothing | as administrator |
 //! | System | the rest of `/System`, `/Apps` | read | read; change as administrator |
 //! | Bin | the user's Recycle Bin | read, with a permission | everything |
@@ -68,6 +69,12 @@ const SYSTEM: &str = "/System";
 const APPS: &str = "/Apps";
 /// The text of the registry.
 const REGISTRY: &str = "/System/Registry";
+/// The files there with the branch `secret`: the one that counts, and the one that is written
+/// beside it.
+const KEYS: [&str; 2] = ["secret.txt", "secret.new"];
+/// What the registry has about the devices that are connected by Bluetooth: the key of each.
+/// Whoever has it can listen to what is typed on a keyboard, or be that keyboard.
+const PAIRED_DEVICES: &str = "secret/bluetooth";
 /// What everybody may read.
 const OPEN: [&str; 3] = ["/docs", "/samples", "/readme.txt"];
 /// Where everybody may leave something for a while.
@@ -95,6 +102,7 @@ const HELPERS: [&str; 2] = ["/System/Apps/message.app", PRINT];
 // Why something is refused. It stands behind the error the program shows, and
 // is translated there.
 const NO_PROGRAM: &str = t!("no program may read this file");
+const NO_PROGRAMS_KEY: &str = t!("no program may use this key");
 const HOLDS_SUCH_A_FILE: &str = t!("it holds a file that no program may read");
 const ONLY_THE_SYSTEM: &str = t!("only programs of the system may change this folder");
 const ONLY_THE_SYSTEM_DOES: &str = t!("only programs of the system may do this");
@@ -125,6 +133,7 @@ pub enum Need {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Zone {
     Sealed,
+    Keys,
     Secret,
     System,
     Bin,
@@ -151,8 +160,11 @@ pub fn zone(view: &View, path: &str) -> Zone {
         // Somebody else's bin holds what he has deleted: his files.
         let is_a_bin = path::components(rest).nth(1).is_some_and(|name| same(name, KEPT_BIN));
         if is_a_bin { Zone::OtherHomes } else { Zone::Secret }
-    } else if is_in(REGISTRY) {
-        Zone::Secret
+    } else if let Some(rest) = below(path, REGISTRY) {
+        // [`resolve`] looks at no name in here. So what can be another name of such a file
+        // counts as one: nobody needs short names in this folder.
+        let may_be = |name: &str| KEYS.iter().any(|file| path::leads_to(name, file) != LeadsTo::No);
+        if path::components(rest).next().is_some_and(may_be) { Zone::Keys } else { Zone::Secret }
     } else if view.has_accounts()
         && (is_in(HOMES) || is_in(HOME) || is_in(BIN) || below_recovered(path).is_some() || is_a_backup_of_others(view, path))
     {
@@ -237,7 +249,7 @@ pub fn resolve<E>(
         // Nobody is told by way of an error, or by the time it takes, what is
         // in there. The folders on the way to the user's own are not meant.
         let leads_home = [view.home(), view.bin()].into_iter().flatten().any(|own| below(own, &real).is_some());
-        ends |= !leads_home && matches!(zone(view, &real), Zone::Secret | Zone::OtherHomes);
+        ends |= !leads_home && matches!(zone(view, &real), Zone::Keys | Zone::Secret | Zone::OtherHomes);
         let may_be_short = path::leads_to(typed, "") == LeadsTo::AskTheVolume;
         let may_be_sealed = names.peek().is_none() && below(&real, SYSTEM) == Some("") && zone(view, &path) != Zone::Sealed;
         real = if !ends && (may_be_short || may_be_sealed) {
@@ -337,6 +349,7 @@ fn by_permission(asker: &Asker<'_>, path: &str, files: Word) -> Verdict {
 /// was looked up ([`resolve`]). Whether the file is there is another question.
 pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
     let zone = zone(asker.view, path);
+    let is_only_seen = need == Need::See;
     let need = match (zone, need) {
         (Zone::Sealed, Need::See) => return Verdict::Yes,
         (Zone::Sealed, Need::Read | Need::Write) => return Verdict::No(NO_PROGRAM),
@@ -345,7 +358,11 @@ pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
     };
     if asker.rights.system {
         return match (zone, need) {
-            (Zone::Sealed | Zone::Secret | Zone::OtherHomes, _) => administrator(asker),
+            // Said to whoever may be in the folder.
+            (Zone::Keys, Need::Read | Need::Write) if !is_only_seen && administrator(asker) == Verdict::Yes => {
+                Verdict::No(NO_PROGRAM)
+            }
+            (Zone::Sealed | Zone::Keys | Zone::Secret | Zone::OtherHomes, _) => administrator(asker),
             (Zone::System | Zone::Open | Zone::Elsewhere, Need::Write | Need::Change) => administrator(asker),
             _ => Verdict::Yes,
         };
@@ -355,8 +372,8 @@ pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
     match (zone, need) {
         (Zone::Temporary, _) | (Zone::System | Zone::Open, Need::Read) => Verdict::Yes,
         (Zone::OtherHomes, _) => Verdict::No(ANOTHER_USER),
-        (Zone::Secret, Need::Read) => Verdict::No(ONLY_THE_SYSTEM_READS),
-        (Zone::Sealed | Zone::Secret | Zone::System, _) | (Zone::Bin, Need::Write | Need::Change) => {
+        (Zone::Keys | Zone::Secret, Need::Read) => Verdict::No(ONLY_THE_SYSTEM_READS),
+        (Zone::Sealed | Zone::Keys | Zone::Secret | Zone::System, _) | (Zone::Bin, Need::Write | Need::Change) => {
             Verdict::No(ONLY_THE_SYSTEM)
         }
         _ if granted() => Verdict::Yes,
@@ -374,7 +391,7 @@ pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
 /// takes an administrator to close it, and not any program that this one user has started.
 pub fn rights(asker: &Asker<'_>, path: &str) -> Verdict {
     match zone(asker.view, path) {
-        Zone::Sealed | Zone::Secret | Zone::System => Verdict::No(RIGHTS_OF_THE_SYSTEM),
+        Zone::Sealed | Zone::Keys | Zone::Secret | Zone::System => Verdict::No(RIGHTS_OF_THE_SYSTEM),
         Zone::Temporary if below(path, TEMPORARY) == Some("") => administrator(asker),
         _ => file(asker, path, Need::Change),
     }
@@ -419,11 +436,12 @@ pub fn rename<E>(
             return Ok(refused);
         }
     }
-    if below(from, SYSTEM) == Some("") {
-        for file in SEALED {
-            if look(file)?.is_some() {
-                return Ok(Verdict::No(HOLDS_SUCH_A_FILE));
-            }
+    let keys = KEYS.map(|file| path::join(REGISTRY, file));
+    for file in SEALED.into_iter().chain(keys.iter().map(String::as_str)) {
+        // The root itself goes nowhere.
+        let is_above = from != path::ROOT && below(file, from).is_some_and(|rest| !rest.is_empty());
+        if is_above && look(file)?.is_some() {
+            return Ok(Verdict::No(HOLDS_SUCH_A_FILE));
         }
     }
     Ok(if verdicts[0] == Verdict::Yes { verdicts[1] } else { verdicts[0] })
@@ -466,7 +484,7 @@ pub fn handed<'a>(program: &str, words: impl IntoIterator<Item = &'a str>) -> Ha
 /// do ([`Rights::under`]). Nor for one of the two helpers. Those are held to
 /// nothing, so the program can have them do no more than it may do itself.
 pub fn start(asker: &Asker<'_>, program: &str, handed: Handed<'_>) -> Verdict {
-    if matches!(zone(asker.view, program), Zone::Sealed | Zone::Secret | Zone::OtherHomes) {
+    if matches!(zone(asker.view, program), Zone::Sealed | Zone::Keys | Zone::Secret | Zone::OtherHomes) {
         return file(asker, program, Need::Read);
     }
     if !asker.rights.system && is_helper(program) {
@@ -491,11 +509,17 @@ pub fn start(asker: &Asker<'_>, program: &str, handed: Handed<'_>) -> Verdict {
 /// What a program of the system notes by itself, without a person who wants
 /// it, belongs into `user/`: `system/` is for the whole computer, and to change
 /// it takes an administrator.
+///
+/// The keys of paired devices are nobody's, not even an administrator's: what pairs a device
+/// and forgets it is a call of its own.
 pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdict {
     let mut names = key.split('/').map(str::trim);
     let first = names.next().unwrap_or_default();
     let is_branch = |branch: &str| first.eq_ignore_ascii_case(branch);
     if asker.rights.system {
+        if is_key_below(key, PAIRED_DEVICES) {
+            return Verdict::No(NO_PROGRAMS_KEY);
+        }
         let is_everybodys = is_branch("system") && matches!(need, Need::Write | Need::Change);
         return if is_everybodys { administrator(asker) } else { Verdict::Yes };
     }
@@ -515,11 +539,14 @@ pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdic
 /// The guide of the first start writes down that it was gone through. Nothing about
 /// the computer changes with it but that nobody is asked again.
 pub fn is_its_task(program: &str, key: &str) -> bool {
-    let is_below = |branch: &str| {
-        let mut names = key.split('/').map(str::trim);
-        branch.split('/').all(|name| names.next().is_some_and(|typed| typed.eq_ignore_ascii_case(name)))
-    };
-    (is_below(PRINTERS) && below(program, PRINT) == Some("")) || (is_below(FIRST_START) && below(program, WELCOME) == Some(""))
+    (is_key_below(key, PRINTERS) && below(program, PRINT) == Some(""))
+        || (is_key_below(key, FIRST_START) && below(program, WELCOME) == Some(""))
+}
+
+/// Whether `key` is this folder of the registry, or something in it.
+fn is_key_below(key: &str, folder: &str) -> bool {
+    let mut names = key.split('/').map(str::trim);
+    folder.split('/').all(|name| names.next().is_some_and(|typed| typed.eq_ignore_ascii_case(name)))
 }
 
 #[cfg(test)]

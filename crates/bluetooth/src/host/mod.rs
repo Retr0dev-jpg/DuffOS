@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_hid::Role;
+use zeroize::Zeroizing;
 
 use crate::address::Address;
 use crate::bond::Bond;
@@ -60,6 +61,12 @@ pub enum Order {
     Refuse(Address),
     /// Ends the connection to a device and deletes its key.
     Forget(Address),
+    /// Calls a paired device now, whether it would come by itself or not.
+    /// [`News::Connected`] or [`News::NotUsed`] follows.
+    Connect(Address),
+    /// Ends the connection to a device, which stays paired. It is not called any more
+    /// until [`Order::Connect`]; when it calls itself, it is let in.
+    Disconnect(Address),
     /// Sends a report to a device that is connected: the lights of a keyboard as
     /// `duffos_hid::KeyMap::light_report` makes them, with the number of the
     /// report if it has one.
@@ -97,6 +104,10 @@ pub enum News {
     Confirm { address: Address, number: u32 },
     /// The user is to type these digits on the device, and Enter.
     Type { address: Address, digits: String },
+    /// The device can type and has shown no number and taken none, so that nobody
+    /// can say whether it is the one that the user means. He is to say whether it
+    /// is to be used all the same, with [`Order::Confirm`] or [`Order::Refuse`].
+    Unproven(Address),
     /// The device is paired. All of this is to be kept, and handed over with
     /// [`Order::Know`] when the system starts the next time. It comes again if
     /// something about it has changed, such as its key.
@@ -118,7 +129,7 @@ pub enum News {
     Lost { address: Address, why: Why },
     /// A paired device was there and is not used, for the safety of the user or
     /// because it does not do what it has to. This is not told more often than
-    /// once a minute.
+    /// once a minute. Or it was called because the user wanted it, and did not come.
     NotUsed { address: Address, why: Why },
     /// The device has ended it for good, by its own wish. Its key is worth
     /// nothing any more.
@@ -149,6 +160,8 @@ pub enum Trouble {
     Hardware(u8),
     /// It asks for more than it lets itself be answered.
     Flood,
+    /// Something it said was lost on the way, see [`Host::missed`].
+    Missed,
 }
 
 impl fmt::Display for Trouble {
@@ -160,6 +173,7 @@ impl fmt::Display for Trouble {
             Self::NoAddress => f.write_str("it has no address of its own"),
             Self::Hardware(number) => write!(f, "it says that it has failed (number {number})"),
             Self::Flood => f.write_str("it asks and does not listen"),
+            Self::Missed => f.write_str("it says more than there is time to read"),
         }
     }
 }
@@ -177,7 +191,8 @@ struct Sent {
 /// After every call, whatever there is in [`Host::next_out`] and
 /// [`Host::next_news`] is to be taken out until nothing is left. The time counts in
 /// milliseconds from any beginning and never goes back. [`Host::tick`] is to be
-/// called about ten times a second.
+/// called about ten times a second while the adapter starts, something is looked for,
+/// paired or called, and while [`Host::is_connecting`]; once a second is enough otherwise.
 #[derive(Debug)]
 pub struct Host {
     /// How this computer calls itself.
@@ -206,6 +221,8 @@ pub struct Host {
     known: Vec<Known>,
     /// Whether the adapter was told that devices may call.
     may_call: bool,
+    /// It can be told when a connection is over from which nothing is heard.
+    ends_after_silence: bool,
     links: Vec<Link>,
     pairing: Option<Pairing>,
     /// How much room the adapter has for data, and for how many packets it has
@@ -213,7 +230,7 @@ pub struct Host {
     buffers: Buffers,
     room: usize,
     /// Data for connections that are not there yet.
-    early: Vec<Vec<u8>>,
+    early: Vec<Zeroizing<Vec<u8>>>,
 }
 
 impl Host {
@@ -241,6 +258,7 @@ impl Host {
             sightings: Vec::new(),
             known: Vec::new(),
             may_call: false,
+            ends_after_silence: true,
             links: Vec::new(),
             pairing: None,
             buffers: Buffers::default(),
@@ -261,6 +279,8 @@ impl Host {
             Order::Confirm(address) => self.confirm(address),
             Order::Refuse(address) => self.refuse(address),
             Order::Forget(address) => self.forget(address),
+            Order::Connect(address) => self.connect(address),
+            Order::Disconnect(address) => self.disconnect(address),
             Order::Send { address, report } => self.send(address, &report),
         }
         self.go_on();
@@ -302,6 +322,14 @@ impl Host {
         self.go_on();
     }
 
+    /// Some of what the adapter has said was lost. Nobody knows any more what is
+    /// connected and whether it is encrypted, so everything begins anew.
+    pub fn missed(&mut self, now_ms: u64) {
+        self.at(now_ms);
+        self.on_trouble(Trouble::Missed);
+        self.go_on();
+    }
+
     pub fn next_out(&mut self) -> Option<Out> {
         self.out.pop_front()
     }
@@ -336,6 +364,7 @@ impl Host {
             // means nothing.
             _ if !self.is_running() => {}
             Event::Found(all) => all.into_iter().for_each(|found| self.on_found(found)),
+            Event::Heard(all) => all.into_iter().for_each(|heard| self.on_heard(heard)),
             Event::InquiryOver => self.on_inquiry_over(),
             Event::Name { address, name } => self.on_name(address, name),
             Event::Called { address, is_for_data } => self.on_called(address, is_for_data),
@@ -343,8 +372,10 @@ impl Host {
                 address,
                 is_for_data,
                 handle,
-            } => self.on_connected(address, is_for_data, handle),
+                is_encrypted,
+            } => self.on_connected(address, is_for_data, handle, is_encrypted),
             Event::Disconnected { handle, why } => self.on_disconnected(handle, why),
+            Event::PlacesChanged { address, is_leading } => self.on_places_changed(address, is_leading),
             Event::Proven { handle, result } => self.on_proven(handle, result),
             Event::Encrypted { handle, result } => self.on_encrypted(handle, result),
             Event::Sent(all) => self.on_sent(all),
@@ -386,9 +417,12 @@ impl Host {
     fn on_command_done(&mut self, command: Command, result: Result<&[u8], Status>) {
         match (command, result) {
             (Command::Inquiry, Err(_)) => self.on_inquiry_refused(),
+            (Command::SetLowEnergySearch | Command::SearchLowEnergy(true), Err(_)) => self.on_no_low_energy(),
             (Command::AskName { address, .. }, Err(_)) => self.on_name(address, None),
-            (Command::Call { address, .. } | Command::Accept { address, .. }, Err(status)) => self.on_no_connection(address, status),
-            (Command::Disconnect { handle }, Err(_)) => self.on_not_ended(handle),
+            (call @ Command::Call { address, .. }, Err(status)) => self.on_call_refused(address, status, call),
+            (Command::CallCancel(address), Err(_)) => self.on_nothing_to_cancel(address),
+            (Command::Accept { address, .. }, Err(status)) => self.on_no_connection(address, status),
+            (Command::Disconnect { handle, .. }, Err(_)) => self.on_not_ended(handle),
             (Command::Prove { handle }, Err(status)) => self.on_proven(handle, Err(status)),
             (Command::Encrypt { handle }, Err(status)) => self.on_encrypted(handle, Err(status)),
             (Command::ReadKeySize { handle }, Ok(answer)) => {
@@ -404,9 +438,14 @@ impl Host {
 
     /// Does what is due, and sends what can be sent.
     fn go_on(&mut self) {
-        if self.sent.as_ref().is_some_and(|sent| self.is_past(sent.until)) {
-            self.sent = None;
-            self.on_silence();
+        if let Some(sent) = self.sent.take_if(|sent| sent.until <= self.now) {
+            if sent.command.is_low_energy() {
+                self.on_no_low_energy();
+            } else if matches!(sent.command, Command::EndAfterSilence { .. }) {
+                self.on_no_end_after_silence();
+            } else {
+                self.on_silence();
+            }
         }
         if self.waiting.len() > MAX_WAITING_COMMANDS {
             self.on_trouble(Trouble::Flood);
