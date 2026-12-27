@@ -333,7 +333,7 @@ fn no_button_takes_a_click_in_the_first_moment() {
         elevate(vec![anna()]),
         permission(),
         Question::NewPassword { whose: Whose::User("Bruno".into()), old: true },
-        Question::Disk { label: "DuffOS".into() },
+        Question::Disk { label: "DuffOS".into(), bluetooth_waits: false },
         Question::RecoveryKey,
         Question::users_damaged(),
     ] {

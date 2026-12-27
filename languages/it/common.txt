@@ -892,6 +892,7 @@
 "Another program was installed or taken off meanwhile" = "Nel frattempo è stato installato o tolto un altro programma"
 "The package changed while it was read ({file})" = "Il pacchetto è cambiato durante la lettura ({file})"
 "{path} lies too deep in folders to be removed" = "{path} è dentro troppe cartelle per essere rimosso"
+"There are too many folders beside {folder} already" = "Accanto a {folder} ci sono già troppe cartelle"
 "{folder} is a file, and the installer needs a folder there" = "{folder} è un file, e per l'installazione lì serve una cartella"
 "{path} cannot be looked at: {error}" = "{path} non si può esaminare: {error}"
 "{path} cannot be listed: {error}" = "Il contenuto di {path} non si può leggere: {error}"
