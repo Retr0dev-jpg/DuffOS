@@ -1180,7 +1180,7 @@ over one more table, `tests/acpi/<name>.aml`: `laptop`, `i2c`, `controller` or
 `damaged`; `reach`, which reaches for what belongs to the kernel, `endless`,
 whose methods never end, `switch`, two devices with one supply, and `stray`,
 which has a device pull its line for ever; `events`, with buttons, a lid and
-methods that methods that misbehave; `ec`, `ec-quiet` and `ec-stray`, which have an
+methods that misbehave; `ec`, `ec-quiet` and `ec-stray`, which have an
 embedded controller, with `ecdt`, the table that says where it is before any
 device is asked; `batteries`, a laptop with two batteries, one of which can be
 taken out; `plug`, a computer with two fans and no battery; and `touchpad`,

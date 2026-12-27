@@ -2956,10 +2956,10 @@ one, for a password that was chosen with another. *Use the recovery key* is for 
 day on which the password is forgotten; blanks and small letters make no difference
 there, and a letter that is mistyped is said to be one. *Restart* and *Shut down*
 are there too, and neither counts as a start that has failed. After three wrong
-passwords the next ones have to wait, 2 seconds, 4, 8 and so on, until the computer
-is started anew. **A keyboard by Bluetooth does not work here**, for what it is
-paired with lies on the disk that is still closed. Safe mode, Recovery and the
-version before ask in the same way.
+passwords the next one has to wait, 2 seconds, then 4, 8 and so on up to a minute; a
+restart begins the count anew. **A keyboard by Bluetooth does not work here**, for
+what it is paired with lies on the disk that is still closed. Safe mode, Recovery and
+the version before ask in the same way.
 
 **The password of the disk and that of a user are two.** The one of the disk is that of
 the first user as far as the system is concerned: if he has taken the same for both, he
@@ -3005,7 +3005,10 @@ while it is switched off:
   keys open it, and on a disk that was new, how much of it was ever written to;
 * everything on the small partition that the computer starts from (EFI partition): the
   kernel, the boot manager and its record of the versions, the language, the layout of
-  the keyboard and the size of the screen;
+  the keyboard, the size of the screen and how many processors are used;
+* where something was changed between two looks, by somebody who can copy the disk
+  twice, though not what: the same text at the same place is encrypted to the same
+  bytes;
 * what other systems have on the same disk, and what was on it before: the
   place is not overwritten, so parts of that are found until DuffOS needs the room.
 
@@ -3014,8 +3017,8 @@ and not which programs are installed.
 
 **What it does not do.**
 
-* **It protects a computer that is switched off.** While it runs or sleeps the key
-  is in the memory, also behind a locked screen.
+* **It protects a computer that is switched off.** While it runs the key is in the
+  memory, also behind a locked screen.
 * **It does not notice a change.** The cipher hides what is written and has no sum
   over it. Somebody who can write to the disk cannot choose what a file says then,
   but he can turn a piece of 4096 bytes or a part of it into rubbish, or put back
@@ -5617,22 +5620,23 @@ test fails, user space stays closed and the log says why.
   tries is told so and does not wait; how far the check is stands in the record
   of the volume, for FAT32 and DuffFS alike, so every window can show it.
 * **Encrypted volumes** (`kernel/src/disklock.rs`, `crates/crypt`,
-  `crates/secrets`). Between a file system and the partition it is on stands a disk
-  that encrypts what is written and decrypts what is read, in pieces of 4096 bytes;
-  neither DuffFS nor FAT32 knows of it. In the first MiB of the partition and in its
-  last 4096 bytes lies the key area: a number for the volume, the cipher, where the
-  data begin and end, and eight places for the key, each wrapped with another
-  password or with the recovery key. The sum that goes with each wrapped key covers
-  all of that, so nobody can change where the data begin or what kind of password it
-  is and still have it open. The two copies are written one after the other, so a
-  power cut in the middle leaves one that counts, the older or the newer; a copy of
-  a later format is not touched. **No program sees a password of a disk**: the
-  kernel asks for it itself, at the start alone on the screen
-  (`kernel/src/disklock/at_start.rs`), later in the panel of the guard, and what was
-  typed is wiped after the look at it. *Install DuffOS* alone gets the key of a
-  volume, that of the new one, for it writes all of it. The key is in the memory as
-  long as a volume is open, in the form that the cipher needs, and is wiped when it
-  is closed. A kernel that panics has what it takes to encrypt its report set aside.
+  `crates/secrets`). Between a file system and the partition it is on stands a
+  disk that encrypts what is written and decrypts what is read, in pieces of
+  4096 bytes; neither DuffFS nor FAT32 knows of it. In the first 4096 bytes of
+  the partition and once more in its last ones lies the key area: a number for
+  the volume, the cipher, where the data begin and end, and eight places for the
+  key, each wrapped with another password or with the recovery key. The sum that
+  goes with each wrapped key covers all of that, so nobody can change where the
+  data begin or what kind of password it is and still have it open. The two
+  copies are written one after the other, so a power cut in the middle leaves
+  one that counts, the older or the newer; a copy of a later format is not
+  touched. **No program sees a password of a disk**: the kernel asks for it
+  itself, at the start alone on the screen (`kernel/src/disklock/at_start.rs`),
+  later in the panel of the guard, and what was typed is wiped after the look at
+  it. *Install DuffOS* alone gets the key of a volume, that of the new one, for
+  it writes all of it. The key is in the memory as long as a volume is open, in
+  the form that the cipher needs, and is wiped when it is closed. A kernel that
+  panics has what it takes to encrypt its report set aside.
 * **What is there twice is put in order.** The partition table, the boot
   sector of a FAT32 volume and its file allocation table each have a second
   copy on the disk. Where the first one is damaged, the second is used, and
