@@ -9,6 +9,7 @@ use std::rc::Rc;
 use duffos_crypt::{Encrypted, UNIT, UNITS_AT_ONCE, UNITS_WITHOUT_HEAP};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{Fat32, Format, format};
+use duffos_fs::parts;
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{FileSystem, Timestamp, WriteMode};
 use duffos_secrets::keyarea::{self, AREA_BYTES, DATA_START, KeyArea, KeyAreaError, Kind, Slot, VolumeKey};
@@ -502,6 +503,10 @@ fn a_volume_is_locked_and_opened_with_the_password_and_with_the_recovery_key() {
         disk.flush()
     })
     .unwrap();
+
+    // It is told from others by its number, whoever looks at the disk from outside.
+    let found = parts::find(&mut disk).unwrap();
+    assert_eq!(found.iter().map(|part| part.id).collect::<Vec<_>>(), [Some(area.volume())]);
 
     let layout = Format { label: "Secret", serial: 1, hidden_sectors: 0, cluster_bytes: None, made: MADE };
     let mut encrypted = Encrypted::open(&mut disk, &key, data.clone()).unwrap();
