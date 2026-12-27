@@ -47,7 +47,7 @@ shot s5-disk-lock-key-5-typed
 key ret
 wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
 wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; recovery key)" 10
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 20
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
 wait-log "DATA" 60
 wait-serial "guard| sign in: Anna, field empty" 120
 wait-idle
