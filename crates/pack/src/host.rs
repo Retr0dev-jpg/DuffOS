@@ -5,8 +5,8 @@
 //! it is read from the note inside the program's file ([`describe`]), the
 //! one the system reads when it starts the program. So a package cannot
 //! say something else than its program does, which is what the Installer
-//! holds every package against. A program without a window is not packed:
-//! the Installer would refuse it.
+//! holds every package against. A program that neither has a window nor belongs into
+//! the Command Prompt is not packed: the Installer would refuse it.
 //!
 //! The files that go with a program lie in a folder, with folders of their
 //! own if they have some; [`pack`] takes them all, in the order of their
@@ -61,11 +61,12 @@ pub fn describe(program: &[u8]) -> Result<Description, String> {
     if id.is_empty() {
         return Err(String::from("the note of the program names no id, and a package is known by the id of its program"));
     }
-    // What is installed goes into the Menu, which starts programs that
-    // have a window. The Installer refuses any other; so does this.
-    if image.manifest.get("window").is_none() {
+    // What is installed goes into the Menu, which starts programs that have a window, and those that
+    // run in a Command Prompt. The Installer refuses any other; so does this.
+    if !image.manifest.is_for_the_menu() {
         return Err(String::from(
-            "the note of the program asks for no window, and only a program with a window can be installed",
+            "the note of the program asks for no window (`window`) and does not say that it belongs into the \
+             Command Prompt (`prompt = yes`), and only such programs can be installed",
         ));
     }
     let needs = Need::list(&said("needs")).map_err(|why| format!("the note of the program cannot be used: {why}"))?;
@@ -377,8 +378,11 @@ mod tests {
         assert_eq!(Need::text(&needs), "words >= 1.2, system >= 0.7.0");
         let error = describe(&program(&format!("{NOTE}needs = words > 1\n"))).unwrap_err();
         assert!(error.starts_with("the note of the program cannot be used: what it needs is not a list "), "{error}");
-        let error = describe(&program("abi = 1\nid = clock\nname = Clock\nversion = 2\n")).unwrap_err();
-        assert!(error.contains("asks for no window"), "{error}");
+        for more in ["", "prompt = no\n"] {
+            let error = describe(&program(&format!("abi = 1\nid = clock\nname = Clock\nversion = 2\n{more}"))).unwrap_err();
+            assert!(error.contains("asks for no window"), "{error}");
+        }
+        assert!(describe(&program("abi = 1\nid = clock\nname = Clock\nversion = 2\nprompt = yes\n")).is_ok());
         let error = describe(b"some words").unwrap_err();
         assert!(error.starts_with("it is not a program DuffOS would start: "), "{error}");
         let error = describe(&program("abi = 1\nname = Clock\nversion = 1\nwindow = 1x1\n")).unwrap_err();

@@ -18,7 +18,8 @@ Installing
                             asks in its own window, with the buttons
                             at the lower right
   Install                   copies the program to /Apps/<its name> and
-                            puts it into the Menu
+                            puts it into the Menu. One that belongs into
+                            the Command Prompt opens in a new one there
   the box beside the buttons
                             "Put a shortcut on the desktop". It is
                             ticked: the program gets an icon. A click,

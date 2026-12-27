@@ -854,7 +854,7 @@
 "it needs the same thing twice" = "gli serve due volte la stessa cosa"
 "it needs too many things" = "gli servono troppe cose"
 "it needs itself" = "gli serve sé stesso"
-"it has no window, and the Menu starts only programs that have one" = "non ha una finestra, e il Menu avvia solo programmi che ne hanno una"
+"it has no window, and does not say that it belongs into the Command Prompt: the Menu cannot start it" = "non ha una finestra e non dice di appartenere al Prompt dei comandi: il Menu non può avviarlo"
 "its program calls itself \"{id}\", which is a program of the system" = "il suo programma si chiama \"{id}\", come un programma del sistema"
 "the system knows a program \"{id}\" already that no package installed ({file}); it has to be taken out of the registry first" = "il sistema conosce già un programma \"{id}\" non installato da un pacchetto ({file}): va prima tolto dal Registro"
 "{folder} is there already and belongs to something else" = "{folder} esiste già e appartiene a qualcos'altro"

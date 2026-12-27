@@ -39,6 +39,9 @@ pub struct About {
     pub opens: String,
     /// The program shows itself in a window.
     pub window: bool,
+    /// It asks for no window and says that it belongs into the Command Prompt (`prompt = yes`): whoever opens it for
+    /// the user starts [`PROMPT`] with its path and its arguments.
+    pub is_for_the_prompt: bool,
     /// What it asks for: the words of `asks` in its note. Nothing if the note has no such line, which means that
     /// the program was made before there were permissions.
     pub asks: Option<String>,
@@ -123,6 +126,7 @@ pub(crate) fn about_within(path: &str, begin: u64, size: u64) -> Result<About, A
                 icon: said("icon"),
                 opens: said("opens"),
                 window: manifest.get("window").is_some(),
+                is_for_the_prompt: manifest.is_for_the_prompt(),
                 asks: manifest.get("asks").map(|asks| String::from(asks.trim())),
             })
         }

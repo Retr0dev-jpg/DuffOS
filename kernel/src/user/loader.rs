@@ -123,6 +123,8 @@ pub struct About {
     pub icon: String,
     /// The program has one window at most.
     pub single: bool,
+    /// The program belongs into a Command Prompt.
+    pub is_for_the_prompt: bool,
 }
 
 /// A program that is ready to run.
@@ -211,7 +213,8 @@ fn about(manifest: &duffos_exe::Manifest<'_>, path: &str) -> About {
         name: String::from(name),
         id: String::from(manifest.get("id").unwrap_or("")),
         icon: String::from(manifest.get("icon").unwrap_or("")),
-        single: manifest.get("single").is_some_and(|single| single.eq_ignore_ascii_case("yes")),
+        single: manifest.is_yes("single"),
+        is_for_the_prompt: manifest.is_for_the_prompt(),
     }
 }
 

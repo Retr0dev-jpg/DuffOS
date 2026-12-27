@@ -52,6 +52,24 @@ impl<'a> Manifest<'a> {
         self.get(key)?.parse().ok()
     }
 
+    /// Whether the note says `yes` to this.
+    pub fn is_yes(&self, key: &str) -> bool {
+        self.get(key).is_some_and(|value| value.eq_ignore_ascii_case("yes"))
+    }
+
+    /// Whether the program belongs into the Command Prompt (`prompt = yes`): it writes lines and reads
+    /// them, and shows itself in no window. Whoever opens it from anywhere else opens a prompt with it.
+    /// One that asks for a window has that, whatever else it says.
+    pub fn is_for_the_prompt(&self) -> bool {
+        self.is_yes("prompt") && self.get("window").is_none()
+    }
+
+    /// Whether the program can be opened from the Menu, and so be installed: it shows itself in a window, or
+    /// runs in one of the Command Prompt.
+    pub fn is_for_the_menu(&self) -> bool {
+        self.get("window").is_some() || self.is_for_the_prompt()
+    }
+
     /// The name the program shows: `name`, and `id` where there is none.
     pub fn name(&self) -> Option<&'a str> {
         self.get("name").or_else(|| self.get("id")).filter(|name| !name.is_empty())
