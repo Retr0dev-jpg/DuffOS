@@ -336,7 +336,7 @@ mod tests {
         assert!(made.texts("MIT").unwrap_err().starts_with("its licence is MIT, and no text of that lies in "));
         assert!(!has_a_licence(&made.0));
         // Something in it stands under a licence that nobody has looked at.
-        let made = Crate::new("inside", &[("LICENSE", MIT), ("data/COPYING", "Everything is forbidden.")]);
+        let made = Crate::new("data", &[("LICENSE", MIT), ("data/COPYING", "Everything is forbidden.")]);
         assert!(made.texts("MIT").unwrap_err().starts_with("nobody has looked at the licence in "));
         let secret = "/*\n * Copyright 1999 Eve\n * Permission to use this is only granted on Mondays.\n */\n";
         let made = Crate::new("source", &[("LICENSE", MIT), ("src/lib.rs", secret)]);

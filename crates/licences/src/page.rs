@@ -5,8 +5,13 @@ use crate::cargo::{Part, Parts};
 use crate::known::{Known, words};
 use crate::text::Text;
 
-/// The longest line. Notepad shows so many in its window without a bar for the width.
-const COLUMNS: usize = 78;
+/// The longest line of what is written here. So many are to be seen in the window that Notepad opens.
+const COLUMNS: usize = 72;
+/// The longest line of a licence: most of them were written for screens of this width.
+const TEXT_COLUMNS: usize = 80;
+
+/// Room for the numbers of the texts of a part.
+const TEXTS: usize = 6;
 
 /// A text and the parts that want it.
 struct Section<'a> {
@@ -39,15 +44,15 @@ fn label(part: &Part) -> String {
     format!("{} {}", part.name, part.version)
 }
 
-/// Writes a text with lines of [`COLUMNS`] signs at most. A line that is broken goes on `indent` blanks further in than it
+/// Writes a text with lines of so many signs at most. A line that is broken goes on `indent` blanks further in than it
 /// began.
-fn write(page: &mut String, text: &str, indent: usize) {
+fn write(page: &mut String, text: &str, columns: usize, indent: usize) {
     for line in text.lines() {
         let start = line.len() - line.trim_start().len();
         let further = start + indent;
         let mut rest = line.to_string();
-        while rest.chars().count() > COLUMNS {
-            let limit = rest.char_indices().nth(COLUMNS).map_or(rest.len(), |(at, _)| at);
+        while rest.chars().count() > columns {
+            let limit = rest.char_indices().nth(columns).map_or(rest.len(), |(at, _)| at);
             let begins = rest.len() - rest.trim_start().len();
             // A word that is longer than a line stays whole.
             let at = rest[..=limit.min(rest.len() - 1)].rfind(' ').filter(|at| *at > begins);
@@ -76,22 +81,20 @@ fn page(whole: &str, parts: &[&Part]) -> String {
          texts that lie with them, each of them once.",
         parts.len()
     );
-    write(&mut page, &introduction, 0);
+    write(&mut page, &introduction, COLUMNS, 0);
     page.push('\n');
     let library = "The part \"rust\" is the library that comes with the compiler (core, alloc and compiler_builtins). Where a part \
          may be used under this licence OR that one, the number is that of the one it is used under here.";
-    write(&mut page, library, 0);
+    write(&mut page, library, COLUMNS, 0);
     page.push('\n');
 
     heading(&mut page, "The parts", "-");
     let width = parts.iter().map(|part| label(part).chars().count()).max().unwrap_or(0);
-    let licence_width = parts.iter().map(|part| part.licence.chars().count()).max().unwrap_or(0);
+    page.push_str(&format!("{:width$}  {:TEXTS$}  Licence\n", "Part", "Text"));
     for part in parts {
         let numbers = sections.iter().zip(1..).filter(|(section, _)| section.users.iter().any(|(user, _)| user == part));
         let numbers: Vec<String> = numbers.map(|(_, number)| number.to_string()).collect();
-        let text = if numbers.len() == 1 { "text" } else { "texts" };
-        let line = format!("{:width$}  {:licence_width$}  {text} {}", label(part), part.licence, numbers.join(", "));
-        write(&mut page, &line, 4);
+        page.push_str(&format!("{:width$}  {:TEXTS$}  {}\n", label(part), numbers.join(", "), part.licence));
     }
 
     for (section, number) in sections.iter().zip(1..) {
@@ -106,17 +109,17 @@ fn page(whole: &str, parts: &[&Part]) -> String {
             }
         }
         for (labels, notices) in groups {
-            write(&mut page, &format!("For {}{}", labels.join(", "), if notices.is_empty() { "." } else { ":" }), 4);
+            write(&mut page, &format!("For {}{}", labels.join(", "), if notices.is_empty() { "." } else { ":" }), COLUMNS, 4);
             for notice in notices {
-                write(&mut page, &format!("    {notice}"), 4);
+                write(&mut page, &format!("    {notice}"), COLUMNS, 4);
             }
         }
         for (part, _) in section.users.iter().filter(|_| section.known.wants_source) {
             let source = format!("https://crates.io/crates/{}/{}", part.name, part.version);
-            write(&mut page, &format!("The source of {}, as it was used here: {source}", label(part)), 4);
+            write(&mut page, &format!("The source of {}, as it was used here: {source}", label(part)), COLUMNS, 4);
         }
         page.push('\n');
-        write(&mut page, section.body, 0);
+        write(&mut page, section.body, TEXT_COLUMNS, 0);
     }
     page
 }
@@ -138,7 +141,7 @@ mod tests {
     fn a_long_line_is_broken_at_a_blank_and_no_word_is_lost() {
         let mut page = String::new();
         let long = format!("  {} end", "word ".repeat(40));
-        write(&mut page, &long, 2);
+        write(&mut page, &long, COLUMNS, 2);
         assert!(page.lines().all(|line| line.chars().count() <= COLUMNS), "{page}");
         assert!(page.lines().count() > 2 && page.starts_with("  word word"), "{page}");
         assert!(page.lines().skip(1).all(|line| line.starts_with("    word") || line.trim() == "end"), "{page}");
@@ -146,7 +149,7 @@ mod tests {
         // One word that is too long stands by itself, and one that ends right at the edge stays.
         let address = "x".repeat(COLUMNS + 5);
         let mut page = String::new();
-        write(&mut page, &format!("see {address} there\n{}", "y".repeat(COLUMNS)), 0);
+        write(&mut page, &format!("see {address} there\n{}", "y".repeat(COLUMNS)), COLUMNS, 0);
         assert_eq!(page, format!("see\n{address}\nthere\n{}\n", "y".repeat(COLUMNS)));
     }
 
@@ -172,13 +175,13 @@ mod tests {
         let (parts_of_it, texts) = page.split_once("\nText 1: ISC\n").unwrap();
         assert!(parts_of_it.starts_with("Clock: what others have written in it\n=====================================\n\n"), "{page}");
         assert!(parts_of_it.contains("Clock has 4 parts that others"), "{page}");
-        let list = "\na 1.0.0  MIT      text 2\nb 1.0.0  ISC      texts 1, 2\nc 1.0.0  MPL-2.0  text 3\nd 1.0.0  MIT      text 2\n";
+        let list = "\nPart     Text    Licence\na 1.0.0  2       MIT\nb 1.0.0  1, 2    ISC\nc 1.0.0  3       MPL-2.0\nd 1.0.0  2       MIT\n";
         assert!(parts_of_it.ends_with(list), "{page}");
         let expected = "-----------\n\nFor b 1.0.0.\n\nTake it.\n\n\
                         Text 2: MIT\n-----------\n\nFor a 1.0.0, d 1.0.0:\n    Copyright 2020 Anna\nFor b 1.0.0:\n    Copyright 2021 Bruno\n\n\
                         Do as\nyou like.\n\n\
                         Text 3: MPL-2.0\n---------------\n\nFor c 1.0.0.\n\
-                        The source of c 1.0.0, as it was used here: https://crates.io/crates/c/1.0.0\n\nSay where it is.\n";
+                        The source of c 1.0.0, as it was used here:\n    https://crates.io/crates/c/1.0.0\n\nSay where it is.\n";
         assert_eq!(texts, expected);
     }
 }
