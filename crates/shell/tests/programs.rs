@@ -86,6 +86,22 @@ fn the_other_shell_agrees() {
     }
 }
 
+/// Makes pipelines of these parts, the same ones each time: number 0 has two of
+/// them, and the longest have `most`.
+fn pipelines(mut seed: u64, first: &[&str], next: &[&str], most: usize) -> impl FnMut(usize) -> String {
+    let mut any = move |count: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as usize % count
+    };
+    move |number| {
+        let mut line = String::from(first[any(first.len())]);
+        for _ in 0..1 + number % (most - 1) {
+            line = line + " | " + next[any(next.len())];
+        }
+        line
+    }
+}
+
 /// Pipelines that nobody has thought of.
 #[test]
 fn any_pipeline_is_as_in_the_other_shell() {
@@ -103,18 +119,11 @@ fn any_pipeline_is_as_in_the_other_shell() {
         println!("there is no dash here");
         return;
     }
-    let mut seed = 928_u64;
-    let mut any = |of: &[&'static str]| {
-        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-        of[(seed >> 33) as usize % of.len()]
-    };
+    let mut next = pipelines(928, &FIRST, &NEXT, 6);
     let mut script = String::from("f() { cat | cat.app; }\n");
     let mut lines = vec![String::new()];
     for number in 0..300 {
-        let mut line = String::from(any(&FIRST));
-        for _ in 0..1 + number % 5 {
-            line = line + " | " + any(&NEXT);
-        }
+        let line = next(number);
         script += &format!("echo '== {number}'\n{line}\necho $?\n");
         lines.push(line);
     }
@@ -135,6 +144,39 @@ fn any_pipeline_is_as_in_the_other_shell() {
             assert_eq!(is, should, "{line}, pipes of {pipe_bytes}, backwards {is_backwards}");
         }
         assert_eq!(output.len(), expected.len());
+    }
+}
+
+/// Whatever runs there, and whoever waits for whom, Ctrl+C ends all of it. It is
+/// pressed only once.
+#[test]
+fn ctrl_c_ends_any_pipeline_at_any_time() {
+    const FIRST: [&str; 9] = [
+        "say.app 1 2", "seq 300", "cat a.txt", "yes.app", "hang.app", "(yes.app)", "while true; do echo a; done",
+        "{ say.app a; yes.app; } 2>&1", "cat.app < a.txt",
+    ];
+    const NEXT: [&str; 15] = [
+        "cat.app", "cat", "line.app", "hang.app", "{ line.app; cat; }", "(cat.app; say.app e)", "say.app \"$(cat)\"",
+        "while read x; do say.app \"$x\"; line.app; done", "head -n 2", "a=$(cat.app) cat.app", "{ line.app; hang.app; }",
+        "sleep 1", "env a=1 cat.app", "f", "{ cat.app; } > o 2>&1",
+    ];
+    let next = pipelines(77, &FIRST, &NEXT, 5);
+    // The shell still has something of these that nobody will ever read.
+    let known = ["(yes.app) | hang.app", "(yes.app) | cat.app | hang.app | cat"].map(String::from);
+    for (number, line) in known.into_iter().chain((0..100).map(next)).enumerate() {
+        for after in [0, 1, 3, 8, 20, 50] {
+            let (mut env, mut shell) = system();
+            env.machine.pipe_bytes = if number % 2 == 0 { 100 } else { 65536 };
+            env.put("/bin/a.txt", TEXT);
+            env.quiet(&mut shell, "f() { cat | cat.app; }");
+            env.interrupt_after = Some(after);
+            let shown = env.run(&mut shell, &line);
+            let is_stopped = env.interrupt_after.is_none();
+            assert_eq!(shown.ends_with("^C\n"), is_stopped, "{line}, {after}: {shown}");
+            assert_eq!(env.machine.runs(), 0, "{line}, {after}");
+            env.interrupt_after = None;
+            assert_eq!(env.run(&mut shell, "say.app fine | cat.app"), "fine\n", "{line}, {after}");
+        }
     }
 }
 
@@ -162,11 +204,15 @@ fn what_is_shown_comes_from_all_of_them() {
         ("cat.app < none | count.app; echo $?", "none: no such file or folder\n0\n0\n"),
         ("say.app a > none/b | count.app", "none/b: no such file or folder\n0\n"),
         ("cat.app < /", "/: is a folder\n"),
+        // They can go to a file as well.
+        ("exit.app 3 2> why | cat.app; crash.app 2>> why | exit.app 4 2>> why; cat why", concat!(
+            "exit.app: ended with code 3\ncrash.app: the system ended it: divided by zero\n", "exit.app: ended with code 4\n",
+        )),
         // What stands in the words is looked up in front of everything.
         ("x=cat.app; say.app a | $x | \"$x\"", "a\n"),
         ("say.app a | say.app $(cat)", "a\n"),
         // For what is to run in the background, all that is done before it is there.
-        ("say.app a | say.app \"<$(cat)>\" & wait", "[1] 125\n<>\n[1] done  say.app a | say.app \"<$(cat)>\"\n"),
+        ("say.app a | say.app \"<$(cat)>\" & wait", "[1] 129\n<>\n[1] done  say.app a | say.app \"<$(cat)>\"\n"),
         // The name of one that is made by a command is that of a program, too.
         ("say.app a | $(echo cat.app) | cat.app", "a\n"),
     ] {

@@ -247,14 +247,17 @@ impl<'a> Output<'a> {
     }
 
     /// Waits for this, and hands on what other programs read and write
-    /// meanwhile. `false`: Ctrl+C was pressed first.
+    /// meanwhile. `false`: Ctrl+C was pressed first. That can have been before
+    /// this wait, by a command that has not looked for it yet, and is not told a
+    /// second time.
     fn wait_for(&mut self, what: &Await) -> bool {
-        while !jobs::carry_on(Some(what), true, self.env, self.state) {
-            if self.interrupted() {
-                return false;
+        while !self.state.interrupted {
+            if jobs::carry_on(Some(what), true, self.env, self.state) {
+                return true;
             }
+            self.interrupted();
         }
-        true
+        false
     }
 
     fn interrupted(&mut self) -> bool {

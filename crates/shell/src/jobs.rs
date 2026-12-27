@@ -421,6 +421,8 @@ struct All {
     /// The last numbers that were given to a job and to a shell.
     last_id: u32,
     last_shell: u32,
+    /// How often something was handed on.
+    turn: usize,
 }
 
 impl Jobs {
@@ -446,7 +448,11 @@ impl Jobs {
     }
 
     fn carry(&self, things: &[Awaited], env: &mut dyn Env, state: &mut State) {
-        let mut jobs = mem::take(&mut self.0.borrow_mut().jobs);
+        let (mut jobs, turn) = {
+            let mut all = self.0.borrow_mut();
+            all.turn = all.turn.wrapping_add(1);
+            (mem::take(&mut all.jobs), all.turn)
+        };
         let mut carrier = Carrier {
             things,
             buffer: if jobs.iter().any(|job| !job.flows.is_empty()) { alloc::vec![0; PIECE_BYTES] } else { Vec::new() },
@@ -454,7 +460,11 @@ impl Jobs {
             state,
             lost: Vec::new(),
         };
-        for job in &mut jobs {
+        // Two of them can write to one pipe, and the first one takes all the room
+        // that there is. So another one is the first each time.
+        let first = turn % jobs.len().max(1);
+        let (before, after) = jobs.split_at_mut(first);
+        for job in after.iter_mut().chain(before) {
             for program in job.programs.iter_mut().filter(|program| program.runs()) {
                 if carrier.has_happened(&Await::End(program.number)) {
                     program.end = carrier.env.how_it_ended(program.number);
@@ -466,7 +476,9 @@ impl Jobs {
         let Carrier { env, state, lost, .. } = carrier;
         self.0.borrow_mut().jobs = jobs;
         for (name, err, lost) in lost {
-            about(&name, err, env, state).lost(lost);
+            let mut output = about(&name, err, env, state);
+            output.lost(lost);
+            output.flush();
         }
     }
 
@@ -555,6 +567,12 @@ impl Jobs {
         self.with(id, |job| job.programs.iter_mut().for_each(|program| program.end(env)));
     }
 
+    /// Forgets what the programs of a job have written for whoever has not read
+    /// it yet, and perhaps never does.
+    fn forget_the_rest(&self, id: u32) {
+        self.with(id, |job| job.flows.retain(|flow| !matches!(flow, Flow::Pass { .. })));
+    }
+
     pub(crate) fn is_over(&self, id: u32) -> bool {
         self.with(id, |job| job.is_over()).unwrap_or(true)
     }
@@ -634,7 +652,8 @@ impl Jobs {
     }
 }
 
-/// What says something about a program where the messages about it go.
+/// What says something about a program where the messages about it go. That can
+/// be a file which nobody else writes to any more, so it has to be flushed.
 fn about<'a>(name: &str, err: Target, env: &'a mut dyn Env, state: &'a mut State) -> Output<'a> {
     let io = Io {
         input: None,
@@ -671,14 +690,15 @@ pub(crate) fn carry_on(what: Option<&Await>, waits: bool, env: &mut dyn Env, sta
 pub(crate) fn wait_until_over(id: u32, in_front: bool, env: &mut dyn Env, state: &mut State) -> bool {
     let jobs = state.jobs.clone();
     while !jobs.is_over(id) {
-        carry_on(None, true, env, state);
-        state.interrupted |= env.interrupted();
         if state.interrupted {
             if !in_front {
-                return jobs.is_over(id);
+                return false;
             }
             jobs.end(id, env);
+            jobs.forget_the_rest(id);
         }
+        carry_on(None, true, env, state);
+        state.interrupted |= env.interrupted();
     }
     true
 }
@@ -708,5 +728,6 @@ fn tell(program: &Program, tested: bool, env: &mut dyn Env, state: &mut State) -
         Some(ProgramEnd::Killed) | None if program.was_ended => {}
         Some(ProgramEnd::Killed) | None => output.failure(&Word(t!("was ended from outside"))),
     }
+    output.flush();
     program.status()
 }
