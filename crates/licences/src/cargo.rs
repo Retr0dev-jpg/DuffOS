@@ -279,6 +279,29 @@ mod tests {
         assert_eq!(fetched_in(lock).collect::<Vec<_>>(), [("far".to_string(), "1.2.0".to_string())]);
     }
 
+    #[test]
+    fn there_is_no_file_if_one_of_the_parts_cannot_go_along() {
+        let folder = env::temp_dir().join(format!("duffos-licences-{}-parts", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("LICENSE"), "Mozilla Public License Version 2.0\n").unwrap();
+        let listed = |name, licence| Listed { name, version: "1.0.0", licence, folder: None };
+        let mut parts = Parts::default();
+        parts.add(listed("good", "MPL-2.0"), &folder, true);
+        let page = parts.page("Clock").unwrap();
+        assert!(page.contains("https://crates.io/crates/good/1.0.0"), "{page}");
+        // All that is wrong is said at once.
+        parts.add(listed("wrong", "MIT"), &folder, true);
+        parts.add(listed("unnamed", ""), &folder, true);
+        parts.add(listed("changed", "MPL-2.0"), &folder, false);
+        std::fs::remove_dir_all(&folder).unwrap();
+        let why = parts.page("Clock").unwrap_err();
+        let lines: Vec<&str> = why.lines().collect();
+        assert_eq!(lines.len(), 4, "{why}");
+        assert!(lines[1].starts_with("    wrong 1.0.0: its licence is MIT, and no text of that lies in "), "{why}");
+        assert_eq!(lines[2], "    unnamed 1.0.0: its Cargo.toml names no licence");
+        assert!(lines[3].starts_with("    changed 1.0.0: its licence wants people to be told where its source is"), "{why}");
+    }
+
     /// What the compiler says about its library, and what is written here of it.
     #[test]
     fn the_library_of_rust_is_of_those_who_are_named_here() {
