@@ -1,0 +1,58 @@
+# A small DuffFS volume with as many files as it can have, and with much room left. Whoever
+# wants to put one more there hears why that does not go: "no room left" would send him looking
+# for large files. The properties of the disk say how many there are and how many there can be.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 10 duff:Small
+option add-files tests/files/letter.txt /Home/Post 600
+wait-serial "shell? /> " 180
+line "disks -o Small"
+wait-serial "shell| Small is open: /Volumes/Small" 20
+wait-serial "shell? /> " 20
+line "cp -r /Home/Post /Volumes/Small/Letters; echo code $?"
+wait-serial "shell| cp: /Home/Post: the volume has as many files as it can have" 60
+wait-serial "shell| code 1" 60
+wait-serial "shell? /> " 20
+# There is no half of a folder, so all of it was taken away again. One by one as many go there as can.
+line "cp /Home/Post/* /Volumes/Small"
+wait-serial "shell| cp: /Home/Post/{n}.txt: the volume has as many files as it can have" 60
+wait-serial "shell? /> " 60
+line "/System/Apps/explorer.app /Home/Documents"
+wait-serial "explorer| /Home/Documents: " 20
+key home
+key ctrl-c
+wait-serial "clipboard| copied /Home/Documents/" 10
+key alt-f4
+wait-serial "shell? /> " 20
+line "/System/Apps/explorer.app /Volumes/Small"
+wait-serial "explorer| /Volumes/Small: " 20
+key ctrl-v
+wait-serial "The disk has as many files as it can have. Delete some that are not needed any more." 30
+wait-idle
+shot s2-files-full-1-no-more
+key ret
+key alt-f4
+wait-serial "shell? /> " 20
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| title: Computer - File Explorer" 20
+wait-serial "explorer| Computer: 2 disks" 20
+key end
+wait-serial "selected Small" 10
+key alt-ret
+wait-serial "dialog| Properties: Name: Small Format: DuffFS " 20
+wait-serial " Files: " 5
+wait-idle
+shot s2-files-full-2-properties
+key ret
+key alt-f4
+line "rm /Volumes/Small/00*; echo Dear Eve > /Volumes/Small/eve.txt; cat /Volumes/Small/eve.txt"
+wait-serial "shell| Dear Eve" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/eve.txt" "Dear Eve"
+host-file "/100.txt" "Dear Bruno"

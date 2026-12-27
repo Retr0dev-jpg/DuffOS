@@ -1,7 +1,8 @@
 # An image is made of a stick, and written to another one, which is larger: afterwards that one
 # has the same on it, and the room behind it can be used. A file for the image cannot be on
 # the stick itself, and that a file does not look like an image is said in the question.
-# Stopping while an image is made leaves no file behind, and the window answers all the time.
+# Whoever stops while an image is made can have the file deleted, and the window answers all
+# the time.
 option features test-mirror,start-windows
 option target-disk 40 fat32:STICK usb later
 option target-disk 80 duff:Data usb later
@@ -52,7 +53,7 @@ wait-serial "[ INFO ] Making an image of disk 1 (40.0 MB)" 10
 sleep 2500
 shot a9-disks-image-02-reading
 key esc
-wait-serial "dialog| Stop now?: Nothing on the disk was changed, and what there is of the file is deleted. [Stop | Continue]" 10
+wait-serial "dialog| Stop now?: Nothing on the disk was changed. What was read until now can be kept, with a list of what is missing. [Keep what there is | Delete the file | Continue]" 10
 wait-idle
 shot a9-disks-image-03-stop
 key left
