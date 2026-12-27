@@ -11,7 +11,7 @@ wait-log "Started desktop (1280x800, 2 windows)" 20
 # There is no profile yet. One that came with the system may use all files, and is not asked about.
 line "samples/faults.app starts-later"
 wait-serial "faults: files that nothing starts: 3 of 3 ways are open" 60
-wait-serial "faults: what is started by itself: 0 of 9 ways are open" 20
+wait-serial "faults: what is started by itself: 0 of 11 ways are open" 20
 wait-serial "faults: nothing of mine starts, and I am still here." 20
 expect-serial "it says what is started: only programs of the system may change it (/Home/.profile)\n"
 wait-serial "shell? /> " 20
@@ -35,7 +35,7 @@ key tab
 key ret
 wait-aside "guard| closed" 20
 wait-serial "faults: files that nothing starts: 3 of 3 ways are open" 60
-wait-serial "faults: what is started by itself: 0 of 9 ways are open" 20
+wait-serial "faults: what is started by itself: 0 of 11 ways are open" 20
 wait-serial "faults: nothing of mine starts, and I am still here." 20
 wait-serial "shell? /> " 20
 

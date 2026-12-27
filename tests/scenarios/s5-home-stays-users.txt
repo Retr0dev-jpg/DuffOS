@@ -21,7 +21,7 @@ line "echo a letter of Anna > /Home/Documents/letter.txt"
 wait-serial "shell? /> " 20
 line "samples/faults.app starts-later"
 wait-serial "faults: files that nothing starts: 3 of 3 ways are open" 60
-wait-serial "faults: what is started by itself: 0 of 9 ways are open" 20
+wait-serial "faults: what is started by itself: 0 of 11 ways are open" 20
 wait-serial "shell? /> " 20
 line "mv /Home /tmp/mine || echo not moved"
 wait-serial "the system looks for this folder where it is" 20

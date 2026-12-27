@@ -126,7 +126,7 @@ line "reg user/permissions | grep /may"
 wait-serial "/may = none" 20
 wait-serial "shell? /> " 20
 line "reg user/permissions | wc -l"
-wait-serial "shell| 4" 20
+wait-serial "shell| 5" 20
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60

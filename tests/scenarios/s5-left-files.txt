@@ -3,16 +3,16 @@
 # the Installer says where it is. Settings has a box to delete it with the program, and `uninstall -d` does so at the
 # prompt. Clock saves nothing itself, so the files are written at the prompt.
 option features test-mirror,start-windows
-option signed-package /samples/clock-2.0.0.duff anna /docs/anna-1.duff
-option signed-package /samples/clock-2.1.0.duff anna /docs/anna-2.duff
-option signed-package /samples/clock-2.1.0.duff eve /docs/eve.duff
+option signed-package /samples/clock-2.2.0.duff anna /docs/anna-1.duff
+option signed-package /samples/clock-2.3.0.duff anna /docs/anna-2.duff
+option signed-package /samples/clock-2.3.0.duff eve /docs/eve.duff
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20
 line "/System/Apps/installer.app /docs/anna-1.duff"
-wait-serial "installer| asks: Install Clock 2.0.0? " 30
+wait-serial "installer| asks: Install Clock 2.2.0? " 30
 wait-idle
 key ret
-wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
+wait-serial "installer| says: Clock 2.2.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
 wait-idle
 key ret
 wait-serial "shell? /> " 20
@@ -24,33 +24,33 @@ wait-serial "shell? /> " 20
 # It stays, and somebody says so.
 line "uninstall clock"
 wait-serial "What it has kept in /Home/AppData/clock stays (-d deletes that as well)." 20
-wait-serial "take Clock 2.0.0 off the system?" 20
+wait-serial "take Clock 2.2.0 off the system?" 20
 line "y"
-wait-serial "[  OK  ] Uninstalled Clock 2.0.0 (/Apps/Clock)" 30
+wait-serial "[  OK  ] Uninstalled Clock 2.2.0 (/Apps/Clock)" 30
 wait-serial "shell? /> " 20
 line "cat /Home/AppData/clock/alarms/anna.txt"
 wait-serial "shell| six in the morning\nshell? /> " 20
 # The next one of the same maker goes on with it.
 line "/System/Apps/installer.app /docs/anna-2.duff"
-wait-serial "installer| asks: Install Clock 2.1.0? " 30
+wait-serial "installer| asks: Install Clock 2.3.0? " 30
 wait-idle
 key ret
-wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
+wait-serial "installer| says: Clock 2.3.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
 wait-idle
 key ret
 wait-serial "shell? /> " 20
 line "cat /Home/AppData/clock/alarms/anna.txt"
 wait-serial "shell| six in the morning\nshell? /> " 20
 line "uninstall -f clock"
-wait-serial "[  OK  ] Uninstalled Clock 2.1.0 (/Apps/Clock)" 30
+wait-serial "[  OK  ] Uninstalled Clock 2.3.0 (/Apps/Clock)" 30
 wait-serial "shell? /> " 20
 
 # Another maker.
 line "/System/Apps/installer.app /docs/eve.duff"
-wait-serial "installer| asks: Install Clock 2.1.0? " 30
+wait-serial "installer| asks: Install Clock 2.3.0? " 30
 wait-idle
 key ret
-wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. What an earlier program had saved under the same name is in /Home/AppData/clock.old now. [Close]" 30
+wait-serial "installer| says: Clock 2.3.0 is installed. It is in the Menu and on the desktop now. What an earlier program had saved under the same name is in /Home/AppData/clock.old now. [Close]" 30
 wait-log "Put aside what an earlier program with the id clock had kept in AppData (1 folder)" 10
 wait-idle
 shot s5-left-files-1-put-aside
@@ -66,11 +66,11 @@ wait-serial "shell? /> " 20
 line "mkdir /Home/AppData/clock; echo eight in the evening > /Home/AppData/clock/eve.txt"
 wait-serial "shell? /> " 20
 line "/System/Apps/settings.app apps"
-wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on " 30
+wait-serial "settings| Apps: 1 installed (Clock 2.3.0 in /Apps/Clock, {n} files, {n} KB), marked Clock, keyboard on " 30
 key tab
 wait-serial "keyboard on Apps" 10
 key delete
-wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system? " 10
+wait-serial "dialog| Uninstall: Take Clock 2.3.0 off the system? " 10
 wait-idle
 shot s5-left-files-2-box
 key tab
@@ -79,7 +79,7 @@ key spc
 wait-idle
 shot s5-left-files-3-ticked
 key ret
-wait-serial "settings| uninstalled clock 2.1.0" 20
+wait-serial "settings| uninstalled clock 2.3.0" 20
 wait-log "Deleted what Clock has kept in AppData" 10
 wait-idle
 key alt-f4
@@ -90,19 +90,19 @@ wait-serial "shell? /> " 20
 
 # At the prompt. What was put aside before is somebody's still.
 line "/System/Apps/installer.app /docs/eve.duff"
-wait-serial "installer| asks: Install Clock 2.1.0? " 30
+wait-serial "installer| asks: Install Clock 2.3.0? " 30
 wait-idle
 key ret
-wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
+wait-serial "installer| says: Clock 2.3.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
 wait-idle
 key ret
 wait-serial "shell? /> " 20
 line "mkdir /Home/AppData/clock; echo nine > /Home/AppData/clock/eve.txt"
 wait-serial "shell? /> " 20
 line "uninstall -d clock"
-wait-serial "take Clock 2.1.0 off the system, with all it has kept?" 20
+wait-serial "take Clock 2.3.0 off the system, with all it has kept?" 20
 line "y"
-wait-serial "[  OK  ] Uninstalled Clock 2.1.0 (/Apps/Clock)" 30
+wait-serial "[  OK  ] Uninstalled Clock 2.3.0 (/Apps/Clock)" 30
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60
