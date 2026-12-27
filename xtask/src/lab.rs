@@ -170,7 +170,18 @@ pub enum Order {
     /// The printers have paper, or have not.
     Paper(bool),
     /// Connect to a port of the guest, send a line, say what came back.
-    Connect(u16, String),
+    Connect(Hello),
+}
+
+/// What the lab says to a port of the guest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hello {
+    port: u16,
+    /// Nothing, if this is empty.
+    text: String,
+    /// Nothing comes after it: the lab closes its side of the connection at once, and still hears
+    /// what the guest says.
+    is_last: bool,
 }
 
 /// How the web server encrypts.
@@ -259,7 +270,15 @@ impl Order {
                 ("paper", "out") => Order::Paper(false),
                 _ => return Err("lab: the paper of a printer is in or out".into()),
             },
-            "connect" => Order::Connect(word(1)?.parse()?, word(2)?.to_string()),
+            "connect" => Order::Connect(Hello {
+                port: word(1)?.parse()?,
+                text: word(2)?.to_string(),
+                is_last: match words.get(3).map(String::as_str) {
+                    None => false,
+                    Some("last") => true,
+                    Some(other) => return Err(format!("lab: a text can be the last one, not {other:?}").into()),
+                },
+            }),
             other => return Err(format!("lab: unknown step {other:?}").into()),
         })
     }
@@ -320,7 +339,7 @@ struct Shared {
     time_server: bool,
     print: Stock,
     /// The connections `lab connect` asks for, in their order.
-    calls: VecDeque<(u16, String)>,
+    calls: VecDeque<Hello>,
     /// What the lab has said, a line each.
     said: Vec<String>,
     /// Where what it says is shown: with the lines of its scenario.
@@ -393,7 +412,7 @@ impl Shared {
             Order::Time(seconds) => self.clock = Some((seconds * 1000, Instant::now())),
             Order::TimeServer(on) => self.time_server = on,
             Order::Paper(is_in) => self.print.paper(is_in),
-            Order::Connect(port, text) => self.calls.push_back((port, text)),
+            Order::Connect(hello) => self.calls.push_back(hello),
         }
         Ok(())
     }
@@ -592,8 +611,7 @@ struct Talk {
 /// A connection the lab makes to the guest.
 struct Call {
     handle: SocketHandle,
-    port: u16,
-    text: String,
+    hello: Hello,
     since_ms: u64,
     sent: bool,
     got: Vec<u8>,
@@ -904,9 +922,10 @@ impl Machine {
     /// Without a text the lab connects and says nothing.
     fn serve_call(&mut self, now_ms: u64) {
         let Some(call) = &mut self.call else {
-            let Some((port, text)) = locked(&self.shared).calls.pop_front() else {
+            let Some(hello) = locked(&self.shared).calls.pop_front() else {
                 return;
             };
+            let port = hello.port;
             let Some(guest) = self.guest else {
                 say(&self.shared, format!("connect {port}: the guest has no address from here"));
                 return;
@@ -920,8 +939,7 @@ impl Machine {
             }
             self.call = Some(Call {
                 handle: self.sockets.add(socket),
-                port,
-                text,
+                hello,
                 since_ms: now_ms,
                 sent: false,
                 got: Vec::new(),
@@ -930,7 +948,7 @@ impl Machine {
             return;
         };
         let socket = self.sockets.get_mut::<tcp::Socket>(call.handle);
-        let port = call.port;
+        let port = call.hello.port;
         if let Some(over_ms) = call.over_ms {
             if socket.state() == tcp::State::Closed {
                 self.sockets.remove(call.handle);
@@ -944,9 +962,19 @@ impl Machine {
             return;
         }
         match socket.state() {
-            tcp::State::Established | tcp::State::CloseWait => {
-                if !call.sent && !call.text.is_empty() && socket.send_slice(format!("{}\n", call.text).as_bytes()).is_ok() {
+            tcp::State::Closed => {
+                let how = if call.sent { "the guest ended the connection" } else { "refused" };
+                say(&self.shared, format!("connect {port}: {how}"));
+                call.over_ms = Some(now_ms);
+            }
+            tcp::State::Listen | tcp::State::SynSent | tcp::State::SynReceived => {}
+            state => {
+                let text = &call.hello.text;
+                if !call.sent && !text.is_empty() && socket.send_slice(format!("{text}\n").as_bytes()).is_ok() {
                     call.sent = true;
+                    if call.hello.is_last {
+                        socket.close();
+                    }
                 }
                 let mut buffer = [0u8; 2048];
                 while let Ok(length) = socket.recv_slice(&mut buffer)
@@ -958,18 +986,12 @@ impl Machine {
                     say(&self.shared, format!("connect {port}: the guest answered \"{}\"", shown(&call.got[..end])));
                     socket.close();
                     call.over_ms = Some(now_ms);
-                } else if socket.state() == tcp::State::CloseWait {
+                } else if !matches!(state, tcp::State::Established | tcp::State::FinWait1 | tcp::State::FinWait2) {
                     say(&self.shared, format!("connect {port}: the guest closed the connection without an answer"));
                     socket.close();
                     call.over_ms = Some(now_ms);
                 }
             }
-            tcp::State::Closed => {
-                let how = if call.sent { "the guest ended the connection" } else { "refused" };
-                say(&self.shared, format!("connect {port}: {how}"));
-                call.over_ms = Some(now_ms);
-            }
-            _ => {}
         }
         if call.over_ms.is_none() && now_ms >= call.since_ms + CALL_MS {
             say(&self.shared, format!("connect {port}: no answer"));
@@ -1536,6 +1558,10 @@ mod tests {
         words.iter().map(|word| word.to_string()).collect()
     }
 
+    fn connect(port: u16, text: &str, is_last: bool) -> Order {
+        Order::Connect(Hello { port, text: text.into(), is_last })
+    }
+
     #[test]
     fn the_steps_of_a_scenario_are_read() {
         let order = |words: &[&str]| Order::parse(&strings(words));
@@ -1558,7 +1584,8 @@ mod tests {
         assert_eq!(order(&["https", "good"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: false })));
         assert_eq!(order(&["https", "good", "1.2"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: true })));
         assert_eq!(order(&["https", "off"]).unwrap(), Order::Https(None));
-        assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), Order::Connect(5000, "hello there".into()));
+        assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), connect(5000, "hello there", false));
+        assert_eq!(order(&["connect", "5000", "that was all", "last"]).unwrap(), connect(5000, "that was all", true));
         for wrong in [
             &["dhcp"][..],
             &["dhcp", "maybe"],
@@ -1573,6 +1600,7 @@ mod tests {
             &["https", "better"],
             &["https", "good", "1.1"],
             &["connect", "port", "x"],
+            &["connect", "5000", "x", "first"],
             &["dance"],
             &[],
         ] {
@@ -2230,36 +2258,40 @@ mod tests {
         let shared = Arc::new(Mutex::new(Shared::new(false)));
         let mut guest = Guest::new(&shared);
         // Before the guest has an address there is nowhere to connect to.
-        locked(&shared).take(Order::Connect(5000, "too early".into())).unwrap();
+        locked(&shared).take(connect(5000, "too early", false)).unwrap();
         guest.step();
         assert_eq!(said(&shared), "connect 5000: the guest has no address from here");
         let client = guest.sockets.add(client());
         assert!(guest.address(client, 5).is_some());
 
-        // A port somebody listens on, who answers a line.
-        let mut socket = tcp_socket();
-        socket.listen(5000).unwrap();
-        let listening = guest.sockets.add(socket);
-        locked(&shared).take(Order::Connect(5000, "hello guest".into())).unwrap();
-        let mut heard = Vec::new();
-        guest
-            .until(5, |guest| {
-                let socket = guest.sockets.get_mut::<tcp::Socket>(listening);
-                let mut buffer = [0u8; 64];
-                if let Ok(length) = socket.recv_slice(&mut buffer) {
-                    heard.extend_from_slice(&buffer[..length]);
-                }
-                if heard.ends_with(b"\n") && socket.send_queue() == 0 {
-                    socket.send_slice(b"knock heard: hello guest\n").unwrap();
-                    heard.clear();
-                }
-                said(&shared).contains("the guest answered").then_some(())
-            })
-            .expect("the lab says what came back");
-        assert!(said(&shared).ends_with("connect 5000: the guest answered \"knock heard: hello guest\""));
+        // A port somebody listens on, who answers a line. The second time the lab has closed its side by
+        // then, and the answer reaches it all the same.
+        for (port, is_last) in [(5000, false), (5002, true)] {
+            let mut socket = tcp_socket();
+            socket.listen(port).unwrap();
+            let listening = guest.sockets.add(socket);
+            locked(&shared).take(connect(port, "hello guest", is_last)).unwrap();
+            let mut heard = Vec::new();
+            guest
+                .until(5, |guest| {
+                    let socket = guest.sockets.get_mut::<tcp::Socket>(listening);
+                    let mut buffer = [0u8; 64];
+                    if let Ok(length) = socket.recv_slice(&mut buffer) {
+                        heard.extend_from_slice(&buffer[..length]);
+                    }
+                    let has_heard_all = !is_last || socket.state() == tcp::State::CloseWait;
+                    if heard.ends_with(b"\n") && has_heard_all && socket.send_queue() == 0 {
+                        socket.send_slice(b"knock heard: hello guest\n").unwrap();
+                        heard.clear();
+                    }
+                    said(&shared).contains(&format!("connect {port}: the guest answered")).then_some(())
+                })
+                .expect("the lab says what came back");
+            assert!(said(&shared).ends_with(&format!("connect {port}: the guest answered \"knock heard: hello guest\"")));
+        }
 
         // A port nobody listens on.
-        locked(&shared).take(Order::Connect(5001, "anybody?".into())).unwrap();
+        locked(&shared).take(connect(5001, "anybody?", false)).unwrap();
         guest.until(5, |_| said(&shared).ends_with("connect 5001: refused").then_some(())).expect("refused");
     }
 

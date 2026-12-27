@@ -29,6 +29,10 @@ wait-serial "shell| knock: 10.77.0.1:7 answered over UDP: half a line" 20
 lab connect 5000 "me too"
 wait-serial "said: me too" 20
 wait-lab "connect 5000: the guest answered \"knock heard: me too\"" 20
+# Somebody who has nothing more to say and has closed his side still waits for the answer.
+lab connect 5000 "my last word" last
+wait-serial "said: my last word" 20
+wait-lab "connect 5000: the guest answered \"knock heard: my last word\"" 20
 # Somebody who connects and says nothing keeps nobody waiting, and goes in the end.
 lab connect 5000 ""
 wait-serial "shell| knock: 10.77.0.1:{n} connected" 20
@@ -45,6 +49,16 @@ wait-serial "shell? /> " 20
 line "netstat"
 wait-serial "shell| No program has a socket open." 20
 wait-serial "shell? /> " 20
+# Datagrams to an address that nobody has wait to go out, for ever. That there is room for another
+# one is said only when there is, and nobody waits for that without a cable.
+line "/samples/knock.app fill 10.77.0.99 9"
+wait-serial "shell| knock: {n} datagrams wait to go out, and I wait for room" 20
+wait-idle
+cable out
+wait-serial "[ INFO ] Network cable is out (gave up 10.77.0.50; no connection was open)" 20
+wait-serial "shell| knock: the network is not connected" 20
+wait-serial "shell? /> " 20
+reject-serial "is gone and gets no answer"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit
