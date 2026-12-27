@@ -52,10 +52,11 @@ fn write(page: &mut String, text: &str, columns: usize, indent: usize) {
         let further = start + indent;
         let mut rest = line.to_string();
         while rest.chars().count() > columns {
-            let limit = rest.char_indices().nth(columns).map_or(rest.len(), |(at, _)| at);
+            // A blank may be the first sign that has no room any more.
+            let limit = rest.char_indices().nth(columns + 1).map_or(rest.len(), |(at, _)| at);
             let begins = rest.len() - rest.trim_start().len();
             // A word that is longer than a line stays whole.
-            let at = rest[..=limit.min(rest.len() - 1)].rfind(' ').filter(|at| *at > begins);
+            let at = rest[..limit].rfind(' ').filter(|at| *at > begins);
             let Some(at) = at.or_else(|| rest[begins..].find(' ').map(|at| begins + at)) else { break };
             page.push_str(rest[..at].trim_end());
             page.push('\n');
@@ -151,6 +152,19 @@ mod tests {
         let mut page = String::new();
         write(&mut page, &format!("see {address} there\n{}", "y".repeat(COLUMNS)), COLUMNS, 0);
         assert_eq!(page, format!("see\n{address}\nthere\n{}\n", "y".repeat(COLUMNS)));
+    }
+
+    #[test]
+    fn a_sign_that_is_no_ascii_at_the_edge_of_a_line_is_whole() {
+        for sign in ["é", "\u{201c}", "\u{1f600}"] {
+            for before in COLUMNS - 3..COLUMNS + 2 {
+                let line = format!("a {}{sign} end of it", "x".repeat(before - 2));
+                let mut page = String::new();
+                write(&mut page, &line, COLUMNS, 0);
+                assert_eq!(words(&page), words(&line));
+                assert!(page.lines().all(|line| line.chars().count() <= COLUMNS), "{page}");
+            }
+        }
     }
 
     fn part(name: &str, licence: &str, texts: &[(&str, &[&str], &str)]) -> Part {
