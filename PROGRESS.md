@@ -4443,7 +4443,8 @@ tagged.
 | 6, with what was left of 5 and with steps of 7 and 8. DuffFS as what a new image and a new installation have, owners and rights of files, a repair for FAT32; permissions of programs, asked by the system, said by the Installer and changed in Settings, and files that the user gives a program by pointing at them; the window *Programs and Updates*, with a catalogue on the network; *Recovery*, and a repair of the start; *Disks*; memory that is moved to the disk | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 6)" |
 | 7. A camera; the guided first start, with summer time; Backup; a desktop that paints only what has changed | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 7)" |
 | 8. An encrypted disk; keyboards and mice by Bluetooth; touchpads, on the USB and on the I2C bus of a laptop | done on 27 December 2026; what ran is in "Final checks (phase 7, wave 8)" |
-| 9 to 11 | in work: saving power comes next, then files that stay open, pipes and a C library; and the corrections of what was still open, as they are finished. Nothing of it is in this tree yet. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
+| 9. Processors that rest, and a clock that does not tick while nobody works; cards that are changed, and write protection; the licences of what others have written | done on 27 December 2026; what ran is in "Final checks (phase 7, wave 9)" |
+| 10 and 11 | in work: files that stay open, pipes and a C library; and the corrections of what was still open, as they are finished. Nothing of it is in this tree yet. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
