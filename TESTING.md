@@ -227,6 +227,8 @@ and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
 | `crash memory back` | writes a file of 8 MiB in one go and reads it again, for which the kernel needs a piece of memory as large, and says what of it has not come back |
 | `crash memory end` | the kernel takes one megabyte after the other and keeps them, until the system has ended a program to have enough again |
 | `crash memory refuse <per mille> [<first>]` | from now on, or from the request after the next `first` on, so many of a thousand requests that the kernel makes for memory find none, while the system goes on; `0` ends that. Says how many it were |
+| `crash memory most <ms>` | the kernel takes the largest piece that anybody could have of its memory, as for the file of a large program, and gives it back after that time |
+| `crash memory short <pages> <ms>` | the kernel takes so much at once that so many pages are missing from what it has to have left |
 | `crash memory trial <rounds>` | does in each round what a user and programs do, and says how much of it was done and how much was refused, which is no mistake while requests are. A program that does not end within ten minutes is one |
 | `crash free` | nothing at all: says how many page frames are free and how much of its heap the kernel uses, for a scenario that does something else between two of these |
 | `crash update <version>` | has the next start try a version that lies in `/System/Versions`, as the program that takes one from a file does. `option boot-files version` puts one there |
@@ -640,12 +642,15 @@ with the number of the area behind the letter:
 | `k-memory-refused` | the kernel is told that there is no memory, from the hundredth request on, large or small, and then one time in twenty, while programs with windows and threads come and go and files are written and read: some of it works, some is refused in words, and nothing ends in a panic |
 | `k-memory-refused-duff` | the same with the system on a DuffFS volume, whose driver asks for memory in the middle of its changes: a file is there whole or not at all, the volume is never said to be damaged, and the build machine finds on it in the end what was written |
 | `k-shared` | what never changes in a program is in memory once: copies of Faults that end by themselves, by a mistake and by force while the first one uses the same pages; two that start at the same moment; three programs one after the other in the same file; one that shares nothing; what a copy takes, and how long it takes to start; two Notepads, and what the Task Manager says of them |
-| `k-shared-memory` | the memory runs out at every page in turn that the start of a copy needs, on a computer with 96 MB, and nothing is lost |
+| `k-shared-memory` | the memory runs out at every page in turn that the start of a copy needs (`copies.app`, which is as small as a program can be), on a computer with 96 MB, and nothing is lost |
 | `k-shared-keeper` | the memory runs out with two Pictures open and a Notepad, which has less than the first of them: Notepad goes, because the code of the two Pictures would stay |
 | `k-shared-keeper-last` | the same with one of the two Pictures closed before: the other one goes before the Notepad, for all that it has would come back now |
 | `k-swap` | three programs with twice the memory there is (`option swap`): what they have not used goes to the disk and comes back, and every page is what it was. The Task Manager shows it, and the disk has nothing on it but noise afterwards (`host-swap`) |
 | `k-swap-way`, `k-swap-slow` | the same on a processor that needs separate page tables; and on a slow disk, where one program waits for its pages and the pointer, the windows and the prompt do not |
 | `k-swap-short`, `k-swap-too-large` | the kernel takes the memory itself, more than programs can make room for, and those that are left go on with a few pages each; and a program that is larger than what others can give back, which is answered after a moment |
+| `k-swap-most`, `k-memory-most` | two programs exchange their pages all the time, or one has all the memory there is for programs, and the kernel takes the largest piece it can: nobody is ended for the few pages of tables that come on top |
+| `k-swap-behind`, `-gone`, `-slow` | pages are missing, and there is room for them on a disk that takes its time: the program is not ended meanwhile; it goes if the disk does not answer any more, or is so slow that twelve seconds are not enough |
+| `k-swap-full` | the same with every place on the disk taken: nobody waits, and a program goes at once |
 | `k-swap-read-error`, `k-swap-write-error`, `k-swap-gone` | a place that cannot be read, which ends the program whose page it was, and the user is told why; one that cannot be written, after which nothing more goes to that disk; and a disk that stops answering altogether |
 | `k-swap-panic` | a panic while memory is on its way to the disk, where the report goes too; the next start has another key and does not look at what is there |
 | `k-swap-none`, `k-swap-no-header` | a disk without such a partition, as every installation from before; and one that is no swap of DuffOS although its type says so, which is not touched |
@@ -1546,7 +1551,7 @@ jobs took 23 to 30 minutes with one processor and 32 to 49 with four. The job
 | Scenario | Why, and what became of it |
 |---|---|
 | `m7-memory-51m`, `-52m`, `-53m`, `-64m`, each twice; `n-random-seed` and `e-events-cpu` with one processor | as in the second run |
-| `k-swap-too-large`, with one processor | **a fault of DuffOS**: while two programs exchanged their pages with the disk and a large file was opened, the memory keeper ended one of them, although there was room on the disk. It passed with four processors, and in both runs before. Not corrected yet |
+| `k-swap-too-large`, with one processor | **a fault of DuffOS**: while two programs exchanged their pages with the disk and a large file was opened, the memory keeper ended one of them, although there was room on the disk. It passed with four processors, and in both runs before. Corrected with the eleventh wave (10.35) |
 | `s2-vol-4k`, `-explorer`, `-full`, `-stick`, each twice | they counted the texts in `/docs`, which are two more since the seventh wave. They compare with what is there now |
 | `p5-bin-full`, twice | the files with which it fills the disk had no room any more, because the system has grown. They are smaller now |
 | `s2-fat-update-2`, twice | it looked for a value in the registry that an update does not bring any more |
@@ -1574,8 +1579,8 @@ faults of the scenarios:
 They were corrected and have passed since on the computer the waves are put together on,
 with one processor and with four. What was corrected after the third run passed:
 `n-random-seed` and `e-events-cpu` on such a fast computer, and the scenarios of too
-little memory. `k-swap-too-large` passed as well, but the fault it had found is not
-corrected yet.
+little memory. `k-swap-too-large` passed as well; the fault it had found was corrected with the
+eleventh wave.
 
 Wave 9 ran three times, on 27 December. The first run stopped in the build: Cargo
 writes in colours there, and what reads the licences took them for one. The second (commit

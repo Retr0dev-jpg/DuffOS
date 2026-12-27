@@ -6195,7 +6195,9 @@ If the kernel needs memory itself and finds none, this happens in turn:
    are not of the system before those that are, those without unsaved work
    before those with some, those behind before the one in front, the one first
    whose end gives back the most (what another run of it still uses does not
-   come back). It takes the memory of the program away before the program is
+   come back) for what is lost on the disk. While pages are on their way to the disk
+   and will be enough it waits for them, 12 seconds at the most, before it ends anybody.
+   Whoever wants 64 KiB or more in one piece has to leave a little more than that half. It takes the memory of the program away before the program is
    over, so that it does not have to wait for anybody who may be waiting for
    memory himself.
 4. Only then, or where nobody can wait and the cushion is empty, is it a panic,
