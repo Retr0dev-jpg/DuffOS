@@ -9246,7 +9246,7 @@ only `bluetooth` has no use yet.
 **Scenarios**: 811, of which 48 are new: 19 for Backup, six for the camera, ten for the
 guide, four for what goes along with an installation, three for Secure Boot and an
 update, two for summer time, two for painting, one for the page *Network* and one for
-the room on a live system. 55 older ones were changed, most of them because the Menu
+the room on a live system. 57 older ones were changed, most of them because the Menu
 has two rows more.
 
 ## Decisions that depart from the plan (phase 7, wave 7)
@@ -9360,7 +9360,8 @@ On the merged source, with the sixth wave as it was published:
 | the tests of the build tool, and those of the eight crates around what had met in a conflict | pass (1,860) |
 | the 48 new scenarios with one processor, and one more that one of them goes on from | 49 pass |
 | 34 scenarios with four processors, those of the conflicts and those whose Menu has changed | 34 pass |
-| older ones around users, permissions, USB and sound with four, and some of the new ones with every picture compared | still running when this was written |
+| 45 older ones around users, permissions, Recovery, USB and sound with four | 44 pass; `s5-permissions-page` went down the Menu one row too few, now that Camera is in it. It is corrected, and has not run again |
+| 30 with four processors and every picture compared with the one that is painted anew: the camera, the guide, the panel of the system, the lock, four of Backup | no pixel different. 29 pass; `s5-lock-no-memory` counts 22 MiB of memory where 19 are the most, as in the review of 8.20: most likely the second picture |
 
 On the four lines put together, before the published sixth wave was merged into them:
 
