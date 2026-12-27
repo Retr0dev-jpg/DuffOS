@@ -5,7 +5,7 @@ option features test-mirror,start-windows,sleeping-controllers
 option disk-bus nvme
 option network lab
 option adapter e1000e
-option qemu -device intel-hda -device hda-output
+option sound hda
 wait-serial "[ INFO ] Test: NVMe controller at 00:02.0 is left asleep" 120
 wait-log "[ INFO ] Woke the NVMe controller at 00:02.0 (it was left in power state D3)" 30
 wait-log "[  OK  ] Initialized NVMe controller at 00:02.0 (NVMe 1.4, 1 namespace, up to 128 KiB in one request)" 10

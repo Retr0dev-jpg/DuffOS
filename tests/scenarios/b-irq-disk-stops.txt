@@ -5,10 +5,12 @@
 # once and not with every request.
 option features test-mirror,start-windows,messages-stop
 wait-serial "[  OK  ] Routed the interrupt of the AHCI controller at 00:1f.2 (MSI, vector 0x" 120
-wait-serial "[ WARN ] AHCI controller at 00:1f.2 — its interrupts do not arrive any more; whoever waits for it looks every 10 ms, and each request can take that much longer" 120
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
 
+line "cp -r /docs /tmp/docs"
+wait-log "[ WARN ] AHCI controller at 00:1f.2 — its interrupts do not arrive any more; whoever waits for it looks every 10 ms, and each request can take that much longer" 120
+wait-serial "shell? /> " 60
 line "cat samples/numbers.txt samples/numbers.txt > /tmp/a"
 wait-serial "shell? /> " 60
 line "cat /tmp/a"
