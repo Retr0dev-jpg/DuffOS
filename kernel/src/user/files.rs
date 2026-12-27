@@ -76,11 +76,13 @@ pub(super) struct Open {
     flags: u32,
     /// Where it is in the file. Programs that have given each other the file have this together.
     position: Arc<Mutex<u64>>,
+    /// It is a file that another program has opened and given to this one.
+    is_given: bool,
 }
 
 impl Open {
     fn new(thing: Thing, flags: u32) -> Arc<Self> {
-        Arc::new(Self { thing, flags, position: Arc::new(Mutex::new("file-position", 0)) })
+        Arc::new(Self { thing, flags, position: Arc::new(Mutex::new("file-position", 0)), is_given: false })
     }
 
     /// The same for the program that is given it. A file has to know who has it open.
@@ -89,7 +91,7 @@ impl Open {
             return Ok(self.clone());
         };
         let thing = Thing::File(file.for_another(program)?);
-        Ok(Arc::new(Self { thing, flags: self.flags, position: self.position.clone() }))
+        Ok(Arc::new(Self { thing, flags: self.flags, position: self.position.clone(), is_given: true }))
     }
 
     /// The file, if it was opened for this. What is no file has neither a place nor a length.
@@ -639,13 +641,16 @@ pub(super) fn close(process: &Process, number: u64) -> Result<u64, Error> {
     Ok(0)
 }
 
-/// Closes everything that a program has open whose last thread is leaving.
+/// Closes everything that a program has open whose last thread is leaving. The log says so of the files
+/// that it has opened itself. One that it was given to read or to write it has from its start to its
+/// end, and nobody expects it to close that.
 pub(super) fn closed(process: &Process) {
     let slots = mem::take(&mut process.handles.lock().0);
     let mut files: Vec<Arc<Open>> = Vec::new();
     for slot in slots {
         if let Slot::Open(open) = slot
             && matches!(open.thing, Thing::File(_))
+            && !open.is_given
             && !files.iter().any(|other| Arc::ptr_eq(other, &open))
         {
             files.push(open);
