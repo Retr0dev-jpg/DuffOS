@@ -213,7 +213,7 @@ impl<D: BlockDevice> Fat32<D> {
     /// thousandths. The folders are most of it, or the FAT is: which of them
     /// nobody knows before it is over. If it finds damage it is not at the end:
     /// what is done about that is still to come.
-    pub(super) fn check_and_say(&mut self, say: &mut dyn FnMut(u32)) -> Result<CheckReport, FsError> {
+    pub fn check_and_say(&mut self, say: &mut dyn FnMut(u32)) -> Result<CheckReport, FsError> {
         let before = self.read_only.take();
         let result = self.check_after_repair(!self.in_repair, say);
         self.fat.forget_ahead();

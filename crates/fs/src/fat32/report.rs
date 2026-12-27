@@ -1,54 +1,18 @@
-//! The report that a repair leaves on the volume, for whoever uses the computer: which
-//! files are damaged, what is somewhere else now, and what can be done about it.
-//!
-//! It is written before the first change is made ([`repair`](super::repair)), and says what
-//! is true after the last one.
+//! The report that a repair leaves on the volume ([`repaired`](crate::repaired)), with what a
+//! repair of FAT32 can do.
 
 use alloc::string::String;
 
-use duffos_lang::{fill, t};
+use duffos_lang::t;
 
 use super::Repair;
 use super::check::NOT_FINISHED;
-use crate::duff::Paths;
-
-/// So many characters fit into a line of a window that nobody has made larger.
-const WIDTH: usize = 72;
+use crate::repaired::{Repaired, text};
 
 /// Writes the report. `when` says when the repair was made, and `tr` gives a text in the
 /// language of the reader, as `when` is.
 pub fn report_text<'a>(repair: &Repair, when: &str, tr: &dyn Fn(&'static str) -> &'a str) -> String {
-    let mut report = String::new();
-    let mut say = |text: &str| {
-        let mut width = 0;
-        for (index, word) in text.split(' ').enumerate() {
-            let length = word.chars().count();
-            // A path stays in one piece: it follows blanks at the start of its line.
-            if width > 0 && width + 1 + length > WIDTH && !text.starts_with(' ') {
-                report.push('\n');
-                width = 0;
-            } else if index > 0 {
-                report.push(' ');
-                width += 1;
-            }
-            report.push_str(word);
-            width += length;
-        }
-        report.push('\n');
-    };
-    say(tr(t!("The disk was damaged, and DuffOS has repaired it.")));
-    say("");
-    say(when);
-    if let Some(damage) = repair.damage.filter(|damage| *damage != NOT_FINISHED) {
-        say(&fill(tr(t!("What was found first: {damage}.")), &[("damage", &tr(damage))]));
-    }
-    if repair.was_cut_off {
-        say("");
-        say(tr(t!(
-            "An earlier repair was interrupted. If that one has found something, it is written in a report of its own."
-        )));
-    }
-    let lists: [(&Paths, &'static str); 5] = [
+    let lists = [
         (&repair.shortened, t!("These files have lost their end, or everything that was in them:")),
         (&repair.lost, t!("Something that was in these folders is not in them any more:")),
         (
@@ -60,29 +24,22 @@ pub fn report_text<'a>(repair: &Repair, when: &str, tr: &dyn Fn(&'static str) ->
         (&repair.recovered, t!("This has lost its name and its folder. It is here now:")),
         (&repair.renamed, t!("These had a name that cannot be used, or that something else has. This is the new one:")),
     ];
-    for (paths, heading) in lists.into_iter().filter(|(paths, _)| paths.count > 0) {
-        say("");
-        say(tr(heading));
-        for path in &paths.first {
-            say(&fill("    {path}", &[("path", path)]));
-        }
-        let more = paths.count as usize - paths.first.len();
-        if more > 0 {
-            say(&fill(tr(t!("    and {count} more")), &[("count", &more)]));
-        }
-    }
-    if repair.recovered.count > 0 {
-        say("");
-        say(tr(t!(
-            "Open what is in this folder. What you still need can go back to its place and get its old name; the rest can be deleted."
-        )));
-    }
-    report
+    let advice = t!(
+        "Open what is in this folder. What you still need can go back to its place and get its old name; the rest can be deleted."
+    );
+    let repaired = Repaired {
+        damage: repair.damage.filter(|damage| *damage != NOT_FINISHED),
+        was_cut_off: repair.was_cut_off,
+        lists: &lists,
+        advice: (repair.recovered.count > 0).then_some(advice),
+    };
+    text(&repaired, when, tr)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::duff::Paths;
 
     fn paths(names: &[&str], count: u32) -> Paths {
         Paths { first: names.iter().map(|name| String::from(*name)).collect(), count }
@@ -128,7 +85,7 @@ mod tests {
         let mut repair = Repair { damage: Some(NOT_FINISHED), was_cut_off: true, ..Repair::default() };
         let said = report_text(&repair, "", &tr);
         assert!(said.contains("An earlier repair was interrupted.") && !said.contains(NOT_FINISHED));
-        assert!(said.lines().all(|line| line.chars().count() <= WIDTH), "{said}");
+        assert!(said.lines().all(|line| line.chars().count() <= 72), "{said}");
         repair.damage = Some("folder is too large");
         let said = report_text(&repair, "", &tr);
         assert!(said.contains("An earlier repair was interrupted.") && said.contains("folder is too large"));

@@ -12,13 +12,14 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use super::cut::disk::Event;
+use super::full::fill_up;
 use super::raw::{BLOWS, Blow, Part, Raw, damage, extents_of, hit};
 use super::raw::{CHANGED, EXTENTS, EXTENTS_HERE, FIRST_EXTENT, KIND, PARENT, SIZE};
 use super::raw::{put_name, put_u32, u32_at};
 use super::*;
 use crate::duff::DuffReport;
 use crate::duff::folder::hash;
-use crate::{Access, path};
+use crate::{Access, FsError, path};
 
 thread_local! {
     /// How many blocks a repair writes with one record.
@@ -46,6 +47,7 @@ fn all_of<D: BlockDevice>(volume: &mut Duff<D>) -> Result<All, String> {
 fn repaired(disk: &CutDisk) -> Result<(All, usize), String> {
     let mut volume = Duff::mount(disk.clone(), clock).map_err(|error| format!("mount: {error}"))?;
     let mounted = disk.event_count();
+    volume.may_leave_out();
     volume.check(true, &mut |_| {}).map_err(|error| format!("repair: {error}"))?;
     if volume.needs_check() || volume.health().read_only.is_some() {
         return Err("it is not in order after the repair".into());
@@ -73,6 +75,7 @@ struct Tried {
 }
 
 const SOME: Tried = Tried { every: 5, again: 97, order: Order::Any };
+const FEW: Tried = Tried { every: 37, again: 23, order: Order::Any };
 const ALL: Tried = Tried { every: 1, again: 211, order: Order::Any };
 /// After each request, with a disk that keeps the order.
 const EACH_REQUEST: Tried = Tried { every: 1, again: 41, order: Order::Kept };
@@ -149,14 +152,24 @@ fn volume_with_much() -> Raw {
     raw
 }
 
+/// The same with a file that has whatever is left if somebody fills the volume up.
+fn volume_to_be_full() -> Raw {
+    Raw::new(after_steps(volume_with_much().bytes, &[Step::Write(FILLER.into(), vec![7; 100])]))
+}
+
+const FILLER: &str = "/filler.bin";
+
 /// Damage of every kind there is a rule for. Each of these is a repair of more
-/// than one record, but for the first.
-fn damaged_volumes(base: &Raw) -> Vec<(&'static str, Raw)> {
+/// than one record, but for the first. `fill` may fill the volume up before.
+fn damaged_volumes(base: &Raw, fill: &dyn Fn(&mut Raw)) -> Vec<(&'static str, Raw)> {
     let numbers = base.numbers();
     let mut dice = Rng::new(21);
     let mut volumes = Vec::new();
     let mut add = |name, change: &mut dyn FnMut(&mut Raw, &mut Rng)| {
         let mut raw = base.clone();
+        if name != TWICE {
+            fill(&mut raw);
+        }
         change(&mut raw, &mut dice);
         volumes.push((name, raw));
     };
@@ -170,6 +183,20 @@ fn damaged_volumes(base: &Raw) -> Vec<(&'static str, Raw)> {
             damage(raw, Part::Node(numbers[path]), *dice.pick(&BLOWS), dice);
         }
     });
+    // The end of a file is not there, so it can go if there is no room without that. One of
+    // these is enough for the folders, and of the small ones it takes more.
+    let mut folders_and_files = |name, files: &[&str]| {
+        add(name, &mut |raw: &mut Raw, dice: &mut Rng| {
+            for path in ["/docs", "/a/b", "/docs/old/older", "/dir"] {
+                damage(raw, Part::Node(numbers[path]), *dice.pick(&BLOWS), dice);
+            }
+            for path in files {
+                raw.change_node(numbers[*path], |node| node[SIZE + 4] = 1);
+            }
+        });
+    };
+    folders_and_files("folders are lost, and the ends of files", &["/pieces.bin", "/doomed.bin", "/a/7.txt"]);
+    folders_and_files("folders are lost, and the ends of small files", &["/a/7.txt", "/a/21.txt", "/docs/3.txt", "/crowd/6.txt", "/crowd/13.txt", "/a/b/c/2.txt"]);
     add("blocks of nodes, folders and extents", &mut |raw, dice| {
         damage(raw, Part::Nodes(numbers["/a/7.txt"] / 8 * 8), Blow::Zeros, dice);
         for path in ["/a/b/c", "/docs", "/crowd"] {
@@ -251,7 +278,7 @@ fn damaged_volumes(base: &Raw) -> Vec<(&'static str, Raw)> {
         raw.change_block(root, |block| block[16..32].fill(0));
     });
     // There is a folder for what is found already, and names are taken in it.
-    add("the second repair of a volume", &mut |raw, dice| {
+    add(TWICE, &mut |raw, dice| {
         let steps = [
             Step::CreateDir("/recovered".into()),
             Step::Write("/recovered/b".into(), vec![1; 5000]),
@@ -259,6 +286,7 @@ fn damaged_volumes(base: &Raw) -> Vec<(&'static str, Raw)> {
             Step::Write("/recovered/3.txt".into(), Vec::new()),
         ];
         *raw = Raw::new(after_steps(std::mem::take(&mut raw.bytes), &steps));
+        fill(raw);
         for path in ["/docs", "/a", "/crowd"] {
             damage(raw, Part::Node(numbers[path]), Blow::Zeros, dice);
         }
@@ -268,9 +296,12 @@ fn damaged_volumes(base: &Raw) -> Vec<(&'static str, Raw)> {
     volumes
 }
 
+/// The one that has been repaired before.
+const TWICE: &str = "the second repair of a volume";
+
 fn repairs_of_every_kind(tried: Tried) -> usize {
     let mut count = 0;
-    for (name, raw) in damaged_volumes(&volume_with_much()) {
+    for (name, raw) in damaged_volumes(&volume_with_much(), &|_| {}) {
         let moments = try_repair(&raw, tried).unwrap_or_else(|error| panic!("{name}: {error}"));
         println!("{name}: {moments} moments");
         count += moments;
@@ -282,6 +313,61 @@ fn repairs_of_every_kind(tried: Tried) -> usize {
 fn a_repair_that_was_cut_short_is_done_again_with_the_same_result() {
     let count = repairs_of_every_kind(SOME);
     assert!(count > 800, "only {count} moments");
+}
+
+/// The same on volumes on which nobody can write a file any more. The few blocks that are kept
+/// aside are enough for every one of them, and no file has to go.
+#[test]
+fn a_full_volume_is_repaired_with_what_is_kept_aside() {
+    let base = volume_to_be_full();
+    let write_all = |raw: &mut Raw| {
+        let mut volume = Duff::mount(MemoryDisk::from_vec(std::mem::take(&mut raw.bytes)), clock).unwrap();
+        for bytes in [BLOCK_BYTES * 16, BLOCK_BYTES] {
+            while volume.write(FILLER, &vec![7; bytes], WriteMode::Append).is_ok() {}
+        }
+        assert_eq!(volume.info().unwrap().free_bytes, 0);
+        volume.unmount().unwrap();
+        *raw = Raw::new(volume.into_device().into_vec());
+    };
+    for (name, raw) in damaged_volumes(&base, &write_all) {
+        assert!(records_of(&raw).2.left_out.count == 0, "{name}");
+        let moments = try_repair(&raw, FEW).unwrap_or_else(|error| panic!("{name}: {error}"));
+        println!("{name}: {moments} moments");
+    }
+}
+
+/// And on volumes without a single free block. Where that is too little a file has to go that has
+/// lost something anyway, if there is one. Whatever is cut off comes to the same.
+#[test]
+fn a_volume_without_a_free_block_is_repaired_if_a_damaged_file_goes() {
+    let base = volume_to_be_full();
+    let filler = base.numbers()[FILLER];
+    // Those that cannot be repaired, those that need the room of a file, and the others.
+    let mut kinds = [0; 3];
+    for most in [6, 1] {
+        MOST_IMAGES.set(most);
+        for (name, raw) in damaged_volumes(&base, &|raw| fill_up(raw, filler)) {
+            let mount = || Duff::mount(MemoryDisk::from_vec(raw.bytes.clone()), clock).unwrap();
+            let mut volume = mount();
+            assert_eq!(volume.space.free_blocks(), 0);
+            let found = volume.check(false, &mut |_| {}).unwrap();
+            println!("{name}: {} left out, no room: {}", found.left_out.count, found.has_no_room);
+            if found.has_no_room || found.left_out.count > 0 {
+                // Nobody has been asked, so nothing is done.
+                assert_eq!(volume.check(true, &mut |_| {}), Err(FsError::NoSpace), "{name}");
+                assert!(volume.into_device().into_vec() == mount().into_device().into_vec(), "{name}");
+            }
+            if found.has_no_room {
+                kinds[0] += 1;
+                continue;
+            }
+            kinds[if found.left_out.count > 0 { 1 } else { 2 }] += 1;
+            let moments = try_repair(&raw, FEW).unwrap_or_else(|error| panic!("{name}, {most}: {error}"));
+            println!("{name}: {moments} moments");
+        }
+    }
+    // There is none that could go for the folders in one, and in the other for the circles.
+    assert_eq!(kinds, [4, 4, 16]);
 }
 
 /// Takes something out of the block of a folder, and lets the place of something
@@ -597,7 +683,7 @@ fn records_of(raw: &Raw) -> (usize, bool, DuffReport) {
 #[test]
 fn a_repair_of_many_records_says_that_it_is_under_way() {
     let base = volume_with_much();
-    for (index, (name, raw)) in damaged_volumes(&base).iter().enumerate() {
+    for (index, (name, raw)) in damaged_volumes(&base, &|_| {}).iter().enumerate() {
         let (records, says_so, report) = records_of(raw);
         let counts = [&report.shortened, &report.lost, &report.recovered, &report.renamed].map(|paths| paths.count);
         println!("{name}: {records} records; {counts:?} shorter, lost, recovered, renamed");
@@ -612,7 +698,7 @@ fn a_repair_of_many_records_says_that_it_is_under_way() {
             "circles" => [0, 0, 12, 0],
             "names" => [0, 0, 0, 40],
             "many kinds at once" => [2, 1, 1, 3],
-            "the second repair of a volume" => [0, 0, 4, 0],
+            TWICE => [0, 0, 4, 0],
             _ => [0; 4],
         };
         assert!(counts.iter().zip(least).all(|(count, least)| *count >= least), "{name}: {report:?}");

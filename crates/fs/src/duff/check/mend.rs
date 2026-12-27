@@ -58,6 +58,8 @@ impl<D: BlockDevice> Duff<D> {
     /// The order matters where this takes more than one record, for then a
     /// repair can begin with what another one has left:
     ///
+    /// 0. The nodes of what is given up to make room. Their blocks may be in use again for
+    ///    something else after that.
     /// 1. The node of `/Recovered` is there before something says that it is in
     ///    it, or it would be taken for a folder that is gone.
     /// 2. The nodes of files. They give up the blocks that belong to others, and
@@ -74,6 +76,11 @@ impl<D: BlockDevice> Duff<D> {
         progress: &mut Progress<'_>,
     ) -> Result<(), FsError> {
         let mut work = Work { change: Change::default(), for_real };
+        let given_up = memory::list(survey.given_up.iter().copied())?;
+        for number in given_up {
+            self.make_room(survey, &mut work, 1)?;
+            self.put_free(&mut work, number)?;
+        }
         if let Some(recovered) = survey.recovered.and_then(|number| survey.thing(number)).filter(|thing| thing.is_new) {
             let recovered = *recovered;
             let node = self.node_of(survey, &work.change, &recovered)?;
@@ -103,8 +110,7 @@ impl<D: BlockDevice> Duff<D> {
             let number = survey.nonsense[index];
             if survey.position(number).is_none() {
                 self.make_room(survey, &mut work, 1)?;
-                let free = Node::encode_free(number, self.journal.moment(), self.store.id);
-                self.put_node(&mut work.change, number, &free)?;
+                self.put_free(&mut work, number)?;
             }
         }
         self.mend_maps(survey, &mut work)?;
@@ -113,6 +119,12 @@ impl<D: BlockDevice> Duff<D> {
             self.commit_any(work.change, None)?;
         }
         Ok(())
+    }
+
+    /// Writes a node that is not in use.
+    fn put_free(&mut self, work: &mut Work, number: u32) -> Result<(), FsError> {
+        let free = Node::encode_free(number, self.journal.moment(), self.store.id);
+        self.put_node(&mut work.change, number, &free)
     }
 
     /// Makes room for so many more blocks. What is there already becomes a
@@ -260,16 +272,20 @@ impl<D: BlockDevice> Duff<D> {
             survey.note(damage);
         }
         for child in strays {
-            if !(FIRST_FREE_NODE..layout.nodes).contains(&child) || survey.position(child).is_some() {
+            if !(FIRST_FREE_NODE..layout.nodes).contains(&child)
+                || survey.position(child).is_some()
+                || survey.given_up.contains(&child)
+            {
                 continue;
             }
             // It leads to a node of which nothing else is known any more. One
             // that says that it is free was never written if the map says
             // otherwise as well: it takes two writes that a disk has lost to
-            // look like that when something was removed.
+            // look like that when something was removed. (In the attic there is nothing
+            // that anybody could lose.)
             let is_lost = match self.find_node(&work.change, child)? {
                 Found::Damaged | Found::Nonsense => true,
-                Found::Free => self.is_marked(&work.change, child)?,
+                Found::Free => number != ATTIC && self.is_marked(&work.change, child)?,
                 Found::Node(..) => false,
             };
             if is_lost {

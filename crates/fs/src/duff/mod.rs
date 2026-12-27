@@ -36,11 +36,13 @@ mod journal;
 mod layout;
 mod maps;
 mod node;
+mod report;
 mod store;
 #[cfg(test)]
 mod tests;
 
 pub use check::{DuffReport, Paths};
+pub use report::{leave_report, report_text};
 pub use format::{Format, FormatError, can_format, format, sectors_for};
 pub use node::MAX_NAME_BYTES;
 
@@ -55,6 +57,7 @@ use layout::{
     ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Block, FIRST_FREE_NODE, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK,
     Superblock, VolumeId, empty_block,
 };
+pub use maps::{BLOCKS_ASIDE, NODES_ASIDE};
 use maps::Space;
 use node::{ALL_RIGHTS, Contents, Kind, Node};
 use store::{Change, Piece, REQUEST_BYTES, Store};
@@ -133,6 +136,8 @@ pub struct Duff<D: BlockDevice> {
     maker: Option<u32>,
     /// The blocks of folders that the disk could not read when they were last asked for.
     unread: BTreeSet<u32>,
+    /// Whether the next repair may leave out files if there is no room without that.
+    may_leave_out: bool,
 }
 
 impl<D: BlockDevice> Duff<D> {
@@ -165,6 +170,7 @@ impl<D: BlockDevice> Duff<D> {
             last_file: None,
             maker: None,
             unread: BTreeSet::new(),
+            may_leave_out: false,
         };
         if superblock.only_to_read {
             volume.freeze(FsError::Unsupported("made by a newer version of DuffOS, it can only be read"));
@@ -514,7 +520,7 @@ impl<D: BlockDevice> Duff<D> {
         }
         self.begin()?;
 
-        let mut change = Change::default();
+        let mut change = Change { takes_all: true, ..Change::default() };
         self.leave(&mut change, place)?;
         self.release(&mut change, &node)?;
         self.commit(change, None)?;
@@ -977,7 +983,7 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
 
     fn info(&mut self) -> Result<VolumeInfo, FsError> {
         let data = self.store.layout.data_blocks();
-        let most = self.store.layout.nodes - FIRST_FREE_NODE;
+        let most = self.store.layout.nodes - FIRST_FREE_NODE - NODES_ASIDE;
         Ok(VolumeInfo {
             label: self.label.clone(),
             total_bytes: data.len() as u64 * BLOCK_BYTES as u64,
@@ -1014,6 +1020,14 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
     ) -> Result<Findings, FsError> {
         let is_repaired = repair.is_some();
         self.check(is_repaired, say).map(|report| Findings::Duff { report, is_repaired })
+    }
+
+    fn may_leave_out(&mut self) {
+        self.may_leave_out = true;
+    }
+
+    fn was_repair_cut_off(&self) -> bool {
+        self.is_in_repair()
     }
 
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {

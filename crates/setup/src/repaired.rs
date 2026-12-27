@@ -74,7 +74,7 @@ impl Repaired {
                     Some(first) => first_folder(first),
                     None => RECOVERED.into(),
                 });
-                (report.damage?, Vec::from([report.shortened, report.lost]), report.renamed, folder)
+                (report.damage?, Vec::from([report.shortened, report.lost, report.left_out]), report.renamed, folder)
             }
             Findings::Fat32(_) | Findings::DamagedFat32 { .. } => return None,
         };

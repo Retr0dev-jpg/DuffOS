@@ -12,7 +12,7 @@ use super::layout::{
     ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Block, FIRST_FREE_NODE, Header, LEAST_BLOCKS, Layout, MAX_LABEL_BYTES, NODE_BYTES,
     SUPERBLOCK, Superblock, VolumeId, empty_block, seconds,
 };
-use super::maps::{BLOCKS, NODES, by_map_block, fill};
+use super::maps::{BLOCKS, NODES, NODES_ASIDE, by_map_block, fill};
 use super::node::first_nodes;
 use super::store::{REQUEST_BYTES, make_map_block};
 use crate::Timestamp;
@@ -78,7 +78,7 @@ impl From<BlockError> for FormatError {
 /// folders, whatever is in them. The room for what says of each where it is is set aside when
 /// the volume is made, and does not grow later.
 pub fn sectors_for(things: u64) -> u64 {
-    let blocks = Layout::least_blocks(things.saturating_add(FIRST_FREE_NODE as u64));
+    let blocks = Layout::least_blocks(things.saturating_add((FIRST_FREE_NODE + NODES_ASIDE) as u64));
     blocks.max(LEAST_BLOCKS as u64).saturating_mul(BLOCK_SECTORS)
 }
 

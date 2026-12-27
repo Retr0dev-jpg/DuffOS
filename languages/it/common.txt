@@ -468,13 +468,16 @@
 "a JPEG with an unusual grid" = "un JPEG con una griglia di campioni insolita"
 "a PNG of a later kind" = "un PNG di un tipo più recente"
 
-# --- The report of a repair of a FAT32 volume --------------------------------------
+# --- The report of a repair of a volume -------------------------------------------
 
 "The disk was damaged, and DuffOS has repaired it." = "Il disco era danneggiato e DuffOS l'ha riparato."
 "What was found first: {damage}." = "La prima cosa trovata: {damage}."
 "An earlier repair was interrupted. If that one has found something, it is written in a report of its own." = "Una riparazione precedente è stata interrotta. Se aveva trovato qualcosa, è scritto in un rapporto a parte."
 "These files have lost their end, or everything that was in them:" = "Questi file hanno perso la parte finale o tutto il contenuto:"
 "Something that was in these folders is not in them any more:" = "Da queste cartelle manca qualcosa che c'era:"
+"These files were damaged and are deleted, for the repair needed their room:" = "Questi file erano danneggiati e sono stati eliminati, perché la riparazione aveva bisogno del loro spazio:"
+"The folder of these is gone. They are here now:" = "La cartella di questi elementi non c'è più. Ora sono qui:"
+"What you still need of that can go back to its place; the rest can be deleted." = "Quello che ti serve ancora può tornare al suo posto; il resto si può eliminare."
 "Each of these files had a part in common with another one. Both have it now, and in one of them it is wrong:" = "Ognuno di questi file aveva una parte in comune con un altro. Ora ce l'hanno tutti e due, e in uno dei due è sbagliata:"
 "This has lost its name and its folder. It is here now:" = "Questi elementi hanno perso il nome e la cartella. Ora sono qui:"
 "These had a name that cannot be used, or that something else has. This is the new one:" = "Questi elementi avevano un nome non valido o già usato. Ecco quello nuovo:"

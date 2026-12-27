@@ -15,6 +15,8 @@ mod cut;
 mod duff_check;
 mod history;
 mod lost;
+#[path = "../../tests/common/full.rs"]
+mod full;
 #[path = "../../tests/common/raw.rs"]
 mod raw;
 pub mod repair;
@@ -36,7 +38,7 @@ use sparse::SparseDisk;
 
 use super::layout::{BLOCK_BYTES, BLOCK_SECTORS, MAP_BITS, Superblock, empty_block};
 use super::store::Change;
-use super::{Duff, Format, Rule, format};
+use super::{BLOCKS_ASIDE, Duff, Format, Rule, format};
 use crate::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE};
 use crate::{FileSystem, Timestamp, WriteMode};
 
@@ -626,7 +628,7 @@ fn free_after_a_start(disk: SparseDisk, look: bool) -> u32 {
         disk.get(number as u64 * BLOCK_BYTES as u64, &mut block[..]);
         *block
     };
-    assert!(!look || check(&read).unwrap().free_blocks == free);
+    assert!(!look || check(&read).unwrap().free_blocks == free + BLOCKS_ASIDE);
     free
 }
 

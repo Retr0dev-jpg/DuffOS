@@ -22,6 +22,13 @@
 //! be made again, ends it while the volume is as it was. A disk that cannot read
 //! something needs a copy of what it has, and not one write.
 //!
+//! **Room.** A folder that is made again takes a block, `/Recovered` another one, and what goes
+//! there may take more. All that belongs to nobody is there for that, and so are the few
+//! blocks that nobody else gets ([`BLOCKS_ASIDE`](super::maps::BLOCKS_ASIDE)). On a volume that
+//! was full before there were any, or if much has to be made again, that can be too little.
+//! Then what was removed and waits in the attic goes first; and if somebody has agreed to
+//! it, files that are damaged anyway, as few as can be ([`Duff::find_room`]).
+//!
 //! **What is written goes through the journal.** If the log has room for all of
 //! it, and it has room for a good deal, the repair is one change, which happens
 //! or does not. Otherwise it is several, and the header of the journal says that
@@ -34,11 +41,12 @@ mod mend;
 mod survey;
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::layout::{ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, ROOT, SUPERBLOCK, Superblock, empty_block};
-use super::store::{Memory, REQUEST_BYTES};
+use super::store::{Change, Memory, REQUEST_BYTES};
 use super::{Duff, journal};
 use crate::FsError;
 use crate::block::{BlockDevice, BlockError};
@@ -70,6 +78,15 @@ pub struct DuffReport {
     pub recovered: Paths,
     /// What has another name in the folder it was in.
     pub renamed: Paths,
+    /// Files that are damaged, and not there any more after the repair: it needs their room.
+    /// They are not among the others here. A repair only does that if somebody has agreed to it
+    /// ([`FileSystem::may_leave_out`](crate::FileSystem::may_leave_out)), and says
+    /// [`FsError::NoSpace`] otherwise.
+    pub left_out: Paths,
+    /// There is no room for a repair, whatever is left out.
+    pub has_no_room: bool,
+    /// The folder with what was recovered, if there is anything.
+    pub folder: Option<String>,
 }
 
 /// Where something was found that somebody should know of.
@@ -98,11 +115,11 @@ impl<D: BlockDevice> Duff<D> {
     /// not be saved is in the report.
     ///
     /// An error means that nothing was repaired: the disk could not read
-    /// something, there is no room for what has to be made again, or no memory for
-    /// finding out what that is. Only if the disk stops taking writes in the middle
-    /// is a part of it done, or if somebody else takes the memory that was there
-    /// before the first of them. The volume says so then, and the next repair does the
-    /// rest.
+    /// something, there is no room for what has to be made again and nobody has said that
+    /// something may go for it, or no memory for finding out what that is. Only if the
+    /// disk stops taking writes in the middle is a part of it done, or if somebody else
+    /// takes the memory that was there before the first of them. The volume says so then,
+    /// and the next repair does the rest.
     pub fn check(&mut self, repair: bool, say: &mut dyn FnMut(u32)) -> Result<DuffReport, FsError> {
         let result = self.do_check(repair, say);
         if result == Err(FsError::NoMemory) {
@@ -118,6 +135,8 @@ impl<D: BlockDevice> Duff<D> {
         if let Some(refusal @ FsError::Unsupported(_)) = self.read_only.filter(|_| repair) {
             return Err(refusal);
         }
+        // It is said for one repair.
+        let may_leave_out = core::mem::take(&mut self.may_leave_out) || !repair;
         let was_frozen = self.frozen;
         let mut known = match self.read_only.filter(|_| was_frozen) {
             // The journal is read once more, and what could never be read of it
@@ -137,11 +156,16 @@ impl<D: BlockDevice> Duff<D> {
         // If something is wrong all of it is gone through once more, and that is
         // what takes long.
         let first = if all { end } else { end / 2 };
-        let mut survey = self.examine(all, known, first, &mut progress)?;
+        let nothing = BTreeSet::new;
+        let mut survey = self.examine(all, known, nothing(), first, &mut progress)?;
         if survey.damage.is_some() && !all {
-            survey = self.examine(true, known, end, &mut progress)?;
+            survey = self.examine(true, known, nothing(), end, &mut progress)?;
         }
-        let report = self.report(&survey)?;
+        let mut left_out = Paths::default();
+        if survey.has_no_room() {
+            (survey, left_out) = self.find_room(survey, may_leave_out, end, &mut progress)?;
+        }
+        let report = DuffReport { left_out, ..self.report(&survey)? };
         if !repair {
             if let Some(what) = report.damage.filter(|_| !self.frozen) {
                 self.read_only.get_or_insert(FsError::Corrupt(what));
@@ -150,7 +174,7 @@ impl<D: BlockDevice> Duff<D> {
             progress.end();
             return Ok(report);
         }
-        if survey.has_no_room {
+        if report.has_no_room {
             return Err(FsError::NoSpace);
         }
 
@@ -267,10 +291,11 @@ impl<D: BlockDevice> Duff<D> {
         &mut self,
         all: bool,
         known: Option<&'static str>,
+        given_up: BTreeSet<u32>,
         end: u32,
         progress: &mut Progress<'_>,
     ) -> Result<Survey, FsError> {
-        let mut survey = Survey { damage: known, ..Survey::default() };
+        let mut survey = Survey { damage: known, given_up, ..Survey::default() };
         progress.part(progress.said() + (end - progress.said()) * 7 / 10);
         self.take_stock(&mut survey, all, progress)?;
         self.divide(&mut survey)?;
@@ -280,16 +305,59 @@ impl<D: BlockDevice> Duff<D> {
             self.mend(&mut survey, false, progress)
         });
         match result {
-            Err(FsError::NoSpace) => survey.has_no_room = true,
+            Err(FsError::TooManyFiles) => survey.has_no_node = true,
             result => result?,
         }
         Ok(survey)
     }
 
+    /// Makes room for the repair of a full volume: `survey` has found that there is too little.
+    /// First with what was removed and still waits for that, and then, if `may_leave_out`,
+    /// with files that have lost something anyway. After each of them everything is found
+    /// out anew, for a file that is not there says of no block that it is its own.
+    ///
+    /// The result is what will be on the volume, and which files will not. If there is still
+    /// too little room the survey says so, and no file was given up.
+    fn find_room(
+        &mut self,
+        survey: Survey,
+        may_leave_out: bool,
+        end: u32,
+        progress: &mut Progress<'_>,
+    ) -> Result<(Survey, Paths), FsError> {
+        let mut given_up = self.removed(&survey)?;
+        // A file that is given up may be all that was wrong.
+        let known = survey.damage;
+        let mut survey = match given_up.is_empty() {
+            true => survey,
+            false => self.examine(true, known, given_up.clone(), end, progress)?,
+        };
+        let mut names = Vec::new();
+        while survey.has_no_room() {
+            let next = if may_leave_out { self.least_of_the_damaged(&survey)? } else { None };
+            let Some(number) = next else {
+                return Ok((survey, Paths::default()));
+            };
+            let node = self.known_node(&Change::default(), number)?;
+            memory::push(&mut names, (node.parent, node.name))?;
+            given_up.insert(number);
+            survey = self.examine(true, known, given_up.clone(), end, progress)?;
+        }
+        let mut left_out = Paths::default();
+        for (folder, name) in names {
+            let folder = match survey.thing(folder) {
+                Some(_) => self.path_of(&survey, folder, left_out.first.len())?,
+                None => None,
+            };
+            left_out.push(Some(folder.map_or(name.clone(), |folder| path::join(&folder, &name))));
+        }
+        Ok((survey, left_out))
+    }
+
     // --- The report ---------------------------------------------------------
 
     fn report(&mut self, survey: &Survey) -> Result<DuffReport, FsError> {
-        let mut report = DuffReport { damage: survey.damage, ..DuffReport::default() };
+        let mut report = DuffReport { damage: survey.damage, has_no_room: survey.has_no_room(), ..DuffReport::default() };
         for thing in survey.things.iter().filter(|thing| thing.number >= FIRST_FREE_NODE && thing.parent != ATTIC) {
             *if thing.is_folder { &mut report.folders } else { &mut report.files } += 1;
             let is_made_again = thing.is_new && survey.recovered != Some(thing.number);
@@ -305,6 +373,11 @@ impl<D: BlockDevice> Duff<D> {
                 report.renamed.push(path);
             }
         }
+        if report.recovered.count > 0
+            && let Some(recovered) = survey.recovered
+        {
+            report.folder = self.path_of(survey, recovered, 0)?;
+        }
         for folder in survey.lost.iter().filter(|(number, _)| survey.position(**number).is_none()).map(|(_, to)| to) {
             let path = match folder {
                 Some(folder) => self.path_of(survey, *folder, report.lost.first.len())?,
@@ -316,9 +389,9 @@ impl<D: BlockDevice> Duff<D> {
     }
 
     /// The path something has in the end, unless there are enough already. What
-    /// has none yet because there was no room has none here either.
+    /// has none yet because there was no node for its folder has none here either.
     fn path_of(&mut self, survey: &Survey, number: u32, there: usize) -> Result<Option<String>, FsError> {
-        if there >= MOST_PATHS || survey.has_no_room {
+        if there >= MOST_PATHS || survey.has_no_node {
             return Ok(None);
         }
         let mut names: Vec<String> = Vec::new();

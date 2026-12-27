@@ -512,6 +512,11 @@ everything but emptying the log, putting back a superblock, and repairing the vo
    Contents of files that are lost in this way are lost, and the volume does not show it.
 9. A change has at most `J / 4` images and 1024 pieces. The record of rule 8 and those of a repair
    can have more images, and a reader takes records of any size.
+10. **The last eight blocks and the last node** are left free by whoever writes files: he says that
+    the volume is full, or has as many files as it can have, when there is no more than that. They
+    are there for a repair (section 8.1), and for removing something: that can need a block for a
+    larger attic. Nothing on the volume says which blocks these are, and a volume that was filled by
+    a writer that did not know this rule has none left. That is no damage.
 
 **Sync** is one flush. After it every record written so far is on the disk for good, and so are the
 contents. If a flush or the writing of a record has failed in this epoch, sync is emptying the log,
@@ -598,17 +603,33 @@ the attic is removed after the repair, as ever.
    generation, then the one with the lower number;
 3. never to a folder for which the block does not say so. A folder loses nothing by that.
 
+**Room.** Something that is made again takes a block, or a node: a folder with its first block,
+`/Recovered` with its own, one more block of a folder with many names. Free for that are all blocks
+and nodes that, after the repair, belong to nobody, whatever the maps say, with those that rule 10
+of section 7.5 keeps aside. If they are not enough
+
+1. what is in the attic goes with the repair, and not after it;
+2. then files go that are damaged anyway: those that would be shortened, and one that would lose
+   nothing never. This is only done if the person has agreed to it, who has been told which files
+   these are. Of the files that would make enough room alone the smallest goes; if there is none,
+   the largest, and then everything is found out anew. (Without that file, another one may be whole
+   that had a block in common with it.) Which one it is depends on nothing but what is on the
+   volume, so a repair that was cut off comes to the same files again. The report names them.
+
+If there is still too little room, nothing goes, and there is no repair.
+
 **Nothing is written until all of this is decided.** If the disk cannot read something, or there is
-no free block or node for what has to be made again, the volume stays as it is. Only a part of the
-log that cannot be read is given up and overwritten with zeros, because what it had cannot be
-brought back by waiting. Nor does a superblock hold up the rest: if the disk does not take one of
-the two any more, the other one is enough, and the next writer that opens the volume tries again.
+no room for what has to be made again, the volume stays as it is. Only a part of the log that cannot
+be read is given up and overwritten with zeros, because what it had cannot be brought back by
+waiting. Nor does a superblock hold up the rest: if the disk does not take one of the two any more,
+the other one is enough, and the next writer that opens the volume tries again.
 
 **What is written goes through the log.** A repair whose images fit into the log is one record,
 which counts or does not. A longer one is several, after a header with flag 2. It can end after any
 of them, and the next repair has to come to the same end. That is so if the order is this: first the
-node of `/Recovered`, before anything is in it; then the files, while the folders and the node map
-still say who was known to them, and first of all those that end in front of an extent block of
+nodes of what goes to make room are written as free, before one of their blocks is used again; then
+the node of `/Recovered`, before anything is in it; then the files, while the folders and the node
+map still say who was known to them, and first of all those that end in front of an extent block of
 another file, which may not need it any more when it was written itself; then the folders, each node
 before its blocks; then nodes of an unknown kind; the maps last, for they know what was in use.
 

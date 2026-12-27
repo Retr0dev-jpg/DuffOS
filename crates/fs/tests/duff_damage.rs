@@ -21,6 +21,8 @@ mod cut {
 }
 #[path = "common/duff_check.rs"]
 mod duff_check;
+#[path = "common/full.rs"]
+mod full;
 #[path = "common/raw.rs"]
 mod raw;
 
@@ -29,12 +31,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE};
-use duffos_fs::duff::{Duff, DuffReport, Format, format};
+use duffos_fs::duff::{Duff, DuffReport, Format, format, leave_report, report_text};
 use duffos_fs::{Access, FileSystem, FsError, Timestamp, WriteMode, path};
 
 use cut::Rng;
 use cut::model::{Node, Tree, difference, driver_tree, read_all};
 use duff_check::check_image;
+use full::fill_up;
 use raw::{BLOCK, BLOWS, Blow, Part, Raw, damage, extents_of, hit, put_name, put_u32, u32_at};
 use raw::{CHANGED, EXTENTS, EXTENTS_HERE, FIRST_EXTENT, KIND, MODE, NAME, NAME_BYTES, PARENT, SIZE};
 
@@ -166,8 +169,10 @@ fn repair(damaged: &Raw) -> (DuffReport, Raw) {
     assert_eq!((volume.health().read_only, volume.health().marked), (None, false));
     let tree = driver_tree(&mut volume);
     // The system can go on with it.
-    volume.write("/after the repair", &[5; 5000], REPLACE).unwrap();
-    volume.remove("/after the repair").unwrap();
+    match volume.write("/after the repair", &[5; 5000], REPLACE) {
+        Err(error) => assert!(error.is_full(), "{error}"),
+        Ok(()) => volume.remove("/after the repair").unwrap(),
+    }
     let repaired = unmount(volume);
     let right = check_image(&repaired.bytes).unwrap_or_else(|error| panic!("{error}, after {report:?}"));
     assert_eq!((right.files, right.folders), (report.files as usize, report.folders as usize));
@@ -1559,35 +1564,228 @@ fn a_repair_that_fails_can_be_done_again() {
 
 // --- What cannot be repaired --------------------------------------------------
 
-#[test]
-fn without_room_nothing_is_changed() {
+/// A volume with a file in a folder, a small file and a larger one, and with one more that has all
+/// the rest: every block of it with `to_the_last`, or those that the driver gives out.
+fn full_volume(to_the_last: bool) -> Case {
     let mut volume = new_volume(2048);
     volume.create_dir("/folder").unwrap();
     volume.write("/folder/file", &[1; 100], REPLACE).unwrap();
-    let mut bytes = volume.info().unwrap().free_bytes as usize;
-    while volume.write("/all", &vec![2; bytes], REPLACE).is_err() {
-        bytes -= BLOCK;
+    volume.write("/small", &[3; 5 * BLOCK], REPLACE).unwrap();
+    volume.write("/large", &[4; 20 * BLOCK], REPLACE).unwrap();
+    volume.write("/all", &[2; BLOCK], REPLACE).unwrap();
+    while !to_the_last && volume.write("/all", &[2; BLOCK], WriteMode::Append).is_ok() {}
+    let mut raw = unmount(volume);
+    if to_the_last {
+        let all = raw.numbers()["/all"];
+        fill_up(&mut raw, all);
     }
-    while volume.write("/all", &[2; BLOCK], WriteMode::Append).is_ok() {}
-    let mut case = Case::new(&unmount(volume));
-    // The folder is gone, and a file says that its block is its own: so there is
-    // none for the folder that has to be made again.
-    let (folder, block) = (case.numbers["/folder"], case.folder_block("/folder"));
+    let case = Case::new(&raw);
+    assert_eq!(mount(&case.raw).info().unwrap().free_bytes, 0);
+    case
+}
+
+impl Case {
+    /// Its folder is gone, and a file says that the block of that is its own: so there is none
+    /// for the folder that has to be made again, and none for `/Recovered`.
+    fn lose_the_folder(&mut self) {
+        let (folder, block) = (self.numbers["/folder"], self.folder_block("/folder"));
+        damage(&mut self.raw, Part::Node(folder), Blow::Zeros, &mut Rng::new(7));
+        self.change("/folder/file", |node| {
+            node[SIZE..SIZE + 8].copy_from_slice(&(2 * BLOCK as u64).to_le_bytes());
+            node[EXTENTS] = 2;
+            node[EXTENTS_HERE] = 2;
+            put_u32(node, FIRST_EXTENT + 8, block);
+            put_u32(node, FIRST_EXTENT + 12, 1);
+        });
+        let taken = self.raw.block(block).to_vec();
+        let Node::File(contents) = &mut self.tree.get_mut("/folder/file").unwrap().1 else { panic!() };
+        contents.resize(BLOCK, 0);
+        contents.extend(taken);
+        self.moves("/folder", &format!("/Recovered/folder {folder}"));
+    }
+
+    /// The file says that it is longer than it can be.
+    fn lose_the_end(&mut self, path: &str) {
+        self.change(path, |node| {
+            let size = u64::from_le_bytes(node[SIZE..SIZE + 8].try_into().unwrap());
+            node[SIZE..SIZE + 8].copy_from_slice(&(size + BLOCK as u64).to_le_bytes());
+        });
+    }
+
+    /// A repair that nobody has allowed to delete anything says that there is no room, and
+    /// changes nothing.
+    #[track_caller]
+    fn is_refused(&self) -> DuffReport {
+        let mounted = mount(&self.raw).into_device().into_vec();
+        let mut volume = mount(&self.raw);
+        let report = checked(&mut volume, false).unwrap();
+        assert_eq!(checked(&mut volume, true), Err(FsError::NoSpace));
+        assert!(volume.into_device().into_vec() == mounted);
+        report
+    }
+
+    /// With that allowed the volume holds what is expected.
+    #[track_caller]
+    fn repaired_without_some(mut self, left_out: &[&str]) -> DuffReport {
+        let said = self.is_refused();
+        assert_eq!((said.left_out.first.iter().map(String::as_str).collect::<Vec<_>>(), said.has_no_room), (left_out.to_vec(), false));
+        left_out.iter().for_each(|path| drop(self.tree.remove(*path).unwrap()));
+        let mut volume = mount(&self.raw);
+        volume.may_leave_out();
+        let report = checked(&mut volume, true).unwrap();
+        assert_eq!(report, said);
+        let after = unmount(volume);
+        check_image(&after.bytes).unwrap();
+        let mut volume = mount(&after);
+        let tree = driver_tree(&mut volume);
+        assert!(tree == self.tree, "{}, with {report:?}", difference(&self.tree, &tree));
+        assert_eq!(checked(&mut volume, false).unwrap().damage, None);
+        report
+    }
+}
+
+#[test]
+fn without_room_nothing_is_changed() {
+    let mut case = full_volume(true);
+    case.lose_the_folder();
+    let report = case.is_refused();
+    assert_eq!((report.damage, report.has_no_room, report.left_out.count), (Some("node"), true, 0));
+    // Nobody can allow what there is not.
+    let mut volume = mount(&case.raw);
+    volume.may_leave_out();
+    assert_eq!(checked(&mut volume, true), Err(FsError::NoSpace));
+    assert_eq!(read_all(&mut volume, "/small"), [3; 5 * BLOCK]);
+}
+
+#[test]
+fn a_volume_that_nobody_can_write_to_any_more_can_be_repaired() {
+    let mut case = full_volume(false);
+    case.lose_the_folder();
+    let report = case.repaired();
+    assert_eq!((counts(&report), report.left_out.count), ([0, 0, 1, 0], 0));
+    assert_eq!(report.folder.as_deref(), Some("/Recovered"));
+}
+
+#[test]
+fn a_damaged_file_goes_if_there_is_no_room_without_that() {
+    // The smallest one that is enough: two blocks are missing.
+    let mut case = full_volume(true);
+    case.lose_the_folder();
+    ["/small", "/large"].into_iter().for_each(|path| case.lose_the_end(path));
+    let report = case.repaired_without_some(&["/small"]);
+    assert_eq!((report.shortened.first.as_slice(), report.recovered.count), (&["/large".to_string()][..], 1));
+
+    // One that is not enough alone goes only if none is, and then the largest.
+    let mut case = full_volume(true);
+    case.lose_the_folder();
+    case.lose_the_end("/large");
+    case.repaired_without_some(&["/large"]);
+
+    // What is in the folder that is gone has that name in it by then.
+    let mut case = full_volume(true);
+    let folder = case.numbers["/folder"];
+    let inside = case.folder_block("/folder");
     damage(&mut case.raw, Part::Node(folder), Blow::Zeros, &mut Rng::new(7));
-    case.change("/folder/file", |node| {
-        node[SIZE..SIZE + 8].copy_from_slice(&(2 * BLOCK as u64).to_le_bytes());
+    case.change("/small", |node| put_u32(node, PARENT, folder));
+    case.change("/large", |node| {
+        node[SIZE..SIZE + 8].copy_from_slice(&(21 * BLOCK as u64).to_le_bytes());
         node[EXTENTS] = 2;
         node[EXTENTS_HERE] = 2;
-        put_u32(node, FIRST_EXTENT + 8, block);
+        put_u32(node, FIRST_EXTENT + 8, inside);
         put_u32(node, FIRST_EXTENT + 12, 1);
     });
-    let mounted = mount(&case.raw).into_device().into_vec();
+    case.lose_the_end("/small");
     let mut volume = mount(&case.raw);
-    assert_eq!(volume.info().unwrap().free_bytes, 0);
-    assert_eq!(checked(&mut volume, false).unwrap().damage, Some("node"));
-    assert_eq!(checked(&mut volume, true), Err(FsError::NoSpace));
-    assert_eq!(read_all(&mut volume, "/all")[0], 2);
-    assert!(volume.into_device().into_vec() == mounted);
+    let report = checked(&mut volume, false).unwrap();
+    assert_eq!(report.left_out.first, [format!("/Recovered/folder {folder}/small")]);
+}
+
+/// What is in the attic is gone after a repair in any case.
+#[test]
+fn what_was_removed_makes_room_first() {
+    let mut case = full_volume(true);
+    case.lose_the_folder();
+    case.remove("/small", false);
+    case.lose_the_end("/large");
+    case.mark();
+    case.tree.remove("/small");
+    let report = case.repaired();
+    assert_eq!((report.shortened.count, report.left_out.count, report.lost.count), (1, 0, 0));
+}
+
+/// There is room, but no node for `/Recovered`: only the one that nobody gets is left, and
+/// something has that one.
+#[test]
+fn a_damaged_file_goes_if_there_is_no_node_without_that() {
+    let mut volume = new_volume(2048);
+    volume.create_dir("/folder").unwrap();
+    volume.write("/folder/file", &[1; 100], REPLACE).unwrap();
+    volume.write("/damaged", &[3; 5 * BLOCK], REPLACE).unwrap();
+    volume.write("/larger", &[3; 6 * BLOCK], REPLACE).unwrap();
+    for index in 0.. {
+        if volume.write(&format!("/{index}"), b"", REPLACE).is_err() {
+            break;
+        }
+    }
+    let mut case = Case::new(&unmount(volume));
+    let folder = case.numbers["/folder"];
+    damage(&mut case.raw, Part::Node(folder), Blow::Zeros, &mut Rng::new(7));
+    case.moves("/folder", &format!("/Recovered/folder {folder}"));
+    // One is left for this.
+    let mut other = Case { raw: case.raw.clone(), numbers: case.numbers.clone(), tree: case.tree.clone() };
+    let node = case.raw.node(case.numbers["/1"]).to_vec();
+    case.repaired();
+    let last = (3..).find(|number| *number != folder && !other.raw.is_in_use(*number)).unwrap();
+    other.raw.change_node(last, |new| {
+        new.copy_from_slice(&node);
+        put_u32(new, 4, last);
+        put_name(new, b"last");
+    });
+    other.tree.insert("/last".into(), ("last".into(), Node::File(Vec::new())));
+    assert!(other.is_refused().has_no_room);
+    ["/damaged", "/larger"].into_iter().for_each(|path| other.lose_the_end(path));
+    let report = other.repaired_without_some(&["/damaged"]);
+    assert_eq!(report.shortened.first, ["/larger"]);
+}
+
+#[test]
+fn a_repair_leaves_a_report() {
+    let base = volume_with_everything();
+    let write = |volume: &mut Duff<MemoryDisk>, report: &DuffReport| {
+        let text = report_text(report, false, "23 December 2026, 21:30", &|text| text);
+        (leave_report(volume, report, &text), text)
+    };
+    // A folder is gone, so there is one for the report.
+    let mut case = Case::new(&base);
+    damage(&mut case.raw, Part::Node(case.numbers["/Home/Documents"]), Blow::Zeros, &mut Rng::new(7));
+    case.lose_the_end("/big.bin");
+    let mut volume = mount(&case.raw);
+    let report = checked(&mut volume, true).unwrap();
+    let (path, text) = write(&mut volume, &report);
+    assert_eq!(path.as_deref(), Some("/Recovered/report.txt"));
+    assert!(read_all(&mut volume, "/Recovered/report.txt") == text.as_bytes());
+    assert!(text.contains("\n    /big.bin\n") && text.contains("\n    /Recovered/folder "), "{text}");
+    // It is for whoever may read what is beside it.
+    assert_eq!(volume.access("/Recovered/report.txt").unwrap(), Access { owner: 0, mode: 3 });
+    // The next one has another name, and finds the folder of this one.
+    let again = DuffReport { folder: None, ..report };
+    assert_eq!(write(&mut volume, &again).0.as_deref(), Some("/Recovered/report 2.txt"));
+
+    // One is made if there is none. A file can have its name.
+    let mut case = Case::new(&base);
+    case.lose_the_end("/big.bin");
+    let mut volume = mount(&case.raw);
+    let report = checked(&mut volume, true).unwrap();
+    volume.write("/recovered", b"mine", REPLACE).unwrap();
+    assert_eq!(write(&mut volume, &report).0.as_deref(), Some("/Recovered 2/report.txt"));
+    assert_eq!(volume.access("/Recovered 2").unwrap(), Access { owner: 0, mode: 3 });
+
+    // Nobody has lost anything: there is none. Nor is there half of one if there is no room.
+    assert_eq!(write(&mut volume, &DuffReport { damage: Some("node map"), ..DuffReport::default() }).0, None);
+    let mut volume = mount(&full_volume(false).raw);
+    assert_eq!(write(&mut volume, &report).0, None);
+    assert!(volume.metadata("/Recovered").is_err());
+    check_image(&unmount(volume).bytes).unwrap();
 }
 
 #[test]

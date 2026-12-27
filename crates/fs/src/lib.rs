@@ -46,6 +46,7 @@ pub mod path;
 pub mod probe;
 mod progress;
 pub mod report;
+mod repaired;
 pub mod swap;
 pub mod upkeep;
 pub mod words;
@@ -454,9 +455,10 @@ pub trait FileSystem {
     /// Looks whether everything on the volume is in order. With `repair` damage is
     /// repaired as far as the file system knows how, and without it nothing can be changed
     /// on a damaged volume from then on. FAT32 leaves a report on the volume that `repair`
-    /// writes; on DuffFS nobody does. `say` is told how far it is, in thousandths, by those
-    /// that know. It takes as long as it takes to read all folders of the volume and what
-    /// says which of its parts are free, and if something is wrong a few times as long.
+    /// writes; on DuffFS whoever has asked for the repair does ([`duff::leave_report`]).
+    /// `say` is told how far it is, in thousandths, by those that know. It takes as long as
+    /// it takes to read all folders of the volume and what says which of its parts are free,
+    /// and if something is wrong a few times as long.
     fn inspect(
         &mut self,
         repair: Option<fat32::WriteReport<'_>>,
@@ -464,6 +466,18 @@ pub trait FileSystem {
     ) -> Result<Findings, FsError> {
         let _ = (repair, say);
         Err(NOT_OFFERED)
+    }
+
+    /// The next repair ([`Self::inspect`]) may leave out files that are damaged anyway, if the
+    /// volume is so full that there is no room for it otherwise. A look at the volume says
+    /// which ones that are ([`DuffReport::left_out`](duff::DuffReport::left_out)), and whoever
+    /// calls this has asked the person. FAT32 needs no such thing.
+    fn may_leave_out(&mut self) {}
+
+    /// Whether a repair was begun at some time and did not come to its end. The next one does
+    /// not say what that one has found.
+    fn was_repair_cut_off(&self) -> bool {
+        false
     }
 
     /// The path of something that is there, as it is spelled on the volume:
