@@ -11,6 +11,7 @@
 //! * [`findings`]: what a check of a volume has found, whichever file system it has,
 //! * [`access`]: who may do what with a file, where the volume keeps that,
 //! * [`upkeep`]: when a mounted volume is looked after without being asked,
+//! * [`followed`]: which folders somebody shows, and whether one may be different by now,
 //! * [`path`]: path syntax (`/` separated, `.` and `..`),
 //! * [`name`]: what a name may be, and when two are the same,
 //! * [`crc`]: the checksum of what is on a disk,
@@ -37,6 +38,7 @@ pub mod disk;
 pub mod duff;
 pub mod fat32;
 pub mod findings;
+pub mod followed;
 pub mod gpt;
 pub mod mbr;
 mod memory;

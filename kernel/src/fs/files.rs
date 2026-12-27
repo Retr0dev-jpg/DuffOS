@@ -21,7 +21,9 @@ use duffos_fs::opened::Program;
 use duffos_fs::{Access, FsError, Metadata, Timestamp, VolumeKind, WriteMode, path, words};
 
 use super::opened::{self, How, Opened};
-use super::{AnyVolume, modifying, not_a_volume, place_for_new, reading, IN_THE_FOLDER_OF_VOLUMES};
+use super::{
+    AnyVolume, FOLLOWED, IN_THE_FOLDER_OF_VOLUMES, modifying, not_a_volume, note_change_at, place_for_new, reading,
+};
 use crate::room;
 use crate::volumes::{self, At, PULLED_OUT};
 
@@ -115,6 +117,19 @@ impl<'a> Files<'a> {
             At::Volume(volume, inside) if inside == path::ROOT => Ok(folder(volume.name().into())),
             at => self.read(at, path, Want::See, |volume, path| volume.metadata(path)),
         }
+    }
+
+    /// A number that changes whenever what this one would read at `path` may have changed: a file,
+    /// or what is right in a folder. No disk is asked for it but for whether he may read that.
+    pub fn changes(&self, path: &str) -> Result<u64, FsError> {
+        let at = volumes::find(path);
+        if let Some((volume, place)) = at.place(path) {
+            if matches!(at, At::Root | At::Reserved) {
+                self.ask(path, Want::Read)?;
+            }
+            return Ok(FOLLOWED.lock().number_of(volume, place));
+        }
+        reading(at, path, |_, _| Err(FsError::NotFound))
     }
 
     /// Reads from a file starting at `offset`; returns the number of bytes read.
@@ -253,14 +268,16 @@ impl<'a> Files<'a> {
             _ => return Err(FsError::OtherVolume),
         };
         let (on, who) = (at.number(), self.on(&at));
-        modifying(at, from, |volume, from| {
+        let result = modifying(at, from, |volume, from| {
             access::ask_to_take(volume, &who, from, to, replacing)?;
             opened::may_go(volume, on, from)?;
             if replacing {
                 opened::may_go(volume, on, to)?;
             }
             f(volume, from, to)
-        })
+        });
+        note_change_at((on, to));
+        result
     }
 
     /// Whose the thing at `path` is and who may do what with it, as it counts for this one:
