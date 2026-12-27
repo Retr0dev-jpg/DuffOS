@@ -233,7 +233,8 @@ fn rust(folder: &Path) -> Result<Part, String> {
 
 fn ask_cargo(folder: &Path, args: &[&str]) -> Result<String, String> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    answer(Command::new(cargo).args(args).current_dir(folder))
+    // Whoever has asked for colours (the CI does) would get them in the middle of what is read here.
+    answer(Command::new(cargo).args(args).env("CARGO_TERM_COLOR", "never").current_dir(folder))
 }
 
 /// What a program writes to its output.
