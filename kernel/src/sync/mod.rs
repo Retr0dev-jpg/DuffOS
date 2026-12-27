@@ -42,7 +42,9 @@
 //!   partition are free (`swap-slots`) is looked up for a moment, and no disk is waited for with that.
 //! * The processors as a whole (`processors`): who starts or halts them, or has
 //!   each of them do something, holds nothing else, since others may want it
-//!   before they come to that.
+//!   before they come to that. But for one lock that nobody wants for anything else: who
+//!   finds out how they can rest (`processor-rests`) asks the firmware (`acpi`) and then
+//!   tells each of them.
 //! * What is stored, from what it means to where it lies: the writing of the
 //!   registry (`registry-file`) before what is in it (`registry`), and before
 //!   that, too, the telling of what has changed in it (`settings-told`, and `clock-settings`
@@ -158,7 +160,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 35] = [
+const RULES: [&[&str]; 37] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
     &["program-memory", "window-surface", "swap", "disk", "nvme"],
@@ -177,6 +179,8 @@ const RULES: [&[&str]; 35] = [
     &["users-change", "root-volume"],
     &["disk-lock", "disk-tries"],
     &["disk-lock", "disk"],
+    &["processor-rests", "acpi"],
+    &["processor-rests", "processors"],
     &["acpi", "pci-config"],
     &["acpi", "cmos-ports"],
     &["acpi", "acpi-events"],

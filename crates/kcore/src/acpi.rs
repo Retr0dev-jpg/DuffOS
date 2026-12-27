@@ -436,10 +436,9 @@ pub struct Fadt {
     pub pm1a_control: Option<GenericAddress>,
     /// PM1b control register, on machines that split the PM1 block.
     pub pm1b_control: Option<GenericAddress>,
-    /// The ACPI power management timer (3.579545 MHz).
+    /// The ACPI power management timer (3.579545 MHz). It has 24 bits. A flag says that it has
+    /// eight more, and not every board that sets it has them.
     pub pm_timer: Option<GenericAddress>,
-    /// Whether the PM timer is 32 bits wide instead of 24.
-    pub pm_timer_32bit: bool,
     /// The events that the maker of the board has given a meaning to.
     pub gpe0: Option<GpeBlock>,
     pub gpe1: Option<GpeBlock>,
@@ -471,7 +470,6 @@ pub struct Fadt {
 /// These two say that the button is NOT in the PM1 block.
 const FADT_FLAG_POWER_BUTTON: u32 = 1 << 4;
 const FADT_FLAG_SLEEP_BUTTON: u32 = 1 << 5;
-const FADT_FLAG_TIMER_32BIT: u32 = 1 << 8;
 const FADT_FLAG_RESET_SUPPORTED: u32 = 1 << 10;
 const FADT_FLAG_HARDWARE_REDUCED: u32 = 1 << 20;
 const FADT_FLAG_LOW_POWER_IDLE: u32 = 1 << 21;
@@ -539,7 +537,6 @@ pub fn parse_fadt(table: &[u8]) -> Option<Fadt> {
         pm1a_control,
         pm1b_control,
         pm_timer,
-        pm_timer_32bit: flags & FADT_FLAG_TIMER_32BIT != 0,
         gpe0,
         gpe1,
         fixed_power_button: pm1a_events.is_some() && flags & FADT_FLAG_POWER_BUTTON == 0,
@@ -1067,7 +1064,7 @@ mod tests {
         table[92] = 16; // GPE0_BLK_LEN
         table[108] = 0x32; // CENTURY
         table[109..111].copy_from_slice(&0x0002u16.to_le_bytes()); // 8042 present
-        table[112..116].copy_from_slice(&(FADT_FLAG_TIMER_32BIT | FADT_FLAG_RESET_SUPPORTED).to_le_bytes());
+        table[112..116].copy_from_slice(&FADT_FLAG_RESET_SUPPORTED.to_le_bytes());
         table[116..128].copy_from_slice(&gas(1, 8, 0xCF9));
         table[128] = 0x0F;
         table[140..148].copy_from_slice(&0x1FF7_0000u64.to_le_bytes()); // X_DSDT
@@ -1093,7 +1090,6 @@ mod tests {
         assert_eq!(fadt.pm1a_control, Some(io(0x604, 16)));
         assert_eq!(fadt.pm1b_control, None);
         assert_eq!(fadt.pm_timer, Some(io(0x608, 32)));
-        assert!(fadt.pm_timer_32bit);
         assert_eq!(fadt.reset_register, Some(io(0xCF9, 8)));
         assert_eq!(fadt.reset_value, 0x0F);
         assert_eq!(fadt.has_8042, Some(true));
@@ -1198,7 +1194,6 @@ mod tests {
         table[112..116].copy_from_slice(&0u32.to_le_bytes());
         let fadt = parse_fadt(&table).unwrap();
         assert_eq!(fadt.reset_register, None);
-        assert!(!fadt.pm_timer_32bit);
         assert!(parse_fadt(&table[..40]).is_none());
     }
 
