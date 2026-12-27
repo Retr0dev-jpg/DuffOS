@@ -42,6 +42,8 @@ key down
 key ret
 wait-aside "[  OK  ] Started notepad (window 5" 120
 wait-log "notepad| title: Untitled - Notepad" 60
+# It can have its title before its window is there.
+wait-log "desktop| focus 5 " 60
 key alt-f4
 wait-log "[  OK  ] Stopped notepad (window 5)" 60
 wait-log "faults| 2 rounds over 66 MiB, and every page was as I left it" 900
