@@ -57,6 +57,11 @@ pub const MODELS: &[Model] = &[
     Model::untried(0x8161, "Realtek RTL8111/8168 Gigabit Ethernet", Family::Gigabit8168),
     Model::untried(0x8168, "Realtek RTL8111/8168 Gigabit Ethernet", Family::Gigabit8168),
     Model::untried(0x8125, "Realtek RTL8125 2.5 Gigabit Ethernet", Family::Multi8125),
+    // The same chips, sold as "Killer" on boards for games. (Those of the name that are not
+    // Realtek's are in [`crate::network::without_driver`].)
+    Model::untried(0x2502, "Realtek Killer E2500B Gigabit Ethernet", Family::Gigabit8168),
+    Model::untried(0x2600, "Realtek Killer E2600 Gigabit Ethernet", Family::Gigabit8168),
+    Model::untried(0x3000, "Realtek Killer E3000 2.5 Gigabit Ethernet", Family::Multi8125),
 ];
 
 /// The model with these numbers, if the driver knows it.
@@ -619,6 +624,9 @@ mod tests {
         assert_eq!(model(VENDOR_REALTEK, 0x8136, 0x01).unwrap().family, Family::Fast8136);
         assert_eq!(model(VENDOR_REALTEK, 0x8125, 0x05).unwrap().family, Family::Multi8125);
         assert!(!is_too_old(VENDOR_REALTEK, 0x8168, 0x03));
+        for (device_id, family) in [(0x2502, Family::Gigabit8168), (0x2600, Family::Gigabit8168), (0x3000, Family::Multi8125)] {
+            assert_eq!(model(VENDOR_REALTEK, device_id, 0x03).unwrap().family, family);
+        }
         // The 8169 for the old PCI bus, the 8126 with 5000 megabits a second,
         // an adapter for Wi-Fi, another vendor's.
         assert_eq!(model(VENDOR_REALTEK, 0x8169, 0x10), None);

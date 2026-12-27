@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use core::fmt::{self, Write};
 
 use duffos_kcore::adapter::Change;
-use duffos_kcore::network::{CLASS_NETWORK, is_wifi, wifi_maker};
+use duffos_kcore::network::{CLASS_NETWORK, is_wifi, wifi_maker, without_driver};
 use duffos_kcore::pci::{self as layout, Bar};
 use duffos_net::status::NO_WIFI;
 use duffos_net::{Counters, Link, Mac, Unused};
@@ -276,6 +276,10 @@ pub fn probe() -> Found {
                 log_info!(
                     "Network adapter at {place} ({numbers}) is not used: it is an RTL8139 without the C+ mode, which DuffOS has no driver for"
                 );
+            } else if let Some(name) = without_driver(device.vendor_id, device.device_id) {
+                let why = Unused::NoDriver;
+                log_info!("Network adapter at {place} ({name} {numbers}) is not used: {}", why.words());
+                keep(name, why);
             } else {
                 let name = alloc::format!("{} {numbers}", device.class_name());
                 log_info!("Network adapter at {place} is not one DuffOS knows ({name}); it is not used");

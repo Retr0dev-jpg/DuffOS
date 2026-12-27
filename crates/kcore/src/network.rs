@@ -1,6 +1,6 @@
 //! What the PCI bus says about the network adapters of a computer, before
-//! any driver has looked at one: which devices they are, and which of them
-//! are for Wi-Fi.
+//! any driver has looked at one: which devices they are, which of them
+//! are for Wi-Fi, and what some are that DuffOS has no driver for.
 
 /// The class of network controllers, whatever they are connected with.
 pub const CLASS_NETWORK: u8 = 0x02;
@@ -32,9 +32,37 @@ pub fn wifi_maker(vendor_id: u16) -> Option<&'static str> {
     })
 }
 
+/// What an adapter with a socket for a cable is, if it is one of those that many PCs have and that
+/// DuffOS has no driver for. Whoever has one is told by its name that it is this one and not a fault. Each
+/// of them is started and used in another way than those that are driven, also where the same
+/// firm has made it or it is sold under the same name.
+pub fn without_driver(vendor_id: u16, device_id: u16) -> Option<&'static str> {
+    Some(match (vendor_id, device_id) {
+        // From before PCI Express, with descriptors like those of the 8168 and another way to its cable.
+        (0x10EC, 0x8169) => "Realtek RTL8169 Gigabit Ethernet",
+        (0x10EC, 0x8167) => "Realtek RTL8169SC Gigabit Ethernet",
+        (0x10EC, 0x8126) => "Realtek RTL8126 5 Gigabit Ethernet",
+        (0x10EC, 0x5000) => "Realtek Killer E5000 5 Gigabit Ethernet",
+        (0x10EC, 0x8127) => "Realtek RTL8127 10 Gigabit Ethernet",
+        // Attansic was the first to make these, then Atheros, then Qualcomm.
+        (0x1969, 0x1048) => "Attansic L1 Gigabit Ethernet",
+        (0x1969, 0x2048) => "Attansic L2 Fast Ethernet",
+        (0x1969, 0x1026) => "Atheros AR8121 Ethernet",
+        (0x1969, 0x1062 | 0x1063 | 0x1066 | 0x1067) => "Atheros AR813x Ethernet",
+        (0x1969, 0x1073 | 0x1083 | 0x2060 | 0x2062) => "Atheros AR815x Ethernet",
+        (0x1969, 0x1090 | 0x1091) => "Qualcomm Atheros AR816x Ethernet",
+        (0x1969, 0x10A0 | 0x10A1) => "Qualcomm Atheros QCA817x Ethernet",
+        (0x1969, 0xE091) => "Qualcomm Killer E2200 Gigabit Ethernet",
+        (0x1969, 0xE0A1) => "Qualcomm Killer E2400 Gigabit Ethernet",
+        (0x1969, 0xE0B1) => "Qualcomm Killer E2500 Gigabit Ethernet",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::realtek;
 
     #[test]
     fn an_adapter_for_wifi_is_told_from_one_with_a_cable() {
@@ -43,6 +71,25 @@ mod tests {
         // subclass (a bridge).
         assert!(!is_wifi(0x02, 0x00));
         assert!(!is_wifi(0x06, 0x80));
+    }
+
+    #[test]
+    fn adapters_without_a_driver_have_a_name() {
+        assert_eq!(without_driver(0x1969, 0xE0B1), Some("Qualcomm Killer E2500 Gigabit Ethernet"));
+        // The other one of nearly the same name is Realtek's, and is driven.
+        assert_eq!(without_driver(0x10EC, 0x2502), None);
+        // One of QEMU's.
+        assert_eq!(without_driver(0x1AF4, 0x1000), None);
+        for vendor_id in [0x10EC, 0x1969] {
+            for device_id in 0..=u16::MAX {
+                let Some(name) = without_driver(vendor_id, device_id) else {
+                    continue;
+                };
+                assert_eq!(realtek::model(vendor_id, device_id, 0xFF), None, "{vendor_id:04x}:{device_id:04x}");
+                // So much fits in the state of the network.
+                assert!(name.len() <= 48, "{name}");
+            }
+        }
     }
 
     #[test]
