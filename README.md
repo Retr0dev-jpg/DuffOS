@@ -41,6 +41,11 @@ of them can be installed from packages.
   tasks of the system. Who is more urgent goes first: a program that
   computes takes nothing from the pointer, the keys and the menus. A program
   can do several things at once, in threads.
+* An encrypted disk: *Install DuffOS* can encrypt the volume of DuffOS, names and all,
+  and the computer asks for its password before it reads anything there. Without the
+  password and without the recovery key nobody can read the files, the owner
+  neither. What that keeps from whom, and what it does not, is in [An encrypted
+  disk](#an-encrypted-disk).
 * Storage: a SATA disk on an AHCI controller, an NVMe disk, or a USB disk or
   stick, with sectors of 512 to 4096 bytes, and GPT. DuffOS runs from a file
   system of its own, [DuffFS](#dufffs), which keeps a journal, so that a power
@@ -55,7 +60,8 @@ of them can be installed from packages.
   stick and makes one of a disk (see [Disks](#disks)).
 * Backup: once a day the files of a user are copied to another disk or a stick,
   with older states of them, and each state can be looked through like a folder.
-  What is on that disk is **not encrypted** (see [Backup](#backup)).
+  What is on that disk is **not encrypted**, unless the disk itself is (see
+  [Backup](#backup)).
 * Input: keyboard and mouse, USB, PS/2 or Bluetooth, tablets and touch screens on
   USB, and touchpads that say where the fingers are, on USB and on the I2C bus of
   a laptop: tapping, scrolling with two fingers, dragging. The keyboard has seven
@@ -1024,13 +1030,18 @@ copy of everything on it. In which order it is best tried is in
    sentence for everything that will be done. What is lost comes first, in red.
    Nothing has been written until here, and *Cancel* ends the program. The boxes
    are here: *Take my files and settings along*, below it *And the accounts of all
-   users, with their files* where others use the computer as well, and *Use FAT32,
-   so that other systems can read the files* (see "What is on the new disk" below).
-5. While it works, a bar shows how far it is, and one can go on in other
+   users, with their files* where others use the computer as well, *Use FAT32,
+   so that other systems can read the files*, and *Encrypt the disk: nobody reads it
+   without its password, you included* (see "What is on the new disk" below).
+5. Only with that last box: *The recovery key of the disk* shows 40 letters and
+   digits to be written down, *Type the recovery key* wants them back, and the
+   system asks in a panel of its own for the password, twice.
+6. While it works, a bar shows how far it is, and one can go on in other
    windows. *Cancel* stops it, after a question, until the files that start
    DuffOS are written; from there on it goes to its end.
-6. *DuffOS is installed*: take the medium out, and *Restart now*. The new system
-   begins with a few questions (see [The first start](#the-first-start)).
+7. *DuffOS is installed*: take the medium out, and *Restart now*. The new system
+   asks for the password of the disk first, if it has one, and begins with a few
+   questions (see [The first start](#the-first-start)).
 
 | Way | What it does |
 |---|---|
@@ -1047,6 +1058,12 @@ systems can read the files*. Then there are no owners, and the plan says what a
 power cut can cost. This is decided once: nothing changes a volume from one to the
 other afterwards, neither an update nor a repair, and a DuffOS that was installed
 on FAT32 before stays there.
+
+**Encrypted or not** is decided once as well. The box *Encrypt the disk* (*Encrypt the
+new partition*, where others stay on the disk, for those are not encrypted by it) goes
+with DuffFS and not with FAT32: a mark in one takes that in the other away, since what
+is encrypted no other system can read. It is never ticked beforehand. What it does is
+in [An encrypted disk](#an-encrypted-disk).
 
 If the room is large enough, a partition for [swap](#swap) goes behind it: as large
 as the memory of the computer, with 512 MB at least and 8 GB at most, and never
@@ -1070,7 +1087,7 @@ ticked: *And the accounts of all users, with their files*. It is never ticked
 beforehand. With it the new system has the same users, who sign in with their
 passwords as before, and each has his files, his settings and his Recycle Bin. What
 the system keeps closed, keys and passwords for something else, stays behind in any
-case, since the new disk can be read in any computer.
+case, since a new disk that is not encrypted can be read in any computer.
 
 **What is never touched.** Before the last "yes" nothing is written anywhere.
 Then the program gets from the kernel the right to write to just those sectors
@@ -1101,6 +1118,10 @@ one page further, not two.
 | a partition table of the older kind (MBR), or one that is damaged in both its copies | no | yes |
 | no free piece that is large enough: *Shrink Volume* in the Disk Management of Windows makes one, and the program for partitions of a Linux does | no | yes |
 | less than 512 MB in all | no | no |
+
+An encrypted DuffOS is not repaired from the medium: that would take its password, and
+the program has no way to ask for it yet. The way *Repair the DuffOS that is there* is
+grey then and says so.
 
 **A disk that is open need not be closed before.** What is on a stick is opened
 when it is plugged in. So with the plan the program has the volumes closed that
@@ -1134,8 +1155,6 @@ signatures, and whether what is installed has one. If it does and nobody has
 signed this DuffOS, the computer will not start it until Secure Boot is off,
 and the plan says that too. A certificate that the medium has goes along, as
 `\EFI\DUFFOS\duffos.cer` (see [docs/SECURE-BOOT.md](docs/SECURE-BOOT.md)).
-
-**What it does not do yet.** Nothing on the new volume is encrypted.
 
 How the computer starts afterwards is in [Starting an installed
 system](#starting-an-installed-system).
@@ -1578,9 +1597,13 @@ top of a disk as well.
   system leaves the disks of the computer alone until somebody opens one. So
   the files of a DuffOS that does not start any more can be copied to a stick
   from the ISO image.
-* *Locked* is for a volume that DuffOS has encrypted with a password. Nothing
-  makes such a one yet, and there is no way to type the password. What Windows
-  or Linux has encrypted has a format that cannot be read (BitLocker, LUKS).
+* *Locked* is for a volume that DuffOS has encrypted: a stick or another disk that
+  *Install DuffOS* has put an [encrypted DuffOS](#an-encrypted-disk) on. **Open** has
+  the system ask for its password or its recovery key; no program hears what is
+  typed. Then it is like any other volume, until it is ejected, pulled out, or
+  **until somebody signs out**: the next user has to know the password himself.
+  Locking the screen closes nothing. What Windows or Linux has encrypted has a format
+  that cannot be read (BitLocker, LUKS).
 * **No stick from a shop has been in DuffOS yet**, only those of an emulator.
 
 **The keyboard.** A layout says what the keys type. There are seven, and they
@@ -2285,6 +2308,7 @@ wrapped again at the new width.
 | Mouse and touchpad | how far the pointer goes for the hand, for a mouse and for a touchpad; the buttons of the mouse swapped for the left hand; and where there is a touchpad, *Tap to click*, *Natural scrolling* and *Ignore while typing* (see **The touchpad** above) |
 | Permissions | what the programs may do that are not of the system: for each program a switch for everything it asks for, and turned round (**Show the permissions**) for each permission the programs that ask for it. **Forget** takes back all that was said about one (see [Permissions of programs](#permissions-of-programs)) |
 | Users | who uses this computer: makes the first user and others, changes name, picture, password and rights, removes them; when the screen locks by itself; **Lock now** and **Sign out** (see [Users](#users)) |
+| Encryption | whether the disk of the system is encrypted; if it is, **Change the password...** and **New recovery key...** (see [An encrypted disk](#an-encrypted-disk)) |
 | Bluetooth | on or off; the keyboards and mice that are paired, and what is near: **Pair**, **Connect**, **Disconnect**, **Remove**, **Look again** (see [Bluetooth](#bluetooth)) |
 
 Everything takes effect at once and is kept for the next start, in the
@@ -2311,18 +2335,17 @@ In safe mode the title says so. The size of the screen, the colours and the
 theme that are chosen then are kept, and show at the next start that is none
 in safe mode; the page *Network* says that the network was not started.
 
-On a computer with [users](#users) the pages that are a matter of taste
-(*Desktop*, *Taskbar*, *Keyboard*, *Appearance*, *Language*, *Notifications*,
-*Sound*, *Mouse and touchpad*, and the per cent of the battery) change only what
-the one who is signed in sees and hears. The others change the computer for
-everybody, and but for the brightness of the screen the system asks for an
-administrator the first time that somebody changes something on them; his yes
-holds until Settings is closed. *Cancel* leaves everything as it was. A change to
-the users is asked about every time if whoever is signed in is no administrator.
-On *Bluetooth* looking for devices, connecting and disconnecting is for whoever
-sits there. On *Permissions*
-each user switches for himself, and with the box *For everybody on this computer*
-an administrator does it for all.
+On a computer with [users](#users) the pages that are a matter of taste (*Desktop*,
+*Taskbar*, *Keyboard*, *Appearance*, *Language*, *Notifications*, *Sound*, *Mouse
+and touchpad*, and the per cent of the battery) change only what the one who is
+signed in sees and hears. The others change the computer for everybody, and but for
+the brightness of the screen the system asks for an administrator the first time
+that somebody changes something on them; his yes holds until Settings is closed.
+*Cancel* leaves everything as it was. A change to the users is asked about every
+time if whoever is signed in is no administrator, and so is one to what opens the
+disk. On *Bluetooth* looking for devices, connecting and disconnecting is for
+whoever sits there. On *Permissions* each user switches for himself, and with the
+box *For everybody on this computer* an administrator does it for all.
 
 **Summer time** comes and goes by itself, with a place: at the second of the
 change the clock goes on by an hour, or back. The list has no search, and whoever
@@ -2817,7 +2840,7 @@ the program goes on where it was.
 
 | Who asks | When |
 |---|---|
-| Settings | the size of the screen, the processors, swap, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened, what the next start does, what programs may do for everybody, Bluetooth on or off, a device that is paired or removed; and the users |
+| Settings | the size of the screen, the processors, swap, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened, what the next start does, what programs may do for everybody, Bluetooth on or off, a device that is paired or removed, the password and the recovery key of the disk; and the users |
 | the Installer | *Install* |
 | *Install DuffOS* | at its start, to look at the disks |
 | *Disks* | before the first change. Everybody can look |
@@ -2880,17 +2903,20 @@ others can do with it.
   The log says at the start which of the two it is. On a stick or a second disk
   nobody's rights count, whatever format it has.
 
-**What users do not protect from.** The disk is not encrypted, but for
-[swap](#swap). Whoever starts another system on the computer, or takes the disk
-out, reads and changes everything on it, the registry and what the programs keep
-there included. Nobody can bring back a password that is forgotten; if it is that
-of the only administrator, there is no way yet to give him another one, but his
-files can still be copied from the installation medium. A [backup](#backup) on a
-stick is not encrypted either: in DuffOS nobody gets at that of another user, and
-on another computer everybody does. The log is one for all. It
-names the programs that were started and who has allowed what, and of the files of
-a user it says only that they are "a file of a user". Safe mode and
-[Recovery](#recovery) ask for the password like any other start.
+**What users do not protect from.** The passwords of the users keep others out of
+the system that runs, and out of nothing else. Unless the [disk is
+encrypted](#an-encrypted-disk), whoever starts another system on the computer, or
+takes the disk out, reads and changes everything on it, the registry and what the
+programs keep there included; only [swap](#swap) is encrypted in any case. Nobody
+can bring back a password that is forgotten; if it is that of the only
+administrator, there is no way yet to give him another one, but his files can still
+be copied from the installation medium, on an encrypted disk with the password of
+the disk or its recovery key. A [backup](#backup) on a stick is not encrypted,
+unless the stick is: in DuffOS nobody gets at that of another user, and on another
+computer everybody does. The log is one for all. It names the programs that were
+started and who has allowed what, and of the files of a user it says only that they
+are "a file of a user". Safe mode and [Recovery](#recovery) ask for the password
+like any other start.
 
 **If neither of the two lists of users can be read**, the computer says "The list
 of users cannot be read. Nobody can sign in as long as it is so. The files on the
@@ -2898,6 +2924,126 @@ disk are still there.", with *Restart* and *Shut down*, and lets nobody in, Reco
 neither: whoever could damage a file would otherwise be let into all of them. The
 installation medium does not repair the lists; what one can do there is to
 copy the files. What it is to do is still to be decided.
+
+### An encrypted disk
+
+*Install DuffOS* can encrypt the partition that DuffOS and the files of its users are
+on: a mark in the box *Encrypt the disk* on the page that says what will happen, or in
+*Encrypt the new partition* where other systems stay on the disk. **It is done then or
+not at all.** A DuffOS that is there already is not encrypted later, and nothing else
+makes an encrypted volume, neither *Disks* nor the prompt. A stick is encrypted in the
+same way: by installing DuffOS on it.
+
+Before anything is written the program shows a **recovery key**, 40 letters and
+digits in eight groups, and wants it typed on the next page, so that it is certain
+that it was written down. It is shown this once. Then the system asks for the
+**password of the disk**, twice, in its own panel, where no program hears what is
+typed. Any password will do but an empty one; the panel says of a short one that it
+is easy to guess.
+
+**Whoever loses both has lost the files.** Without the password and without the recovery
+key nobody can read them any more: no administrator, no installation medium, nobody
+who has made DuffOS. There is no other way in. The paper with the recovery key opens
+the disk like the password does, so it does not belong beside the computer.
+
+**At every start** the computer asks before it reads anything of the system or of
+the files, in the language and with the layout of the keyboard that were chosen
+last. The sign in the field shows the layout, and a click on it goes to the next
+one, for a password that was chosen with another. *Use the recovery key* is for the
+day on which the password is forgotten; blanks and small letters make no difference
+there, and a letter that is mistyped is said to be one. *Restart* and *Shut down*
+are there too, and neither counts as a start that has failed. After three wrong
+passwords the next ones have to wait, 2 seconds, 4, 8 and so on, until the computer
+is started anew. **A keyboard by Bluetooth does not work here**, for what it is
+paired with lies on the disk that is still closed. Safe mode, Recovery and the
+version before ask in the same way.
+
+**The password of the disk and that of a user are two.** The one of the disk is that of
+the first user as far as the system is concerned: if he has taken the same for both, he
+types it once, and whoever has opened the disk with it is signed in. If he
+changes his own, that of the disk goes with it as long as both were the same. When he
+is removed, his password still opens the disk, until an administrator gives it another.
+There is one password for the disk, and all who use the computer have to know it, or
+somebody has to start it for them.
+
+**The page *Encryption* of Settings** says whether the disk is encrypted, and has
+*Change the password...* and *New recovery key...*. Both take an administrator, and the
+present password or the recovery key. What was there before opens the disk no more. A
+new recovery key is shown first and asked back, as the first one was. If the disk fails
+while that is written, the page says that the change is not complete, and that both, the
+old one and the new one, have to be kept: at every moment one of the two opens it.
+
+**A stick or another disk with such a volume** is *locked* when it is plugged in,
+and a notification says so. **Open** in the File Explorer, `F5` in Backup or
+`disks -o` at the prompt has the system ask for its password. It is closed when it
+is ejected and when somebody signs out. (If it does not take what is still to be
+written to it, it cannot be closed: then a notification tells whoever signs in next
+that it is still open.) A [backup](#backup) on it is as closed as the stick is.
+
+**What is encrypted, and how.** The whole volume, from its first byte to its last:
+the contents of the files, their names, their sizes, the folders, the journal, the
+registry, the logs. The cipher is AES-256 in the mode XTS, in pieces of 4096 bytes.
+Its key is made of random numbers when the volume is made and never changes; it is
+kept in front of the volume and once more at the end of the partition, wrapped once
+with the password and once with the recovery key (XChaCha20-Poly1305). What unwraps
+it is made of the password with Argon2id, which takes much memory on purpose, so
+that guessing is dear: 64 MiB, three times over, where the computer in which the
+password was made has 2 GiB or more, 32 MiB from 1 GiB on, and 19 MiB or less below
+that. A computer that opens the disk needs as much of it free. If it has not, it
+says so, and the recovery key opens the disk there, for that takes 7 MiB everywhere;
+it is random, so nobody guesses it. [Swap](#swap) has a key of its own that is
+forgotten with every start, and the report of a panic is written to the disk
+encrypted, or not at all.
+
+**What can be read all the same**, by whoever has the computer or its disk in his hands
+while it is switched off:
+
+* that there is an encrypted DuffOS, how large it is, how many passwords and recovery
+  keys open it, and on a disk that was new, how much of it was ever written to;
+* everything on the small partition that the computer starts from (EFI partition): the
+  kernel, the boot manager and its record of the versions, the language, the layout of
+  the keyboard and the size of the screen;
+* what other systems have on the same disk, and what was on it before: the
+  place is not overwritten, so parts of that are found until DuffOS needs the room.
+
+Not the files, not their names, not how many there are, not who uses the computer,
+and not which programs are installed.
+
+**What it does not do.**
+
+* **It protects a computer that is switched off.** While it runs or sleeps the key
+  is in the memory, also behind a locked screen.
+* **It does not notice a change.** The cipher hides what is written and has no sum
+  over it. Somebody who can write to the disk cannot choose what a file says then,
+  but he can turn a piece of 4096 bytes or a part of it into rubbish, or put back
+  what was at the same place before. DuffFS notices that in its own structures,
+  which have checksums, and not in the contents of a file.
+* **It does not check who asks for the password.** Somebody who has had the computer
+  in his hands can put a kernel on the EFI partition that writes the password down.
+  [Secure Boot with a key of one's own](docs/SECURE-BOOT.md) is against another
+  kernel, and not against another system that he has put onto the disk: if the
+  computer asks in another way than ever, or the files are not there, somebody was
+  at it.
+* **A new password does not reach old copies.** The key of the volume stays the
+  same. Whoever has copied the disk earlier and knows the password it had then opens
+  that copy, and with the key in it a later copy too. If a password has become
+  known, the way is to install once more and to copy the files back.
+* **What leaves the disk is as readable as the place it goes to**: a file on a stick, a
+  backup, and what is copied from an encrypted stick to a disk that is not.
+* **A short password can be guessed.** Whoever has the disk guesses on computers of
+  his own, where nothing makes him wait.
+
+If one of the two places with the wrapped key is damaged or cannot be read, the
+other one is used and the first is written anew. If both are gone, the files are
+lost, whatever one knows; so an encrypted disk needs a [backup](#backup) more than
+another one does. An update to a version before 0.7.0 is refused on such a disk,
+because that could not open it.
+
+All of this was tried in QEMU, and nobody from outside has looked for a way around
+it. **No real computer has started from an encrypted disk**, and how long the
+question takes there, and how much slower a fast disk becomes, was not measured: the
+cipher does about 200 MB in a second on one processor of the build machine, which is
+less than a good SSD can.
 
 ### The registry
 
@@ -3516,11 +3662,14 @@ belongs to the user whose folder it is put into, whoever does it.
 which backup is damaged. The next one copies anew what is still there on the
 computer.
 
-* **Whoever holds the disk can read the backups.** They are not encrypted, and the
-  window says so. The files are in the folder `objects`, in pieces of 16 MiB at most,
-  each called by the sum of what is in it; one that gets smaller by it is packed with
-  gzip, and its name ends with `.gz`. The text files in `snapshots` say which piece
-  belongs to which file. So they can be put together on any computer, without DuffOS.
+* **Whoever holds the disk can read the backups**, and the window says so: they are
+  encrypted only if the disk is (see [An encrypted disk](#an-encrypted-disk)). One
+  that is locked has to be opened first, with `F5` or by choosing it anew; the
+  backup of the day does not ask and says that the disk is locked. The files are in
+  the folder `objects`, in pieces of 16 MiB at most, each called by the sum of what
+  is in it; one that gets smaller by it is packed with gzip, and its name ends with
+  `.gz`. The text files in `snapshots` say which piece belongs to which file. So
+  they can be put together on any computer, without DuffOS.
 * On a computer with [users](#users) each backs up his own files, and **nobody gets
   at the backups of somebody else through DuffOS**, on a stick with FAT32 neither;
   on another computer they are open to everybody. An administrator can choose *The
@@ -3541,12 +3690,12 @@ computer.
   and `--restore <backup or last> <path> [<folder>]`. It asks nothing there, and
   leaves a file as it is that is there already.
 
-What it does not do: encrypt; bring back the time of a file; show all older states
-of one file together, for the backups are opened one after the other; keep a copy of
-the system or of a whole disk, for which there is *Make an image of this disk...* in
-[Disks](#disks). In [safe mode](#safe-mode) none begins by itself. **It has never
-run on a real computer or a real stick.** `/docs/backup.txt` says the same for the
-user.
+What it does not do: encrypt by itself; bring back the time of a file; show all
+older states of one file together, for the backups are opened one after the other;
+keep a copy of the system or of a whole disk, for which there is *Make an image of
+this disk...* in [Disks](#disks). In [safe mode](#safe-mode) none begins by itself.
+**It has never run on a real computer or a real stick.** `/docs/backup.txt` says the
+same for the user.
 
 ### Swap
 
@@ -3977,7 +4126,8 @@ connection ends.
   be the computer to a keyboard that takes any. A keyboard that shows that it waits for
   a number is the better one.
 * The keys are on the disk of the computer as they are, in a file that no program may
-  read (see [The registry](#the-registry)). Whoever has the disk in his hands has them.
+  read (see [The registry](#the-registry)). Whoever has the disk in his hands has them,
+  unless it is [encrypted](#an-encrypted-disk).
 
 The log names each device that was paired, connected, turned away or removed, and has
 no key and nothing of what was typed. What does not work yet: the battery of a device
@@ -4014,7 +4164,8 @@ Every line goes to four places:
 4. the file `/System/Logs/log.txt`, on a system that runs from a disk. On a
    stick that lies on a volume with DuffFS, which other systems cannot read:
    `cargo xtask volume read <the stick> /System/Logs/log.txt` can, on Linux, and in
-   DuffOS it can be copied to a second stick with FAT32.
+   DuffOS it can be copied to a second stick with FAT32. If the volume is encrypted,
+   the command takes `--password <password>`.
 
 A line is in the log once it is in the ring, and whoever wrote it goes on.
 The serial port and the screen are slow, and one task at a time shows there
@@ -4196,8 +4347,13 @@ kernel/              the kernel: the UEFI application that is the system without
                        open (fs/mounted.rs), and before that (fs/open.rs); the files as
                        somebody may use them, whom their owner lets (fs/files.rs)
   src/volumes.rs       the volumes beside that one, in `/Volumes`: which there are, opening,
-                       closing, looking after and checking them, what happens when their
-                       disk comes or goes, the end (volumes/)
+                       closing, looking after and checking them, asking for the password of
+                       an encrypted one, what happens when their
+                       disk comes or goes, or somebody signs out, the end (volumes/)
+  src/disklock.rs      encrypted volumes: what lies in front of one, what opens it, and
+                       the guesses that were wrong; asking at the start (disklock/at_start.rs),
+                       and making and changing what opens the disk of the system
+                       (disklock/change.rs)
   src/apps.rs          the program manager: which programs there are (by what their
                        files say and what the registry names), starts them with
                        their windows and cleans up after them
@@ -4443,13 +4599,16 @@ crates/print/        pages for paper: a text laid out on them, a page as a pictu
 crates/secrets/      passwords: working through one with Argon2id, and what is kept of it;
                      the file in which whoever signs packages keeps the secret key
                      (signing.rs), for the build tool; the area of an encrypted disk that
-                     holds its key, wrapped once for each password, and the recovery key, both
-                     of which wait for the encryption of the volume of the system
-crates/crypt/        a disk that lies encrypted on another one (AES-256-XTS); swap is one
+                     holds its key, wrapped once for each password and once for the recovery
+                     key (keyarea.rs, wrapping.rs), and that key as it is written down
+                     (recovery.rs)
+crates/crypt/        a disk that lies encrypted on another one (AES-256-XTS): an encrypted
+                     volume, and swap
 crates/setup/        installing DuffOS onto a disk, beside another system or alone: what
                      is on the disk, what can be done with it (ways.rs), what would be
                      done, in words and as a picture (plan.rs, words.rs, picture.rs),
-                     doing exactly that, and repairing; whose files and settings go along,
+                     doing exactly that, and repairing; the lock of a volume that is to be
+                     encrypted (lock.rs); whose files and settings go along,
                      and what the first start is to ask for that (people.rs); how much room
                      there is for swap (swap.rs); which disks nothing is written to (refused.rs); putting the
                      start of the system that runs in order (mend.rs); for the programs
@@ -4812,21 +4971,20 @@ responding.
   what its page tables forbid a program has two such tables, and the one it
   runs with does not have the kernel (see "Processors that guess" below).
 * **System calls.** `int 0x80` is the one gate a program may use: the number in
-  `rax`, up to six arguments in registers, the answer in `rax`. The two
-  instructions that lead into a kernel without an interrupt, `syscall` and
-  `sysenter`, are switched off on every processor, whatever the firmware has
-  left in their registers. There are 141 calls: files and folders, memory,
-  time, starting and ending programs and reading what they write, threads, the
-  registry, the windows (their events, drawing, menus), the clipboard, what the
-  mouse carries from one window to another, notifications, the network (how it
-  stands, names, echo requests, and nine calls for sockets), sound, the battery
-  and the brightness, a few for the programs of the system (the list of tasks,
-  the sizes of the screen, shutting down, what the next start does, the log,
-  the disks as such, the users, asking for an administrator, Bluetooth), devices
-  on the USB that nobody has a driver for, the
-  volumes beside that of the system, and two that only a test build answers. 72
-  of them came with version 1 of the contract. The other 69 are new and belong
-  to the next version:
+  `rax`, up to six arguments in registers, the answer in `rax`. The two instructions
+  that lead into a kernel without an interrupt, `syscall` and `sysenter`, are
+  switched off on every processor, whatever the firmware has left in their
+  registers. There are 144 calls: files and folders, memory, time, starting and
+  ending programs and reading what they write, threads, the registry, the windows
+  (their events, drawing, menus), the clipboard, what the mouse carries from one
+  window to another, notifications, the network (how it stands, names, echo
+  requests, and nine calls for sockets), sound, the battery and the brightness, a
+  few for the programs of the system (the list of tasks, the sizes of the screen,
+  shutting down, what the next start does, the log, the disks as such, the lock of
+  an encrypted one, the users, asking for an administrator, Bluetooth), devices on
+  the USB that nobody has a driver for, the volumes beside that of the system, and
+  two that only a test build answers. 72 of them came with version 1 of the
+  contract. The other 72 are new and belong to the next version:
 
   | Calls | What for |
   |---|---|
@@ -4852,6 +5010,7 @@ responding.
   | 1 | putting the settings back to those of a new computer, for the programs of the system, as administrator |
   | 3 | how the computer has its power: the plug, all batteries together, the lid, the temperature, the brightness; what each battery says of itself; and, for the programs of the system, the brightness and a new look at all of that |
   | 3 | Bluetooth, for the programs of the system alone: how the adapter stands and which pairing is under way; the devices that are paired and those that are near; and looking for some, pairing, connecting and forgetting one |
+  | 3 | the lock of an encrypted disk, for the programs of the system alone: whether the disk of the system is encrypted and what opens it; making the lock of a new volume, and changing that of the system, both as administrator |
 
   A call about a window names it in the upper half of `rax`; zero there is the
   main window of the program, which is what every program built before there
@@ -5253,9 +5412,10 @@ test fails, user space stays closed and the log says why.
   not when the computer is busy. **In most laptops the line of a touchpad ends at a
   chip for which there is no driver**, so it is asked again and again, a hundred
   times a second as long as a finger is there. A device that answers nonsense fifty
-  times in a row is started anew, five times at most. What is there and cannot be used has a line
-  with the reason and the words "if it is the touchpad, a USB mouse is needed".
-  A computer whose tables name none of all that has not even a task for it.
+  times in a row is started anew, five times at most. What is there and cannot be
+  used has a line with the reason and the words "if it is the touchpad, a USB mouse
+  is needed". A computer whose tables name none of all that has not even a task for
+  it.
 * **Bluetooth** (`kernel/src/drivers/usb/bluetooth.rs`, `kernel/src/bluetooth.rs`,
   `crates/bluetooth`): the driver hands on what an adapter says and what it is told,
   in a buffer of 64 KiB that is wiped as it is read, and leaves the interface for
@@ -5264,12 +5424,12 @@ test fails, user space stays closed and the log says why.
   reports of keyboards and mice (HID) are read there, and nothing that comes from
   outside is believed: lengths, numbers and orders are held against what was asked.
   The adapter does the encryption itself, as all of the classic kind do; the
-  computer decides whether it is good enough. An adapter that does not answer for three seconds is
-  begun again, three times at most. The reports go through the same readers as those
-  from USB, so the layout, the repeating, the lights and the keys of the system are
-  the same without a line of their own. The keys of the paired devices are kept
-  below the address of the adapter in the branch `secret` of the registry, and
-  buffers that had one, or what was typed, are wiped.
+  computer decides whether it is good enough. An adapter that does not answer for
+  three seconds is begun again, three times at most. The reports go through the same
+  readers as those from USB, so the layout, the repeating, the lights and the keys
+  of the system are the same without a line of their own. The keys of the paired
+  devices are kept below the address of the adapter in the branch `secret` of the
+  registry, and buffers that had one, or what was typed, are wiped.
 * **Sound** (`kernel/src/audio/`, `kernel/src/drivers/hda/`): the driver for
   Intel HD Audio resets the controller, asks each codec behind it what it is
   made of, and looks for a way from a converter to each loudspeaker and each
@@ -5453,6 +5613,23 @@ test fails, user space stays closed and the log says why.
   the disk bears out. While one is checked nobody else can use it, and whoever
   tries is told so and does not wait; how far the check is stands in the record
   of the volume, for FAT32 and DuffFS alike, so every window can show it.
+* **Encrypted volumes** (`kernel/src/disklock.rs`, `crates/crypt`,
+  `crates/secrets`). Between a file system and the partition it is on stands a disk
+  that encrypts what is written and decrypts what is read, in pieces of 4096 bytes;
+  neither DuffFS nor FAT32 knows of it. In the first MiB of the partition and in its
+  last 4096 bytes lies the key area: a number for the volume, the cipher, where the
+  data begin and end, and eight places for the key, each wrapped with another
+  password or with the recovery key. The sum that goes with each wrapped key covers
+  all of that, so nobody can change where the data begin or what kind of password it
+  is and still have it open. The two copies are written one after the other, so a
+  power cut in the middle leaves one that counts, the older or the newer; a copy of
+  a later format is not touched. **No program sees a password of a disk**: the
+  kernel asks for it itself, at the start alone on the screen
+  (`kernel/src/disklock/at_start.rs`), later in the panel of the guard, and what was
+  typed is wiped after the look at it. *Install DuffOS* alone gets the key of a
+  volume, that of the new one, for it writes all of it. The key is in the memory as
+  long as a volume is open, in the form that the cipher needs, and is wiped when it
+  is closed. A kernel that panics has what it takes to encrypt its report set aside.
 * **What is there twice is put in order.** The partition table, the boot
   sector of a FAT32 volume and its file allocation table each have a second
   copy on the disk. Where the first one is damaged, the second is used, and
@@ -6002,37 +6179,37 @@ in files of their own). In order, each step with its own log line:
 11. **Storage**: the RAM disk of a live system, if there is a live image;
     the AHCI controllers, every port with a device, the SATA disks; the NVMe
     controllers and their disks; the USB disks.
-12. **File system**: the partition table of every disk, every partition; which
-    of the partitions named `DuffOS` is the root, and why; its mount; a check
-    and repair if the volume was not unmounted cleanly or if somebody has asked
-    for one, and what was put in order (what is said of a DuffFS volume is under
-    [DuffFS](#dufffs)); whether files have owners on it; the file system
-    service, and the task that writes the
-    volume out while the system runs; the users, or that there are none, and
-    what a power cut has left undone of a change to them; the folders `Home`,
-    `Home/Documents` and `Home/Pictures`, which are made if a volume lacks
-    them, and likewise the folder of the desktop, with the seven icons of a new
-    desktop in it, and the folder of the Recycle Bin, which a volume written by
-    0.4 does not have (a line for each that was made; a desktop the user has
-    emptied stays empty; on a computer with users all of these are looked at
+12. **File system**: the partition table of every disk, every partition; which of
+    the partitions named `DuffOS` is the root, and why; if it is encrypted, the
+    keyboard and the mouse are started here already (step 17) and the password is
+    asked for, in a panel that stands alone on the screen; its mount; a check and
+    repair if the volume was not unmounted cleanly or if somebody has asked for one,
+    and what was put in order (what is said of a DuffFS volume is under
+    [DuffFS](#dufffs)); whether files have owners on it; the file system service,
+    and the task that writes the volume out while the system runs; the users, or
+    that there are none, and what a power cut has left undone of a change to them;
+    the folders `Home`, `Home/Documents` and `Home/Pictures`, which are made if a
+    volume lacks them, and likewise the folder of the desktop, with the seven icons
+    of a new desktop in it, and the folder of the Recycle Bin, which a volume
+    written by 0.4 does not have (a line for each that was made; a desktop the user
+    has emptied stays empty; on a computer with users all of these are looked at
     when somebody signs in); the log on the disk; the place for the report of a
     panic, and what the last start may have left there; on a disk with the boot
-    manager, whether this is the first start of a new version, and the
-    programs, libraries, texts and fonts of the version that runs, which are
-    put into their place if another one ran last; whether the variables of the
-    firmware may be used; the registry, with the number of branches and values
-    it found in `/System/Registry` (a settings file of 0.3 is taken over into
-    it, and what a change that was cut short left behind is cleared); then
-    whether the settings that the start has gone by are those of the registry,
-    with a line that has all four of them; what the next start can be asked for
-    on this computer, and what is left of a wish that was not done; then an
-    installation that was cut off is undone, if its journal is there; on a
-    computer with users that waits until somebody signs in; and swap, with how
-    large the partition is and how much a program may have now, or why there is
-    none. (On a computer
-    whose processor and firmware have no generator of random numbers, the seed
-    of the last run is read before the registry, and another one put in its
-    place.) No other volume is opened, and no line speaks of any.
+    manager, whether this is the first start of a new version, and the programs,
+    libraries, texts and fonts of the version that runs, which are put into their
+    place if another one ran last; whether the variables of the firmware may be
+    used; the registry, with the number of branches and values it found in
+    `/System/Registry` (a settings file of 0.3 is taken over into it, and what a
+    change that was cut short left behind is cleared); then whether the settings
+    that the start has gone by are those of the registry, with a line that has all
+    four of them; what the next start can be asked for on this computer, and what is
+    left of a wish that was not done; then an installation that was cut off is
+    undone, if its journal is there; on a computer with users that waits until
+    somebody signs in; and swap, with how large the partition is and how much a
+    program may have now, or why there is none. (On a computer whose processor and
+    firmware have no generator of random numbers, the seed of the last run is read
+    before the registry, and another one put in its place.) No other volume is
+    opened, and no line speaks of any.
 13. **Network**: every adapter there is a driver for, with its address on
     the cable; the one that is used started, with the way it interrupts; the
     stack and its task, with the name of the computer and where the address
@@ -6369,6 +6546,16 @@ lets go of it (these are from the camera that the build tool plays):
 [ INFO ] Camera (program 10) has let go of the camera on USB port 5
 ```
 
+An encrypted disk has these lines before the one that says that the volume is mounted.
+They say what has opened it, and never whose password it was:
+
+```
+[ INFO ] The disk is encrypted; waiting for its password
+[ WARN ] Unlocking the disk — wrong password (1 in a row)
+[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)
+[  OK  ] Unlocked the disk (AES-256-XTS; password)
+```
+
 A touchpad, on USB and on the I2C bus of a laptop, says what it can do, and the
 controller it hangs on how it is asked:
 
@@ -6449,13 +6636,13 @@ without anybody. It undoes the boot in reverse, with a log line per step:
 4. input: the queue, the USB and PS/2 keyboard and mouse drivers, the touchpads,
    the PS/2 controller's interrupts; the controllers of the I2C buses, with how many
    transfers each has made;
-5. the log on the disk, which is written for the last time; the variables of
-   the firmware, with how often they were read and changed; the other volumes
-   that are open, all at once, which may take 30 seconds together: one whose
-   disk does not answer has a `[FAILED]` line and keeps nobody waiting longer;
-   the file system service, and with it the syncs in the background, with how
-   many there were; cached data is written; the volume is unmounted and marked
-   clean; the place for the report of a panic;
+5. the log on the disk, which is written for the last time; the variables of the
+   firmware, with how often they were read and changed; the other volumes that are
+   open, all at once, which may take 30 seconds together: one whose disk does not
+   answer has a `[FAILED]` line and keeps nobody waiting longer; the file system
+   service, and with it the syncs in the background, with how many there were;
+   cached data is written; the volume is unmounted and marked clean; the key of an
+   encrypted disk is forgotten; the place for the report of a panic;
 6. the disks: write cache flushed, and before a power-off a SATA disk is put
    on standby, an NVMe disk is told that the power will go, and a USB disk
    that it will not be used any more (for the RAM disk of a live system
@@ -7393,14 +7580,13 @@ decided in it:
   kernel carries a copy of the prompt with it. Where the program cannot be read,
   the prompt still fetches, without encryption: it is what somebody has who is
   repairing a system.
-* **What can be written ahead is a library.** Seven more crates waited for
-  their turn (`aml`, `setup`, `catalogue`, `backup`, `bluetooth`, `media`,
-  `print`), and in the folder of the programs the one that draws PDF: each
-  whole and tested before anything of the system used it. All of them have had
-  their turn since, `bluetooth` as the last, and so
-  have `archive`, `calc`, `picture`, `audio`, and most of `guard` and
-  `secrets`, of those before. What they decide about data and about strangers
-  was easier to get right without a computer around it.
+* **What can be written ahead is a library.** Seven more crates waited for their
+  turn (`aml`, `setup`, `catalogue`, `backup`, `bluetooth`, `media`, `print`), and
+  in the folder of the programs the one that draws PDF: each whole and tested before
+  anything of the system used it. All of them have had their turn since, `bluetooth`
+  as the last, and so have `archive`, `calc`, `picture`, `audio`, and most of
+  `guard` and `secrets`, of those before. What they decide about data and about
+  strangers was easier to get right without a computer around it.
 
 The second part of the third wave brought threads and several windows for
 programs, safe mode with the choices of a start, the disks as such for the
@@ -8026,6 +8212,35 @@ laptops:
 * **Late is what does not move.** With a clock for the whole transfer three of nine
   devices were given up on a busy computer, though nothing was wrong with them.
 
+And it brought the encrypted disk:
+
+* **The volume is encrypted, and not each file.** Then the names, the sizes and the
+  journal are hidden as well, and no file can be forgotten. Of what the computer has
+  to read before anybody can be asked, on the EFI partition, nothing is about a
+  user: a language, a layout, the size of the screen.
+* **It is decided when the volume is made.** To encrypt one that is in use, block by
+  block, would be a long time in which a power cut must do no harm; whoever
+  wants it installs anew and takes his files along.
+* **It hides and does not vouch.** A sum for each piece would take room and a second
+  write for each one, and a place for them that a power cut cannot tear. What that
+  means is said wherever the encryption is offered.
+* **The password does not encrypt anything itself.** It opens the key, which is
+  random; so it can be changed in a moment, and there can be two ways in. The price
+  is that an older copy of the disk keeps opening with the older password.
+* **The recovery key has to be typed back** before anything is written. What nobody has
+  written down is noticed then, and not on the day it is needed.
+* **No program is told a password**, the installer and Settings neither. They say
+  what they want, and the system asks.
+* **The password of the disk signs somebody in only if it is his as well.** The two
+  are looked at one after the other: that somebody can open the disk is no reason to
+  open an account.
+* **A guess at a disk costs more than one at a user.** Whoever sits before the computer
+  is made to wait; whoever has the disk is not, so the work is all there is against him.
+* **Signing out closes what the user has opened.** Otherwise a stick that Anna has
+  unlocked would be open to Bruno.
+* **A sector that cannot be read hides no volume.** The second copy counts for that too;
+  before, one bad sector at the beginning would have been the loss of everything.
+
 ## Dependencies
 
 The kernel has ten dependencies outside this repository: the five in this
@@ -8117,8 +8332,8 @@ PDFium, by Foxit, under a licence of the BSD kind.
 
 **Passwords, swap and encrypted disks.** `crates/secrets` is in the kernel since
 there are users, and `crates/crypt` since memory goes to the disk (see
-[Swap](#swap)). What the two have for a whole disk that is encrypted, its key
-and its header, waits for that disk (see [Workspace](#workspace)). Each of
+[Swap](#swap)). Both are also in the programs that make or change an [encrypted
+disk](#an-encrypted-disk), *Install DuffOS* and Settings, and in the build tool. Each of
 these is pinned to one version and comes without default features:
 
 | Crate | Used for | Why not written here |
@@ -8127,16 +8342,15 @@ these is pinned to one version and comes without default features:
 | [`aes`](https://crates.io/crates/aes) 0.9.4 (MIT or Apache-2.0) | `crates/crypt`: the cipher of the pages in swap, and of an encrypted disk; the mode around it, XTS, is written here, because the crate for it hands over one block at a time and is four times slower | as above |
 
 `zeroize` is in both of them as well, and in `guard`, `bluetooth` and `registry`,
-which have the keys of paired devices for a moment; `miniz_oxide` is in
-`backup`, by way of `archive`, and in `uvc`, by way of `picture`. `setup` and `disks`
-have no
-dependency outside this repository, and neither have `hid`, `aml`, `audio` and
-`power`, which the kernel uses, and `calc`; `catalogue` has only what checks
-its signature, by way of `pack`, and `print` only the font and
-`zeroize`, by way of `gfx`. The ciphers are told, like `chacha20`, to use their
-forms without vector instructions, for the kernel and for programs
-(`.cargo/config.toml`); without that the compiler gives up on two of them. The
-tests of `crypt` compare it with another implementation of the same mode,
+which have the keys of paired devices for a moment; `miniz_oxide` is in `backup`, by
+way of `archive`, and in `uvc`, by way of `picture`. `setup` and `disks` have the
+crates of this table, by way of `secrets` and `crypt`, and no others from outside.
+None at all have `hid`, `aml`, `audio` and `power`, which the kernel uses, and
+`calc`; `catalogue` has only what checks its signature, by way of `pack`, and
+`print` only the font and `zeroize`, by way of `gfx`. The ciphers are told, like
+`chacha20`, to use their forms without vector instructions, for the kernel and for
+programs (`.cargo/config.toml`); without that the compiler gives up on two of them.
+The tests of `crypt` compare it with another implementation of the same mode,
 `xts-mode` 0.6.0 (MIT).
 
 **The font** is Noto Sans Mono, Copyright 2022 The Noto Project Authors
@@ -8428,7 +8642,7 @@ How far each part could be run:
 | Touchpads on USB | run in QEMU with a pad that the build tool plays: a good one, one that sends its fingers in several reports, one that refuses to be a touchpad, one that sends rubbish in between, and all of them pulled out while something was pressed. **A real one was never connected, and no hand has tried how it feels**: the speeds, how long a touch is a tap, how far two fingers go for a line. All of that are numbers at the top of `crates/hid/src/touchpad.rs` |
 | Touchpads and keyboards of laptops, on I2C | run in QEMU with a controller and a pad that the kernel of a test plays, by the same hand and from the same sources as the driver; the tables, the search, the interrupts and the desktop were the real ones. **No real controller and no real pad was ever used**, no document of the controller was at hand, and the clock where the tables say nothing, the private registers of Intel's chipsets, and whether AMD's controllers interrupt by the line that the tables name, are guesses that a laptop decides. What to look at is in [TESTING.md](TESTING.md#6-a-first-try-on-a-pc) |
 | Bluetooth | run in QEMU with an adapter that the build tool plays, and eight devices around it: found, paired in each way there is, typed on, away and back, over a restart, on the panel for signing in; and some that lie, fall silent, have too short a key, use the address of another one or stop encrypting. Compared chapter by chapter with the published specifications. **No real adapter was ever asked**: whether commands and events look like this on a stick from a shop, the radio, the timing, and the habits of real keyboards |
-| An encrypted disk | what `crypt` and `secrets` have for a whole disk: tested on the build machine, and **nothing in the running system calls them yet** |
+| An encrypted disk | run in QEMU on SATA, NVMe and USB disks, with sectors of 512 and 4096 bytes: installed, alone and beside another system, started with the password and with the recovery key, on a screen of 640x480 and in Italian, with a keyboard on USB; the password changed, and a disk that fails while that is written; the power cut in the middle of a session, bad sectors where the key is kept, a partition that somebody has formatted over it; a panic, whose report may not be readable on the disk. In some of these the memory of the machine was looked through for the password and for the key of the volume. The place where the key is kept was computed once more by another program from its description. **No real computer was ever asked for the password of a disk**: how long a guess takes there, how much a fast disk loses, and whether every keyboard is there at that moment, nobody knows. And nobody from outside has looked for a way in |
 | The network: a DHCP server that refuses a renewal, two name servers of which the first is silent, a time server whose answer is wrong (a "kiss of death", a clock that is not set), more than sixteen machines on the cable | the lines and the paths exist; the SNTP answers are tested on the build machine; on a machine **never run** |
 
 ### What is still missing
@@ -8456,8 +8670,10 @@ How far each part could be run:
 * The keys of DuffOS, without which no update can be taken and no package is
   one of the project; and an address with a catalogue behind it. What fetches
   from there, and the window for it, exist and wait for the two.
-* A way to encrypt a disk and to type its password, and exFAT, which large
-  sticks come with.
+* exFAT, which large sticks come with.
+* A way to encrypt a disk that is in use, a stick that is encrypted without a DuffOS
+  on it, more than one password for a disk, and a repair of an encrypted DuffOS from
+  the medium.
 * Films from a camera, and what a camera sends as H.264.
 * Printers on the network that are found by themselves.
 
@@ -9050,33 +9266,37 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   installed is gone at power-off, like every other file.
 * **Installing DuffOS**: no partition is made smaller, so beside another system
   there has to be free room (512 MiB at least). Nothing is installed beside
-  BitLocker, on a disk with a table of the older kind (MBR) or a damaged one,
-  unless the whole disk is erased; a disk that Windows uses together with
-  others, and the medium the computer was started from, not at all. Nothing is
-  encrypted but [swap](#swap), whose partition cannot be left out or given
-  another size, and a DuffOS that was installed without one gets none later. A
-  volume cannot be turned from FAT32 into [DuffFS](#dufffs): whoever wants the
-  other one installs anew. If it is started from a Command Prompt, it ends with
-  that window. The other system is started from the list of the boot manager or
-  from the firmware; DuffOS has no icon for it.
-* **Users**: sixteen at most. **They hide nothing from somebody who has the
-  disk**: it is not encrypted. With FAT32 every other system reads all of it, and
-  with DuffFS whoever has a program for it, for the format is written down for
-  everybody. There are no groups: a file has an owner, all the others, and what an
-  administrator may. The log is
-  one for all, and says who signed in and when. One user is signed in at a
-  time; there is no changing over to another one while the first one's programs
-  stay. The number of attempts can be set back by whoever can write to the disk
-  from elsewhere. A forgotten password can be changed by an administrator, and
-  by nobody if that was the only one: neither Recovery nor the installation medium
-  can do it, nor put a list of users right that cannot be read. The yes of an
-  administrator holds as long
-  as the program runs, also when he has left the computer meanwhile; and what
-  somebody deletes with it goes to his own Recycle Bin. The desktop, Notepad,
-  Archive and Pictures do not ask for an administrator, they only say that one
-  is missing. There are eight pictures, and none of one's own. An image, a stick
-  and a live system do not ask who somebody is; the [guide](#the-first-start) does
-  that where DuffOS was installed.
+  BitLocker, on a disk with a table of the older kind (MBR) or a damaged one, unless
+  the whole disk is erased; a disk that Windows uses together with others, and the
+  medium the computer was started from, not at all. The partition for [swap](#swap)
+  cannot be left out or given another size, and a DuffOS that was installed without
+  one gets none later. A volume cannot be turned from FAT32 into [DuffFS](#dufffs):
+  whoever wants the other one installs anew. If it is started from a Command Prompt,
+  it ends with that window. The other system is started from the list of the boot
+  manager or from the firmware; DuffOS has no icon for it.
+* **An encrypted disk**: only with DuffFS, only when DuffOS is installed, and with
+  one password and one recovery key. An encrypted DuffOS cannot be repaired from the
+  medium. The password cannot be typed with a keyboard by Bluetooth. The disk is
+  open while the computer runs, also behind the lock. The power button does nothing
+  while the password is asked for; the panel has *Shut down*. It is against whoever
+  has the disk of a computer that is switched off, and against nobody else (see [An
+  encrypted disk](#an-encrypted-disk)).
+* **Users**: sixteen at most. **They hide nothing from somebody who has the disk**,
+  unless it is [encrypted](#an-encrypted-disk). With FAT32 every other system reads
+  all of it, and with DuffFS whoever has a program for it, for the format is written
+  down for everybody. There are no groups: a file has an owner, all the others, and
+  what an administrator may. The log is one for all, and says who signed in and
+  when. One user is signed in at a time; there is no changing over to another one
+  while the first one's programs stay. The number of attempts can be set back by
+  whoever can write to the disk from elsewhere. A forgotten password can be changed
+  by an administrator, and by nobody if that was the only one: neither Recovery nor
+  the installation medium can do it, nor put a list of users right that cannot be
+  read. The yes of an administrator holds as long as the program runs, also when he
+  has left the computer meanwhile; and what somebody deletes with it goes to his own
+  Recycle Bin. The desktop, Notepad, Archive and Pictures do not ask for an
+  administrator, they only say that one is missing. There are eight pictures, and
+  none of one's own. An image, a stick and a live system do not ask who somebody is;
+  the [guide](#the-first-start) does that where DuffOS was installed.
 * **Registry**: text, numbers, yes or no, and lists; no other kinds of
   values. The file of a branch is at most 256 KiB.
 * **Two repositories, held together by a name and a number.** The system
@@ -9123,17 +9343,17 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   or into the panel that chooses a file. Of the programs that can be
   installed, none takes a drop yet. All of it was run with the mouse in
   QEMU only; see [TESTING.md](TESTING.md).
-* **File Explorer**: a long copy does not say how far it is, and its window
-  does nothing else until it is over; Escape stops it, and so does closing the
-  window. The same goes for counting what a large disk contains, for its
-  properties; what a folder contains is counted to the end. And the desktop
-  copies to the end what is let go on it. Searching looks at the folder that is
-  shown, not at the ones inside it. A file of a kind no program is set for gets
-  the list of the programs to choose from. There are no small pictures of the
-  files in place of their icons. A disk can be opened, closed, checked and
-  repaired there, and formatted in [Disks](#disks), which gives it a name then and
-  not afterwards; one that is encrypted cannot be opened. That of the system is
-  not checked while it runs, but at the next start if somebody asks for it.
+* **File Explorer**: a long copy does not say how far it is, and its window does
+  nothing else until it is over; Escape stops it, and so does closing the window.
+  The same goes for counting what a large disk contains, for its properties; what a
+  folder contains is counted to the end. And the desktop copies to the end what is
+  let go on it. Searching looks at the folder that is shown, not at the ones inside
+  it. A file of a kind no program is set for gets the list of the programs to choose
+  from. There are no small pictures of the files in place of their icons. A disk can
+  be opened, closed, checked and repaired there, and formatted in [Disks](#disks),
+  which gives it a name then and not afterwards; one that DuffOS has encrypted is
+  opened with its password, and one of another system not. That of the system is not
+  checked while it runs, but at the next start if somebody asks for it.
 * **Calculator**: no units and no currencies. A result has 34 digits at most,
   in groups only in the mode *Programmer*.
 * **Player**: WAV, FLAC, MP3 and Ogg Vorbis, with 4,000 to 384,000 frames a
@@ -9216,13 +9436,12 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   have 512, 1024, 2048 or 4096 bytes; one with others, such as 520, is named in
   the log and not used. A SATA disk that is slow to spin up may be missed,
   because a port without an established link counts as empty.
-* **USB**: xHCI controllers only (not UHCI, OHCI or EHCI), at most eight of
-  them. Hubs, five in a row at most; keyboards, mice, tablets, touch screens,
-  touchpads, disks, headsets, loudspeakers and adapters for Bluetooth; every other
-  device is named in the log and
-  left to programs, of which Print uses printers and Camera cameras. Of a disk, the
-  first logical unit only, by the bulk-only transport (not UAS). Nothing is
-  ever put to sleep to save power.
+* **USB**: xHCI controllers only (not UHCI, OHCI or EHCI), at most eight of them.
+  Hubs, five in a row at most; keyboards, mice, tablets, touch screens, touchpads,
+  disks, headsets, loudspeakers and adapters for Bluetooth; every other device is
+  named in the log and left to programs, of which Print uses printers and Camera
+  cameras. Of a disk, the first logical unit only, by the bulk-only transport (not
+  UAS). Nothing is ever put to sleep to save power.
 * **Interrupts**: a device on the PCI bus interrupts by message, or by a line
   if it has no messages. Where the messages of one do not arrive it is looked at
   a hundred times a second, and its line is not tried. Without the tables of
@@ -9264,15 +9483,14 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   read error of the medium during the boot has the same result. Only the
   firmware reads the medium, so it must be one the firmware can start from.
 * **Input**: seven layouts (US, US International, UK, Italian, German, French,
-  Spanish), one at a time for all keyboards; System+Space changes between two.
-  An accent goes onto the letters that the languages of Western Europe have,
-  and there is no way to type by the number of a character. The middle button
-  of a mouse and the button "forward" have no use, nor has a wheel that tilts.
-  A touch screen has one finger: no gestures. Of the keys that many keyboards have besides,
-  those for the volume, for music and for the brightness do something; the
-  others, for a browser or the calculator, do nothing. The signs in the taskbar
-  cannot be reached with the keyboard. Each USB keyboard has its own Caps Lock
-  and Num Lock.
+  Spanish), one at a time for all keyboards; System+Space changes between two. An
+  accent goes onto the letters that the languages of Western Europe have, and there
+  is no way to type by the number of a character. The middle button of a mouse and
+  the button "forward" have no use, nor has a wheel that tilts. A touch screen has
+  one finger: no gestures. Of the keys that many keyboards have besides, those for
+  the volume, for music and for the brightness do something; the others, for a
+  browser or the calculator, do nothing. The signs in the taskbar cannot be reached
+  with the keyboard. Each USB keyboard has its own Caps Lock and Num Lock.
 * **Touchpads**: those that follow Microsoft's description, on USB and on I2C. Two
   fingers that go to the side are understood, and no window knows a wheel for that;
   no zooming with two fingers, no gestures with three. One on I2C is asked 33 times
@@ -9450,15 +9668,15 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   firmware has them only once enough was collected, which on a quiet machine
   can take a moment after the first start, and one on which time runs
   perfectly evenly (which only an emulator does) has none for programs.
-* **Backup**: what it writes is not encrypted. What comes back has the time of now
-  as that of its last change. The older states of one file are not listed together:
-  the backups are opened one after the other, and the File Explorer has no way
-  there. Nothing goes to another computer on the network. The first backup of
-  thousands of small files is slow, on FAT32 above all, where each piece is a file.
-  The backups of all users are made only when an administrator starts one. One that
-  has begun by itself is cut off when the computer is shut down, and the next one
-  goes on from there. The disk with the backups has to be there: none is kept for
-  later on the computer.
+* **Backup**: what it writes is as readable as the disk it goes to. What comes back
+  has the time of now as that of its last change. The older states of one file are
+  not listed together: the backups are opened one after the other, and the File
+  Explorer has no way there. Nothing goes to another computer on the network. The
+  first backup of thousands of small files is slow, on FAT32 above all, where each
+  piece is a file. The backups of all users are made only when an administrator
+  starts one. One that has begun by itself is cut off when the computer is shut
+  down, and the next one goes on from there. The disk with the backups has to be
+  there: none is kept for later on the computer.
 * **Camera**: cameras on the USB that follow the rules for video there (UVC) and
   send YUY2, NV12 or MJPEG; none that sends H.264 alone, and none on another bus, as
   a few notebooks have. One program at a time has a camera. It takes pictures and

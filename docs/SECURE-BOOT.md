@@ -30,6 +30,19 @@ It ends there. DuffOS does not check what it reads afterwards: the programs in
 or without. The signature also says nothing about whether DuffOS is without faults; it says
 that this is the DuffOS you have built.
 
+**With an encrypted disk** the two go together. The encryption keeps others from reading
+the files while the computer is off, and from choosing what a changed one says ("An
+encrypted disk" in the README). But the kernel that asks for the password lies on the EFI
+partition, which is not encrypted: without Secure Boot somebody who has had the computer
+in his hands can have put one there that writes the password down. With it, and with a key
+that only you have, the firmware refuses such a kernel. What it does not notice: another
+disk or another partition with a DuffOS that is not encrypted, or with another system that
+the firmware trusts, which then asks for a password and looks like yours. Signed is the
+kernel, and not what it finds. So if the computer asks in another way than ever, or your
+files are not there, do not type the password again anywhere, and take it for known. The
+boot record, the language and the layout of the keyboard can be changed by anybody as
+well; they say nothing about you and open nothing.
+
 And it is worth as much as your key is kept secret. Whoever has it can sign a program that
 your computer trusts.
 
@@ -104,7 +117,9 @@ one to try first.
 Before either of them: if Windows is on the computer and its disk is encrypted, have the
 recovery key of BitLocker at hand
 ([account.microsoft.com/devices/recoverykey](https://account.microsoft.com/devices/recoverykey)).
-Windows notices that the lists have changed and may ask for it once.
+Windows notices that the lists have changed and may ask for it once. DuffOS does not: the
+password of its disk is not bound to the firmware, so a disk that DuffOS has encrypted
+opens as before, whatever the lists say.
 
 ### Way 1: add your certificate to db
 
