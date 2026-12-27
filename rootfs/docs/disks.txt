@@ -58,6 +58,21 @@ What stays as it is
     the whole table.
   * What another program is writing to. Its name is said.
 
+Encrypted volumes
+
+  A volume that DuffOS has encrypted is locked until somebody types its
+  password, and the table says so. The File Explorer asks for the password
+  when you open the volume, and so does "disks -o <name>" of the Command
+  Prompt. "Safely remove" locks it again, and so does signing out.
+
+  Disks does not encrypt anything. "Install DuffOS" does, and only the
+  partition that DuffOS itself gets. What "Format..." and "New..." make
+  can be read by whoever has the disk, also where an encrypted volume was
+  before.
+
+  What the password and the recovery key are, and what the encryption does
+  not do, stands in desktop.txt: "An encrypted disk".
+
 Keys
 
   Tab                 the disks, "Whole disk", the partitions, the buttons

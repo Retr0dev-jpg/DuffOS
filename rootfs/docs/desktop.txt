@@ -529,9 +529,9 @@ An encrypted disk
 
   What the encryption does not do:
 
-  -  While the computer is switched on, or asleep, the disk is open, also
-     when the screen is locked: the key is in the memory. Shut the
-     computer down if it could be stolen.
+  -  While the computer is switched on the disk is open, also when the
+     screen is locked: the key is in the memory. Shut the computer down
+     if it could be stolen.
   -  Whoever has had the computer in his hands without you knowing can
      have put another kernel on the EFI partition, one that writes down
      the password. Secure Boot, with a key of your own, is against another
