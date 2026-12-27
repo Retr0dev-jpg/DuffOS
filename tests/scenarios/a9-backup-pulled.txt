@@ -63,6 +63,7 @@ shot a9-backup-pulled-04-good
 key ret
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "eject STICK; shutdown"
 wait-exit 60
 reject-serial "[FAILED]"

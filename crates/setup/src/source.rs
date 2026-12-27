@@ -132,8 +132,8 @@ const NEVER: [&str; 9] = [
 ];
 /// The icon of the program that installs, which the desktop of a live medium has.
 pub const LIVE_ICON: &str = "/Home/Desktop/Install DuffOS.link";
-/// The folder in which each user has an own bin, and what that is called.
-const USERS: &str = "/System/Users";
+/// The folder in which each user has his settings and an own bin, and what that is called.
+pub(crate) const USERS: &str = "/System/Users";
 const BIN: &str = "Recycle";
 /// What people have made of the system. It goes along if they want it to.
 const PERSONAL: [&str; 3] = [REGISTRY_FOLDER, USERS, "/System/settings.txt"];

@@ -38,6 +38,7 @@ wait-serial "dialog| answer: OK" 10
 wait-idle
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "/System/Apps/backup.app --restore last /Home/Pictures/a.txt /Volumes/STICK; cat /Volumes/STICK/a.txt"
 wait-serial "shell| Still here" 30
 wait-serial "shell? /> " 10

@@ -3,7 +3,9 @@
 # backups FAT32, which has no place for rights: they are in the list of the backup. Bruno closes a
 # letter to the others and protects another one from himself. Anna backs up the files of all users,
 # loses his folder and puts it back. She can do nothing with it by herself, and he finds everything
-# as it was. In the end the computer that made the disk looks at what is written there.
+# as it was. The same goes for his diary, which was not lost: another file has its name by then, and
+# everybody may read that one. In the end the computer that made the disk looks at what is written
+# there.
 option features test-mirror
 option file-system duff
 option target-disk 200 fat32:STICK
@@ -27,6 +29,9 @@ key ret
 wait-serial "shell? /> " 30
 line "cd /Home/Documents; mkdir Letters; echo for me alone > Letters/closed.txt; echo as it stays > Letters/kept.txt; echo for all > Letters/open.txt; cd /"
 wait-serial "shell? /> " 20
+line "echo of nobody else > /Home/Documents/diary.txt; rights -a - /Home/Documents/diary.txt; rights /Home/Documents/diary.txt"
+wait-serial "shell| rw --  Bruno             /Home/Documents/diary.txt" 20
+wait-serial "shell? /> " 10
 line "rights -a - /Home/Documents/Letters/closed.txt; rights -o r -a r /Home/Documents/Letters/kept.txt; rights -r /Home/Documents/Letters"
 wait-serial "shell| rw --  Bruno             /Home/Documents/Letters/closed.txt" 20
 wait-serial "shell| r- r-  Bruno             /Home/Documents/Letters/kept.txt" 10
@@ -90,7 +95,7 @@ wait-serial "[  OK  ] Backed up {n} files in " 120
 wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
 wait-idle
 
-# His letters are gone.
+# His letters are gone, and something else is in the place of the diary.
 key alt-tab
 wait-idle
 line "admin"
@@ -101,6 +106,9 @@ wait-aside "guard| closed" 30
 wait-serial "shell? /> " 20
 line "rights -o rw /Users/bruno/Documents/Letters/kept.txt; rm -rf /Users/bruno/Documents/Letters; ls /Users/bruno/Documents"
 wait-serial "shell? /> " 20
+line "echo for everybody > /Users/bruno/Documents/diary.txt; rights -a rw /Users/bruno/Documents/diary.txt; rights /Users/bruno/Documents/diary.txt"
+wait-serial "shell| rw rw  Bruno             /Users/bruno/Documents/diary.txt" 20
+wait-serial "shell? /> " 10
 line "exit"
 wait-idle
 
@@ -124,8 +132,14 @@ key tab
 key ret
 wait-serial "dialog| Restore bruno?: " 10
 key ret
-wait-serial "[  OK  ] Restored 3 files and " 60
-wait-serial "backup| says: Restored: 3 files. " 10
+wait-serial "dialog| diary.txt: There is a file with this name in " 60
+wait-idle
+# The one that is there is newer: the keyboard is on "Keep both", and "Replace" is further left.
+key left
+key left
+key ret
+wait-serial "[  OK  ] Restored 4 files and " 60
+wait-serial "backup| says: Restored: 4 files. " 10
 wait-idle
 shot a9-backup-rights-2-restored
 key alt-f4
@@ -148,7 +162,8 @@ sleep 1500
 line "Quark-7-Zebra"
 wait-aside "guard| closed" 30
 wait-serial "shell? /> " 20
-line "rights -r /Users/bruno/Documents/Letters"
+line "rights /Users/bruno/Documents/diary.txt; rights -r /Users/bruno/Documents/Letters"
+wait-serial "shell| rw --  Bruno             /Users/bruno/Documents/diary.txt" 20
 wait-serial "shell| rw --  Bruno             /Users/bruno/Documents/Letters/closed.txt" 20
 wait-serial "shell| r- r-  Bruno             /Users/bruno/Documents/Letters/kept.txt" 10
 wait-serial "shell| rw rw  Bruno             /Users/bruno/Documents/Letters/open.txt" 10
@@ -190,6 +205,8 @@ reject-serial "Quark"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 host-rights "/Users/bruno" "rw rw 2"
+host-file "/Users/bruno/Documents/diary.txt" "of nobody else"
+host-rights "/Users/bruno/Documents/diary.txt" "rw -- 2"
 host-rights "/Users/bruno/Documents/Letters" "rw rw 2"
 host-rights "/Users/bruno/Documents/Letters/closed.txt" "rw -- 2"
 host-rights "/Users/bruno/Documents/Letters/kept.txt" "r- r- 2"

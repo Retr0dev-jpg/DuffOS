@@ -1,8 +1,10 @@
 # Milestone 8: started from the ISO image with too little memory for it. The
 # disk image from the CD takes 46 MiB of memory, and the system needs room
 # next to it. (How much the firmware keeps for itself decides where the
-# limit is: with the OVMF build QEMU ships, 112 MiB of RAM are enough and
-# 110 MiB are not.)
+# limit is. Measured with the OVMF of Ubuntu 24.04, the test kernel and four
+# processors: with 114 MiB of RAM the image is loaded, with 112 MiB it is not.
+# That is not enough to work with: a File Explorer, a Command Prompt and the
+# icons of the desktop were all there with 128 MiB, and not with 124 MiB.)
 #
 # The image must not be loaded, the boot log must say why, and the system
 # must start anyway, without a file system.

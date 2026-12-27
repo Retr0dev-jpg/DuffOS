@@ -23,9 +23,7 @@ line "cat /tmp/a /tmp/a /tmp/a /tmp/a > /tmp/b"
 wait-serial "shell? /Home/Work> " 60
 line "cat /tmp/b /tmp/b /tmp/b /tmp/b > small.txt; rm /tmp/a /tmp/b"
 wait-serial "shell? /Home/Work> " 120
-line "cat small.txt small.txt small.txt small.txt > /tmp/d"
-wait-serial "shell? /Home/Work> " 300
-line "cat /tmp/d /tmp/d > large.txt; rm /tmp/d"
+line "cat small.txt small.txt small.txt small.txt small.txt small.txt small.txt small.txt > large.txt"
 wait-serial "shell? /Home/Work> " 600
 reject-serial "no space left"
 key alt-f4

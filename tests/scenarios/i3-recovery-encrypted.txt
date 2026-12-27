@@ -82,4 +82,5 @@ reject-serial "[ WARN ]"
 reject-serial "kernel panic"
 host-on target
 host-file "/System/Registry/old/system.txt" "taskbar/date = no"
-host-absent "No errors were found"
+# (What the report says stands in the kernel as well, which is not encrypted.)
+host-absent "taskbar/date = no"

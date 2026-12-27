@@ -131,15 +131,16 @@ What a program may do
   A file that you point at needs none of these: see "Files that you give a
   program" below.
 
-  For a program that you install, you allow that with "Install", for
-  everybody who uses the computer. What was refused to it before stays
-  refused.
+  For a program that you install from its file, you allow that with
+  "Install", for everybody who uses the computer. What was refused to it
+  before stays refused.
 
-  A program that was not installed asks when it needs something. The first
-  time it does something of that kind, the screen goes dark and the system
-  asks: "<program> wants to", with all the program asks for, the file it
-  was started from and the maker, if it was signed. Meanwhile the program
-  waits.
+  A program that was not installed asks when it needs something, and so
+  does one that "Programs and Updates" has brought from a catalogue. The
+  first time it does something of that kind, the screen goes dark and the
+  system asks: "<program> wants to", with all the program asks for, the
+  file it was started from and the maker, if it was signed. Meanwhile the
+  program waits.
 
   Allow                     it may, now and whenever it is started
   Refuse (or Esc)           it may not. The program is told so, and goes

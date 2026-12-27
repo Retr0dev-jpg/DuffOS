@@ -70,6 +70,7 @@ wait-serial "dialog| The backups are good: Every file of all 2 backups can be re
 key ret
 key alt-f4
 wait-serial "backup| closed" 10
+wait-idle
 line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"
