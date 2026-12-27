@@ -1,0 +1,44 @@
+# A DuffFS volume that is damaged and has not one free block, as an older version could leave it:
+# /Home/Desktop is gone and has to be made again, which takes more room than there is. The start
+# repairs nothing by itself, and says what to do. When somebody has asked for a check, a file that
+# is damaged anyway is deleted, and the rest is in order again. The notice leads to a report that
+# names the file.
+option file-system duff
+option features test-mirror,start-windows
+option add-file tests/files/letter.txt /Home/film.avi
+option damage crowded /Home/Desktop /Home/film.avi
+wait-serial "[ WARN ] Root file system — it is damaged (" 120
+wait-serial "[FAILED] Root file system check — no space left; it was not repaired" 60
+wait-serial "shell? /> " 120
+wait-log "notice: The disk is damaged. Your files can be read, but nothing can be saved on it. There is no room on it for a repair. Recovery can have the disk checked: then damaged files may be deleted to make room." 20
+wait-idle
+shot s2-duff-crowded-1-no-room
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "reboot check"
+wait-serial "[  OK  ] This start was asked for a check of the volume, and only this one (\\DUFFOS\\NEXT.TXT)" 60
+wait-serial "[  OK  ] Repaired root file system ({n} files, {n} folders; 0 shortened, 0 lost, 1 moved to /Recovered, 0 renamed)" 120
+wait-serial "[ WARN ] Repaired: /Home/film.avi was damaged and is deleted: there was no room for the repair without that" 5
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
+wait-serial "shell? /> " 120
+wait-log "notice: The check of the disk has found errors. The report is in the file /System/Logs/check.txt." 20
+wait-log "notice: The disk was damaged and has been repaired. Some files are damaged or gone. The file /Recovered/report.txt says which. What has lost its folder is in the folder /Recovered." 20
+line "cat /Recovered/report.txt"
+wait-serial "shell| These files were damaged and are deleted, for the repair needed their" 20
+wait-serial "shell|     /Home/film.avi" 5
+wait-serial "shell? /> " 20
+line "cat /System/Logs/check.txt"
+wait-serial "shell| /Home/film.avi: was damaged and is deleted, for the repair needed its room." 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-duff-crowded-2-repaired
+line "echo new > /tmp/new.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "kernel panic"
+host-missing "/Home/film.avi"
+host-file "/tmp/new.txt" "new"
+host-file "/Recovered/report.txt" "/Home/film.avi"

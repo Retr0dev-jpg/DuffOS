@@ -1,0 +1,21 @@
+# The same for FAT32, which is looked through at every start after a power cut, and here because
+# somebody has asked for it. A file with a wrong size is repaired as well: that is said anew.
+option file-system fat32
+option features test-mirror,start-windows
+option damage size /docs/shell.txt
+wait-serial "[ INFO ] Disk 0 partition 2: " 120
+monitor "block_set_io_throttle disk0 200000 0 0 0 0 0"
+wait-serial "start| The disk is being checked. This can take some minutes." 120
+wait-serial "start| Do not turn the computer off." 5
+wait-serial "start| {n} %" 10
+wait-serial "start| The disk is damaged and is being repaired. This can take some minutes." 240
+wait-serial "start| Do not turn the computer off." 5
+wait-serial "start| {n} %" 10
+shot s2-start-waits-fat32
+monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
+wait-serial "[  OK  ] Repaired root file system (" 120
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

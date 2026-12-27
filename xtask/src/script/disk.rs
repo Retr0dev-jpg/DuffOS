@@ -58,7 +58,8 @@
 //!                               this, where there is no second copy. On FAT32 (`option
 //!                               file-system fat32`) it also says that it was in use:
 //!                               circle has the end of a file lead back to its start,
-//!                               size has a file say that it is much larger than it is,
+//!                               size has a file say that it is much larger than it is
+//!                               (on DuffFS as well),
 //!                               folder has the entry of a folder lead to nothing,
 //!                               crossed has the first file go on in the middle of the
 //!                               second one, and mark does nothing else. The names are
@@ -66,7 +67,9 @@
 //!                               DuffFS lost takes away what the volume knows of a file
 //!                               or folder, for whoever opens it to find. And on both
 //!                               names puts zeros in the middle of the names in a folder,
-//!                               which has to have several hundred
+//!                               which has to have several hundred. crowded is for DuffFS:
+//!                               a folder is lost as with lost, a file has all blocks
+//!                               that are free, and that file has lost its end
 //! option formatted-over         have the partition of the system on the disk image begin and
 //!                               end as a volume of Windows does (NTFS), as if somebody had
 //!                               formatted it there. Needs `option encrypt`
@@ -690,7 +693,7 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     for (further, damage) in &disk.damages {
         let has_the_system = further.map_or(media.has_disk_image(), |index| disk.targets[index].contents.is_duffos());
         if !has_the_system || !damage.is_one_of(disk.system_is_on()) {
-            return Err("damage is about a disk with the system: lost on DuffFS, names on both, and the others with option file-system fat32".into());
+            return Err("damage is about a disk with the system: lost and crowded on DuffFS, names on both, and the others with option file-system fat32".into());
         }
     }
     if disk.file_system.is_some() && media.has_iso() && !media.has_disk_image() && !disk.has_further_system() {
