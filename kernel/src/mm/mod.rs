@@ -34,6 +34,8 @@ pub mod paging;
 pub mod phys;
 #[cfg(feature = "crash-test")]
 pub mod refusals;
+#[cfg(feature = "crash-test")]
+pub mod scarce;
 pub mod shared;
 pub mod split;
 pub mod stacks;

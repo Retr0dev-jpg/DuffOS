@@ -392,4 +392,12 @@ pub mod test {
     /// For [`PROCESSORS`]: answers what the time-stamp counter says, in milliseconds.
     /// [`crate::Error::Busy`] while its speed is still being measured.
     pub const PROCESSORS_COUNTER: u64 = 2;
+    /// `(milliseconds)`: the kernel takes the largest piece of memory that anybody could have of it at this
+    /// moment, the way it takes one for the file of a program, and gives it back after so long. Answers
+    /// how many pages that were.
+    pub const TAKE_THE_MOST: u64 = 22;
+    /// `(pages, milliseconds)`: the kernel takes so much of its memory at once that so many pages are missing
+    /// from what it has to have left, or a program goes, and gives it back after so long.
+    /// Answers how many pages it has taken.
+    pub const TAKE_TOO_MUCH: u64 = 23;
 }

@@ -317,6 +317,7 @@ pub const NUMBERS: &[Number] = numbers! {
         event::POSTED,
         test::STRESS, test::PANIC_PLAIN, test::PANIC_SPIN_LOCK_TWICE, test::PANIC_MUTEX_TWICE, test::PANIC_LOCK_ORDER,
         test::PANIC_IN_A_LINE, test::LEND_REGISTERS, test::REFUSE_MEMORY,
+        test::TAKE_THE_MOST, test::TAKE_TOO_MUCH,
         test::WAYS_TO_THE_SCREEN, task::LOW_PRIORITY, level::BACKGROUND, level::NORMAL, level::FRONT, level::SYSTEM, level::URGENT,
         thread::WITH_LEVEL, thread::LEAST_STACK_BYTES, window::OPEN_TOOL,
     ],

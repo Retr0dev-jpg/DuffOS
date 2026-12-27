@@ -119,7 +119,7 @@ fn run() {
 }
 
 /// How many pages the kernel can still have: the free ones, and those of the cushion.
-fn pages_left() -> usize {
+pub(super) fn pages_left() -> usize {
     phys::frame_counts().0 + cushion::free_bytes() / PAGE_SIZE as usize
 }
 

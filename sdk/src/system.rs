@@ -532,6 +532,18 @@ pub mod test {
         Ok((refused as u32, (refused >> 32) as u32))
     }
 
+    /// The kernel takes the largest piece of memory that anybody could have of it at this moment, and gives it
+    /// back after so long. Returns how many pages that were.
+    pub fn take_the_most(milliseconds: u64) -> Result<u64, Error> {
+        ask(test::TAKE_THE_MOST, milliseconds, 0)
+    }
+
+    /// The kernel takes so much of its memory at once that `pages` pages are missing before no program has to
+    /// go, and gives it back after so long. Returns how many pages it has taken.
+    pub fn take_too_much(pages: u64, milliseconds: u64) -> Result<u64, Error> {
+        ask(test::TAKE_TOO_MUCH, pages, milliseconds)
+    }
+
     /// The next shutdown passes over the first `count` ways of turning the
     /// machine off or restarting it.
     pub fn skip_power_methods(count: u8) -> Result<(), Error> {

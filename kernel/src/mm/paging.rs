@@ -843,14 +843,14 @@ pub fn is_identity_mapped(address: u64, size: u64) -> bool {
 /// Frames on their way into the page tables. Each is filled with zeros but for
 /// its first word, which leads to the next one: the list needs no memory of its
 /// own, which the heap could not give, for which most of them are.
-struct FrameList {
+pub(super) struct FrameList {
     /// Physical address of the first; zero for an empty list.
     first: u64,
 }
 
 impl FrameList {
     /// As many frames as asked for, or none.
-    fn allocate(count: usize) -> Option<Self> {
+    pub(super) fn allocate(count: usize) -> Option<Self> {
         let mut list = Self { first: 0 };
         for _ in 0..count {
             let frame = phys::alloc_zeroed_frame()?;
