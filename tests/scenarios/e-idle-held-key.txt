@@ -21,12 +21,13 @@ line "crash idle"
 wait-serial "The timers interrupt {n:quiet} times in a second. " 60
 at-most quiet 40
 wait-serial "shell? /> " 20
-usb-lab key f13 down
+# With nothing further down to go to, this key does nothing.
+usb-lab key pgdn down
 line "crash idle"
 wait-serial "The timers interrupt {n:held} times in a second. " 60
 at-most 80 held
 wait-serial "shell? /> " 20
-usb-lab key f13 up
+usb-lab key pgdn up
 line "crash idle"
 wait-serial "The timers interrupt {n:again} times in a second. " 60
 at-most again 40
