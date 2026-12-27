@@ -1,16 +1,18 @@
-# Milestone 7: too little memory for the desktop. The kernel has 5.7 MiB when it
+# Milestone 7: too little memory for the desktop. The kernel has 6.7 MiB when it
 # begins, and itself fits, but no program can be started (the self-test of user
 # space says so, and the boot goes on), and the copy of the screen the
 # desktop draws into does not fit.
 #
-# Measured in steps of 4 KiB with little and of 64 KiB with more: both are missing with 2620
-# to 3168 KiB and with 3608 to 8128 KiB, with one processor and with four. With more
-# the first test program can be started, and the test stops at the next one. The
-# scenario stands in the middle, with 2.2 MiB on both sides. It was m7-memory-53m, for
-# the size of the machine, up to 0.6.
+# Measured in steps of 4 KiB with little and of 32 KiB and more with much: both are missing
+# with 2620 to 3168 KiB and with 3608 to 8128 KiB with one processor, and with four with 5592
+# to 8128. With less than that the others are started, all or some of them, and the test that
+# they work together mostly has no memory for its tasks: the start stops there, though with
+# one processor it goes on. With more the first test program can be started, and the test stops
+# at the next one. The scenario stands in the middle of what both have in common, with 1.2 MiB
+# on both sides. It was m7-memory-53m, for the size of the machine, up to 0.6.
 option features test-mirror,crash-test
-option free-memory 5868
-wait-serial "[ WARN ] Physical memory — this test build was told to take 5868 KiB of what is free, and leaves the rest alone" 120
+option free-memory 6860
+wait-serial "[ WARN ] Physical memory — this test build was told to take 6860 KiB of what is free, and leaves the rest alone" 120
 wait-serial "[FAILED] User space self-test — the test program cannot be started: there is not enough memory; programs cannot be started" 120
 wait-serial "[FAILED] Desktop — not enough memory for a copy of the screen (4000 KiB)" 120
 wait-serial "[ WARN ] Desktop — not available; the computer has to be switched off or reset by hand" 20
