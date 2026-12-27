@@ -15,7 +15,7 @@ mouse-to 1200 500
 
 # It does not say what it reads. Its owner may know, and then it prints.
 line "/System/Apps/settings.app printers"
-wait-serial "Print — found USB printer on USB port 5: it does not say what it reads" 20
+wait-aside "Print — found USB printer on USB port 5: it does not say what it reads" 20
 wait-serial "settings| Printers: Save as PDF | USB printer; standard Save as PDF, marked Save as PDF, " 20
 key tab
 key down
@@ -66,7 +66,7 @@ wait-serial "Stopped print (window " 20
 usb-lab plug secret
 wait-serial "USB device on port 5 is not used: Lab Host 1 [1209:0009], full-speed, printer" 20
 key ctrl-p
-wait-serial "Print — found Lab Host 1 on USB port 5: it reads none of the languages there are here, but GDI, ZJS" 20
+wait-aside "Print — found Lab Host 1 on USB port 5: it reads none of the languages there are here, but GDI, ZJS" 20
 wait-serial "print| now there are [Save as PDF | Lab Host 1]" 20
 key tab
 key tab
@@ -138,7 +138,7 @@ wait-serial "Stopped print (window " 20
 usb-lab plug moody slow
 wait-serial "USB device on port 5 is not used: Lab Laser 50 [1209:000b], full-speed, printer" 20
 key ctrl-p
-wait-serial "Print — found Lab Laser 50 on USB port 5 (PCL)" 20
+wait-aside "Print — found Lab Laser 50 on USB port 5 (PCL)" 20
 wait-serial "print| now there are [Save as PDF | Lab Laser 50]" 20
 key tab
 key tab
