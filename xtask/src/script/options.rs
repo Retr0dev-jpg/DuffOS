@@ -119,12 +119,13 @@ impl ScriptOptions {
         scenarios::Wanted { features: self.features.as_deref(), signature: self.signature() }
     }
 
-    /// What [`qemu::obstacle`] has to be asked before the scenario can run:
+    /// What [`scenarios::obstacle`] has to be asked before the scenario can run:
     /// the accelerator alone, and with each thing the scenario needs.
     pub fn asked_of_qemu(&self) -> impl Iterator<Item = (&str, Option<&'static Need>)> {
         let accel = self.config.machine.accel.as_str();
         let needs = self.needs.iter().copied().chain(self.config.firmware.secure_boot.map(|_| &firmware::SECURE_BOOT));
         let needs = needs.chain(self.usb_lab.as_ref().map(|_| &qemu::usb::LAB));
+        let needs = needs.chain((!self.disk.ports.is_empty()).then_some(&qemu::COMPILER));
         std::iter::once((accel, None)).chain(needs.map(move |need| (accel, Some(need))))
     }
 

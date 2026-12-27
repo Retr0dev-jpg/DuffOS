@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use crate::disks::files;
 use crate::qemu::Need;
-use crate::script::{ForAll, ScriptOptions};
+use crate::script::{ForAll, PackageToMake, PortToMake, ScriptOptions};
 use crate::secure_boot::Signature;
 use crate::{Output, Paths, Result, disks, image, iso, languages, licences, programs, qemu, script, update};
 
@@ -50,6 +50,8 @@ pub struct Built {
     /// The program that plays another system, if one of the scenarios has a
     /// disk with one.
     stand_in: Option<PathBuf>,
+    /// The programs in C that the scenarios put on their volumes, by the folder of each port.
+    ports: Vec<(String, PathBuf)>,
 }
 
 /// What a machine is to start with, of all that was built.
@@ -69,6 +71,12 @@ fn signed(program: &Path, signature: Signature) -> PathBuf {
     }
 }
 
+/// What stands in the way of a scenario on this computer that wants this accelerator and, if one is named, needs
+/// this, in words. Nothing if it can run.
+pub fn obstacle(paths: &Paths, accel: &str, need: Option<&Need>) -> Result<Option<String>> {
+    if need == Some(&qemu::COMPILER) { programs::no_compiler(paths) } else { qemu::obstacle(accel, need) }
+}
+
 impl Built {
     /// Builds what the machines of `scripts` need: the programs, and a kernel
     /// for each set of features (one that comes twice is built once).
@@ -86,6 +94,7 @@ impl Built {
         let boot_manager = build_boot_manager(None, "bootmgr.efi")?;
         // Nothing here needs it, but whoever looks at a volume that a machine has left.
         crate::build_duff_reader(paths)?;
+        let mut ports: Vec<(String, PathBuf)> = Vec::new();
         let mut next_boot_manager = None;
         let mut kernels: Vec<(String, PathBuf)> = Vec::new();
         let mut stand_in = None;
@@ -93,6 +102,13 @@ impl Built {
         let mut to_sign: Vec<(PathBuf, Signature)> = Vec::new();
         for options in scripts {
             let signature = options.signature();
+            for port in &options.disk.ports {
+                if !ports.iter().any(|(known, _)| *known == port.folder) {
+                    let file = folder.join(format!("port-{}.app", ports.len()));
+                    programs::build_port(paths, &port.folder, &file)?;
+                    ports.push((port.folder.clone(), file));
+                }
+            }
             if options.disk.needs_stand_in() && stand_in.is_none() {
                 stand_in = Some(crate::build_stand_in(paths)?);
             }
@@ -136,7 +152,17 @@ impl Built {
             next_boot_manager,
             kernels,
             stand_in,
+            ports,
         })
+    }
+
+    /// The programs in C that a scenario puts on its volume.
+    pub fn ports(&self, wanted: &[PortToMake]) -> Result<Vec<image::AddedFile>> {
+        let made = |port: &PortToMake| {
+            let (_, file) = self.ports.iter().find(|(known, _)| *known == port.folder)?;
+            Some(image::AddedFile { file: file.clone(), volume_path: port.volume_path.clone() })
+        };
+        wanted.iter().map(|port| made(port).ok_or_else(|| format!("{} was not made", port.folder).into())).collect()
     }
 
     fn kernel(&self, features: Option<&str>) -> Result<&Path> {
@@ -427,12 +453,14 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
     let mut answers: Vec<Answer> = Vec::new();
     for (accel, need) in chains.iter().flatten().flat_map(|scenario| scenario.options.asked_of_qemu()) {
         if !answers.iter().any(|known| known.is_about(accel, need)) {
-            let obstacle = qemu::obstacle(accel, need)?;
+            let obstacle = obstacle(paths, accel, need)?;
             answers.push(Answer { accel: accel.into(), need, obstacle });
         }
     }
 
-    let built = Built::build(paths, chains.iter().flatten().map(|scenario| &scenario.options))?;
+    // For what is skipped nothing is built: it may be just that which cannot be.
+    let run = chains.iter().flat_map(|chain| chain.iter().zip(reasons_to_skip(chain, &answers)));
+    let built = Built::build(paths, run.filter(|(_, reason)| reason.is_none()).map(|(scenario, _)| &scenario.options))?;
 
     let count: usize = chains.iter().map(Vec::len).sum();
     let machines = jobs.min(chains.len());

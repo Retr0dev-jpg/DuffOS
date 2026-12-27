@@ -110,6 +110,10 @@
 //!                               folder of the repository. The file is on the disk
 //!                               image, in the ISO image and on the further disks that
 //!                               hold the system, whichever the machine has
+//! option port <folder> <guest>  make the program of a port, one in C, and put it on
+//!                               the volume of the system as `add-file` does. <folder> is
+//!                               that with its `port.txt`, from the folder of the programs.
+//!                               This needs clang; without it the scenario is skipped
 //! option users <name>[:<password>][:standard] ...  let the system have these users, as
 //!                               Anna:secret Bruno::standard. The first one is an
 //!                               administrator and has the files that are in /Home
@@ -312,6 +316,7 @@ pub(super) const AREA: Area = Area {
         ("disk-size", disk_size),
         ("zero-sector", zero_sector),
         ("add-file", add_file),
+        ("port", port),
         ("users", users),
         ("target-disk", target_disk),
         ("boot-files", boot_files),
@@ -342,6 +347,14 @@ pub(super) const AREA: Area = Area {
 /// What `host-on` calls the disk image.
 const IMAGE: &str = "image";
 
+/// A program in C that is made for the volume.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortToMake {
+    /// The folder of the port, from that of the programs.
+    pub folder: String,
+    pub volume_path: Vec<String>,
+}
+
 /// What is done to the disks of a machine before it starts.
 #[derive(Debug, Default)]
 pub struct DiskOptions {
@@ -370,6 +383,8 @@ pub struct DiskOptions {
     /// What is put on the volume. The files are said by their paths from the
     /// root of the repository.
     added: Added,
+    /// Programs in C that are made for the volume.
+    pub ports: Vec<PortToMake>,
     /// The files for the kernel beside it (`option boot-options`, `start-settings` and
     /// `next-start`).
     pub for_the_kernel: Vec<disks::ForTheKernel>,
@@ -587,6 +602,12 @@ fn add_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn port(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let port = PortToMake { folder: words.text(0)?.into(), volume_path: names_in(words.text(1)?)? };
+    options.disk.ports.push(port);
+    Ok(())
+}
+
 fn users(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     words.text(0)?;
     words.words.iter().try_for_each(|user| accounts::add(&mut options.disk.added.users, user))
@@ -660,8 +681,8 @@ fn keep_image(options: &mut ScriptOptions, _: &Words) -> Result<()> {
 fn check_options(options: &ScriptOptions) -> Result<()> {
     let ScriptOptions { disk, config, .. } = options;
     let media = config.disks.media;
-    if disk.keep_image && disk.added != Added::default() {
-        return Err("option add-file and option users need a new disk image, not the one option keep-image keeps".into());
+    if disk.keep_image && (disk.added != Added::default() || !disk.ports.is_empty()) {
+        return Err("option add-file, option port and option users need a new disk image, not the one option keep-image keeps".into());
     }
     if !media.has_disk_image() && (disk.grown_to_mib.is_some() || !disk.zero_sectors.is_empty()) {
         return Err("disk-size and zero-sector need the disk image (media disk or iso+disk)".into());
@@ -807,6 +828,7 @@ pub(super) fn prepare(
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
     let mut added = Added { files: added.files.iter().map(in_repository).collect(), users: added.users.clone() };
     added.files.extend(packages::make(&options.packages, paths, folder, built, wanted)?);
+    added.files.extend(built.ports(&options.disk.ports)?);
     let file_system = options.disk.system_is_on();
     let media = options.config.disks.media;
     let mut files = Vec::new();
@@ -1263,6 +1285,8 @@ mod tests {
             // The image that is kept is the one the scenario before left.
             "option keep-image\noption add-file tests/old.app /Old/old.app\n",
             "option keep-image\noption users Anna\n",
+            "option keep-image\noption port libc/tests/every /every.app\n",
+            "option port libc/tests/every\n",
             "option users\n",
             "option users Anna Bruno:secret:guest\n",
         ] {

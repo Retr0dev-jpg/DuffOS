@@ -65,7 +65,7 @@ use crate::disks::files;
 use crate::lab::Lab;
 use crate::qemu::disk::Target;
 use crate::qemu::{self, Qmp};
-use crate::scenarios::Built;
+use crate::scenarios::{self, Built};
 use crate::usblab;
 use crate::{Output, Paths, Result};
 
@@ -83,7 +83,7 @@ mod packages;
 mod sound;
 mod usb_lab;
 
-pub use disk::sector_bytes_of;
+pub use disk::{PortToMake, sector_bytes_of};
 pub use options::{ForAll, ScriptOptions};
 
 /// What one area adds to the scripts.
@@ -416,7 +416,7 @@ fn read(script: &Path) -> Result<String> {
 pub fn run_script(paths: &Paths, script: &Path, for_all: &ForAll) -> Result<()> {
     let options = options(script)?;
     for (accel, need) in options.asked_of_qemu() {
-        if let Some(reason) = qemu::obstacle(accel, need)? {
+        if let Some(reason) = scenarios::obstacle(paths, accel, need)? {
             return Err(reason.into());
         }
     }

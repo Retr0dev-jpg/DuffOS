@@ -421,6 +421,37 @@ fn compile(folder: &Path, programs: &[&Listed], target: &str) -> Result<()> {
     Ok(())
 }
 
+/// The tool of the programs' folder, ready to make programs of what others have written in C (`port` there).
+fn port_tool(folder: &Path) -> Command {
+    let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command.current_dir(folder).args(["xtask", "port"]);
+    command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
+    command
+}
+
+/// Why no program in C can be made on this computer, if so: DuffOS does not need the compiler for that. It is the first line of
+/// what the tool says. A tool that does not even come to look for the compiler is a mistake, and no reason to leave a scenario out.
+pub fn no_compiler(paths: &Paths) -> Result<Option<String>> {
+    let output = port_tool(&folder(paths)?).output()?;
+    if output.status.success() {
+        return Ok(None);
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    let reason = said.lines().find_map(|line| line.strip_prefix("error: "));
+    match reason.filter(|_| output.stdout.starts_with(b"Ports: ")) {
+        Some(reason) => Ok(Some(reason.into())),
+        None => Err(format!("the tool of the programs cannot be asked for a compiler for C:\n{said}").into()),
+    }
+}
+
+/// Makes the program of a port, which is named by its folder in that of the programs, and writes it to `file`.
+pub fn build_port(paths: &Paths, port: &str, file: &Path) -> Result<()> {
+    if !port_tool(&folder(paths)?).arg(port).arg(std::path::absolute(file)?).status()?.success() {
+        return Err(format!("the program in C of {port} was not made").into());
+    }
+    Ok(())
+}
+
 /// Builds the programs and returns those that go on the volume. Each of
 /// them is read the way the kernel's loader will read it, so that a
 /// program the system would refuse stops the build, not the test.
