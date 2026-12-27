@@ -102,7 +102,8 @@ const DUFF_MARK_OFFSET: usize = 4;
 const ENCRYPTED_MARK: &[u8] = b"DUFFLOCK";
 /// What DuffOS keeps a second copy of is in the last whole one of these: 4096 bytes.
 const LAST_BLOCK_SECTORS: u64 = 8;
-/// Where the name of the volume is in it.
+/// Where the number and the name of the volume are in it.
+const ENCRYPTED_ID: Range<usize> = 16..32;
 const ENCRYPTED_LABEL: Range<usize> = 64..128;
 /// What a stick that BitLocker has encrypted carries inside a boot sector
 /// that is otherwise one of FAT32: the volume with the program that asks for
@@ -259,16 +260,17 @@ impl Head {
     }
 }
 
-/// What an encrypted volume is called: that stands in front of what is encrypted, where the
-/// password is asked for. `None` if it has no name, or none that can be read.
-pub(crate) fn label_of_encrypted<D: BlockDevice>(device: &mut D) -> Option<String> {
+/// What an encrypted volume is called and the number it was given when it was made: both stand in
+/// front of what is encrypted, where the password is asked for. `None` if that cannot be read.
+pub(crate) fn label_and_id_of_encrypted<D: BlockDevice>(device: &mut D) -> Option<(String, [u8; 16])> {
     let copies = [Some(0), last_block(device.sector_count())];
     copies.into_iter().flatten().find_map(|place| {
         let mut sector = [0u8; SECTOR_SIZE];
         device.read(place, &mut sector).ok()?;
         let label = sector.starts_with(ENCRYPTED_MARK).then(|| &sector[ENCRYPTED_LABEL])?;
         let end = label.iter().position(|&byte| byte == 0).unwrap_or(label.len());
-        Some(String::from_utf8_lossy(&label[..end]).into_owned())
+        let id = sector[ENCRYPTED_ID].try_into().ok()?;
+        Some((String::from_utf8_lossy(&label[..end]).into_owned(), id))
     })
 }
 
