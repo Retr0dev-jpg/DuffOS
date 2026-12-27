@@ -477,3 +477,57 @@ fn folders_without_an_end_are_not_followed_for_ever() {
     assert_eq!(env.run(&mut shell, "echo $?"), "2\n");
     env.check();
 }
+
+// --- A disk that is wearing out ------------------------------------------------------
+
+/// What the disk says about a place that it cannot read, as it stands in a line.
+const WORN: &str = "disk error (device reported an error)";
+
+/// Whatever goes through a folder says when there may be more in it, and goes on with what
+/// there is.
+#[test]
+fn what_cannot_be_read_is_told_wherever_folders_are_gone_through() {
+    let (mut env, mut shell) = work();
+    env.put("/work/sub/z.txt", b"unseen\n");
+    env.worn = vec!["/work/sub"];
+    let not_all = format!("not everything in it can be read: {WORN}");
+    assert_eq!(env.run(&mut shell, "ls sub"), format!("     <DIR>  deep\n         6  a.txt\nls: sub: {not_all}\n"));
+    assert_eq!(env.run(&mut shell, "echo $?"), "1\n");
+    assert_eq!(env.run(&mut shell, "ls sub > list; echo $?"), format!("ls: sub: {not_all}\n1\n"));
+    env.quiet(&mut shell, "rm list");
+    assert_eq!(
+        env.run(&mut shell, "find sub"),
+        format!("sub\nfind: sub: {not_all}\nsub/a.txt\nsub/deep\nsub/deep/c.txt\n")
+    );
+    assert_eq!(env.run(&mut shell, "grep -r three ."), format!("grep: ./sub: {not_all}\n./sub/a.txt:three\n"));
+    // "cp sub/*.txt x" would seem to have found all of them.
+    assert_eq!(env.run(&mut shell, "echo sub/*.txt"), format!("/work/sub: {not_all}\nsub/a.txt\n"));
+    env.quiet(&mut shell, "cd sub");
+    env.quiet(&mut shell, "cd ..");
+
+    // Nobody knows what would go with it.
+    assert_eq!(env.run(&mut shell, "rm -rf sub"), format!("rm: /work/sub: {WORN}\n"));
+    env.worn.clear();
+    assert_eq!(env.run(&mut shell, "ls sub"), "     <DIR>  deep\n         6  a.txt\n         7  z.txt\n");
+    env.check();
+}
+
+#[test]
+fn a_copy_names_what_it_lacks() {
+    let (mut env, mut shell) = work();
+    env.put("/work/z.txt", b"unseen\n");
+    env.worn = vec!["/work/sub/a.txt", "/work/sub/deep", "/work/b.txt"];
+    let not_all = format!("not everything in it can be read: {WORN}");
+    let lacking = format!("cp: sub/a.txt: {WORN}\ncp: sub/deep: {not_all}\n");
+    assert_eq!(env.run(&mut shell, "cp -r sub saved; echo $?"), format!("{lacking}1\n"));
+    assert_eq!(env.run(&mut shell, "find saved"), "saved\nsaved/deep\n");
+    // Into a folder that is there.
+    assert_eq!(env.run(&mut shell, "cp -r sub/. saved; echo $?"), format!("cp: sub/./a.txt: {WORN}\ncp: sub/./deep: {not_all}\n1\n"));
+    // One of several, and one in the place of another: what is there stays.
+    env.quiet(&mut shell, "mkdir to");
+    env.put("/work/to/b.txt", b"older\n");
+    assert_eq!(env.run(&mut shell, "cp -v b.txt a.txt to"), format!("cp: b.txt: {WORN}\na.txt -> to/a.txt\n"));
+    assert_eq!(env.run(&mut shell, "cat to/b.txt"), "older\n");
+    assert_eq!(env.run(&mut shell, "ls to"), "         4  a.txt\n         6  b.txt\n", "and no half of a file");
+    env.check();
+}

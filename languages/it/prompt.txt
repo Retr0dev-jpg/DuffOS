@@ -274,6 +274,10 @@
 "replace \"{path}\"?" = "sostituire \"{path}\"?"
 "a folder cannot be copied into itself" = "una cartella non si può copiare dentro se stessa"
 "is a folder (-r copies it with everything in it)" = "è una cartella (-r la copia con tutto il contenuto)"
+# Of a folder on a damaged disk; and of the things in it that are not named one by one.
+"not everything in it can be read: {why}" = "non si può leggere tutto quello che contiene: {why}"
+"{count} more things in it cannot be read" = "altri {count} elementi al suo interno non si possono leggere"
+"stays where it is, because not all of it can be read (cp -r copies the rest)" = "resta dov'è, perché non si può leggere per intero (cp -r copia il resto)"
 "a copy of it cannot have the same name" = "una sua copia non può avere lo stesso nome"
 "is there already" = "c'è già"
 

@@ -58,7 +58,7 @@ use alloc::vec::Vec;
 use core::mem;
 
 use duffos_boot::next::NextStart;
-use duffos_fs::{Access, FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_fs::{Access, FsError, Listing, Metadata, Timestamp, WriteMode, path};
 use duffos_lang::{shown, tr};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::{Ipv4, Status};
@@ -92,8 +92,14 @@ pub trait Env {
     /// The kernel log, one message per line.
     fn kernel_log(&mut self) -> String;
 
-    /// Lists a folder.
+    /// Lists a folder: all of it, or an error.
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError>;
+
+    /// Lists what can be read of a folder of which a part is damaged, and says why there may
+    /// be more in it. Whoever asks for this tells it ([`output::NotAll`]).
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        self.list(path).map(Listing::whole)
+    }
 
     /// Describes one file or folder.
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError>;

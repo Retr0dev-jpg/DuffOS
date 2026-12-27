@@ -12,7 +12,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::mem;
 
-use duffos_fs::path;
+use duffos_fs::{Listing, path};
 use duffos_lang::{self as lang, Plain, Say, t};
 
 use crate::arith::{self, SumError};
@@ -20,7 +20,7 @@ use crate::glob::{Letters, Pattern, escape_into, makes_a_pattern};
 use crate::io::{Io, Target};
 use crate::lex::{How, Name, Part, Word};
 use crate::memory::{Memory, Room};
-use crate::output::About;
+use crate::output::{About, NotAll};
 use crate::run::{Leave, Run};
 use crate::syntax::Node;
 use crate::vars::{FOLDER, MAX_TEXT};
@@ -449,7 +449,7 @@ impl Run<'_> {
                 let mut deeper = Vec::new();
                 for before in &found {
                     self.look_up()?;
-                    self.names_in(before, &piece, last, &mut deeper);
+                    self.names_in(before, &piece, last, &mut deeper, io);
                     if names.len() + deeper.len() > MAX_WORDS {
                         return Err(self.too_long(io));
                     }
@@ -468,13 +468,17 @@ impl Run<'_> {
 
     /// Adds what is in the folder `before` and fits the pattern. Unless it
     /// is the last piece of a path, only folders count.
-    fn names_in(&mut self, before: &str, pattern: &Pattern, last: bool, names: &mut Vec<String>) {
+    fn names_in(&mut self, before: &str, pattern: &Pattern, last: bool, names: &mut Vec<String>, io: &Io) {
         let folder = path::normalize(&self.shell.cwd, before);
         // A folder that cannot be read has nothing to offer. The command
         // gets the pattern, and says what is wrong with it.
-        let Ok(entries) = self.env.list(&folder) else {
+        let Ok(Listing { entries, missing }) = self.env.list_readable(&folder) else {
             return;
         };
+        // `cp *.jpg` would seem to have copied all of them.
+        if let Some(why) = missing {
+            self.tell(io, &About(&folder, &NotAll(why)));
+        }
         for entry in entries {
             // Names that begin with a dot are left alone unless they are
             // asked for.
