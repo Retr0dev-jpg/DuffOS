@@ -17,6 +17,7 @@ use crate::drivers::pci;
 use crate::irq::{self, Irq, IrqHandler, Kinds, Mode};
 use crate::klog::{log_info, log_warn};
 use crate::sync::Signal;
+use crate::task;
 
 /// How long a task sleeps before it looks at the controller itself.
 const LOOK_AGAIN_MS: u64 = 10;
@@ -29,7 +30,9 @@ const FIRST_INTERRUPT_MS: u64 = 100;
 /// [`Listening::found_by_looking`].
 pub fn rest(signal: &Signal, interrupts: bool) -> bool {
     if interrupts {
-        return !signal.wait(LOOK_AGAIN_MS);
+        // After a panic no interrupt can come, and nothing is said of it: there is no log any more.
+        let is_heard = cpu::interrupts_enabled() && task::can_wait();
+        return !signal.wait(LOOK_AGAIN_MS) && is_heard;
     }
     cpu::pause();
     false

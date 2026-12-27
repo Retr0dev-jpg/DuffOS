@@ -1316,7 +1316,9 @@ impl Host {
         if any {
             self.tell_position(ERDP_BUSY);
         }
-        attention || any && self.interrupts() && self.unheard.found_by_looking(weight)
+        // It counts as well if the USB task has to look at something anyhow.
+        let is_silent = any && self.interrupts() && self.unheard.found_by_looking(weight);
+        attention || is_silent
     }
 
     /// Whether the controller was to interrupt and does not do so any more.
@@ -1512,7 +1514,9 @@ pub fn let_interrupt(host: u8, device: &pci::Device) {
     if wait_until(INTERRUPT_TIMEOUT_MS, has_arrived) {
         return;
     }
-    give_interrupt_back(host);
+    if !give_interrupt_back(host) {
+        return;
+    }
     log_warn!(
         "{WHAT} at {} — an interrupt by {mode} that it was asked for did not arrive; it is looked at {} times a second instead",
         device.location,
@@ -1521,20 +1525,27 @@ pub fn let_interrupt(host: u8, device: &pci::Device) {
 }
 
 /// Has a controller not interrupt any more. From here on the system tick looks at it.
-fn give_interrupt_back(host: u8) {
+/// Returns whether that was so until now: a controller that has broken down meanwhile is not looked at.
+fn give_interrupt_back(host: u8) -> bool {
     let irq = with_host(host, |host| {
         host.forbid_interrupts();
         Ok(host.irq.take())
     });
-    if let Ok(Some(irq)) = irq {
-        irq::detach(irq);
+    match irq {
+        Ok(Some(irq)) => {
+            irq::detach(irq);
+            true
+        }
+        _ => false,
     }
 }
 
 /// Goes over to looking at a controller at `location` whose interrupts do not arrive any more
 /// ([`Host::has_fallen_silent`]): until then a key that was pressed could take a second.
 pub fn do_without_interrupts(host: u8, location: pci::Location) {
-    give_interrupt_back(host);
+    if !give_interrupt_back(host) {
+        return;
+    }
     log_warn!(
         "{WHAT} at {location} — its interrupts do not arrive any more; it is looked at {} times a second from now on",
         time::TICK_HZ
