@@ -9342,6 +9342,13 @@ Found when the lines were put together:
   took 106; 48 MiB would leave a computer with 128 no room for the icons.
 * **Three scenarios counted on room that three more programs have taken**, and one of
   them passed without testing what it says any more.
+* **A file from a backup that replaced another one had the rights of that one**: a
+  letter that was closed to the others came back open to them. The volume in memory of
+  the tests did not behave like DuffFS there, and hid it.
+* **An older backup brought the date of the newest catalogue back** that this computer
+  had seen, and with it the way for an older catalogue. And a DuffOS that was copied to
+  another disk with its settings took the backups of the first one for its own, wrote
+  among them and deleted old ones; it asks now.
 * **One Enter too many put an old file from a backup in the place of a newer one**, for
   the question began with *Replace*, in Backup and in Archive. It begins with *Keep
   both* now wherever something newer may be lost.
@@ -9367,6 +9374,7 @@ On the merged source, with the sixth wave as it was published:
 | 34 scenarios with four processors, those of the conflicts and those whose Menu has changed | 34 pass |
 | 45 older ones around users, permissions, Recovery, USB and sound with four | 44 pass; `s5-permissions-page` went down the Menu one row too few, now that Camera is in it. It is corrected and passes |
 | 24 around what was corrected last (the question about a file that is there already, the names of keys in menus, the size of the live system) with four | pass |
+| after the corrections of the review: 40 with four processors and 21 with one, everything of Backup, of an installation that takes the users along and of the first start | pass |
 | 30 with four processors and every picture compared with the one that is painted anew: the camera, the guide, the panel of the system, the lock, four of Backup | no pixel different. 29 pass; `s5-lock-no-memory` counts 22 MiB of memory where 19 are the most, as in the review of 8.20: most likely the second picture |
 
 On the four lines put together, before the published sixth wave was merged into them:

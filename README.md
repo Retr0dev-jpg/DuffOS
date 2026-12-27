@@ -1055,7 +1055,9 @@ The box *Take my files and settings along* decides whether the new system gets
 the files in `/Home`, the installed programs and the registry of the one that
 runs. It is ticked when DuffOS runs from a disk, and not when it runs from the
 medium. The language, the keyboard and the time zone go along in any case, so
-whoever has read all this in Italian gets a system in Italian.
+whoever has read all this in Italian gets a system in Italian. The number by
+which a computer knows its [backups](#backup) again does not: the new system asks
+before it takes the backups of the old one for its own.
 
 On a computer that has [users](#users) *my* means the one who is signed in: his
 files and what he has set go along, and are those of the whole computer on the
@@ -3473,8 +3475,8 @@ it was, or into a folder that one chooses; *Restore everything...* does it with
 all of it, and with the settings if one wants that. A file that is there with other
 contents is never replaced without a question: *Replace*, *Skip*, *Keep both* or
 *Cancel*, with the size and the time of both. It begins with *Keep both* if the one
-that is there is newer or as old, so that Enter alone loses nothing. One that is the
-same is not touched.
+that is there is newer or as old, so that Enter alone loses nothing. One with the
+same contents stays as it is and gets its rights back.
 What is put back has the time of now as that of its last change, because a program
 cannot set another one. Where the files have owners and rights (see
 [Users](#users)), a file gets its rights back, also from a stick with FAT32, and
