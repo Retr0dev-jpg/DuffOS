@@ -63,8 +63,11 @@ pub const MS_PER_TICK: u64 = 1000 / TICK_HZ;
 const CALIBRATION_MS: u64 = 50;
 /// It is measured until the result is sure, but not more often than this.
 const MOST_MEASUREMENTS: u32 = 5;
-/// Frequency of the ACPI power management timer.
+/// Frequency of the ACPI power management timer, and how much of what it shows is looked at. It
+/// may have eight bits more and says so in the tables, but not every board that says so has them.
+/// This is enough for somebody who looks every second.
 const PM_TIMER_HZ: u64 = 3_579_545;
+const PM_TIMER_BITS: u32 = 0x00FF_FFFF;
 /// Upper bound on reference clock polls, so a dead reference cannot hang the
 /// boot. Far above what 50 ms take on any machine or emulator.
 const MAX_POLLS: u32 = 5_000_000;
@@ -187,8 +190,7 @@ fn measure_with_pit() -> Option<Measurement> {
 
 fn measure_with_pm_timer(fadt: &Fadt) -> Option<Measurement> {
     let register = fadt.pm_timer?;
-    let mask = if fadt.pm_timer_32bit { u32::MAX } else { 0x00FF_FFFF };
-    let read = || registers::read32(&register).map(|value| value & mask);
+    let read = || registers::read32(&register).map(|value| value & PM_TIMER_BITS);
     let target = PM_TIMER_HZ * CALIBRATION_MS / 1000;
 
     let before = cpu::rdtsc();
@@ -202,7 +204,7 @@ fn measure_with_pm_timer(fadt: &Fadt) -> Option<Measurement> {
     while elapsed < target {
         look = cpu::rdtsc();
         let now = read()?;
-        elapsed += (now.wrapping_sub(last) & mask) as u64;
+        elapsed += (now.wrapping_sub(last) & PM_TIMER_BITS) as u64;
         last = now;
         polls += 1;
         if polls > MAX_POLLS {
@@ -230,7 +232,7 @@ impl Measurement {
         let calibration = Calibration {
             reference: self.reference,
             rejected: None,
-            apic_timer_hz: scale(self.apic_ticks),
+            apic_timer_hz: scale(self.tsc.of_another(self.apic_ticks)),
             tsc_hz: scale(self.tsc.steps),
         };
         let plausible = calibration.tsc_hz >= MIN_TSC_HZ
@@ -241,33 +243,33 @@ impl Measurement {
 }
 
 /// Measures with one reference clock until the result is sure. If none is, the one with the
-/// least doubt counts. Says as well whether it is sure.
-fn measure_until_sure(measure: impl Fn() -> Option<Measurement>) -> Result<(Calibration, bool), TimeError> {
+/// least doubt counts. Returns as well what the time-stamp counter has counted.
+fn measure_until_sure(measure: impl Fn() -> Option<Measurement>) -> Result<(Calibration, Counted), TimeError> {
     let mut best = measure().ok_or(TimeError::NoReferenceClock)?;
     for _ in 1..MOST_MEASUREMENTS {
         if best.tsc.is_sure() {
             break;
         }
         let again = measure().ok_or(TimeError::NoReferenceClock)?;
-        if again.tsc.doubt < best.tsc.doubt {
+        if again.tsc.is_surer_than(&best.tsc) {
             best = again;
         }
     }
-    Ok((best.evaluate().ok_or(TimeError::Implausible)?, best.tsc.is_sure()))
+    Ok((best.evaluate().ok_or(TimeError::Implausible)?, best.tsc))
 }
 
 /// Measures the local APIC timer and the TSC. The local APIC must be enabled
 /// and interrupts must be masked.
 pub fn calibrate(fadt: Option<&Fadt>) -> Result<Calibration, TimeError> {
     let with_pit = match measure_until_sure(measure_with_pit) {
-        Ok((calibration, true)) => return Ok(calibration),
+        Ok((calibration, counted)) if counted.is_sure() => return Ok(calibration),
         with_pit => with_pit,
     };
     let with_pm_timer = measure_until_sure(|| fadt.and_then(measure_with_pm_timer));
     match (with_pit, with_pm_timer) {
         // The PIT only says that the time is over, and not since when. On a computer with much else
         // to do a virtual machine is seldom there at that moment. The other one says how late it is.
-        (Ok(_), Ok((calibration, true))) => Ok(calibration),
+        (Ok((_, pit)), Ok((calibration, counted))) if counted.is_surer_than(&pit) => Ok(calibration),
         (Ok((calibration, _)), _) => Ok(calibration),
         (Err(_), Ok((calibration, _))) => Ok(Calibration { rejected: Some("PIT"), ..calibration }),
         (Err(error), Err(TimeError::NoReferenceClock)) => Err(error),
@@ -344,30 +346,27 @@ pub fn let_the_tick_stop() -> Result<(), &'static str> {
         return Err("the time-stamp counter does not always go at one speed");
     }
     CAN_STOP.store(true, Ordering::Relaxed);
-    if let Some((_, most)) = pm_timer()
-        && let Some(first) = look_at_both()
-    {
-        *LONG.lock() = Some(Long::new(PM_TIMER_HZ, most, first));
+    if let Some(first) = look_at_both() {
+        *LONG.lock() = Some(Long::new(PM_TIMER_HZ, PM_TIMER_BITS, first));
         LOOK_AT.store(ticks() + TICK_HZ, Ordering::Release);
     }
     who_wants_the_tick().map_or(Ok(()), Err)
 }
 
-/// The timer of the power management, and the greatest number it shows. Only if it has a
-/// port, as on every PC: that can be read at any time.
-fn pm_timer() -> Option<(&'static GenericAddress, u32)> {
+/// The timer of the power management. Only if it has a port, as on every PC: that can be read
+/// at any time.
+fn pm_timer() -> Option<&'static GenericAddress> {
     let fadt = acpi::get()?.fadt.as_ref()?;
-    let register = fadt.pm_timer.as_ref().filter(|register| register.space == AddressSpace::Io)?;
-    Some((register, if fadt.pm_timer_32bit { u32::MAX } else { 0x00FF_FFFF }))
+    fadt.pm_timer.as_ref().filter(|register| register.space == AddressSpace::Io)
 }
 
 /// Looks at that timer and at the time-stamp counter.
 fn look_at_both() -> Option<Look> {
-    let (register, _) = pm_timer()?;
+    let register = pm_timer()?;
     let _irq = IrqGuard::new();
     let look = |_| {
         let before = stamp();
-        let other = registers::read32(register)?;
+        let other = registers::read32(register)? & PM_TIMER_BITS;
         Some(Look { before, other, after: stamp() })
     };
     (0..LOOKS).filter_map(look).min_by_key(Look::doubt)
@@ -395,7 +394,11 @@ fn measure_on(now: u64) {
     if let Some(count) = COUNT.lock().as_mut() {
         count.go_by(steps);
     }
-    TICK_STEPS.store(steps, Ordering::Release);
+    // The timer was measured in the same moment as the counter, and is as wrong. If it were left at
+    // that, it would come late by so much for whoever waits.
+    let steps_at_first = TICK_STEPS.swap(steps, Ordering::Release).max(1);
+    let count = u64::from(TICK_COUNT.load(Ordering::Relaxed)) * steps / steps_at_first;
+    TICK_COUNT.store(u32::try_from(count).unwrap_or(u32::MAX), Ordering::Release);
     if hz.abs_diff(at_first) > at_first / 1000 {
         log_info!(
             "Clock — the time-stamp counter makes {} MHz, and not {}, as was measured at the start",

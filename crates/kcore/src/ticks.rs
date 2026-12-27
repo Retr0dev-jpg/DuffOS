@@ -58,6 +58,19 @@ impl Counted {
     pub fn is_sure(&self) -> bool {
         self.doubt <= self.steps / 500
     }
+
+    /// How many of the `steps` of a third counter, which began with this one and was looked at
+    /// with it at the end, belong to the time. It has gone on as well while somebody was held up.
+    pub fn of_another(&self, steps: u64) -> u64 {
+        let all = u128::from(self.steps) + u128::from(self.doubt / 2);
+        (u128::from(steps) * u128::from(self.steps) / all.max(1)) as u64
+    }
+
+    /// Whether the doubt is a smaller part of this one than of the other, which may have been
+    /// over another time.
+    pub fn is_surer_than(&self, other: &Counted) -> bool {
+        u128::from(self.doubt) * u128::from(other.steps) < u128::from(other.doubt) * u128::from(self.steps)
+    }
 }
 
 /// A look at two clocks at one moment: at the counter, and at another one between two looks at
@@ -277,6 +290,27 @@ mod tests {
         assert_eq!(Counted::between((5, 5), (5, 5)), Counted { steps: 0, doubt: 0 });
         // One that goes back is no reason to panic.
         assert!(!Counted::between((9, 5), (7, 1)).is_sure());
+    }
+
+    #[test]
+    fn a_timer_is_measured_together_with_the_counter() {
+        // Twenty steps of the counter are one of the timer. Whoever is held up looks at both too late,
+        // and is as wrong about the one as about the other.
+        for (last_look, end) in [(115_001_000, 115_003_300), (115_001_000, 130_000_000), (100_000_000, 230_000_000)] {
+            let counted = Counted::between((0, 0), (last_look, end));
+            assert!(counted.of_another(end / 20).abs_diff(counted.steps / 20) <= 1, "{counted:?}");
+        }
+        assert_eq!(Counted { steps: 0, doubt: 0 }.of_another(7), 0);
+    }
+
+    #[test]
+    fn which_of_two_measurements_is_surer() {
+        let [short, long, worse] = [(1_000, 100), (10_000, 900), (1_000, 101)].map(|(steps, doubt)| Counted { steps, doubt });
+        // It is the part that counts, not how many steps.
+        assert!(long.is_surer_than(&short) && !short.is_surer_than(&long));
+        assert!(short.is_surer_than(&worse) && !worse.is_surer_than(&short));
+        // No better than itself, and one that has counted nothing is not better than another.
+        assert!(!short.is_surer_than(&short) && !Counted { steps: 0, doubt: 0 }.is_surer_than(&short));
     }
 
     #[test]
