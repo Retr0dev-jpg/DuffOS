@@ -34,6 +34,7 @@ use duffos_registry::{Value, programs};
 use duffos_registry::system::SHOW_NOTICES;
 
 use super::geometry::Hit;
+use super::tray::open_settings;
 use super::{Command, Desktop, post};
 use crate::apps::{self, Identity};
 use crate::gui::canvas::Rect;
@@ -103,12 +104,20 @@ const NO_ANSWER: u8 = 0;
 const DISTURB: u8 = 1;
 const DO_NOT_DISTURB: u8 = 2;
 
+/// What a notice of the system is about: a click shows it.
+#[derive(Clone)]
+enum Subject {
+    /// A folder, in the File Explorer.
+    Folder(String),
+    /// A page of Settings.
+    Page(&'static str),
+}
+
 /// Where a notice comes from.
 pub(super) struct Source {
     /// The program that tells it; none if the system itself does.
     pub(super) sender: Option<Sender>,
-    /// The folder that a notice of the system is about: a click shows it.
-    folder: Option<String>,
+    subject: Option<Subject>,
     /// What the clock showed.
     pub(super) at: Moment,
 }
@@ -151,7 +160,12 @@ pub fn notify_as(kind: Kind, notification: Notification<'_>) {
 
 /// Like [`notify_as`], for something that is about a folder: a click on it shows that.
 pub fn notify_with_folder(kind: Kind, notification: Notification<'_>, folder: String) {
-    add(kind, notification.words(), None, Some(folder));
+    add(kind, notification.words(), None, Some(Subject::Folder(folder)));
+}
+
+/// Like [`notify`], for something that can be changed on a page of Settings: a click on it opens that.
+pub fn notify_with_page(notification: Notification<'_>, page: &'static str) {
+    add(Kind::Info, notification.words(), None, Some(Subject::Page(page)));
 }
 
 fn tell(kind: Kind, notification: Notification<'_>) {
@@ -167,8 +181,8 @@ impl Notification<'_> {
     }
 }
 
-fn add(kind: Kind, words: Words, sender: Option<Sender>, folder: Option<String>) -> u32 {
-    let source = Source { sender, folder, at: moment() };
+fn add(kind: Kind, words: Words, sender: Option<Sender>, subject: Option<Subject>) -> u32 {
+    let source = Source { sender, subject, at: moment() };
     let number = TOLD.lock().notices.add(kind, words, source);
     post(Command::Notices);
     number
@@ -206,7 +220,7 @@ pub fn withdraw(process: &Process, number: u32) -> bool {
 /// The system takes back what it has told about a folder, which is not there any more: a
 /// click on such a notice would lead nowhere. Any task may call this.
 pub fn withdraw_about(folder: &str) {
-    let withdrawn = TOLD.lock().notices.withdraw_about(|source| source.folder.as_deref() == Some(folder));
+    let withdrawn = TOLD.lock().notices.withdraw_about(|source| matches!(&source.subject, Some(Subject::Folder(own)) if own == folder));
     withdrawn.into_iter().for_each(|number| post(Command::Withdrawn(number)));
 }
 
@@ -488,23 +502,31 @@ impl Desktop {
     /// The user has clicked on a notice, on the screen or in the list. That of
     /// a program brings its window to the front, or starts the program again if
     /// it has ended. One of the system may be about a folder, which the File
-    /// Explorer shows then. A program that has no window can say what it is to be
+    /// Explorer shows then, or lead to a page of Settings. A program that has no window can say what it is to be
     /// started with; if it does not, it has nothing to show, and neither has any
     /// other notice of the system: it goes.
     pub(super) fn answer_notice(&mut self, number: u32) {
-        let (sender, folder) = {
+        let (sender, subject) = {
             let notices = &mut TOLD.lock().notices;
             notices.answered(number);
-            notices.get(number).map_or((None, None), |notice| (notice.about.sender.clone(), notice.about.folder.clone()))
+            notices.get(number).map_or((None, None), |notice| (notice.about.sender.clone(), notice.about.subject.clone()))
         };
         self.update_notices();
-        if let Some(folder) = folder {
-            mirror!("notice {number}: answered; {folder} is shown");
+        if let Some(subject) = subject {
+            match &subject {
+                Subject::Folder(folder) => mirror!("notice {number}: answered; {folder} is shown"),
+                Subject::Page(page) => mirror!("notice {number}: answered; Settings opens on its page {page}"),
+            }
             self.close_history();
             self.close_sound();
-            // If the folder is not there any more, the File Explorer says so.
-            if let Err(error) = apps::launch_own(programs::EXPLORER, Some(folder)) {
-                notice(&tf!("File Explorer cannot be opened: {error}.", error = shown(&error)));
+            match subject {
+                Subject::Page(page) => open_settings(page),
+                Subject::Folder(folder) => {
+                    // If the folder is not there any more, the File Explorer says so.
+                    if let Err(error) = apps::launch_own(programs::EXPLORER, Some(folder)) {
+                        notice(&tf!("File Explorer cannot be opened: {error}.", error = shown(&error)));
+                    }
+                }
             }
             return;
         }

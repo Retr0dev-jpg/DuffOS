@@ -225,6 +225,10 @@ pub enum Icon {
     Camera,
     Usb,
     Microphone,
+    /// The firewall: a shield in lines.
+    Firewall,
+    /// The network with the sign for no entry where one machine was: the firewall lets nothing through.
+    NetworkBlocked,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -295,7 +299,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 101] = [
+const ALL: [Icon; 103] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -397,6 +401,8 @@ const ALL: [Icon; 101] = [
     Icon::Camera,
     Icon::Usb,
     Icon::Microphone,
+    Icon::Firewall,
+    Icon::NetworkBlocked,
 ];
 
 /// The names of the icons, in the same order.
@@ -502,6 +508,8 @@ const NAMES: [&str; ALL.len()] = [
     "camera",
     "usb",
     "microphone",
+    "firewall",
+    "network-blocked",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -769,7 +777,7 @@ impl Icon {
             Icon::BinFull => &[Fixed(PAPER_EDGE), Fixed(PAPER), Fixed(STEEL), Fixed(PAPER)],
             Icon::Shortcut => &[Fixed(PAPER), Fixed(PAPER_EDGE), Fixed(BLUE)],
             Icon::Desktop => &[Fixed(SLATE), Fixed(GLASS), Fixed(PAPER)],
-            Icon::NetworkNoCable => &[Tint, Fixed(RED)],
+            Icon::NetworkNoCable | Icon::NetworkBlocked => &[Tint, Fixed(RED)],
             Icon::NetworkWaiting => &[Tint, Fixed(WARNING)],
             Icon::BatteryCharging => &[Tint, Fixed(WARNING)],
             Icon::Shield => &[Fixed(BLUE), Fixed(GLASS)],
@@ -936,6 +944,8 @@ impl Icon {
             // stands there.
             (Icon::NetworkNoCable, 0) => at.network_left() && at.x <= 36 * FINE,
             (Icon::NetworkNoCable, _) => at.line(42, 39, 58, 55, 6) || at.line(58, 39, 42, 55, 6),
+            (Icon::NetworkBlocked, 0) => at.network_left() && at.x <= 34 * FINE,
+            (Icon::NetworkBlocked, _) => at.disc(49, 46, 14) && !at.line(43, 46, 55, 46, 6),
             (Icon::NetworkWaiting, 0) => at.network_left() || at.line(51, 32, 51, 34, 5),
             (Icon::NetworkWaiting, _) => at.disc(50, 49, 10),
             // A stroke from the lower left to the upper right, with room
@@ -967,6 +977,7 @@ impl Icon {
             // The shield, and its right half in a lighter colour.
             (Icon::Shield, 0) => at.shield(0),
             (Icon::Shield, _) => at.shield(5) && at.x >= 32 * FINE,
+            (Icon::Firewall, _) => at.shield(0) && !at.shield(6),
             // The bow of a key, its stem, and two teeth.
             (Icon::Key, _) => {
                 at.ring(18, 32, 11, 7)

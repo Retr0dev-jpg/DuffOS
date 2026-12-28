@@ -54,7 +54,7 @@ use duffos_lang::{tf, tr, tr_name};
 use duffos_net::State;
 
 use super::standing::{Holders, Starting, Turn, WAIT_STEP_MS, maker_of, values_below};
-use crate::gui::desktop::{self, Notification, guard};
+use crate::gui::desktop::{self, FIREWALL_PAGE, Notification, guard};
 use crate::gui::icons::Icon;
 use crate::klog::{log_info, log_warn};
 use crate::net::firewall::{self, Attempt, Program};
@@ -305,13 +305,11 @@ impl Caller {
                 return true;
             }
             if !self.has_told_no_room.swap(true, Ordering::Relaxed) {
-                desktop::notify(Notification {
-                    title: tr("No room for another rule"),
-                    text: &tf!(
-                        "The firewall cannot keep more rules about {program}. What you say about it holds until it ends.",
-                        program = tr_name(self.program.name())
-                    ),
-                });
+                let text = tf!(
+                    "The firewall cannot keep more rules about {program}. What you say about it holds until it ends.",
+                    program = tr_name(self.program.name())
+                );
+                desktop::notify_with_page(Notification { title: tr("No room for another rule"), text: &text }, FIREWALL_PAGE);
             }
         }
         self.say_for_now(rule);
