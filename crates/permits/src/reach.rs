@@ -40,13 +40,16 @@ pub use duffos_net::scope::{Scope, Subnet, scope_of};
 pub use duffos_net::{IpAddress, Ipv4, Ipv6};
 use duffos_registry::value::{MAX_ITEM_BYTES, MAX_ITEMS};
 
+use crate::asks::Word;
 use crate::records::Stand;
 
 mod asked;
+mod holds;
 mod names;
 mod note;
 
 pub use asked::{Asked, Choice, for_entrance};
+pub use holds::Holds;
 pub use names::Names;
 pub use note::{BadReach, MOST_REACHES, Reaches, check_note};
 
@@ -168,6 +171,22 @@ impl Ports {
             Ports::Web => port == 80 || port == 443,
             Ports::Range(first, last) => (first..=last).contains(&port),
         }
+    }
+
+    /// All of these but this one, in rows.
+    fn without(self, port: u16) -> impl Iterator<Item = Ports> {
+        let rows = match self {
+            Ports::Every => [Some((1, u16::MAX)), None],
+            Ports::Web => [Some((80, 80)), Some((443, 443))],
+            Ports::Range(first, last) => [Some((first, last)), None],
+        };
+        let around = move |(first, last): (u16, u16)| {
+            let below = port.checked_sub(1).map(|end| (first, last.min(end)));
+            let above = port.checked_add(1).map(|begin| (first.max(begin), last));
+            [below, above]
+        };
+        let is_row = |(first, last): &(u16, u16)| first <= last;
+        rows.into_iter().flatten().flat_map(around).flatten().filter(is_row).map(|(first, last)| Ports::Range(first, last))
     }
 
     /// Whether all of `other` are among these.
@@ -388,6 +407,28 @@ impl Rule {
     }
 }
 
+impl Rule {
+    /// Reads what the user types where a server is asked for: one as it stands in a rule. An address of a page is one as
+    /// well, as far as it says which server that is. Who may come in is not said there, and so `None` for that.
+    pub fn typed(text: &str, allows: bool) -> Option<Rule> {
+        let text = text.trim();
+        let server = match text.split_once("://") {
+            Some((_, page)) => page.split(['/', '?', '#']).next().unwrap_or(page),
+            None => text,
+        };
+        let rule = Rule::read(&format!("{} {}", if allows { ALLOW } else { BLOCK }, server.to_ascii_lowercase()))?;
+        matches!(rule.about, About::Out(_)).then_some(rule)
+    }
+
+    /// The permission that a yes is of no use without. What blocks something needs none, and gives none.
+    pub fn needs(&self) -> Option<Word> {
+        self.allows.then_some(match self.about {
+            About::Out(_) => Word::Network,
+            About::In { .. } => Word::NetworkListen,
+        })
+    }
+}
+
 fn from_where(text: &str) -> Option<Scope> {
     match text {
         LOCAL => Some(Scope::Local),
@@ -481,40 +522,70 @@ impl Rules {
         self.0.push(rule);
     }
 
-    /// Allows just what was `asked`, whatever these rules have said about that until now.
+    /// Allows just what was `asked`, whatever these rules have said about that until now. What they have said about anything
+    /// else goes on to hold. An error if there is no room, and then everything is as before.
     pub fn allow(&mut self, asked: &Asked) -> Result<(), NoRoom> {
         let scope = if asked.is_local { Scope::Local } else { Scope::Internet };
         let place = match &asked.host {
             Host::Name(name) => Place { name: Some(name), address: asked.address.map(|address| (address.plain(), scope)) },
             Host::Address(address) => Place { name: None, address: Some((address.plain(), scope)) },
         };
-        self.say(asked.rule(Choice::This))?;
         // Of two that are equally precise the one that blocks counts: with this rule for the name there may be one for the
-        // address. All others are less precise.
-        self.0.retain(|rule| {
+        // address, or for some ports more. All others are less precise.
+        self.let_through(asked.rule(Choice::This), |rule| {
             let About::Out(reach) = &rule.about else {
-                return true;
+                return None;
             };
-            let is_as_precise = place.precision(&reach.server, rule.allows) == Some(Place::ONE)
-                && match asked.port {
-                    Some(port) => reach.ports != Ports::Every && reach.ports.has(port),
-                    None => reach.ports == Ports::Every,
-                };
-            rule.allows || !is_as_precise
-        });
-        Ok(())
+            place.precision(&reach.server, false).filter(|precision| *precision == Place::ONE)?;
+            let but_this = |ports| Rule { allows: false, about: About::Out(Reach { ports, ..reach.clone() }) };
+            match asked.port {
+                Some(port) => (reach.ports != Ports::Every && reach.ports.has(port)).then(|| reach.ports.without(port).map(but_this).collect()),
+                None => (reach.ports == Ports::Every).then(Vec::new),
+            }
+        })
     }
 
     /// The same for those who come to this port.
     pub fn allow_entrance(&mut self, port: u16, protocol: Protocol, choice: Choice) -> Result<(), NoRoom> {
-        self.say(for_entrance(port, protocol, choice))?;
-        self.0.retain(|rule| {
+        self.let_through(for_entrance(port, protocol, choice), |rule| {
             let About::In { ports, protocol: only, from } = rule.about else {
-                return true;
+                return None;
             };
             let is_as_precise = ports != Ports::Every && ports.has(port) && only.is_none_or(|only| only == protocol);
-            rule.allows || !is_as_precise || from == Scope::Internet && choice == Choice::This
-        });
+            if !is_as_precise || from == Scope::Internet && choice == Choice::This {
+                return None;
+            }
+            let block = |ports, protocol| Rule { allows: false, about: About::In { ports, protocol, from } };
+            let other = if protocol == Protocol::Tcp { Protocol::Udp } else { Protocol::Tcp };
+            // The same port, if it was about both kinds.
+            let of_the_other = only.is_none().then(|| block(Ports::one(port), Some(other)));
+            Some(ports.without(port).map(|ports| block(ports, only)).chain(of_the_other).collect())
+        })
+    }
+
+    /// Says `yes`, and has what stands against it make way: `what_is_left` says of a rule that blocks something what goes
+    /// on to hold of it. `None` for one that does not stand against it.
+    fn let_through(&mut self, yes: Rule, what_is_left: impl Fn(&Rule) -> Option<Vec<Rule>>) -> Result<(), NoRoom> {
+        let (mut rules, mut left, mut is_said) = (Rules::default(), Vec::new(), false);
+        for rule in &self.0 {
+            if rule.about == yes.about {
+                // What was said about just the same until now: the yes stands in its place.
+                if !is_said {
+                    rules.0.push(yes.clone());
+                }
+                is_said = true;
+                continue;
+            }
+            match Some(rule).filter(|rule| !rule.allows).and_then(&what_is_left) {
+                Some(rest) => left.extend(rest),
+                None => rules.0.push(rule.clone()),
+            }
+        }
+        if !is_said {
+            rules.say(yes)?;
+        }
+        left.into_iter().try_for_each(|rule| rules.say(rule))?;
+        *self = rules;
         Ok(())
     }
 

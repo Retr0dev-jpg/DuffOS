@@ -45,8 +45,8 @@ use duffos_guard::firewall::{Decision, Mode, rules_of_the_system};
 use duffos_guard::identity::{self, Identity, Unsigned, Whose, Written};
 use duffos_guard::panel::{Answer, Asking, Other, Question, Verdict as Judged};
 use duffos_guard::reach::{
-    Asked, Choice, Entrance, Goal, Host, IpAddress, Name, Names, Open, Protocol, Rule, Rules, Said, Scope, Subnet, Wish, judge,
-    judge_entrance, scope_of,
+    Asked, Choice, Entrance, Goal, Holds, Host, IpAddress, Name, Names, Open, Protocol, Rule, Rules, Said, Scope, Subnet, Wish,
+    scope_of,
 };
 use duffos_guard::records;
 use duffos_guard::rules::{self, Verdict};
@@ -95,12 +95,10 @@ pub struct Caller {
 /// What was said about it.
 #[derive(Default)]
 struct Known {
-    own: Rules,
-    common: Rules,
+    /// The rules, with what holds until the last one of them ends.
+    holds: Holds,
     /// How many changes the registry had seen when these were read. `None` if nobody has read them yet.
     since: Option<u64>,
-    /// What holds until the last one of them ends.
-    for_now: Rules,
     /// How many lines in the registry are no rules.
     unread: usize,
 }
@@ -165,7 +163,7 @@ impl Caller {
         if let Some(caller) = callers.iter().filter_map(Weak::upgrade).find(is_it) {
             let runs = Runs::new(caller);
             if runs.is_first {
-                runs.caller.said.lock().for_now = Rules::default();
+                runs.caller.said.lock().holds.begin_anew();
                 runs.caller.has_told_no_room.store(false, Ordering::Relaxed);
             }
             return runs;
@@ -242,7 +240,11 @@ impl Caller {
             let is_newer = !said.is_of(since);
             let is_new = is_newer && unread > 0 && said.unread != unread;
             if is_newer {
-                (said.own, said.common, said.unread, said.since) = (own, common, unread, Some(since));
+                said.holds.take(own, common);
+                (said.unread, said.since) = (unread, Some(since));
+                if self.program.is_ruled_for_now() && !said.holds.has_some_for_now() {
+                    self.program.has_rules_for_now(false);
+                }
             }
             (work(&said), is_new)
         };
@@ -256,23 +258,17 @@ impl Caller {
 
     /// What was said about a wish.
     fn says(&self, wish: Wish<'_>, networks: &[Subnet]) -> Said {
-        let nothing = Rules::default();
-        self.with_said(|said| {
-            judge(&said.for_now, &nothing, wish, networks).or(judge(&said.own, &said.common, wish, networks))
-        })
+        self.with_said(|said| said.holds.judge(wish, networks))
     }
 
     /// What was said about who may come to this port of it.
     fn says_of_entrance(&self, port: u16, protocol: Protocol) -> Entrance {
-        let nothing = Rules::default();
-        self.with_said(|said| {
-            judge_entrance(&said.for_now, &nothing, port, protocol).or(judge_entrance(&said.own, &said.common, port, protocol))
-        })
+        self.with_said(|said| said.holds.judge_entrance(port, protocol))
     }
 
     /// What the user has said for himself, and what an administrator has.
     pub(super) fn both_rules(&self) -> (Rules, Rules) {
-        self.with_said(|said| (said.own.clone(), said.common.clone()))
+        self.with_said(|said| (said.holds.own().clone(), said.holds.common().clone()))
     }
 
     /// Writes down what the user has said about it. Returns whether the registry had room for it.
@@ -290,8 +286,11 @@ impl Caller {
 
     /// Takes in a rule that holds until the program ends.
     fn say_for_now(&self, rule: Rule) {
-        self.said.lock().for_now.say_for_now(rule);
-        self.program.gets_rules_for_now();
+        {
+            let mut said = self.said.lock();
+            said.holds.say_for_now(rule);
+            self.program.has_rules_for_now(true);
+        }
         firewall::rules_changed();
     }
 

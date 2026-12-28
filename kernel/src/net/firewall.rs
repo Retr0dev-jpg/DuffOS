@@ -143,9 +143,9 @@ impl Program {
         self.has_rules_for_now.load(Ordering::Relaxed)
     }
 
-    /// Something was.
-    pub fn gets_rules_for_now(&self) {
-        self.has_rules_for_now.store(true, Ordering::Relaxed);
+    /// Something was, or that is over.
+    pub fn has_rules_for_now(&self, are_there: bool) {
+        self.has_rules_for_now.store(are_there, Ordering::Relaxed);
     }
 
     /// It has sent and received so many bytes more, or is about to.

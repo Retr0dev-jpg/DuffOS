@@ -14,8 +14,8 @@ use duffos_permits::firewall::below_the_system;
 pub use duffos_permits::firewall::{ANSWER_PINGS, Decision, MODE, Mode};
 use duffos_permits::identity::Whose;
 pub use duffos_permits::reach::{
-    About, Asked, Choice, Goal, Host, NoRoom, Ports, Protocol, Reach, Rule, Rules, Scope, Server, Subnet, Wish, judge,
-    judge_entrance, port_shown, stand_of,
+    About, Asked, Choice, Host, NoRoom, Ports, Protocol, Reach, Rule, Rules, Said, Scope, Server, Subnet, judge_entrance,
+    port_shown, stand_of,
 };
 use duffos_permits::records::{self, Changes, OfTheSystem, Record, Stand};
 
@@ -191,8 +191,8 @@ fn of_place(place: &str, name: &str, comes_with_the_system: bool) -> Program {
 
 /// Changes the rules of one of the two about a program. `how` gets them as they are now, for the user can have answered
 /// the system since the programs were read, and those that hold besides: for the user what the administrators say. If it
-/// allows something, `needs` is the permission that the program needs for that. If there is no room for it nothing is
-/// written.
+/// allows something, `needs` is the permission that the program needs for that ([`Rule::needs`]): it gets that one as well
+/// if nobody has said anything about it yet. If there is no room for it nothing is written.
 pub fn change(
     whose: Whose,
     program: &Program,

@@ -1,6 +1,8 @@
 //! What the user is asked about a program and the network, and the rule that his answer is.
 
-use super::{About, Host, IpAddress, Ports, Protocol, Reach, Rule, Scope, Server, Subnet, scope_of};
+use super::{
+    About, Goal, Host, IpAddress, Ports, Protocol, Reach, Rule, Rules, Said, Scope, Server, Subnet, Wish, judge, scope_of,
+};
 
 /// Where a program wants to go that nobody has said anything about.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +39,21 @@ impl Asked {
         let is_local = there.is_some_and(|there| scope_of(there, networks) == Scope::Local);
         let is_for_many = there.is_some_and(|there| there.is_for_many() || networks.iter().any(|own| own.is_for_all(there)));
         Asked { host, address, port, is_local, is_for_many }
+    }
+
+    /// What the rules of the user and those of the administrators say to it now, on a computer in these `networks`.
+    pub fn judged(&self, own: &Rules, common: &Rules, protocol: Option<Protocol>, networks: &[Subnet]) -> Said {
+        let (name, address) = match &self.host {
+            Host::Name(name) => (Some(name), self.address),
+            Host::Address(address) => (None, Some(*address)),
+        };
+        let goal = match (address, name) {
+            (Some(address), name) => Goal::Address { address, names: name.map_or(&[], core::slice::from_ref) },
+            (None, Some(name)) => Goal::Name(name),
+            // An address is there if there is no name.
+            (None, None) => return Said::Nothing,
+        };
+        judge(own, common, Wish { goal, port: self.port, protocol }, networks)
     }
 
     /// The rule that the answer is. With it nobody is asked about the same again.

@@ -772,17 +772,7 @@ fn a_port_says_what_it_is_commonly_for() {
 fn what_was_kept_out_can_be_allowed_afterwards() {
     let (server, home) = (at("203.0.113.7"), at("192.168.1.1"));
     let asked = |host: &str, address: Option<IpAddress>, port| Asked::new(Host::read(host).unwrap(), address, port, &networks());
-    let judged = |own: &Rules, asked: &Asked| {
-        let (names, address) = match &asked.host {
-            Host::Name(name) => (Vec::from([name.clone()]), asked.address),
-            Host::Address(address) => (Vec::new(), Some(*address)),
-        };
-        let goal = match address {
-            Some(address) => Goal::Address { address, names: &names },
-            None => Goal::Name(&names[0]),
-        };
-        judge(own, &Rules::default(), Wish { goal, port: asked.port, protocol: None }, &networks())
-    };
+    let judged = |own: &Rules, asked: &Asked| asked.judged(own, &Rules::default(), None, &networks());
     let is = |own: &mut Rules, asked: &Asked| {
         assert_ne!(judged(own, asked), Said::Yes, "{own:?}");
         own.allow(asked).unwrap();
@@ -800,6 +790,26 @@ fn what_was_kept_out_can_be_allowed_afterwards() {
     let mut own = rules(&["block internet", "block a.example", "block a.example:443", "block b.example:443", "block a.example:80"]);
     is(&mut own, &to_server);
     assert_eq!(own.lines(), ["block internet", "block a.example", "allow a.example:443", "block b.example:443", "block a.example:80"]);
+    // Of a rule that is about more than that the rest goes on to hold: "allow internet" would open it otherwise.
+    for (before, port, after) in [
+        ("block a.example:web", 443, "allow a.example:443, block a.example:80"),
+        ("block a.example:web", 80, "allow a.example:80, block a.example:443"),
+        ("block a.example:400-500/tcp", 443, "allow a.example:443, block a.example:400-442/tcp, block a.example:444-500/tcp"),
+        ("block 203.0.113.7:443-500", 443, "allow a.example:443, block 203.0.113.7:444-500"),
+        ("block a.example:400-443", 443, "allow a.example:443, block a.example:400-442"),
+        ("block a.example:65000-65535", 65535, "allow a.example:65535, block a.example:65000-65534"),
+        ("block a.example:443/udp", 443, "allow a.example:443"),
+    ] {
+        let mut own = rules(&["allow internet", before]);
+        own.allow(&asked("a.example", Some(server), Some(port))).unwrap();
+        assert_eq!(own.lines().join(", "), format!("allow internet, {after}"));
+        let other = asked("a.example", Some(server), Some(if port == 80 { 443 } else { 80 }));
+        assert_eq!(judged(&own, &other), if before.ends_with("web") { Said::No } else { Said::Yes }, "{before}");
+    }
+    // Where there is no room for that, everything stays as it was.
+    let lines: Vec<String> = (0..63).map(|count| format!("allow b{count}.example")).chain([String::from("block a.example:400-500")]).collect();
+    let mut full = rules(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!((full.allow(&to_server), full.lines()), (Err(NoRoom), lines));
     // Before anybody knows where the name leads, and without a port.
     is(&mut rules(&["block a.example", "block a.example:25"]), &asked("a.example", None, None));
     // A name that leads home is allowed there, and only there.
@@ -820,6 +830,100 @@ fn what_was_kept_out_can_be_allowed_afterwards() {
     let mut own = rules(&["block in 5000/tcp from anywhere", "block in 5000/udp from local"]);
     own.allow_entrance(5000, Protocol::Tcp, Choice::This).unwrap();
     assert_eq!(own.lines(), ["block in 5000/tcp from anywhere", "block in 5000/udp from local", "allow in 5000/tcp from local"]);
+    // The other ports of the same rule stay closed, and this one to datagrams.
+    let mut own = rules(&["allow in from anywhere", "block in 4999-5001 from local"]);
+    own.allow_entrance(5000, Protocol::Tcp, Choice::This).unwrap();
+    let left = ["allow in 5000/tcp from local", "block in 4999 from local", "block in 5001 from local", "block in 5000/udp from local"];
+    assert_eq!((&own.lines()[0], &own.lines()[1..]), (&String::from("allow in from anywhere"), &left.map(String::from)[..]));
+}
+
+/// What the user writes down in Settings while a program runs that he has said something about "until it ends".
+#[test]
+fn what_is_allowed_later_counts_for_a_program_that_runs() {
+    let to = |host: &str, port| Asked::new(Host::read(host).unwrap(), Some(at("203.0.113.7")), Some(port), &networks());
+    let says = |holds: &Holds, asked: &Asked| {
+        let Host::Name(name) = &asked.host else { panic!() };
+        let goal = Goal::Address { address: at("203.0.113.7"), names: core::slice::from_ref(name) };
+        holds.judge(Wish { goal, port: asked.port, protocol: Some(Protocol::Tcp) }, &networks())
+    };
+    let (chat, mail) = (to("chat.example", 443), to("mail.example", 25));
+    let mut holds = Holds::default();
+    holds.take(rules(&["allow b.example"]), Rules::default());
+    holds.say_for_now(chat.rule(Choice::No));
+    holds.say_for_now(mail.rule(Choice::This));
+    assert_eq!((says(&holds, &chat), says(&holds, &mail)), (Said::No, Said::Yes));
+    // Something else is written down, and then all of the Internet: the no is the more precise one, and it stays.
+    holds.take(rules(&["allow b.example", "allow c.example"]), Rules::default());
+    assert_eq!(says(&holds, &chat), Said::No);
+    holds.take(rules(&["allow internet"]), Rules::default());
+    assert_eq!((says(&holds, &chat), says(&holds, &to("d.example", 1))), (Said::No, Said::Yes));
+    // Now just that. It does not come back when the yes goes again.
+    let mut own = rules(&["allow internet"]);
+    own.allow(&chat).unwrap();
+    holds.take(own, Rules::default());
+    assert_eq!(says(&holds, &chat), Said::Yes);
+    holds.take(Rules::default(), Rules::default());
+    assert_eq!(says(&holds, &chat), Said::Nothing);
+    // What an administrator allows is no word of the user's, and a no of either is one.
+    holds.say_for_now(chat.rule(Choice::No));
+    holds.take(Rules::default(), rules(&["allow chat.example:443"]));
+    assert_eq!(says(&holds, &chat), Said::No);
+    holds.take(rules(&["block internet"]), Rules::default());
+    assert_eq!(says(&holds, &mail), Said::No);
+    // With a more precise yes than the no was, that one is open and the others are not.
+    holds.begin_anew();
+    assert!(!holds.has_some_for_now());
+    holds.say_for_now(Asked { port: None, ..chat.clone() }.rule(Choice::No));
+    holds.take(rules(&["allow chat.example:443"]), Rules::default());
+    assert_eq!((says(&holds, &chat), says(&holds, &to("chat.example", 80))), (Said::Yes, Said::No));
+    assert!(holds.has_some_for_now());
+
+    // The way in: no to everybody, then yes to the home, then to everybody.
+    let open = |holds: &Holds| holds.judge_entrance(5000, Protocol::Tcp).open();
+    let mut holds = Holds::default();
+    holds.say_for_now(for_entrance(5000, Protocol::Tcp, Choice::No));
+    assert_eq!(open(&holds), Open::default());
+    holds.take(rules(&["allow in 5000/tcp from local"]), Rules::default());
+    assert_eq!(open(&holds), Open { local: true, internet: false });
+    assert!(!holds.judge_entrance(5000, Protocol::Tcp).is_unsaid());
+    holds.take(rules(&["allow in 5000/tcp from anywhere"]), Rules::default());
+    assert_eq!(open(&holds), Open::EVERYBODY);
+}
+
+#[test]
+fn a_server_is_read_as_it_is_typed() {
+    let typed = |text: &str| Rule::typed(text, true).map(|rule| rule.to_string());
+    for (text, says) in [
+        (" API.Chat.example ", "allow api.chat.example"),
+        ("https://Chat.example/page?x=a b#c", "allow chat.example"),
+        ("http://chat.example:8080", "allow chat.example:8080"),
+        ("*.chat.example:443", "allow *.chat.example:443"),
+        ("203.0.113.7:web", "allow 203.0.113.7:web"),
+        ("printer.example local", "allow printer.example local"),
+        ("[2001:db8::1]:443", "allow [2001:db8::1]:443"),
+    ] {
+        assert_eq!(typed(text).as_deref(), Some(says), "{text:?}");
+    }
+    // Neither is who may come in: that is not what the user was asked for.
+    for text in ["", "https://", "no server", "*", "*.com", "a.example:0", "https://user@chat.example/", "in 5000 from anywhere", "in from local"] {
+        assert_eq!(typed(text), None, "{text:?}");
+    }
+    assert_eq!(Rule::typed("a.example", false).unwrap().to_string(), "block a.example");
+}
+
+/// Whoever closes a door has not said that the program may use the network.
+#[test]
+fn only_a_yes_needs_a_permission() {
+    for (text, needs) in [
+        ("allow a.example", Some(Word::Network)),
+        ("allow local", Some(Word::Network)),
+        ("allow in 5000 from local", Some(Word::NetworkListen)),
+        ("block a.example", None),
+        ("block internet", None),
+        ("block in 5000 from local", None),
+    ] {
+        assert_eq!(rule(text).needs(), needs, "{text}");
+    }
 }
 
 #[test]
