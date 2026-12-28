@@ -35,8 +35,9 @@ Where it shows
                             cable out, no address, no adapter. The
                             pointer resting on it says which, with the
                             address; a click opens Settings on the page
-                            "Network". A shield on it: the firewall lets
-                            nothing through, and the click leads there
+                            "Network". Red on it: the firewall lets
+                            nothing through, and the click leads to the
+                            page "Firewall"
   Settings, page Network    how the network stands, "Renew", the address
                             by hand, the name of the computer, the time;
                             whether this network is at home
