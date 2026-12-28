@@ -1,0 +1,88 @@
+# Phase 7, step 7.11: the ways to the page Firewall. The page Permissions leads from a program to its servers, and the way back
+# is there from what was kept out by a missing permission. The page Network says whether this one is at home, whether pings are answered
+# there, and leads to the rules. The notice that there is no room for another rule leads to where some can be taken away.
+option features test-mirror,start-windows
+option add-file tests/files/registry-firewall.txt /System/Registry/user.txt
+option network lab
+option lab name server.example 203.0.113.7
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "/System/Apps/settings.app permissions &"
+wait-serial "settings| Permissions: programs: A program" 30
+key tab
+key down
+wait-serial "marked Chat, keyboard on List" 10
+key ret
+wait-serial "settings| Permissions: Chat: network yes, network-listen yes; marked network, keyboard on List" 10
+wait-idle
+shot n-fw-page-ways-1-permissions
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Servers" 10
+key ret
+wait-serial "settings| Firewall: Chat: Internet unsaid, home unsaid; rules: api.chat.example:443 yes, " 10
+wait-serial "keyboard on List" 10
+key esc
+wait-serial "marked Chat, keyboard on List" 10
+
+# The page about the network.
+key shift-tab
+key up
+wait-serial "settings| Network: connected; " 10
+key shift-tab
+wait-serial "keyboard on Network(Rules), network 10.77.0.0/24 public, pings answered" 10
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Network(Home), " 10
+key spc
+wait-aside "[ INFO ] Network is one at home (" 20
+wait-serial "keyboard on Network(Home), network 10.77.0.0/24 home, pings answered" 10
+lab knock ping
+wait-lab "knock ping from 10.77.0.1: answered" 20
+key tab
+key spc
+wait-serial "keyboard on Network(Pings), network 10.77.0.0/24 home, pings not answered" 10
+sleep 1500
+lab knock ping
+wait-lab "knock ping from 10.77.0.1: no answer" 20
+wait-idle
+shot n-fw-page-ways-2-network
+key tab
+key ret
+wait-serial "settings| Firewall: mode ask, network 10.77.0.0/24 home; programs: " 10
+
+# A program that may not use the network at all is kept out. The page says where that is said, and leads there.
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "cp samples/knock.app Home/mine.app; echo . >> Home/mine.app; clear"
+wait-serial "shell? /> " 20
+line "Home/mine.app tcp server.example 7 hello"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "knock: server.example: the firewall does not let this program connect there" 30
+wait-serial "shell? /> " 20
+line "place=$(reg user/permissions | grep Knock); reg set ${place%%/name*}/asks = network; reg set ${place%%/name*}/may = nothing"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-aside "desktop| focus {n:settings} Settings" 10
+key tab
+key tab
+key right
+key right
+wait-serial "; kept out: Knock to server.example:7 x1; " 10
+key shift-tab
+key ret
+wait-serial "dialog| Knock: Knock may not use the network at all. That is said on the page Permissions." 10
+wait-idle
+shot n-fw-page-ways-3-may-not
+key left
+key ret
+wait-serial "settings| Permissions: Knock: network no; marked network, keyboard on List" 10
+key spc
+wait-serial "settings| Permissions: Knock: network yes; marked network, keyboard on List" 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

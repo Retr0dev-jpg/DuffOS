@@ -1,0 +1,135 @@
+# Phase 7, step 7.11: the page Firewall on a computer with accounts. Bruno, a standard user, changes his own rules and needs
+# nobody for that. With the box ticked the rules are those for everybody, and it takes the password of Anna, as the mode
+# and the kind of the network do. What she has blocked for everybody stands among his own rules, and he can neither
+# take it away nor switch it on. What was kept out by such a rule he cannot allow either, and the page says why.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+option network lab
+option lab name server.example 203.0.113.7
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 60
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cp samples/knock.app tmp/mine.app; echo . >> tmp/mine.app"
+wait-serial "shell? /> " 20
+line "tmp/mine.app tcp server.example 7 hello"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "answered over TCP: hello" 30
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app firewall &"
+wait-serial "; programs: Knock, curl, Programs and Updates; marked Knock, keyboard on Pages" 30
+key tab
+key ret
+wait-serial "settings| Firewall: Knock: Internet unsaid, home unsaid; rules: server.example:7 yes; marked server.example:7 yes, keyboard on List" 10
+key spc
+wait-serial "settings| Firewall: Knock: Internet unsaid, home unsaid; rules: server.example:7 no; " 10
+key spc
+wait-serial "settings| Firewall: Knock: Internet unsaid, home unsaid; rules: server.example:7 yes; " 10
+wait-idle
+shot n-fw-page-users-1-bruno
+
+# For everybody. Bruno thinks better of it once.
+key tab
+key tab
+key tab
+key tab
+wait-serial "keyboard on Everybody" 10
+key spc
+wait-serial "settings| Firewall: Knock for everybody: Internet unsaid, home unsaid; rules: none; marked nothing, keyboard on Everybody" 10
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Server" 10
+type "server.example:7"
+key tab
+key tab
+key ret
+wait-serial "guard| administrator: Settings (Change where Knock may go), Anna, field empty" 30
+wait-idle
+shot n-fw-page-users-2-asked
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-idle
+key ret
+wait-serial "guard| administrator: Settings (Change where Knock may go), Anna, field empty" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "settings| Firewall: Knock for everybody: Internet unsaid, home unsaid; rules: server.example:7 no; " 30
+key tab
+key spc
+wait-serial "settings| Firewall: Knock: Internet unsaid, home unsaid; rules: server.example:7 no for everybody; marked server.example:7 no for everybody, keyboard on Everybody" 10
+wait-idle
+shot n-fw-page-users-3-no-for-everybody
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key spc
+wait-serial "dialog| Knock: An administrator has blocked this for everybody who uses this computer. " 10
+wait-idle
+shot n-fw-page-users-4-not-by-himself
+key ret
+# His own yes he can take back, and the no of the administrator stays.
+key delete
+wait-serial "rules: server.example:7 no for everybody (of an administrator); marked" 10
+wait-idle
+shot n-fw-page-users-5-of-an-administrator
+key alt-tab
+wait-aside "desktop| focus 1" 10
+line "clear; tmp/mine.app tcp server.example 7 hello"
+wait-serial "knock: server.example: the firewall does not let this program connect there" 30
+wait-serial "shell? /> " 20
+key alt-tab
+wait-aside "desktop| focus {n:settings} Settings" 10
+key esc
+wait-serial "marked Knock, keyboard on List" 10
+key tab
+key right
+key right
+wait-serial "; kept out: Knock to server.example:7 x1; " 10
+key shift-tab
+key ret
+wait-serial "dialog| Knock: An administrator has blocked this" 10
+key ret
+
+# The mode is everybody's. (The word of Anna holds until the program ends, so this is another one.)
+key alt-f4
+wait-aside "desktop| focus 1" 10
+line "/System/Apps/settings.app firewall &"
+wait-serial "settings| Firewall: mode ask, " 30
+key tab
+key tab
+key tab
+wait-serial "keyboard on Mode" 10
+key ret
+wait-serial "chooser| Firewall: " 10
+key down
+key ret
+wait-serial "guard| administrator: Settings (Change what the firewall does), Anna" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "settings| Firewall: mode allowed, " 30
+wait-idle
+shot n-fw-page-users-6-mode
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
