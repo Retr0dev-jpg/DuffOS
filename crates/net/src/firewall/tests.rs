@@ -327,6 +327,11 @@ fn a_connection_is_with_one_machine() {
     let mut to_all_on_the_cable = tcp((NEIGHBOUR, 40000), (OWN, 5000), SYN);
     to_all_on_the_cable[0] = 0xFF;
     assert!(!firewall.incoming(&to_all_on_the_cable, 0).passes());
+    // Nor does one go out to all, after which any of them could answer for as long as he likes.
+    for to in [EVERYBODY, [192, 168, 1, 255], [224, 0, 0, 1]] {
+        assert_eq!(firewall.outgoing(&tcp((OWN, 50000), (to, 80), SYN), 0).why, Some(Why::Useless), "{to:?}");
+        assert!(firewall.flows.is_empty());
+    }
 }
 
 #[test]
@@ -392,6 +397,48 @@ fn no_program_pushes_out_what_another_one_waits_for() {
     assert!(firewall.incoming(&udp(from(4999), own), 6000).passes());
     assert!(firewall.incoming(&udp(from(4999 - MOST_FLOWS as u32 + 2), own), 6000).passes());
     assert!(!firewall.incoming(&udp(from(4900), own), 6000).passes());
+}
+
+/// A program can also ask with pings who is there, which carry no sign of whose they are. They are not the system's.
+#[test]
+fn pings_do_not_push_out_what_the_system_waits_for() {
+    let mut firewall = in_public();
+    let system = ((OWN, 60000), (SERVER, 53));
+    firewall.outgoing(&udp(system.0, system.1), 0);
+    for count in 0..1000_u16 {
+        let [high, low] = count.to_be_bytes();
+        firewall.outgoing(&icmp(OWN, [8, 8, high, low], 8, count, b"abc"), 1 + u64::from(count));
+    }
+    assert!(firewall.incoming(&udp(system.1, system.0), 1001).passes());
+    // And the last ones are answered.
+    assert!(firewall.incoming(&icmp([8, 8, 3, 231], OWN, 0, 999, b"abc"), 1001).passes());
+    assert!(firewall.flows.len() <= 2 * MOST_FLOWS);
+}
+
+/// However many programs have been at it a moment ago: without names, an address and the time nobody gets anywhere.
+#[test]
+fn the_system_always_has_its_part() {
+    let mut firewall = in_public();
+    let all = |owners: core::ops::Range<u32>| owners.map(|owner| port(Protocol::Tcp, 50000 + owner as u16, owner, None)).collect::<Vec<_>>();
+    // One after the other, each with a connection that is cut when it ends.
+    for owner in 1..100 {
+        firewall.set_ports(all(owner..owner + 1));
+        firewall.outgoing(&tcp((OWN, 50000 + owner as u16), (SERVER, 443), SYN), u64::from(owner));
+    }
+    let system = ((OWN, 60000), (SERVER, 53));
+    firewall.outgoing(&udp(system.0, system.1), 200);
+    assert!(firewall.incoming(&udp(system.1, system.0), 201).passes());
+    // Nor do those that are gone keep the next one from getting its answer.
+    assert!(firewall.incoming(&tcp((SERVER, 443), (OWN, 50099), SYN_ACK), 201).passes());
+    // With as many that are all still there the system has its part as well.
+    let mut firewall = in_public();
+    firewall.set_ports(all(1..100));
+    for owner in 1..100 {
+        firewall.outgoing(&tcp((OWN, 50000 + owner), (SERVER, 443), SYN), 0);
+    }
+    firewall.outgoing(&udp(system.0, system.1), 1);
+    assert!(firewall.incoming(&udp(system.1, system.0), 2).passes());
+    assert_eq!(firewall.flows.len(), MOST_OWNERS + 1);
 }
 
 /// Whoever has names looked up without end has the system ask for them. What was answered goes first, so somebody
@@ -554,5 +601,6 @@ fn no_frame_stops_the_judge() {
         home.incoming(&bytes, now);
     }
     assert!(passed > 1000, "{passed}");
-    assert!(home.flows.len() <= 4 * MOST_FLOWS && public.flows.len() <= 4 * MOST_FLOWS);
+    // Three programs, the system, and the pings.
+    assert!(home.flows.len() <= 5 * MOST_FLOWS && public.flows.len() <= 5 * MOST_FLOWS);
 }

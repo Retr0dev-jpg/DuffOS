@@ -13,7 +13,8 @@
 //! * What is cut into pieces does not come in: only the first piece says to whom it is.
 //!
 //! The table has an end, and each program has its own part of it ([`MOST_FLOWS`]). A program that sends to a
-//! thousand machines forgets the first of them, and no other program loses an answer by it.
+//! thousand machines forgets the first of them, and no other program loses an answer by it. The system has a part
+//! too, whoever else has one, and the pings of all of them together have another.
 //!
 //! The bytes of a frame come from anybody. They are read here with nothing but lengths that were looked at, and
 //! whatever is in them the answer is a [`Judged`]. The checksums are left to the stack: a frame that is damaged
@@ -49,7 +50,7 @@ pub const SYSTEM: u32 = 0;
 /// To so many places a program can have sent something whose answers still get in. What it has sent to
 /// longest ago goes first, and a connection only after everything else.
 pub const MOST_FLOWS: usize = 64;
-/// So many programs have a part of the table. There are not as many sockets as that.
+/// So many programs have a part of the table, beside the system. There are not as many sockets as that.
 const MOST_OWNERS: usize = 32;
 /// So long after the last datagram an answer to it gets in.
 const ANSWER_MS: u64 = 120_000;
@@ -185,6 +186,13 @@ impl Flow {
         }
     }
 
+    /// Whose part of the table it is in. The number of a ping does not say which program it is from, so they are in the
+    /// part of the system, but in one of their own there: whoever sends many of them has the names of the
+    /// others not go unanswered.
+    fn part(&self) -> (u32, bool) {
+        (self.owner, self.kind == Kind::Echo)
+    }
+
     /// Whether it is too long ago. A connection can be silent for days.
     fn is_past(&self, now_ms: u64) -> bool {
         let lasts = match self.kind {
@@ -238,6 +246,10 @@ impl Firewall {
     /// Says which ports the programs have now, all of them. To be called when the rules have changed, and whenever a
     /// program gets a port or gives one back, before anything is sent from there. A port that is not among them is
     /// the system's.
+    ///
+    /// The port of a socket that a program has closed is among them, with its owner and open to nobody, as long as the
+    /// socket still has something to send. Otherwise that would be taken for something of the system, in whose part
+    /// of the table a program has no business.
     ///
     /// Answers to a program that has closed its port do not come to the next one that gets it.
     pub fn set_ports(&mut self, ports: Vec<Port>) {
@@ -312,6 +324,8 @@ impl Firewall {
         let is_for_many = packet.to.is_for_many() || self.own.iter().any(|own| own.is_for_all(packet.to));
         let to = (!is_for_many).then_some(packet.to);
         match packet.content {
+            // Nobody is connected with all of them. Anybody could answer, for as long as the connection is not over.
+            Content::Tcp { .. } if is_for_many => return Judged::no(Why::Useless),
             Content::Udp { from, to: to_port } => self.remember(Kind::Udp, from, to, to_port, now_ms),
             Content::Echo { number, is_answer: false } => self.remember(Kind::Echo, number, to, 0, now_ms),
             // A connection of this computer is cut, or somebody who has knocked is told that nobody is there.
@@ -414,18 +428,19 @@ impl Firewall {
             *known = Flow { is_cut: before.is_cut, has_ended: before.has_ended, ..flow };
             return;
         }
-        let count = self.flows.iter().filter(|flow| flow.owner == owner).count();
+        let part = flow.part();
+        let count = self.flows.iter().filter(|flow| flow.part() == part).count();
         if count >= MOST_FLOWS {
-            let least = self.flows.iter_mut().filter(|flow| flow.owner == owner).min_by_key(|flow| flow.worth(now_ms));
+            let least = self.flows.iter_mut().filter(|flow| flow.part() == part).min_by_key(|flow| flow.worth(now_ms));
             if let Some(least) = least {
                 *least = flow;
             }
             return;
         }
         // A program that has nothing in the table yet gets its part of it. Never by taking away what
-        // another one waits for.
-        if count == 0 && self.owners() >= MOST_OWNERS {
-            self.flows.retain(|flow| !flow.is_past(now_ms));
+        // another one waits for: only what is over goes, such as the connections of programs that have ended.
+        if count == 0 && owner != SYSTEM && self.owners() >= MOST_OWNERS {
+            self.flows.retain(|flow| !flow.is_past(now_ms) && !flow.is_over());
             if self.owners() >= MOST_OWNERS {
                 return;
             }
@@ -436,10 +451,10 @@ impl Firewall {
         }
     }
 
-    /// How many programs have something in the table.
+    /// How many programs have something in the table. The system is none of them.
     fn owners(&self) -> usize {
         let is_first = |(index, flow): &(usize, &Flow)| !self.flows[..*index].iter().any(|other| other.owner == flow.owner);
-        self.flows.iter().enumerate().filter(is_first).count()
+        self.flows.iter().enumerate().filter(|(_, flow)| flow.owner != SYSTEM).filter(is_first).count()
     }
 }
 
