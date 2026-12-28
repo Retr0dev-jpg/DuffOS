@@ -205,6 +205,13 @@ impl Given {
         now.rights
     }
 
+    /// None of them ran, and one starts. What the registry had no room for, or was said until the last one ended, is over,
+    /// also where a connection that is not over yet keeps this.
+    fn begins_anew(&self) {
+        let mut now = self.now.lock();
+        (now.unkept, now.since) = (None, None);
+    }
+
     /// Keeps what the user has said about it: `write` writes down everything he has said, and returns whether it could. If
     /// not, the answer holds as long as one of the programs runs.
     fn keep(&self, answer: Answered, write: impl FnOnce(Answered) -> bool) -> bool {
@@ -353,6 +360,9 @@ impl Standing {
         let is_vouched = identity.is_some_and(|(_, is_vouched)| is_vouched);
         let known_as = if here.is_some() { program.id } else { "" };
         let runs = Caller::to(program, identity.map(|(identity, _)| identity), is_vouched, known_as);
+        if let Some(own) = own.as_ref().filter(|_| runs.is_first) {
+            own.begins_anew();
+        }
         let has_own_id = match &installed {
             Some(installed) => here.is_some() || is_free(program.id, installed) && !left::has_left(&mut installer::Kernel, program.id),
             // One of the system that limits itself keeps its settings like any other program. Whoever has started

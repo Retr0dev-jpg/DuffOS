@@ -111,17 +111,26 @@ impl Known {
 
 /// That a program runs. As long as nobody has one of these for a [`Caller`], what was said about it until it ends is over:
 /// a connection that it has closed can need its caller for some seconds yet.
-pub(super) struct Runs(Arc<Caller>);
+pub(super) struct Runs {
+    caller: Arc<Caller>,
+    /// None ran when this one started.
+    pub is_first: bool,
+}
 
 impl Runs {
+    fn new(caller: Arc<Caller>) -> Self {
+        let is_first = caller.program.starts();
+        Self { caller, is_first }
+    }
+
     pub(super) fn caller(&self) -> &Arc<Caller> {
-        &self.0
+        &self.caller
     }
 }
 
 impl Drop for Runs {
     fn drop(&mut self) {
-        self.0.program.ends();
+        self.caller.program.ends();
     }
 }
 
@@ -151,11 +160,12 @@ impl Caller {
         callers.retain(|caller| caller.strong_count() > 0);
         let is_it = |caller: &Arc<Caller>| caller.program.place() == place && caller.sitting == sitting;
         if let Some(caller) = callers.iter().filter_map(Weak::upgrade).find(is_it) {
-            if caller.program.starts() {
-                caller.said.lock().for_now = Rules::default();
-                caller.has_told_no_room.store(false, Ordering::Relaxed);
+            let runs = Runs::new(caller);
+            if runs.is_first {
+                runs.caller.said.lock().for_now = Rules::default();
+                runs.caller.has_told_no_room.store(false, Ordering::Relaxed);
             }
-            return Runs(caller);
+            return runs;
         }
         let is_of_the_system = identity.is_none();
         let caller = Arc::new(Self {
@@ -170,9 +180,8 @@ impl Caller {
             is_asking: AtomicBool::new(false),
             has_told_no_room: AtomicBool::new(false),
         });
-        caller.program.starts();
         callers.push(Arc::downgrade(&caller));
-        Runs(caller)
+        Runs::new(caller)
     }
 
     /// What it has sent and received, for whoever counts it.

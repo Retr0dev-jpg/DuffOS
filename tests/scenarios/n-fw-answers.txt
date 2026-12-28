@@ -93,12 +93,23 @@ wait-serial "knock: connected to 203.0.113.7:7" 30
 wait-serial "knock: connected to 203.0.113.7:7" 30
 wait-serial "knock: that were all" 20
 wait-serial "shell? /> " 20
+# It is started again at once, while its connections are not quite over yet. This time the answer is to be kept, and with it
+# that the program may use the network: he is asked nothing more.
 line "Home/short.app each 7 server.example"
 wait-serial "guard| server: Knock to server.example, port 7\n" 30
 sleep 1500
-key esc
-wait-serial "knock: server.example: the firewall does not let this program connect there" 20
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): a server\n" 20
+wait-serial "knock: connected to 203.0.113.7:7" 30
 wait-serial "shell? /> " 20
+sleep 6000
+line "Home/short.app each 7 server.example"
+wait-serial "knock: connected to 203.0.113.7:7" 30
+wait-serial "knock: that were all" 20
+wait-serial "shell? /> " 20
+reject-serial "guard| permission"
 line "firewall forget; firewall kept"
 wait-serial "shell| Nothing was kept from any program." 20
 wait-serial "shell? /> " 20
