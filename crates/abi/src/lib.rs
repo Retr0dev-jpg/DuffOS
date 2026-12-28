@@ -87,6 +87,7 @@ mod starting;
 mod system;
 mod threads;
 mod time;
+mod traffic;
 mod users;
 mod volumes;
 mod waiting;
@@ -107,6 +108,7 @@ pub use starting::*;
 pub use system::*;
 pub use threads::*;
 pub use time::*;
+pub use traffic::*;
 pub use users::*;
 pub use volumes::*;
 pub use waiting::*;
@@ -142,6 +144,8 @@ mod tests {
         assert_eq!(VolumeRecord::HEADER, 64);
         assert_eq!(VolumeRecord::record_len(0), 64);
         assert_eq!(VolumeRecord::record_len("STICK/Volumes/STICK".len()), 88);
+        assert_eq!((TrafficRecord::HEADER, ConnectionRecord::HEADER, KeptOutRecord::HEADER), (32, 64, 40));
+        assert_eq!((TrafficRecord::record_len(0), ConnectionRecord::record_len(1), KeptOutRecord::record_len(9)), (32, 72, 56));
         assert_eq!(core::mem::size_of::<ExitInfo>(), 176);
         assert_eq!(core::mem::size_of::<StartInfo>(), 48);
     }
@@ -182,6 +186,10 @@ mod tests {
         assert_eq!(size_of::<BluetoothRecord>(), 8 + 4 + 4 + 112);
         assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
         assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 4 * 8 + 4 + 2 * 2);
+        assert_eq!(size_of::<TrafficRecord>(), 2 * 8 + 2 * 4 + 2 * 2 + 4);
+        assert_eq!(size_of::<ConnectionRecord>(), 3 * 8 + 2 * 4 + 16 + 2 * 2 + 4 + 4 * 2);
+        assert_eq!(size_of::<KeptOutRecord>(), size_of::<DateTime>() + 16 + 4 + 2 + 2 + 4 * 2);
+        assert_eq!(size_of::<NetworkRecord>(), 16 + 2 + 6);
         assert_eq!(size_of::<NewDiskLock>(), 8 + 48 + 64 + 4096);
         assert_eq!(size_of::<DiskLockInfo>(), 2 * 4);
     }

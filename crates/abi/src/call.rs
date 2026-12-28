@@ -770,9 +770,11 @@ pub const POWER_CONTROL: u64 = 242;
 /// `(bytes buffer)`: the state of the network where addresses have sixteen
 /// bytes: those of this computer, the router and the name servers.
 pub const NET_INFO6: u64 = 256;
-/// `(text name, buffer, addresses it holds, milliseconds)`: like
+/// `(text name, buffer, addresses it holds, milliseconds, port)`: like
 /// [`NET_RESOLVE`], sixteen bytes for each address, in the order in which
-/// they are to be tried.
+/// they are to be tried. The port is the one that the program wants to connect
+/// to there, or zero: the firewall asks the user about the name before anybody else is asked for
+/// it, and shows him the port. It allows nothing by itself.
 pub const NET_RESOLVE_ALL: u64 = 257;
 /// `(address of a place, number, milliseconds, buffer for a PingReply)`: like
 /// [`NET_PING`], for an address of either kind.
@@ -781,10 +783,13 @@ pub const NET_PING_TO: u64 = 258;
 /// [`NET_NEIGHBOURS`] tells of them, with 2 the sockets, as [`NET_SOCKETS`]
 /// does, with addresses of both kinds.
 pub const NET_PEERS: u64 = 259;
-/// `(bytes buffer)`: programs of the system only: which programs wait for
-/// others on a port that the firewall keeps closed. Answers how many bytes
-/// the records take.
-pub const FIREWALL_KEPT: u64 = 260;
+/// `(which list, bytes buffer)`: programs of the system only: what the firewall knows, one of the lists
+/// from [`super::firewall::PROGRAMS`] on, as far as it is about the programs of whoever is signed in and those of
+/// the system. Writes as many records as the buffer holds and answers how many bytes all of them take.
+pub const FIREWALL_LIST: u64 = 260;
+/// `(what, value)`: programs of the system only: [`super::firewall::END`] or [`super::firewall::FORGET`].
+/// [`super::Error::NotFound`] for a connection that has ended.
+pub const FIREWALL_CONTROL: u64 = 261;
 /// `(socket, address of a place, milliseconds)`: like [`SOCKET_CONNECT`], for
 /// an address of either kind.
 pub const SOCKET_CONNECT_TO: u64 = 264;

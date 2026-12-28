@@ -35,12 +35,12 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, DateTime, DirEntry, DiskLockInfo, DiskRecord,
-    Endpoint, Error, ExitInfo, HandleState, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NewDiskLock, PickRequest,
-    PingReply, PollRecord, PowerInfo, SocketRecord, SoundRecord, StartInfo, StartRecord, StreamState, SystemInfo,
-    SystemState, TaskList, TaskRecord, Text, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo,
-    VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended,
-    energy, event, handle, layout, level, library, log, net, note, notify, pick, poll, power, power_control, random,
+    Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, ConnectionRecord, DateTime, DirEntry, DiskLockInfo,
+    DiskRecord, Endpoint, Error, ExitInfo, HandleState, KeptOutRecord, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo,
+    NetworkRecord, NewDiskLock, PickRequest, PingReply, PollRecord, PowerInfo, SocketRecord, SoundRecord, StartInfo,
+    StartRecord, StreamState, SystemInfo, SystemState, TaskList, TaskRecord, Text, ThreadSpec, TlsTable, TlsTrouble,
+    TrafficRecord, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call,
+    clipboard, disk, disk_lock, drag, ended, energy, event, firewall, handle, layout, level, library, log, net, note, notify, pick, poll, power, power_control, random,
     session, sound, start, task, test, thread, usb, user, volume, window,
 };
 
@@ -198,7 +198,7 @@ pub const CALLS: &[Call] = calls! {
     // The network, random numbers and the time.
     2 => [
         RANDOM, CLOCK_UTC, CLOCK_SET,
-        SOCKET_FLUSH, NET_INFO6, NET_RESOLVE_ALL, NET_PING_TO, NET_PEERS, FIREWALL_KEPT,
+        SOCKET_FLUSH, NET_INFO6, NET_RESOLVE_ALL, NET_PING_TO, NET_PEERS, FIREWALL_LIST, FIREWALL_CONTROL,
         SOCKET_CONNECT_TO, SOCKET_ACCEPT_FROM, SOCKET_SEND_TO, SOCKET_RECEIVE_FROM,
     ],
     // The desktop.
@@ -344,6 +344,12 @@ pub const NUMBERS: &[Number] = numbers! {
     ],
     // The network.
     2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED],
+    // The firewall.
+    2 => [
+        firewall::PROGRAMS, firewall::CONNECTIONS, firewall::KEPT_OUT, firewall::NETWORKS, firewall::END, firewall::FORGET,
+        firewall::RUNS, firewall::OF_THE_SYSTEM, firewall::FOR_NOW, firewall::CAME_IN, firewall::LOCAL, firewall::HOME,
+        firewall::SAID, firewall::IS_KNOWN,
+    ],
     // Power.
     2 => [
         window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR,
@@ -524,6 +530,19 @@ pub const RECORDS: &[Record] = records! {
         id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,
         first_sector: u64, sectors: u64, cluster_bytes: u32, name_len: u16, path_len: u16,
     },
+    // The firewall.
+    2 => TrafficRecord {
+        sent: u64, received: u64, flags: u32, connections: u32, name_len: u16, place_len: u16, reserved: u32,
+    },
+    2 => ConnectionRecord {
+        number: u64, sent: u64, received: u64, program: u32, seconds: u32, address: [u8; 16], port: u16, local_port: u16,
+        kind: u8, state: u8, flags: u8, reserved: u8, name_len: u16, host_len: u16, place_len: u16, reserved2: u16,
+    },
+    2 => KeptOutRecord {
+        last: DateTime, address: [u8; 16], times: u32, port: u16, kind: u8, flags: u8, name_len: u16, host_len: u16,
+        place_len: u16, reserved: u16,
+    },
+    2 => NetworkRecord { address: [u8; 16], prefix: u8, flags: u8, router: [u8; 6] },
     // Files that stay open.
     2 => HandleState {
         kind: u32, flags: u32, size: u64, position: u64, changed: DateTime, volume: u32, reserved: u32, file: u64,
