@@ -65,7 +65,14 @@ shot n-fw-old-2-named
 sleep 1500
 key tab
 key ret
+# Who may come to it is a question for each port (step 7.17).
+wait-aside "guard| way in: Faults at 8123/TCP\n" 60
 wait-serial "faults: using the network: 5 of 5 ways are open" 60
+sleep 1500
+key esc
+wait-serial "guard| way in: Faults at 8123/UDP\n" 60
+sleep 1500
+key esc
 wait-serial "faults: what no program is given: 0 of 7 ways are open" 90
 wait-serial "shell? /> " 20
 reject-serial "guard| server: Faults"
