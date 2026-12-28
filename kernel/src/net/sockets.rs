@@ -37,6 +37,7 @@ use duffos_abi::{ConnectionRecord, Error, NeighbourRecord, SocketRecord, net as 
 use duffos_guard::reach::{Name, Open, Protocol, Scope, scope_of};
 use duffos_net::Ipv4;
 use duffos_net::firewall::{Knock, Port};
+use duffos_net::heard::Heard;
 use smoltcp::iface::{SocketHandle, SocketSet};
 use smoltcp::phy::ChecksumCapabilities;
 use smoltcp::socket::{Socket, icmp, tcp, udp};
@@ -126,10 +127,10 @@ struct Entry {
     /// TCP: it waits for a machine to connect, and [`accept`] has not
     /// handed the connection over yet.
     listening: bool,
-    /// For whom that port is open, if the program waits there for others.
-    door: Option<Open>,
-    /// UDP: who has sent what the program has taken last. It may answer him as long as he may come.
-    heard: Option<(Ipv4, u16)>,
+    /// For whom that port is open, if the program waits there for others, and when that was judged.
+    door: Option<Door>,
+    /// UDP: who has sent what the program has taken. It may answer them as long as they may come.
+    heard: Heard,
     /// UDP: so many bytes have left it, and since when no more have.
     gone: (u64, u64),
     /// TCP: it has been connected at some time.
@@ -223,6 +224,11 @@ impl Entry {
             how: if self.line.has_come_in { How::Came(self.port) } else { How::Went(self.line.names.clone()) },
             protocol: self.kind.protocol(),
         })
+    }
+
+    /// For whom its port is open. That is nobody if it does not wait for others.
+    fn open(&self) -> Open {
+        self.door.map(|door| door.open).unwrap_or_default()
     }
 
     /// The number of its program for the judge of the frames.
@@ -345,12 +351,12 @@ impl Table {
         }
     }
 
-    /// A port nobody has.
+    /// A port nobody has. The stack does not know of one at which a program waits while it is open to nobody.
     pub(super) fn take_port(&mut self, sockets: &SocketSet<'static>) -> u16 {
         for _ in FIRST_PORT..u16::MAX {
             let port = self.next_port;
             self.next_port = if port == u16::MAX { FIRST_PORT } else { port + 1 };
-            if !port_taken(sockets, port, true, true) {
+            if !port_taken(sockets, port, true, true) && !self.entries.iter().any(|entry| entry.port == port) {
                 return port;
             }
         }
@@ -384,7 +390,7 @@ impl Table {
             protocol: entry.kind.protocol(),
             number: entry.local_port(sockets),
             owner: entry.owner(),
-            open: entry.door,
+            open: entry.door.map(|door| door.open),
         });
         let leaving = self.leaving.iter().map(|leaving| Port {
             protocol: if matches!(leaving.how, Left::Draining { .. }) { Protocol::Udp } else { Protocol::Tcp },
@@ -620,7 +626,7 @@ pub fn open(program: u32, name: &str, kind: u64, way: Arc<Way>) -> Result<u32, E
             port: 0,
             listening: false,
             door: None,
-            heard: None,
+            heard: Heard::default(),
             gone: (0, millis()),
             was_connected: false,
             way,
@@ -660,8 +666,8 @@ pub fn bind(program: u32, id: u32, port: u16, door: Option<Door>) -> Result<u16,
             .get_mut::<udp::Socket>(entry.handle)
             .bind(port)
             .map_err(|_| Error::BadArgument)?;
-        entry.port = port;
-        entry.door = door.map(|door| door.open);
+        (entry.port, entry.door) = (port, door);
+        entry.heard.forget();
         // The program begins anew with it.
         entry.line.ended = None;
         Ok(port)
@@ -750,22 +756,15 @@ pub fn connect(
 /// Fails if a program cannot wait at this port with this socket at all, whoever may come. The user is not asked about
 /// that then.
 pub fn can_listen(program: u32, id: u32, port: u16) -> Result<(), Error> {
-    with(|net| {
-        let place = net.table.place(program, id)?;
-        let entry = &net.table.entries[place];
-        if entry.kind != Kind::Tcp || port == 0 {
-            return Err(Error::BadArgument);
-        }
-        net.table.is_free_for(&net.sockets, entry, port)
-    })
-    .ok_or(Error::NoNetwork)?
+    with(|net| net.can_listen(program, id, port)).ok_or(Error::NoNetwork)?
 }
 
 /// Makes a socket wait on a port for a machine to connect. `door` says who may. If that is nobody the program waits all
 /// the same.
 pub fn listen(program: u32, id: u32, port: u16, door: Door) -> Result<(), Error> {
-    can_listen(program, id, port)?;
     with(|net| {
+        // Somebody else can have taken the port since the user was asked.
+        net.can_listen(program, id, port)?;
         let entry = net.table.entry(program, id)?;
         // One that waits there already goes on to: somebody may be about to connect.
         if !(entry.listening && entry.port == port) {
@@ -774,13 +773,7 @@ pub fn listen(program: u32, id: u32, port: u16, door: Door) -> Result<(), Error>
             (entry.port, entry.listening) = (port, true);
         }
         let place = net.table.place(program, id)?;
-        // Somebody else can have taken it since.
-        if let Err(error) = net.table.is_free_for(&net.sockets, &net.table.entries[place], port) {
-            let entry = &mut net.table.entries[place];
-            (entry.port, entry.listening) = (0, false);
-            return Err(error);
-        }
-        net.open_door(place, door.open);
+        net.open_door(place, door);
         Ok(())
     })
     .ok_or(Error::NoNetwork)??;
@@ -823,23 +816,26 @@ fn listen_anew(socket: &mut tcp::Socket<'static>, port: u16, open: Open) {
 /// Waits until a machine has connected to a listening socket. Answers its
 /// address and port.
 pub fn accept(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) -> Result<(Ipv4, u16), Error> {
-    wait_for(timeout_ms, stop, |net| {
+    let (remote, door) = wait_for(timeout_ms, stop, |net| {
         let entry = net.table.entry(program, id)?;
         if entry.kind != Kind::Tcp || !entry.listening {
             return Err(entry.line.ended.unwrap_or(Error::BadArgument));
         }
         let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
-        let Some(remote) = who_has_come(socket, entry.port, entry.door.unwrap_or_default(), &net.whereabouts).map(end_of) else {
+        let Some(remote) = who_has_come(socket, entry.port, entry.open(), &net.whereabouts).map(end_of) else {
             return Ok(None);
         };
         socket.set_timeout(Some(TCP_PATIENCE));
         let line = net.table.new_line();
         let entry = net.table.entry(program, id)?;
-        (entry.listening, entry.door) = (false, None);
+        entry.listening = false;
         entry.was_connected = true;
         entry.line = Line { to: Some(remote), has_come_in: true, ..line };
-        Ok(Some(remote))
-    })
+        Ok(Some((remote, entry.door.take())))
+    })?;
+    // While the doors are judged again nobody knows of this connection: it has just got a line of its own.
+    look_again_since(door);
+    Ok(remote)
 }
 
 /// Those who are woken when something may have happened to a socket.
@@ -858,8 +854,7 @@ pub fn found(program: u32, id: u32, wanted: u32) -> u32 {
             Kind::Tcp if entry.listening && wanted & poll::WRITE != 0 => return None,
             Kind::Tcp if entry.listening => {
                 let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
-                let open = entry.door.unwrap_or_default();
-                (who_has_come(socket, entry.port, open, &net.whereabouts).is_some(), false, false)
+                (who_has_come(socket, entry.port, entry.open(), &net.whereabouts).is_some(), false, false)
             }
             Kind::Tcp => {
                 let socket = net.sockets.get::<tcp::Socket>(entry.handle);
@@ -901,8 +896,7 @@ pub fn is_passed(program: u32, id: u32, (address, port): (Ipv4, u16), length: us
         if length > abi::MAX_DATAGRAM || port == 0 || address.is_unspecified() {
             return Err(Error::BadArgument);
         }
-        let is_an_answer = entry.heard == Some((address, port));
-        if is_an_answer && entry.door.is_some_and(|open| net.whereabouts.lets_in(open, address.into())) {
+        if entry.heard.has_heard((address, port)) && net.whereabouts.lets_in(entry.open(), address.into()) {
             return Ok(true);
         }
         Ok(entry.line.to == Some((address, port)) && entry.line.change == firewall::changes() && entry.line.ended.is_none())
@@ -1038,8 +1032,9 @@ pub fn receive(
                         let taken = datagram.len().min(buffer.len());
                         buffer[..taken].copy_from_slice(&datagram[..taken]);
                         entry.line.received += taken as u64;
-                        entry.heard = Some(end_of(from.endpoint));
-                        Ok(Some((taken, entry.heard)))
+                        let from = end_of(from.endpoint);
+                        entry.heard.hears(from);
+                        Ok(Some((taken, Some(from))))
                     }
                     Err(_) => Ok(None),
                 }
@@ -1362,21 +1357,30 @@ impl Net {
         }))
     }
 
-    /// This socket is open to these from now on, if it still waits.
-    pub(super) fn set_door(&mut self, waits: &Waits, open: Open) {
+    /// This socket has this door from now on, if it still waits.
+    pub(super) fn set_door(&mut self, waits: &Waits, door: Door) {
         let is_it = |entry: &Entry| entry.line.number == waits.number && entry.door.is_some();
         if let Some(place) = self.table.entries.iter().position(is_it) {
-            self.open_door(place, open);
+            self.open_door(place, door);
         }
     }
 
+    /// Fails if a program cannot wait for others at this port with this socket.
+    fn can_listen(&self, program: u32, id: u32, port: u16) -> Result<(), Error> {
+        let entry = &self.table.entries[self.table.place(program, id)?];
+        if entry.kind != Kind::Tcp || port == 0 {
+            return Err(Error::BadArgument);
+        }
+        self.table.is_free_for(&self.sockets, entry, port)
+    }
+
     /// Opens the door of this socket to these, and to nobody else: who is about to come in and may not is sent away.
-    fn open_door(&mut self, place: usize, open: Open) {
+    fn open_door(&mut self, place: usize, door: Door) {
         let entry = &mut self.table.entries[place];
-        entry.door = Some(open);
+        entry.door = Some(door);
         if entry.kind == Kind::Tcp {
             let socket = self.sockets.get_mut::<tcp::Socket>(entry.handle);
-            let _ = who_has_come(socket, entry.port, open, &self.whereabouts);
+            let _ = who_has_come(socket, entry.port, door.open, &self.whereabouts);
         }
     }
 
@@ -1445,7 +1449,7 @@ pub fn connections(mut tell: impl FnMut(ConnectionRecord, [&str; 3]) -> Result<(
             let line = &entry.line;
             let to = line.to.map(|(address, port)| (duffos_net::IpAddress::V4(address), port));
             let is_local = to.is_some_and(|(address, _)| scope_of(address, net.whereabouts.subnets()) == Scope::Local);
-            let door = entry.door.map_or(0, |open| {
+            let door = entry.door.map_or(0, |Door { open, .. }| {
                 WAITS | if open.local { OPEN_TO_LOCAL } else { 0 } | if open.internet { OPEN_TO_INTERNET } else { 0 }
             });
             let record = ConnectionRecord {

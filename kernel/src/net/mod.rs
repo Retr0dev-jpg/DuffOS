@@ -63,9 +63,11 @@ use smoltcp::wire::{EthernetAddress, HardwareAddress};
 use self::adapter::{ADAPTER_BYTES, NotUsed, Peek, Place};
 use self::port::Port;
 use crate::boot;
+use crate::gui::desktop::guard;
 use crate::irq;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::random;
+use crate::rights::entrance::Door;
 use crate::room::{self, NoMemory};
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{self, Level, TaskId};
@@ -577,6 +579,8 @@ impl Net {
 /// Judges again what the programs have open, because something has changed that the rules depend on. What is not allowed
 /// any more ends.
 fn look_again() {
+    // Before everything that is judged: whatever changes from here on is another change.
+    let change = firewall::changes();
     let is_blocked = firewall::mode() == Mode::Blocked;
     let Some(place) = with(|net| {
         if net.is_blocked != is_blocked {
@@ -603,10 +607,12 @@ fn look_again() {
             line.tell();
         }
     }
-    for door in &doors {
-        let open = door.is_open_to();
-        with(|net| net.set_door(door, open));
+    for waits in &doors {
+        let door = Door { open: waits.is_open_to(), change };
+        with(|net| net.set_door(waits, door));
     }
+    // Whoever is asked what kind of network this is may be asked about another one than it is by now.
+    guard::ask_whether_it_is_over();
 }
 
 /// The task of the network.

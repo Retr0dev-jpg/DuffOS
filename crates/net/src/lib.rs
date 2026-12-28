@@ -10,6 +10,7 @@
 //! * [`addr6`]: addresses of sixteen bytes, and of either kind,
 //! * [`scope`]: whether an address is in the own network or on the Internet,
 //! * [`firewall`]: which frames of the cable get in and out,
+//! * [`heard`]: from whom a program has had datagrams,
 //! * [`network`]: which network the computer is in, and whether that is one at home,
 //! * [`status`]: the state of the network as a program sees it,
 //! * [`peers`]: an answer to an echo request, a neighbour, a socket,
@@ -33,6 +34,7 @@ pub mod addr;
 pub mod addr6;
 pub mod clock;
 pub mod firewall;
+pub mod heard;
 pub mod http;
 pub mod network;
 pub mod peers;
