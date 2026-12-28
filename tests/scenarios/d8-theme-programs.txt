@@ -36,7 +36,7 @@ mouse-drag-to 860 484
 # The h of "the" in "print the kernel log". The line that turned the
 # theme dark had the same three letters in this place, and what the prompt
 # drew before it had heard of the change was once lost.
-wait-pixel 848 408 e0e6ea
+wait-pixel 848 392 e0e6ea
 wait-idle
 shot d8-dark-01-prompt
 
@@ -138,6 +138,10 @@ key down
 wait-serial "settings| Network: " 10
 wait-idle
 shot d8-dark-13-settings-network
+key down
+wait-serial "settings| Firewall: " 10
+wait-idle
+shot d8-dark-13-settings-firewall
 key down
 wait-serial "settings| Apps: " 10
 wait-idle

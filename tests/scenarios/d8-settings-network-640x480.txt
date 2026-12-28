@@ -1,4 +1,4 @@
-# The page "Network" of Settings has three groups, which are higher than the smallest screen
+# The page "Network" of Settings has four groups, which are higher than the smallest screen
 # there is. It scrolls: what the keyboard comes to is brought into view, the wheel turns it, and
 # its bar can be drawn. Nothing is painted over the name of the page.
 option features test-mirror,start-windows,small-screen
@@ -12,7 +12,7 @@ wait-serial "settings| Network: " 20
 wait-idle
 shot d8-settings-network-640-1-top
 key shift-tab
-wait-serial "keyboard on Network(Time)" 10
+wait-serial "keyboard on Network(Rules), network none, pings answered" 10
 wait-idle
 shot d8-settings-network-640-2-bottom
 # The wheel turns it back, and nothing of it is painted outside of its place.
@@ -23,6 +23,10 @@ shot d8-settings-network-640-3-wheel
 mouse-wheel 1
 wait-idle
 # The fields for an address that is set by hand, with the keyboard.
+key shift-tab
+wait-serial "keyboard on Network(Pings), network none, pings answered" 10
+key shift-tab
+wait-serial "keyboard on Network(Time)" 10
 key shift-tab
 wait-serial "keyboard on Network(SetName)" 10
 key shift-tab
