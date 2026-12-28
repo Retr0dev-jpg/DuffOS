@@ -36,6 +36,8 @@
 //! them in the real one. They are for what is not the same for a server as for a
 //! device in the own network. They have no names before a scenario gives them some.
 //!
+//! Whoever knocks at the guest, to find out what it lets in, is in `lab_knocks.rs`.
+//!
 //! What happens there, the lab says in lines that begin with what said it
 //! (`DHCP:`, `DNS:`, `time:`, `web:`, `https:`, `echo:`, `print:`, `connect`). A scenario waits
 //! for them with `wait-lab` and changes the lab with `lab ...`; the steps
@@ -64,6 +66,7 @@ use smoltcp::wire::{
     HardwareAddress, IpAddress, IpCidr, IpEndpoint,
 };
 
+use crate::lab_knocks::{Ends, Knocks, Wish};
 use crate::lab_printer::{self, Printers, Stock};
 use crate::lab_tls::{self, Shown};
 use crate::{Output, Result, catalogue, signing};
@@ -81,6 +84,8 @@ const FIRST_LEASE: u8 = 50;
 pub const NOBODY: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 99);
 /// The address of its adapter: one that no maker has ("LAB").
 const MAC: EthernetAddress = EthernetAddress([0x02, 0x4C, 0x41, 0x42, 0x00, 0x01]);
+/// The one of the other adapter that a scenario can give it: for the guest that is another router.
+const OTHER_MAC: EthernetAddress = EthernetAddress([0x02, 0x4C, 0x41, 0x42, 0x00, 0x02]);
 /// How long its leases are unless a scenario says otherwise, in seconds.
 const LEASE_SECONDS: u32 = 7200;
 
@@ -98,8 +103,9 @@ const TALKERS: usize = 4;
 const SERVERS: usize = 4;
 /// How long a file of the web server is sent in pieces of.
 const CHUNK: usize = 7;
-/// How long `lab connect` waits for the guest, in milliseconds.
+/// How long `lab connect` waits for the guest, in milliseconds, and how long one that stays does.
 const CALL_MS: u64 = 5000;
+const STAY_MS: u64 = 300_000;
 /// How long the web server waits for the other side to close after it has
 /// sent everything, before it closes itself.
 const LINGER_MS: u64 = 1000;
@@ -178,6 +184,12 @@ pub enum Order {
     Paper(bool),
     /// Connect to a port of the guest, send a line, say what came back.
     Connect(Hello),
+    /// Knock at the guest.
+    Knock(Wish),
+    /// The echo sends this to whoever has spoken to it last over UDP.
+    Echo(String),
+    /// The machine has its other adapter from now on, or its own one again.
+    Router(bool),
 }
 
 /// What the lab says to a port of the guest.
@@ -189,6 +201,31 @@ pub struct Hello {
     /// Nothing comes after it: the lab closes its side of the connection at once, and still hears
     /// what the guest says.
     is_last: bool,
+    /// The lab says when the connection stands, and stays until the guest ends it.
+    stays: bool,
+    /// Which of its addresses the lab connects from.
+    from: Ipv4Addr,
+}
+
+impl Hello {
+    /// Reads what is behind `connect`.
+    fn parse(words: &[String]) -> Result<Hello> {
+        let [port, text, how @ ..] = words else {
+            return Err("lab: a word is missing".into());
+        };
+        let how: Vec<&str> = how.iter().map(String::as_str).collect();
+        let (how, from) = match how[..] {
+            [ref how @ .., "from", address] => (how, address.parse().map_err(|_| format!("lab: {address:?} is not an address"))?),
+            ref how => (how, GATEWAY),
+        };
+        let (is_last, stays) = match how {
+            [] => (false, false),
+            ["last"] => (true, false),
+            ["stay"] => (false, true),
+            other => return Err(format!("lab: a text can be the last one, or the lab can stay, not {other:?}").into()),
+        };
+        Ok(Hello { port: port.parse()?, text: text.clone(), is_last, stays, from })
+    }
 }
 
 /// How the web server encrypts.
@@ -277,15 +314,14 @@ impl Order {
                 ("paper", "out") => Order::Paper(false),
                 _ => return Err("lab: the paper of a printer is in or out".into()),
             },
-            "connect" => Order::Connect(Hello {
-                port: word(1)?.parse()?,
-                text: word(2)?.to_string(),
-                is_last: match words.get(3).map(String::as_str) {
-                    None => false,
-                    Some("last") => true,
-                    Some(other) => return Err(format!("lab: a text can be the last one, not {other:?}").into()),
-                },
-            }),
+            "connect" => Order::Connect(Hello::parse(&words[1..])?),
+            "knock" | "heard" | "flood" => Order::Knock(Wish::parse(words, GATEWAY)?),
+            "echo" => Order::Echo(word(1)?.to_string()),
+            "router" => match word(1)? {
+                "other" => Order::Router(true),
+                "own" => Order::Router(false),
+                other => return Err(format!("lab: the router can be the other or its own one, not {other:?}").into()),
+            },
             other => return Err(format!("lab: unknown step {other:?}").into()),
         })
     }
@@ -347,6 +383,11 @@ struct Shared {
     print: Stock,
     /// The connections `lab connect` asks for, in their order.
     calls: VecDeque<Hello>,
+    knocks: VecDeque<Wish>,
+    /// What the echo says of its own accord.
+    echoes: VecDeque<String>,
+    /// The machine has its other adapter.
+    is_other: bool,
     /// What the lab has said, a line each.
     said: Vec<String>,
     /// Where what it says is shown: with the lines of its scenario.
@@ -374,6 +415,9 @@ impl Shared {
             time_server: true,
             print: Stock::new(),
             calls: VecDeque::new(),
+            knocks: VecDeque::new(),
+            echoes: VecDeque::new(),
+            is_other: false,
             said: Vec::new(),
         }
     }
@@ -420,6 +464,9 @@ impl Shared {
             Order::TimeServer(on) => self.time_server = on,
             Order::Paper(is_in) => self.print.paper(is_in),
             Order::Connect(hello) => self.calls.push_back(hello),
+            Order::Knock(wish) => self.knocks.push_back(wish),
+            Order::Echo(text) => self.echoes.push_back(text),
+            Order::Router(is_other) => self.is_other = is_other,
         }
         Ok(())
     }
@@ -621,6 +668,8 @@ struct Call {
     hello: Hello,
     since_ms: u64,
     sent: bool,
+    /// The connection has stood.
+    stands: bool,
     got: Vec<u8>,
     /// Since when what there was to say has been said, and the connection
     /// is closing.
@@ -643,6 +692,9 @@ struct Machine {
     servers: Vec<Server>,
     printers: Printers,
     call: Option<Call>,
+    knocks: Knocks,
+    /// Who has spoken to the echo over UDP last.
+    spoke: Option<udp::UdpMetadata>,
     /// Who has which address.
     leases: Vec<(EthernetAddress, Ipv4Addr)>,
     /// The address last given: where `lab connect` connects to.
@@ -714,6 +766,8 @@ impl Machine {
             servers,
             printers,
             call: None,
+            knocks: Knocks::new(),
+            spoke: None,
             leases: Vec::new(),
             guest: None,
             last_port: 40000,
@@ -722,6 +776,9 @@ impl Machine {
 
     /// A frame from the guest.
     fn frame_in(&mut self, frame: Vec<u8>) {
+        if let Some(line) = self.knocks.look(&frame) {
+            say(&self.shared, line);
+        }
         self.waiting.push_back(frame);
     }
 
@@ -740,6 +797,11 @@ impl Machine {
         }
         let mut busy = !self.waiting.is_empty();
         let now = Moment::from_millis(now_ms as i64);
+        let mac = if locked(&self.shared).is_other { OTHER_MAC } else { MAC };
+        if self.iface.hardware_addr() != HardwareAddress::Ethernet(mac) {
+            self.iface.set_hardware_addr(HardwareAddress::Ethernet(mac));
+        }
+        self.serve_knocks(mac, now_ms);
         // One frame at a time, with a look at every socket after each: a
         // connection that comes with one frame and is cut off with the
         // next is seen in between, and so the lab can say that it was.
@@ -768,6 +830,26 @@ impl Machine {
         }
         busy |= !self.cable.outgoing.is_empty();
         busy
+    }
+
+    fn serve_knocks(&mut self, own: EthernetAddress, now_ms: u64) {
+        // Without an address nobody can be knocked at. The scenario waits for that itself.
+        let guest = self.leases.iter().find(|(_, address)| Some(*address) == self.guest);
+        let Some(ends) = guest.map(|&(guest, address)| Ends { own, guest, address }) else {
+            return;
+        };
+        let outgoing = &mut self.cable.outgoing;
+        let said = self.knocks.poll(ends, now_ms, |frame| outgoing.push_back(frame));
+        said.into_iter().for_each(|line| say(&self.shared, line));
+        if !self.knocks.is_free() {
+            return;
+        }
+        let Some(wish) = locked(&self.shared).knocks.pop_front() else {
+            return;
+        };
+        let (said, frame) = self.knocks.take(wish, ends, now_ms);
+        said.into_iter().for_each(|line| say(&self.shared, line));
+        self.cable.outgoing.extend(frame);
     }
 
     fn serve_printers(&mut self, now_ms: u64) {
@@ -923,6 +1005,12 @@ impl Machine {
             say(&self.shared, format!("echo: {} said \"{}\" over UDP", from.endpoint.addr, shown(&said)));
             // Whom it was sent to answers: `from` has that address as well.
             let _ = self.sockets.get_mut::<udp::Socket>(self.echo).send_slice(&said, from);
+            self.spoke = Some(from);
+        }
+        if let Some(to) = self.spoke
+            && let Some(text) = locked(&self.shared).echoes.pop_front()
+        {
+            let _ = self.sockets.get_mut::<udp::Socket>(self.echo).send_slice(text.as_bytes(), to);
         }
     }
 
@@ -942,7 +1030,8 @@ impl Machine {
             self.last_port += 1;
             let mut socket = tcp_socket();
             let to = IpEndpoint::new(IpAddress::Ipv4(guest), port);
-            if socket.connect(self.iface.context(), to, self.last_port).is_err() {
+            let own = IpEndpoint::new(IpAddress::Ipv4(hello.from), self.last_port);
+            if socket.connect(self.iface.context(), to, own).is_err() {
                 say(&self.shared, format!("connect {port}: {guest} cannot be connected to"));
                 return;
             }
@@ -951,6 +1040,7 @@ impl Machine {
                 hello,
                 since_ms: now_ms,
                 sent: false,
+                stands: false,
                 got: Vec::new(),
                 over_ms: None,
             });
@@ -972,12 +1062,15 @@ impl Machine {
         }
         match socket.state() {
             tcp::State::Closed => {
-                let how = if call.sent { "the guest ended the connection" } else { "refused" };
+                let how = if call.sent || call.hello.stays && call.stands { "the guest ended the connection" } else { "refused" };
                 say(&self.shared, format!("connect {port}: {how}"));
                 call.over_ms = Some(now_ms);
             }
             tcp::State::Listen | tcp::State::SynSent | tcp::State::SynReceived => {}
             state => {
+                if !std::mem::replace(&mut call.stands, true) && call.hello.stays {
+                    say(&self.shared, format!("connect {port}: connected"));
+                }
                 let text = &call.hello.text;
                 if !call.sent && !text.is_empty() && socket.send_slice(format!("{text}\n").as_bytes()).is_ok() {
                     call.sent = true;
@@ -991,7 +1084,9 @@ impl Machine {
                 {
                     call.got.extend_from_slice(&buffer[..length]);
                 }
-                if let Some(end) = call.got.iter().position(|&byte| byte == b'\n') {
+                if let Some(end) = call.got.iter().position(|&byte| byte == b'\n')
+                    && !call.hello.stays
+                {
                     say(&self.shared, format!("connect {port}: the guest answered \"{}\"", shown(&call.got[..end])));
                     socket.close();
                     call.over_ms = Some(now_ms);
@@ -1002,7 +1097,8 @@ impl Machine {
                 }
             }
         }
-        if call.over_ms.is_none() && now_ms >= call.since_ms + CALL_MS {
+        let patience_ms = if call.hello.stays && call.stands { STAY_MS } else { CALL_MS };
+        if call.over_ms.is_none() && now_ms >= call.since_ms + patience_ms {
             say(&self.shared, format!("connect {port}: no answer"));
             socket.abort();
             call.over_ms = Some(now_ms);
@@ -1568,7 +1664,7 @@ mod tests {
     }
 
     fn connect(port: u16, text: &str, is_last: bool) -> Order {
-        Order::Connect(Hello { port, text: text.into(), is_last })
+        Order::Connect(Hello { port, text: text.into(), is_last, stays: false, from: GATEWAY })
     }
 
     #[test]
@@ -1595,6 +1691,11 @@ mod tests {
         assert_eq!(order(&["https", "off"]).unwrap(), Order::Https(None));
         assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), connect(5000, "hello there", false));
         assert_eq!(order(&["connect", "5000", "that was all", "last"]).unwrap(), connect(5000, "that was all", true));
+        let stays = Hello { port: 5000, text: String::new(), is_last: false, stays: true, from: ELSEWHERE[0] };
+        assert_eq!(order(&["connect", "5000", "", "stay", "from", "203.0.113.7"]).unwrap(), Order::Connect(stays));
+        assert_eq!(order(&["echo", "late"]).unwrap(), Order::Echo("late".into()));
+        assert_eq!((order(&["router", "other"]).unwrap(), order(&["router", "own"]).unwrap()), (Order::Router(true), Order::Router(false)));
+        assert_eq!(order(&["flood", "10"]).unwrap(), Order::Knock(Wish::Flood(10)));
         for wrong in [
             &["dhcp"][..],
             &["dhcp", "maybe"],
@@ -1610,6 +1711,10 @@ mod tests {
             &["https", "good", "1.1"],
             &["connect", "port", "x"],
             &["connect", "5000", "x", "first"],
+            &["connect", "5000", "x", "from", "somewhere"],
+            &["router"],
+            &["router", "new"],
+            &["knock", "sctp", "5000"],
             &["dance"],
             &[],
         ] {

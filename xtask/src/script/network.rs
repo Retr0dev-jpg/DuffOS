@@ -61,6 +61,20 @@
 //!                               ("") it says nothing and waits
 //! lab connect <port> "<text>" last  the same, and with the line the lab closes its side of the
 //!                               connection: it says nothing more, but hears what comes back
+//! lab connect <port> "<text>" [last | stay] [from <address>]
+//!                               with stay the lab says when the connection stands, and keeps it until
+//!                               the guest ends it. It connects from this one of its addresses: 10.77.0.1
+//!                               (default) or 10.77.0.9 in the network of the machine, 203.0.113.7 or
+//!                               203.0.113.8 on the Internet
+//! lab knock tcp <port> | udp <port> | ping [from <address>]
+//!                               a single frame goes to the machine, and the lab says what came back:
+//!                               open, closed, unreachable, answered, or no answer (`lab_knocks.rs`)
+//! lab heard                     the lab says how many frames the machine has sent since this was asked
+//!                               last, but for ARP and DHCP
+//! lab flood <count>             so many frames of all kinds go to the machine, sense and nonsense, to
+//!                               all ports and from everywhere
+//! lab echo "<text>"             the echo on port 7 sends this to whoever has spoken to it last over UDP
+//! lab router other | own        the gateway has another adapter from now on, or its own one again
 //! wait-lab "<text>" [secs]      wait until what the lab says after the text of the
 //!                               previous wait-lab contains <text>
 //! expect-lab "<text>"           fail unless the lab has said <text>
