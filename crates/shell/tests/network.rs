@@ -6,7 +6,9 @@ use duffos_fs::{FsError, Metadata, WriteMode};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo, SocketKind, SocketState};
 use duffos_net::status::{Clock, Counters, Link};
 use duffos_net::time::Date;
-use duffos_net::traffic::{Connection, KeptOut, Place, Traffic};
+use duffos_net::firewall::Open;
+use duffos_net::network::Place as Whereabouts;
+use duffos_net::traffic::{Connection, Here, KeptOut, Place, Traffic};
 use duffos_net::{IpAddress, Ipv4, Mac, Source, State, Status, Unused};
 use duffos_shell::net::NetError;
 use duffos_shell::{Env, Outcome, ProgramEnd, Shell, Start, Started};
@@ -76,6 +78,7 @@ struct Lab {
     traffic: Vec<Traffic>,
     connections: Vec<Connection>,
     kept_out: Vec<KeptOut>,
+    networks: Vec<Here>,
     /// What the registry has, and whether an administrator lets it be changed.
     registry: BTreeMap<String, String>,
     is_administrator: bool,
@@ -105,6 +108,7 @@ impl Lab {
             traffic: Vec::new(),
             connections: Vec::new(),
             kept_out: Vec::new(),
+            networks: Vec::new(),
             registry: BTreeMap::new(),
             is_administrator: true,
             files: BTreeMap::new(),
@@ -237,6 +241,10 @@ impl Env for Lab {
 
     fn firewall_kept_out(&mut self) -> Result<Vec<KeptOut>, NetError> {
         Ok(self.kept_out.clone())
+    }
+
+    fn firewall_networks(&mut self) -> Result<Vec<Here>, NetError> {
+        Ok(self.networks.clone())
     }
 
     fn firewall_forget(&mut self) -> Result<(), NetError> {
@@ -603,7 +611,7 @@ fn a_network_that_the_firewall_blocks_says_so() {
 #[test]
 fn the_mode_of_the_firewall_is_shown_and_changed() {
     let mut lab = Lab::new(connected());
-    let nothing = "Programs          0\nConnections       0\nKept out          0\n";
+    let nothing = "This network      not connected\nPrograms          0\nConnections       0\nKept out          0\n";
     assert_eq!(lab.run("firewall"), format!("Mode              ask: asks before a program reaches a new server\n{nothing}"));
     assert_eq!(lab.run("firewall mode Blocked"), "");
     assert_eq!(lab.run("firewall"), format!("Mode              blocked: blocks everything\n{nothing}"));
@@ -617,6 +625,43 @@ fn the_mode_of_the_firewall_is_shown_and_changed() {
     assert_eq!(lab.run("firewall mode"), "asks before a program reaches a new server\n");
     assert_eq!(lab.run("firewall mode ask now"), "firewall: unexpected argument \"now\" (usage: firewall [<list>])\n");
     assert_eq!(lab.run("firewall rules"), "firewall: unexpected argument \"rules\" (usage: firewall [<list>])\n");
+}
+
+/// A network that nobody has said anything about.
+fn here() -> Here {
+    let own = Ipv4::new(10, 77, 0, 50);
+    let place = Whereabouts::new(Mac([2, 0x4c, 0x41, 0x42, 0, 1]), own, 24);
+    Here { address: IpAddress::V4(own), prefix: 24, place, is_home: false, is_said: false }
+}
+
+#[test]
+fn the_firewall_is_told_what_kind_of_network_this_is() {
+    let mut lab = Lab::new(connected());
+    assert_eq!(lab.run("firewall network"), "The computer is in no network.\n");
+    assert_eq!(lab.run("firewall network home"), "firewall: the computer is in no network\n");
+    lab.networks = vec![here()];
+    let head = "Addresses           Router              State\n";
+    let line = "10.77.0.0/24        02:4c:41:42:00:01   ";
+    assert_eq!(lab.run("firewall network"), format!("{head}{line}public (nobody has said what it is)\n"));
+    assert!(lab.run("firewall").contains("\nThis network      10.77.0.0/24: public (nobody has said what it is)\n"));
+    assert_eq!(lab.run("firewall network Home"), "");
+    let key = "system/firewall/networks/02-4c-41-42-00-01 10.77.0.0-24";
+    assert_eq!(lab.registry[key], "home");
+    assert_eq!(lab.run("firewall network public"), "");
+    assert_eq!(lab.registry[key], "public");
+    lab.networks = vec![Here { is_said: true, ..here() }];
+    assert_eq!(lab.run("firewall network"), format!("{head}{line}public\n"));
+    lab.networks = vec![Here { is_said: true, is_home: true, ..here() }];
+    assert_eq!(lab.run("firewall network"), format!("{head}{line}at home\n"));
+    assert_eq!(lab.run("firewall network hotel"), "firewall: a network is one of these: home, public\n");
+    assert!(lab.run("firewall network home now").contains("unexpected argument \"now\""));
+    lab.is_administrator = false;
+    assert_eq!(lab.run("firewall network home"), "firewall: cancelled\n");
+    assert_eq!(lab.registry[key], "public");
+    // Nobody knows which network it is as long as the router is silent.
+    lab.networks = vec![Here { place: None, ..here() }];
+    assert!(lab.run("firewall network").ends_with("10.77.0.50/24       -                   public (nobody knows which one it is)\n"));
+    assert!(lab.run("firewall network home").contains("the router has not said which network this is"));
 }
 
 #[test]
@@ -662,12 +707,13 @@ fn the_firewall_lists_who_goes_where() {
         state: SocketState::Connected,
         to: server.clone(),
         local_port: 49153,
+        open: None,
         has_come_in: false,
         sent: 1200,
         received: 34 * 1024,
         seconds: 5,
     };
-    let waits = Connection { number: 13, state: SocketState::Listening, to: Place::default(), local_port: 8080, ..goes_out.clone() };
+    let waits = Connection { number: 13, state: SocketState::Listening, to: Place::default(), local_port: 8080, open: Some(Open::default()), ..goes_out.clone() };
     let guest = Place { host: None, address: Some(IpAddress::V4(SERVER)), port: 5000, is_local: true };
     let has_come = Connection { number: 14, to: guest, has_come_in: true, ..goes_out.clone() };
     lab.connections = vec![goes_out, waits, has_come];
@@ -675,9 +721,22 @@ fn the_firewall_lists_who_goes_where() {
         lab.run("firewall connections"),
         "Number  Kind  State       Program               Other end\n\
          12      TCP   connected   Chat (7)              api.chat.com:443 (203.0.113.7)\n\
-         13      TCP   listening   Chat (7)              waits on port 8080\n\
+         13      TCP   listening   Chat (7)              waits on port 8080 (closed)\n\
          14      TCP   connected   Chat (7)              from 10.77.0.80:5000\n"
     );
+    let (home, all, internet) = (Open { local: true, internet: false }, Open::EVERYBODY, Open { local: false, internet: true });
+    for (open, is_home, expected) in [
+        (home, true, "(open to the own network)"),
+        (all, true, "(open to all)"),
+        (internet, true, "(open to the Internet alone)"),
+        (all, false, "(closed in a public network)"),
+        (Open::default(), false, "(closed)"),
+    ] {
+        lab.connections[1].open = Some(open);
+        lab.networks = vec![Here { is_home, ..here() }];
+        let shown = lab.run("firewall connections");
+        assert!(shown.contains(&format!("waits on port 8080 {expected}\n")), "{shown}");
+    }
     assert_eq!(lab.run("firewall end 13"), "");
     for gone in ["13", "x"] {
         let expected = format!("firewall: {gone}: there is no connection with this number\n");
@@ -691,12 +750,22 @@ fn the_firewall_lists_who_goes_where() {
     lab.kept_out = vec![
         KeptOut { name: "Chat".into(), rules: String::new(), kind: None, to: name, has_come_in: false, times: 3, last },
         KeptOut { name: "Chat".into(), rules: String::new(), kind: Some(SocketKind::Udp), to: server, has_come_in: false, times: 1, last: None },
+        KeptOut {
+            name: "Chat".into(),
+            rules: String::new(),
+            kind: Some(SocketKind::Tcp),
+            to: Place { host: None, address: Some(IpAddress::V4(SERVER)), port: 8080, is_local: true },
+            has_come_in: true,
+            times: 2,
+            last: None,
+        },
     ];
     assert_eq!(
         lab.run("firewall kept"),
         "Last              Times   Kind  Program               Other end\n\
          2026-12-28 14:03  3       -     Chat                  api.chat.com:443\n\
-         -                 1       UDP   Chat                  api.chat.com:443 (203.0.113.7)\n"
+         -                 1       UDP   Chat                  api.chat.com:443 (203.0.113.7)\n\
+         -                 2       TCP   Chat                  from 10.77.0.80 to port 8080\n"
     );
     assert_eq!(lab.run("firewall forget"), "");
     assert_eq!(lab.run("firewall kept"), "Nothing was kept from any program.\n");

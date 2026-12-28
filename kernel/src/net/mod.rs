@@ -10,6 +10,7 @@
 //! * `names` asks the name servers,
 //! * [`clock`] sets the clock from a time server,
 //! * [`firewall`] keeps what comes of the rules about who may go where,
+//! * [`whereabouts`] knows which network it is in, and whether that is one at home,
 //! * [`zone`] knows the zone it stands in, and when the clocks change there,
 //! * [`sockets`] is the network of the programs.
 //!
@@ -41,9 +42,11 @@ pub mod names;
 mod port;
 pub mod rings;
 pub mod sockets;
+pub mod whereabouts;
 pub mod zone;
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 
@@ -69,6 +72,9 @@ use crate::task::{self, Level, TaskId};
 use crate::time;
 use crate::util::FixedString;
 
+use self::firewall::{Attempt, Program};
+use self::whereabouts::{Said, Whereabouts};
+
 /// The version of `smoltcp`, for the log. `kernel/Cargo.toml` pins it.
 const STACK: &str = "smoltcp 0.14.0";
 /// How often the cable is looked at, in milliseconds.
@@ -89,6 +95,8 @@ const ADDRESS_WAIT_MS: u64 = 5000;
 const TIME_WAIT_MS: u64 = 2000;
 /// How long the shutdown waits for the task to end.
 const STOP_WAIT_MS: u64 = 2000;
+/// How often the firewall is told who was kept from coming in: somebody can knock ten thousand times a second.
+const KNOCKS_MS: u64 = 250;
 /// How many name queries can be under way at once.
 const NAME_QUERIES: usize = 6;
 
@@ -148,6 +156,9 @@ struct Net {
     was_blocked: bool,
     time: clock::Sync,
     table: sockets::Table,
+    whereabouts: Whereabouts,
+    /// When the firewall was told last who was kept out.
+    knocks_told_ms: u64,
 }
 
 /// How the clock stands with the network, as [`Snapshot`] carries it.
@@ -413,6 +424,8 @@ struct Turn {
     busy: bool,
     /// Something may have happened to a socket.
     changed: bool,
+    /// Who was kept from coming to a program, and how often.
+    kept_out: Vec<(Arc<Program>, Attempt, u32)>,
 }
 
 impl Net {
@@ -454,6 +467,8 @@ impl Net {
             was_blocked: false,
             time: clock::Sync::new(),
             table: sockets::Table::new(),
+            whereabouts: Whereabouts::default(),
+            knocks_told_ms: 0,
         }
     }
 
@@ -481,9 +496,10 @@ impl Net {
         if now_ms.saturating_sub(self.link_checked_ms) >= LINK_CHECK_MS || !self.link_seen && !self.link.up {
             self.check_link(now_ms);
         }
-        self.port.now_us = now_us;
-        self.port.sent = false;
-        self.port.received = false;
+        self.port.begin(now_us);
+        // Before anything is sent or taken: the judge of the frames goes by these.
+        let is_elsewhere = self.find_out_where(now_ms);
+        self.tell_ports();
         let result = self.iface.poll(instant(now_us), &mut self.port, &mut self.sockets);
         self.dhcp_events(now_ms);
         self.address_upkeep(now_ms);
@@ -492,11 +508,15 @@ impl Net {
         self.publish();
         let has_changed = self.sockets_changed();
         let due = self.iface.poll_delay(instant(now_us), &self.sockets);
+        let is_time_to_tell = now_ms.saturating_sub(self.knocks_told_ms) >= KNOCKS_MS;
+        let kept_out = if is_time_to_tell { self.kept_out(now_ms) } else { Vec::new() };
+        let sleep_ms = due
+            .map_or(MAX_SLEEP_MS, |delay| delay.total_millis())
+            .min(if unsettled && settle_in > 0 { settle_in } else { MAX_SLEEP_MS });
         Turn {
-            sleep_ms: due
-                .map_or(MAX_SLEEP_MS, |delay| delay.total_millis())
-                .min(MAX_SLEEP_MS)
-                .min(if unsettled && settle_in > 0 { settle_in } else { MAX_SLEEP_MS }),
+            kept_out,
+            // What the registry says about another network is read at once.
+            sleep_ms: if is_elsewhere { 0 } else { sleep_ms },
             busy: self.port.sent || self.port.received,
             changed: has_changed || result == smoltcp::iface::PollResult::SocketStateChanged || self.port.received,
         }
@@ -537,7 +557,7 @@ impl Net {
             snapshot.lease = lease.seconds;
             snapshot.lease_since_ms = lease.since_ms;
         }
-        let (changed, is_elsewhere) = {
+        let changed = {
             let mut current = SNAPSHOT.lock();
             // What the sign in the taskbar shows and says.
             let changed = current.state != snapshot.state
@@ -545,13 +565,9 @@ impl Net {
                 || current.address != snapshot.address
                 || current.automatic != snapshot.automatic
                 || current.released != snapshot.released;
-            let is_elsewhere = (current.address, current.prefix) != (snapshot.address, snapshot.prefix);
             *current = snapshot;
-            (changed, is_elsewhere)
+            changed
         };
-        if is_elsewhere {
-            firewall::is_in_another_network();
-        }
         if changed {
             crate::gui::desktop::signs_changed();
         }
@@ -562,24 +578,34 @@ impl Net {
 /// any more ends.
 fn look_again() {
     let is_blocked = firewall::mode() == Mode::Blocked;
-    let judged = with(|net| {
+    let Some(place) = with(|net| {
         if net.is_blocked != is_blocked {
             net.is_blocked = is_blocked;
             net.check_link(millis());
         }
-        net.judged()
+        net.whereabouts.place
+    }) else {
+        return;
+    };
+    // Without the lock: whoever judges reads the registry, and that can be slow.
+    let said = Said::about(place);
+    let found = with(|net| {
+        net.has_read(&said);
+        Ok((net.judged()?, net.doors()?))
     });
-    match judged {
-        None => {}
-        Some(Err(NoMemory)) => firewall::look_later(),
-        // Without the lock: whoever judges reads the registry, and that can be slow.
-        Some(Ok(judged)) => {
-            for line in judged.iter().filter(|line| !line.may_stay()) {
-                if with(|net| net.cut(line)) == Some(true) {
-                    line.tell();
-                }
-            }
+    let (judged, doors) = match found {
+        None => return,
+        Some(Err(NoMemory)) => return firewall::look_later(),
+        Some(Ok(found)) => found,
+    };
+    for line in judged.iter().filter(|line| !line.may_stay()) {
+        if with(|net| net.cut(line)) == Some(true) {
+            line.tell();
         }
+    }
+    for door in &doors {
+        let open = door.is_open_to();
+        with(|net| net.set_door(door, open));
     }
 }
 
@@ -599,6 +625,7 @@ fn run() {
         if turn.changed {
             WAITERS.wake_all();
         }
+        firewall::kept_out(turn.kept_out);
         let now_us = micros();
         if turn.busy {
             awake_until_us = now_us + LINGER_US;
@@ -723,7 +750,7 @@ pub fn stop() {
     let closed = net.table.abort_all(&mut net.sockets);
     // One last look, so that the other ends are told.
     let now_us = micros();
-    net.port.now_us = now_us;
+    net.port.begin(now_us);
     let _ = net.iface.poll(instant(now_us), &mut net.port, &mut net.sockets);
     let counters = net.port.adapter.counters();
     let place = net.port.adapter.place();

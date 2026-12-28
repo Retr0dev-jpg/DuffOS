@@ -66,7 +66,7 @@ use duffos_boot::next::NextStart;
 use duffos_fs::{Access, FsError, Metadata, Timestamp, WriteMode, path};
 use duffos_lang::{shown, tr};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
-use duffos_net::traffic::{Connection, KeptOut, Traffic};
+use duffos_net::traffic::{Connection, Here, KeptOut, Traffic};
 use duffos_net::{Ipv4, Status};
 use duffos_pack::install::{Installed, UninstallError};
 
@@ -359,6 +359,11 @@ pub trait Env {
 
     /// Forgets that.
     fn firewall_forget(&mut self) -> Result<(), NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// The networks the computer is in.
+    fn firewall_networks(&mut self) -> Result<Vec<Here>, NetError> {
         Err(NetError::NoNetwork)
     }
 

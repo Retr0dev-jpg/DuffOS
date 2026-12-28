@@ -79,7 +79,10 @@ pub struct Open {
 }
 
 impl Open {
-    fn to(self, scope: Scope) -> bool {
+    pub const EVERYBODY: Open = Open { local: true, internet: true };
+
+    /// Whether it is open to somebody who is there.
+    pub fn to(self, scope: Scope) -> bool {
         match scope {
             Scope::Local => self.local,
             Scope::Internet => self.internet,
@@ -261,6 +264,11 @@ impl Firewall {
             flow.is_cut |= !is_its_own;
             is_its_own || flow.kind == Kind::Tcp
         });
+    }
+
+    /// Whether these are the ports it was told last.
+    pub fn has_ports(&self, ports: impl Iterator<Item = Port>) -> bool {
+        self.ports.iter().copied().eq(ports)
     }
 
     /// Forgets to whom something was sent: the cable is out, or the computer has another address.

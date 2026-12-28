@@ -15,10 +15,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::{
-    ConnectionRecord, DateTime, Endpoint, Error, KeptOutRecord, NeighbourRecord, NetInfo, PingReply, Plain, SocketRecord,
-    TrafficRecord, firewall as abi_firewall, net as abi,
+    ConnectionRecord, DateTime, Endpoint, Error, KeptOutRecord, NeighbourRecord, NetInfo, NetworkRecord, PingReply, Plain,
+    SocketRecord, TrafficRecord, firewall as abi_firewall, net as abi,
 };
 use duffos_guard::asks::Word;
+use duffos_guard::firewall::Network;
 use duffos_guard::reach::{Host, Protocol};
 use duffos_kcore::rtc;
 use duffos_net::{IpAddress, Ipv4};
@@ -26,7 +27,8 @@ use duffos_net::{IpAddress, Ipv4};
 use super::Process;
 use super::access::{check, copy_out, records_out, text_in};
 use crate::net::firewall::{self, KeptOut};
-use crate::net::{self, ClockNow, address, names, sockets};
+use crate::net::{self, ClockNow, address, names, sockets, whereabouts};
+use crate::rights::entrance;
 use crate::rights::reach::{self, To};
 use crate::room::{self, NoMemory};
 use crate::rights;
@@ -256,13 +258,20 @@ pub(super) fn open(process: &Process, kind: u64) -> Result<u64, Error> {
 /// With a port of its own a program can be found by others. With any that is free, port 0, it gets
 /// its answers there, as whoever connects does.
 pub(super) fn bind(process: &Process, socket: u64, to: u64) -> Result<u64, Error> {
-    let to = port(to)?;
-    match to {
-        // Nothing goes out by that, and what comes in is another call.
-        0 => rights::socket(process)?,
-        _ => rights::permission(process, Word::NetworkListen)?,
-    }
-    sockets::bind(process.id(), socket_id(socket)?, to).map(u64::from)
+    let (socket, to) = (socket_id(socket)?, port(to)?);
+    let door = match to {
+        // Nothing goes out by that, and only answers come in.
+        0 => {
+            rights::socket(process)?;
+            None
+        }
+        _ => {
+            sockets::can_bind(process.id(), socket, to)?;
+            Some(entrance::opens(process, to, Protocol::Udp)?)
+        }
+    };
+    process.standing().way().own().program().uses(0, 0);
+    sockets::bind(process.id(), socket, to, door).map(u64::from)
 }
 
 pub(super) fn connect(process: &Process, socket: u64, address: u64, to: u64, milliseconds: u64) -> Result<u64, Error> {
@@ -277,14 +286,19 @@ pub(super) fn connect(process: &Process, socket: u64, address: u64, to: u64, mil
     Ok(0)
 }
 
+/// The program waits for others there from now on, whether anybody may come or not: that the user has said no it does not
+/// learn.
 pub(super) fn listen(process: &Process, socket: u64, on: u64) -> Result<u64, Error> {
-    rights::permission(process, Word::NetworkListen)?;
-    sockets::listen(process.id(), socket_id(socket)?, port(on)?)?;
+    let (socket, on) = (socket_id(socket)?, port(on)?);
+    sockets::can_listen(process.id(), socket, on)?;
+    let door = entrance::opens(process, on, Protocol::Tcp)?;
+    process.standing().way().own().program().uses(0, 0);
+    sockets::listen(process.id(), socket, on, door)?;
     Ok(0)
 }
 
 pub(super) fn accept(process: &Process, socket: u64, milliseconds: u64, buffer: u64) -> Result<u64, Error> {
-    rights::permission(process, Word::NetworkListen)?;
+    rights::accept(process)?;
     check(process, buffer, size_of::<Endpoint>(), true)?;
     let (address, port) = sockets::accept(process.id(), socket_id(socket)?, milliseconds, &|| stopped(process))?;
     let from = Endpoint {
@@ -336,8 +350,8 @@ pub(super) fn receive(
     from: u64,
 ) -> Result<u64, Error> {
     let socket = socket_id(socket)?;
-    // It may have a port without anybody having been asked, but not what comes in there.
-    rights::receive(process)?;
+    // As long as nobody has said that it may go somewhere, or that somebody may come to it, there is nothing to take.
+    rights::socket(process)?;
     let length = usize::try_from(buffer_len).map_err(|_| Error::BadAddress)?.min(MAX_BYTES);
     // Checked before anything is taken off the socket: bytes that cannot
     // be handed over would be lost.
@@ -386,6 +400,7 @@ pub(super) fn firewall_list(process: &Process, which: u64, buffer: u64, buffer_l
             .map_err(no_memory)?;
         }
         abi_firewall::KEPT_OUT => list.kept_out().map_err(no_memory)?,
+        abi_firewall::NETWORKS => list.networks().map_err(no_memory)?,
         _ => return Err(Error::BadArgument),
     }
     copy_out(process, buffer, &list.bytes[..list.fits])?;
@@ -439,6 +454,24 @@ impl List {
                 reserved: 0,
             };
             self.push(&record, &[program.name(), program.place()])?;
+        }
+        Ok(())
+    }
+
+    fn networks(&mut self) -> Result<(), NoMemory> {
+        if let Some(here) = whereabouts::here() {
+            let flags = [
+                (here.kind == Network::Home, abi_firewall::HOME),
+                (here.is_said, abi_firewall::SAID),
+                (here.place.is_some(), abi_firewall::IS_KNOWN),
+            ];
+            let record = NetworkRecord {
+                address: here.own.address.to_mapped(),
+                prefix: here.own.prefix,
+                flags: flags.iter().filter(|(is_so, _)| *is_so).fold(0, |flags, (_, flag)| flags | flag),
+                router: here.place.map_or([0; 6], |place| place.router().0),
+            };
+            self.push(&record, &[])?;
         }
         Ok(())
     }

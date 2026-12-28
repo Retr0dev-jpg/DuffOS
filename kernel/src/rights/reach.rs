@@ -29,6 +29,8 @@
 //! A program that was refused something [`MOST_NOES`] times since the user has started something is asked about nothing
 //! more: what it wants is refused, and stands in the list of what was kept out. Nobody is asked about anything while the
 //! computer is locked, and that nobody has answered is not remembered.
+//!
+//! Who may come to a program is asked and judged beside this ([`super::entrance`]), with the same rules, callers and noes.
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -43,7 +45,8 @@ use duffos_guard::firewall::{Decision, Mode, rules_of_the_system};
 use duffos_guard::identity::{self, Identity, Unsigned, Whose, Written};
 use duffos_guard::panel::{Answer, Asking, Other, Question, Verdict as Judged};
 use duffos_guard::reach::{
-    Asked, Choice, Goal, Host, IpAddress, Name, Names, Protocol, Rule, Rules, Said, Scope, Subnet, Wish, judge, scope_of,
+    Asked, Choice, Entrance, Goal, Host, IpAddress, Name, Names, Open, Protocol, Rule, Rules, Said, Scope, Subnet, Wish, judge,
+    judge_entrance, scope_of,
 };
 use duffos_guard::records;
 use duffos_guard::rules::{self, Verdict};
@@ -62,7 +65,7 @@ use crate::users::{self, Sitting};
 use crate::{net, registry, task};
 
 /// So many noes there are until the user starts something himself again.
-const MOST_NOES: u32 = 3;
+pub(super) const MOST_NOES: u32 = 3;
 /// What stands in the log behind the name of a program that was refused a connection. The log is for every program to
 /// read, so it does not say where to.
 const REFUSED: &str = "a connection, by the firewall";
@@ -259,6 +262,14 @@ impl Caller {
         })
     }
 
+    /// What was said about who may come to this port of it.
+    fn says_of_entrance(&self, port: u16, protocol: Protocol) -> Entrance {
+        let nothing = Rules::default();
+        self.with_said(|said| {
+            judge_entrance(&said.for_now, &nothing, port, protocol).or(judge_entrance(&said.own, &said.common, port, protocol))
+        })
+    }
+
     /// What the user has said for himself, and what an administrator has.
     pub(super) fn both_rules(&self) -> (Rules, Rules) {
         self.with_said(|said| (said.own.clone(), said.common.clone()))
@@ -382,6 +393,32 @@ impl Way {
         is_unsaid.map_or(Found::Yes, Found::Ask)
     }
 
+    /// For whom this port of the program is open: for whom all of them are. The error is who the user has to be asked about
+    /// first.
+    pub(super) fn entrance(&self, mode: Mode, port: u16, protocol: Protocol) -> Result<Open, &Arc<Caller>> {
+        let (mut open, mut is_unsaid) = (Open::EVERYBODY, None);
+        for caller in self.starters.iter().chain([&self.own]) {
+            match mode.decide_entrance(caller.says_of_entrance(port, protocol), caller.program.comes_with_the_system()) {
+                Some(own) => open = Open { local: open.local && own.local, internet: open.internet && own.internet },
+                None => is_unsaid = is_unsaid.or(Some(caller)),
+            }
+        }
+        match is_unsaid {
+            // Whatever is said about this one, nobody comes in.
+            Some(caller) if open != Open::default() => Err(caller),
+            _ => Ok(open),
+        }
+    }
+
+    /// The same as the rules and the permissions are now, for a program that waits for others already. Nobody is asked.
+    pub fn is_open_to(&self, port: u16, protocol: Protocol) -> Open {
+        let rights = self.holders.rights();
+        if !rights.system && !rights.may.has(Word::NetworkListen) {
+            return Open::default();
+        }
+        self.entrance(firewall::mode(), port, protocol).unwrap_or_default()
+    }
+
     /// Whether a connection that was allowed once may stay, as the rules are now. `names` are those that it was judged by.
     pub fn still_goes(&self, address: IpAddress, port: u16, protocol: Protocol, names: &[Name]) -> bool {
         let rights = self.holders.rights();
@@ -405,7 +442,7 @@ impl Way {
     }
 
     /// Who is asked about `caller`, as the panel shows him.
-    fn asking(&self, caller: &Caller) -> Asking {
+    pub(super) fn asking(&self, caller: &Caller) -> Asking {
         let shown = |caller: &Caller| String::from(tr_name(caller.program.name()));
         let other = match self.starters.last() {
             // Who has started it may go there already.
@@ -500,18 +537,32 @@ pub fn go(process: &Process, to: To<'_>, port: Option<u16>, protocol: Option<Pro
         };
         let address = if let To::Address(address) = to { Some(address) } else { None };
         let asked = Asked::new(host, address, port, &networks);
-        if !ask(process, about, &asked, open)? {
+        let question = Question::Server { by: Box::new(way.asking(about)), to: asked.clone() };
+        let what = |choice| match (choice, asked.is_local) {
+            (Choice::All, true) => "all devices in the own network",
+            (Choice::All, false) => "all of the Internet",
+            (Choice::No | Choice::This, true) => "a device in the own network",
+            (Choice::No | Choice::This, false) => "a server",
+        };
+        if !ask(process, about, question, open, &|choice| asked.rule(choice), &what)? {
             return Err(refused(process, about, attempt(way, to, port, protocol)));
         }
     }
 }
 
-/// Asks the user whether the program may go there, and keeps what he says about `caller`. `open` is what nobody has said
-/// anything about the permissions of the program itself. Returns `false` if nobody has answered.
-fn ask(process: &Process, caller: &Arc<Caller>, asked: &Asked, open: Asks) -> Result<bool, Error> {
+/// Asks the user a question of the firewall about `caller`, and keeps what he says. `open` is what nobody has said
+/// anything about the permissions of the program itself, `rule` what an answer comes to, and `what` how the log
+/// calls it. Returns `false` if nobody has answered.
+pub(super) fn ask(
+    process: &Process,
+    caller: &Arc<Caller>,
+    question: Question,
+    open: Asks,
+    rule: &dyn Fn(Choice) -> Rule,
+    what: &dyn Fn(Choice) -> &'static str,
+) -> Result<bool, Error> {
     let standing = process.standing();
     let way = standing.way();
-    let question = Question::Server { by: Box::new(way.asking(caller)), to: asked.clone() };
     let mut said = None;
     firewall::asks();
     guard::ask(question, &|| process.is_killed(), |answer| {
@@ -532,10 +583,10 @@ fn ask(process: &Process, caller: &Arc<Caller>, asked: &Asked, open: Asks) -> Re
     };
     let is_yes = choice != Choice::No;
     let is_own = Arc::ptr_eq(caller, way.own());
-    // A no is about this server. Whether the program may use the network is still open, and nobody is asked that before it
-    // wants to go somewhere else.
+    // A no is about this server, or this port. Whether the program may use the network is still open, and nobody is asked
+    // that before it wants something else there.
     let answered = (is_yes && is_own && !open.is_empty()).then_some(Answered { about: open, may: open });
-    let keep = |answered| caller.keep(asked.rule(choice), answered, is_for_now);
+    let keep = |answered| caller.keep(rule(choice), answered, is_for_now);
     let is_kept = match answered {
         Some(answered) => standing.keep(answered, |all| keep(Some(all))),
         None => keep(None),
@@ -543,12 +594,7 @@ fn ask(process: &Process, caller: &Arc<Caller>, asked: &Asked, open: Asks) -> Re
     if !is_yes {
         standing.has_heard_no();
     }
-    let what = match (choice, asked.is_local) {
-        (Choice::All, true) => "all devices in the own network",
-        (Choice::All, false) => "all of the Internet",
-        (Choice::No | Choice::This, true) => "a device in the own network",
-        (Choice::No | Choice::This, false) => "a server",
-    };
+    let what = what(choice);
     let until = if is_kept { "" } else { ", until it ends" };
     // The answer may be about the one that has started this one.
     let name = match is_own {
@@ -587,7 +633,7 @@ fn attempt(way: &Way, to: To<'_>, port: Option<u16>, protocol: Option<Protocol>)
 
 /// Writes down that `caller` was refused something that this program wanted, and answers the error for it.
 fn refused(process: &Process, caller: &Caller, attempt: Attempt) -> Error {
-    firewall::kept_out(&caller.program, attempt);
+    firewall::kept_out([(caller.program.clone(), attempt, 1)].into());
     process.standing().tell_in_any_case(process, REFUSED);
     Error::Blocked
 }

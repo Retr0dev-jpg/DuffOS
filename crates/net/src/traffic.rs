@@ -4,6 +4,8 @@
 use alloc::string::String;
 
 use crate::addr6::IpAddress;
+use crate::firewall::Open;
+use crate::network::Place as Whereabouts;
 use crate::peers::{SocketKind, SocketState};
 use crate::time::Date;
 
@@ -63,6 +65,8 @@ pub struct Connection {
     pub state: SocketState,
     pub to: Place,
     pub local_port: u16,
+    /// For whom it is open, if it waits for others there: by the rules. In a public network nobody comes in all the same.
+    pub open: Option<Open>,
     /// Somebody else has begun it.
     pub has_come_in: bool,
     pub sent: u64,
@@ -78,12 +82,26 @@ pub struct KeptOut {
     pub rules: String,
     /// Nothing if the program has not said how it wants to go there.
     pub kind: Option<SocketKind>,
+    /// Where it wanted to go, or who wanted to come: then the port is the one here.
     pub to: Place,
     /// Somebody else wanted to come in.
     pub has_come_in: bool,
     pub times: u32,
     /// When it was the last time, if the computer knew that.
     pub last: Option<Date>,
+}
+
+/// A network that the computer is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Here {
+    /// The address of the computer there, and how many bits of it are those of the network.
+    pub address: IpAddress,
+    pub prefix: u8,
+    /// What it is known by. Nothing if its router cannot be told, and then nothing can be said about it.
+    pub place: Option<Whereabouts>,
+    pub is_home: bool,
+    /// An administrator has said which of the two it is. One that nobody has said anything about is public.
+    pub is_said: bool,
 }
 
 #[cfg(test)]

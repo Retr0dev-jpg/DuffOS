@@ -297,6 +297,9 @@ impl Tcp {
 
     /// Makes the socket wait on a port for a machine to connect.
     /// [`Error::PortInUse`] if another socket waits there already.
+    ///
+    /// The first time the system asks the user who may connect, and this returns when he has answered. The program is
+    /// not told what he has said: if it is nobody, nobody comes.
     pub fn listen(&mut self, port: u16) -> Result<(), Error> {
         sys::ask_plain(call::SOCKET_LISTEN, [self.socket, port as u64, 0, 0, 0, 0]).map(|_| ())
     }
@@ -381,11 +384,18 @@ impl Udp {
 
     /// Takes a port to receive on; zero for any free one. Answers the
     /// port. [`Error::PortInUse`] if another socket has it.
+    ///
+    /// With a port that it names a program can be sent something by anybody, so the user is asked who may, as with
+    /// [`Tcp::listen`]. With any free one it gets answers to what it has sent itself, and nobody is asked. Whoever has
+    /// sent something that was let in can be answered without another question.
     pub fn bind(&mut self, port: u16) -> Result<u16, Error> {
         sys::ask_plain(call::SOCKET_BIND, [self.socket, port as u64, 0, 0, 0, 0]).map(|port| port as u16)
     }
 
     /// Sends the bytes as one datagram, [`MAX_DATAGRAM`] at most.
+    ///
+    /// The datagrams of a socket leave it one after the other. One to a machine in the own network that is not there
+    /// holds up those behind it for some seconds, and then all that waits in the socket is given up.
     pub fn send_to(&mut self, bytes: &[u8], address: Ipv4, port: u16, timeout_ms: u64) -> Result<(), Error> {
         let (bytes_at, bytes_len) = sys::span(bytes);
         // SAFETY: the kernel only reads the bytes.

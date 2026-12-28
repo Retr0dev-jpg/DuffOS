@@ -604,3 +604,15 @@ fn no_frame_stops_the_judge() {
     // Three programs, the system, and the pings.
     assert!(home.flows.len() <= 5 * MOST_FLOWS && public.flows.len() <= 5 * MOST_FLOWS);
 }
+
+#[test]
+fn it_knows_the_ports_it_was_told() {
+    let port = |number, open| Port { protocol: Protocol::Tcp, number, owner: 7, open };
+    let ports = [port(5000, Some(Open::default())), port(50_000, None)];
+    let mut firewall = Firewall::new();
+    assert!(firewall.has_ports([].into_iter()) && !firewall.has_ports(ports.into_iter()));
+    firewall.set_ports(ports.to_vec());
+    assert!(firewall.has_ports(ports.into_iter()));
+    let now_open = [port(5000, Some(Open::EVERYBODY)), ports[1]];
+    assert!(!firewall.has_ports(now_open.into_iter()) && !firewall.has_ports(ports[..1].iter().copied()));
+}

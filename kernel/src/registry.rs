@@ -44,7 +44,7 @@ use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use duffos_fs::{FsError, Metadata, WriteMode};
-use duffos_guard::firewall::tells_where;
+use duffos_guard::firewall::{shown_in_log, tells_where};
 use duffos_kcore::keyboard::layout::{Choice, Layout};
 use duffos_registry::system::KEYBOARD_LAYOUT;
 use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, key, old_settings, reset, system};
@@ -297,7 +297,7 @@ pub fn lines(prefix: &str, may_read: &dyn Fn(&str) -> bool) -> Result<Result<Str
 /// network is not told in it. What is too long for a line is left out.
 fn tell(line: &mut FixedString<MAX_LINE>, key: &str, value: &Value) {
     let _ = match key::place(key) {
-        Ok((branch, _)) if [key::USER, key::SECRET].contains(&branch.as_str()) || tells_where(key) => line.write_str(key),
+        Ok((branch, _)) if [key::USER, key::SECRET].contains(&branch.as_str()) || tells_where(key) => line.write_str(shown_in_log(key)),
         _ => write!(line, "{key} = {value}"),
     };
 }
@@ -371,7 +371,7 @@ pub fn key_to_write(key: &str) -> String {
 pub fn remove(key: &str) -> Result<Option<Result<(), FsError>>, Error> {
     let key = key::normalize(key)?;
     let removed = REGISTRY.lock().remove(&key)?;
-    Ok(removed.map(|branch| changed(&branch, &format!("{key} removed"))))
+    Ok(removed.map(|branch| changed(&branch, &format!("{} removed", shown_in_log(&key)))))
 }
 
 /// Why a wait for a change ended without one.

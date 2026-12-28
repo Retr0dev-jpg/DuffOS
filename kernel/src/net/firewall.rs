@@ -6,7 +6,7 @@
 //!
 //! * [`Program`] is one of the programs that have used the network. All that run and are the same one have one of
 //!   these together, and it stays in the list when they have ended.
-//! * [`kept_out`] writes down that something was refused.
+//! * [`kept_out`] writes down that something was refused: to a program, or to somebody who wanted to come to one.
 //! * [`rules_changed`] says that something has changed that the rules depend on. Then the task of the network judges
 //!   again what is open ([`super`]), and nobody goes by what he was told before ([`changes`]).
 //!
@@ -24,6 +24,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use duffos_guard::firewall::{MODE, Mode};
 use duffos_kcore::rtc::DateTime;
 use duffos_net::IpAddress;
+pub use duffos_net::firewall::{Open, SYSTEM};
 use duffos_registry::Value;
 
 use super::clock;
@@ -39,6 +40,8 @@ const MOST_KEPT_OUT: usize = 64;
 
 /// A program that uses the network, or has.
 pub struct Program {
+    /// What the judge of the frames knows it by.
+    number: u32,
     /// Where its rules are, below the branch of the user as below that of the computer.
     place: String,
     name: String,
@@ -62,7 +65,9 @@ static PROGRAMS: Mutex<Vec<Arc<Program>>> = Mutex::new("firewall-programs", Vec:
 
 /// What was refused, the last of it at the end.
 static KEPT_OUT: Mutex<Vec<KeptOut>> = Mutex::new("firewall-kept-out", Vec::new());
-/// How often that was since the start, and how often the user was asked.
+/// The number of the next one. Zero stands for the system.
+static NEXT: AtomicU32 = AtomicU32::new(SYSTEM + 1);
+/// How often something was refused since the start, and how often the user was asked.
 static REFUSED: AtomicU64 = AtomicU64::new(0);
 static ASKED: AtomicU64 = AtomicU64::new(0);
 
@@ -78,6 +83,7 @@ impl Program {
             return known.clone();
         }
         Arc::new(Self {
+            number: NEXT.fetch_add(1, Ordering::Relaxed),
             place,
             name: String::from(name),
             is_of_the_system,
@@ -89,6 +95,10 @@ impl Program {
             has_rules_for_now: AtomicBool::new(false),
             is_listed: AtomicBool::new(false),
         })
+    }
+
+    pub fn number(&self) -> u32 {
+        self.number
     }
 
     pub fn place(&self) -> &str {
@@ -179,7 +189,7 @@ pub struct Attempt {
     pub host: Option<String>,
     /// Nothing if it did not get any further than to the name.
     pub address: Option<IpAddress>,
-    /// Zero if it has not said which.
+    /// Zero if it has not said which. If somebody wanted to come in it is the one here.
     pub port: u16,
     /// [`duffos_abi::net::TCP`] and the ones after it, or zero.
     pub kind: u8,
@@ -197,28 +207,33 @@ pub struct KeptOut {
     pub last: Option<DateTime>,
 }
 
-/// Writes down that a program was refused something, or somebody else who wanted to come to it.
-pub fn kept_out(program: &Arc<Program>, attempt: Attempt) {
-    REFUSED.fetch_add(1, Ordering::Relaxed);
+/// Writes down what programs were refused, or others who wanted to come to them, each with how often that was.
+pub fn kept_out(attempts: Vec<(Arc<Program>, Attempt, u32)>) {
+    if attempts.is_empty() {
+        return;
+    }
     // Before the list is taken: it asks the clock of the computer if no server has said what time it is.
     let last = clock::now().ok();
     let mut list = KEPT_OUT.lock();
-    if let Some(at) = list.iter().position(|known| known.program.place == program.place && known.attempt == attempt) {
-        let mut known = list.remove(at);
-        known.times = known.times.saturating_add(1);
-        known.last = last;
-        list.push(known);
-        return;
-    }
-    if list.len() >= MOST_KEPT_OUT {
-        let lines = |program: &Program| list.iter().filter(|line| line.program.place == program.place).count();
-        // Of several with as many lines the first one.
-        let most = list.iter().map(|line| lines(&line.program)).max().unwrap_or(0);
-        if let Some(at) = list.iter().position(|line| lines(&line.program) == most) {
-            list.remove(at);
+    for (program, attempt, times) in attempts {
+        REFUSED.fetch_add(u64::from(times), Ordering::Relaxed);
+        if let Some(at) = list.iter().position(|known| known.program.place == program.place && known.attempt == attempt) {
+            let mut known = list.remove(at);
+            known.times = known.times.saturating_add(times);
+            known.last = last;
+            list.push(known);
+            continue;
         }
+        if list.len() >= MOST_KEPT_OUT {
+            let lines = |program: &Program| list.iter().filter(|line| line.program.place == program.place).count();
+            // Of several with as many lines the first one.
+            let most = list.iter().map(|line| lines(&line.program)).max().unwrap_or(0);
+            if let Some(at) = list.iter().position(|line| lines(&line.program) == most) {
+                list.remove(at);
+            }
+        }
+        let _ = room::push(&mut list, KeptOut { program, attempt, times, last });
     }
-    let _ = room::push(&mut list, KeptOut { program: program.clone(), attempt, times: 1, last });
 }
 
 /// What was refused, the last of it first.
@@ -267,7 +282,7 @@ pub fn rules_changed() {
     look_again();
 }
 
-/// The computer has another address. What is a device at home is another question now, and what is open is judged again when
+/// The computer is in another network. What is a device at home is another question now, and what is open is judged again when
 /// the task of the network, which says this, looks the next time.
 pub(super) fn is_in_another_network() {
     CHANGES.fetch_add(1, Ordering::SeqCst);
@@ -295,8 +310,8 @@ pub(super) fn log_start() {
     log_ok!(
         "Started firewall ({})",
         match mode() {
-            Mode::Ask => "asks before a program reaches a new server",
-            Mode::Allowed => "programs reach only what was allowed; nobody is asked",
+            Mode::Ask => "asks before a program reaches a new server; closed to others",
+            Mode::Allowed => "programs reach only what was allowed; nobody is asked; closed to others",
             Mode::Blocked => "blocks everything; nothing goes over the cable",
         }
     );

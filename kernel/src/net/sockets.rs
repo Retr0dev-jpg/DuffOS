@@ -15,6 +15,12 @@
 //! changed, the task of the network goes over them ([`Net::judged`]) and ends what is not allowed any more
 //! ([`Net::cut`]). That a program has closed a socket changes nothing: what waited in it goes on to be sent.
 //!
+//! A socket that waits for others has a door (`Entry::door`), which says for whom it is open. As long as that is nobody,
+//! the stack is not told that anybody listens there: whoever knocks finds a port that is closed, and the program waits.
+//! With another word of the user the door opens or closes at once ([`Net::set_door`]). The judge of the frames knows every
+//! port that a program has, and whose it is ([`Net::tell_ports`]); in a public network it lets nobody in, wherever the
+//! doors are open.
+//!
 //! What is small here, and said in the README: a listening socket takes
 //! one connection at a time, with nobody queued behind it; a datagram
 //! carries 1472 bytes at most, because the stack does not cut datagrams
@@ -26,20 +32,24 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::net::Ipv4Addr;
 
-use duffos_abi::firewall::{CAME_IN, LOCAL};
+use duffos_abi::firewall::{CAME_IN, LOCAL, OPEN_TO_INTERNET, OPEN_TO_LOCAL, WAITS};
 use duffos_abi::{ConnectionRecord, Error, NeighbourRecord, SocketRecord, net as abi, poll};
-use duffos_guard::reach::{Name, Protocol, Scope, Subnet, scope_of};
+use duffos_guard::reach::{Name, Open, Protocol, Scope, scope_of};
 use duffos_net::Ipv4;
+use duffos_net::firewall::{Knock, Port};
 use smoltcp::iface::{SocketHandle, SocketSet};
 use smoltcp::phy::ChecksumCapabilities;
 use smoltcp::socket::{Socket, icmp, tcp, udp};
 use smoltcp::time::Duration;
 use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
 
+use super::firewall::{Attempt, Program};
 use super::names::v4_of;
+use super::whereabouts::Whereabouts;
 use super::{Net, WAITERS, firewall, kick, kick_soon, micros, millis, with};
 use crate::arch::cpu;
 use crate::klog::log_info;
+use crate::rights::entrance::Door;
 use crate::rights::reach::{Pass, Way};
 use crate::room::NoMemory;
 use crate::sync::WaitList;
@@ -75,6 +85,9 @@ const MAX_CONNECT_MS: u64 = 25_000;
 /// long the last datagrams of a closed socket may take to get out.
 const TCP_LEAVE_MS: u64 = 5_000;
 const UDP_LEAVE_MS: u64 = 1_000;
+/// How long a datagram may wait for the machine in the own network that it is for, or for the router, to say that it is
+/// there: it is asked once a second.
+const UDP_PATIENCE_MS: u64 = 3_500;
 /// The first of the ports that are given out to whoever names none.
 const FIRST_PORT: u16 = 49152;
 /// A step of a wait.
@@ -88,6 +101,15 @@ const OWN_TTL: u8 = 64;
 enum Kind {
     Tcp,
     Udp,
+}
+
+impl Kind {
+    fn protocol(self) -> Protocol {
+        match self {
+            Kind::Tcp => Protocol::Tcp,
+            Kind::Udp => Protocol::Udp,
+        }
+    }
 }
 
 /// A socket of a program.
@@ -104,6 +126,12 @@ struct Entry {
     /// TCP: it waits for a machine to connect, and [`accept`] has not
     /// handed the connection over yet.
     listening: bool,
+    /// For whom that port is open, if the program waits there for others.
+    door: Option<Open>,
+    /// UDP: who has sent what the program has taken last. It may answer him as long as he may come.
+    heard: Option<(Ipv4, u16)>,
+    /// UDP: so many bytes have left it, and since when no more have.
+    gone: (u64, u64),
     /// TCP: it has been connected at some time.
     was_connected: bool,
     /// Who has to be allowed to go where it leads.
@@ -117,7 +145,7 @@ struct Line {
     number: u64,
     /// The other end of a connection, or the last place that a datagram was allowed to go to.
     to: Option<(Ipv4, u16)>,
-    /// The names of that place that it was judged by, the newest first.
+    /// The names of that place that it was judged by, the newest first. None if somebody else has begun it.
     names: Arc<[Name]>,
     /// [`firewall::changes`] when it was judged.
     change: u64,
@@ -167,7 +195,9 @@ struct Ping {
 struct Leaving {
     handle: SocketHandle,
     how: Left,
-    /// Where that goes, if its program wanted it to. It ends like any other when it is not allowed any more.
+    /// Whose it was: the number of the program that the judge of the frames knows.
+    owner: u32,
+    /// Where that goes, if it goes somewhere. It ends like any other when it is not allowed any more.
     judged: Option<Judged>,
 }
 
@@ -182,18 +212,42 @@ enum Left {
 }
 
 impl Entry {
-    /// Where it leads because its program wanted it to, for whoever judges that again. Nothing if somebody else has begun
-    /// it, or it was ended already.
+    /// Where it leads, for whoever judges that again. Nothing if it was ended already.
     fn judged(&self) -> Option<Judged> {
-        let to = self.line.to.filter(|_| !self.line.has_come_in && self.line.ended.is_none())?;
+        let to = self.line.to.filter(|_| self.line.ended.is_none())?;
         Some(Judged {
             number: self.line.number,
             program: self.program,
             way: self.way.clone(),
             to,
-            names: self.line.names.clone(),
-            protocol: if self.kind == Kind::Tcp { Protocol::Tcp } else { Protocol::Udp },
+            how: if self.line.has_come_in { How::Came(self.port) } else { How::Went(self.line.names.clone()) },
+            protocol: self.kind.protocol(),
         })
+    }
+
+    /// The number of its program for the judge of the frames.
+    fn owner(&self) -> u32 {
+        self.way.own().program().number()
+    }
+
+    /// The port it has here, or zero.
+    fn local_port(&self, sockets: &SocketSet<'static>) -> u16 {
+        match self.kind {
+            Kind::Tcp if !self.listening => local_port_of(sockets, self.handle),
+            _ => self.port,
+        }
+    }
+
+    /// What it is doing, as the calls say it. One that listens does so for its program, also where nobody may come.
+    fn state(&self, sockets: &SocketSet<'static>) -> u8 {
+        match self.kind {
+            Kind::Tcp => match state_of(sockets.get::<tcp::Socket>(self.handle)) {
+                abi::state::IDLE if self.listening => abi::state::LISTENING,
+                state => state,
+            },
+            Kind::Udp if self.port == 0 => abi::state::IDLE,
+            Kind::Udp => abi::state::BOUND,
+        }
     }
 }
 
@@ -261,6 +315,15 @@ fn port_taken(sockets: &SocketSet<'static>, port: u16, connections: bool, datagr
     })
 }
 
+/// The port that a socket of the stack has here, or zero.
+fn local_port_of(sockets: &SocketSet<'static>, handle: SocketHandle) -> u16 {
+    sockets.iter().find(|(known, _)| *known == handle).map_or(0, |(_, socket)| match socket {
+        Socket::Tcp(socket) => socket.local_endpoint().map_or(0, |local| local.port),
+        Socket::Udp(socket) => socket.endpoint().port,
+        _ => 0,
+    })
+}
+
 /// Fails if there are as many sockets as there can be.
 fn room_for_one_more(sockets: &SocketSet<'static>) -> Result<(), Error> {
     if sockets.iter().count() < MOST_SOCKETS { Ok(()) } else { Err(Error::TooManySockets) }
@@ -312,6 +375,32 @@ impl Table {
         let place = found.ok_or(Error::NoSuchSocket)?;
         cpu::speculation_barrier();
         Ok(place)
+    }
+
+    /// The ports that the programs have, and those of what they have closed and is not over yet, for the judge of the
+    /// frames.
+    fn ports<'a>(&'a self, sockets: &'a SocketSet<'static>) -> impl Iterator<Item = Port> + 'a {
+        let open = self.entries.iter().map(|entry| Port {
+            protocol: entry.kind.protocol(),
+            number: entry.local_port(sockets),
+            owner: entry.owner(),
+            open: entry.door,
+        });
+        let leaving = self.leaving.iter().map(|leaving| Port {
+            protocol: if matches!(leaving.how, Left::Draining { .. }) { Protocol::Udp } else { Protocol::Tcp },
+            number: local_port_of(sockets, leaving.handle),
+            owner: leaving.owner,
+            open: None,
+        });
+        open.chain(leaving).filter(|port| port.number != 0)
+    }
+
+    /// Fails if this socket cannot wait for others at that port, because another one does, or because a connection of
+    /// another program has it. That one's answers would be taken for those of this one.
+    fn is_free_for(&self, sockets: &SocketSet<'static>, entry: &Entry, port: u16) -> Result<(), Error> {
+        let waits = |other: &Entry| other.id != entry.id && other.kind == Kind::Tcp && other.listening && other.port == port;
+        let is_of_another = |other: Port| other.protocol == Protocol::Tcp && other.number == port && other.owner != entry.owner();
+        if self.entries.iter().any(waits) || self.ports(sockets).any(is_of_another) { Err(Error::PortInUse) } else { Ok(()) }
     }
 
     /// Cuts every connection, of the programs and of those that were
@@ -407,6 +496,22 @@ impl Net {
             }
             !gone
         });
+        // The datagrams of a socket leave it one after the other, and one to a machine that is not there would hold up all
+        // others for good. Anybody can bring that about who sends something under a false address to a program that answers.
+        for entry in self.table.entries.iter_mut().filter(|entry| entry.kind == Kind::Udp) {
+            let socket = sockets.get_mut::<udp::Socket>(entry.handle);
+            let waiting = socket.send_queue() as u64;
+            let gone = entry.line.sent.saturating_sub(waiting);
+            if waiting == 0 && socket.can_send() || gone != entry.gone.0 {
+                entry.gone = (gone, now_ms);
+            } else if now_ms >= entry.gone.1 + UDP_PATIENCE_MS {
+                // The stack gives up all of them, or none. What has come and was not read is lost as well.
+                let own = socket.endpoint();
+                socket.close();
+                let _ = socket.bind(own);
+                entry.gone = (entry.line.sent, now_ms);
+            }
+        }
     }
 
     /// Gives a socket for connections a fresh start: what it was connected
@@ -420,21 +525,21 @@ impl Net {
             room_for_one_more(&self.sockets)?;
             let fresh = tcp_socket()?;
             self.sockets.get_mut::<tcp::Socket>(entry.handle).close();
-            let judged = entry.judged();
+            let (owner, judged) = (entry.owner(), entry.judged());
             let old = core::mem::replace(&mut entry.handle, self.sockets.add(fresh));
             self.table.leaving.push(Leaving {
                 handle: old,
                 how: Left::Closing {
                     until_ms: millis() + TCP_LEAVE_MS,
                 },
+                owner,
                 judged,
             });
         }
         let line = self.table.new_line();
         let entry = self.table.entry(program, id)?;
         self.sockets.get_mut::<tcp::Socket>(entry.handle).set_timeout(Some(TCP_SILENCE));
-        entry.listening = false;
-        entry.port = 0;
+        (entry.listening, entry.port, entry.door) = (false, 0, None);
         entry.line = line;
         Ok(())
     }
@@ -451,8 +556,7 @@ impl Net {
                 entry.line.to = None;
             }
         }
-        entry.listening = false;
-        entry.port = 0;
+        (entry.listening, entry.port, entry.door) = (false, 0, None);
         entry.line.ended = Some(why);
     }
 }
@@ -515,6 +619,9 @@ pub fn open(program: u32, name: &str, kind: u64, way: Arc<Way>) -> Result<u32, E
             handle,
             port: 0,
             listening: false,
+            door: None,
+            heard: None,
+            gone: (0, millis()),
             was_connected: false,
             way,
             line,
@@ -524,16 +631,27 @@ pub fn open(program: u32, name: &str, kind: u64, way: Arc<Way>) -> Result<u32, E
     .ok_or(Error::NoNetwork)?
 }
 
-/// Gives a datagram socket a port to receive on; zero for any free one.
-/// Answers the port.
-pub fn bind(program: u32, id: u32, port: u16) -> Result<u16, Error> {
+/// Fails if a program cannot have datagrams come to this port with this socket at all, whoever may send them.
+/// The user is not asked about that then.
+pub fn can_bind(program: u32, id: u32, port: u16) -> Result<(), Error> {
     with(|net| {
         let entry = net.table.entry(program, id)?;
         if entry.kind != Kind::Udp || entry.port != 0 {
             return Err(Error::BadArgument);
         }
+        if port != 0 && port_taken(&net.sockets, port, false, true) { Err(Error::PortInUse) } else { Ok(()) }
+    })
+    .ok_or(Error::NoNetwork)?
+}
+
+/// Gives a datagram socket a port to receive on; zero for any free one.
+/// Answers the port. `door` says for whom it is open; only answers come in where there is none.
+pub fn bind(program: u32, id: u32, port: u16, door: Option<Door>) -> Result<u16, Error> {
+    can_bind(program, id, port)?;
+    let port = with(|net| {
         let port = match port {
             0 => net.table.take_port(&net.sockets),
+            // Somebody else can have taken it since.
             port if port_taken(&net.sockets, port, false, true) => return Err(Error::PortInUse),
             port => port,
         };
@@ -543,11 +661,21 @@ pub fn bind(program: u32, id: u32, port: u16) -> Result<u16, Error> {
             .bind(port)
             .map_err(|_| Error::BadArgument)?;
         entry.port = port;
+        entry.door = door.map(|door| door.open);
         // The program begins anew with it.
         entry.line.ended = None;
         Ok(port)
     })
-    .ok_or(Error::NoNetwork)?
+    .ok_or(Error::NoNetwork)??;
+    look_again_since(door);
+    Ok(port)
+}
+
+/// Whoever has judged all doors since this one was judged has not seen it.
+fn look_again_since(door: Option<Door>) {
+    if door.is_some_and(|door| door.change != firewall::changes()) {
+        firewall::look_again();
+    }
 }
 
 /// Fails if a program cannot connect with this socket at all, wherever to. The user is not asked about that then.
@@ -619,53 +747,76 @@ pub fn connect(
     result
 }
 
-/// Makes a socket wait on a port for a machine to connect.
-pub fn listen(program: u32, id: u32, port: u16) -> Result<(), Error> {
+/// Fails if a program cannot wait at this port with this socket at all, whoever may come. The user is not asked about
+/// that then.
+pub fn can_listen(program: u32, id: u32, port: u16) -> Result<(), Error> {
     with(|net| {
-        if port == 0 {
+        let place = net.table.place(program, id)?;
+        let entry = &net.table.entries[place];
+        if entry.kind != Kind::Tcp || port == 0 {
             return Err(Error::BadArgument);
         }
-        let entry = net.table.entry(program, id)?;
-        if entry.kind != Kind::Tcp {
-            return Err(Error::BadArgument);
-        }
-        let (handle, same) = (entry.handle, entry.listening && entry.port == port);
-        if same && net.sockets.get::<tcp::Socket>(handle).is_listening() {
-            return Ok(());
-        }
-        if net
-            .table
-            .entries
-            .iter()
-            .any(|other| other.id != id && other.kind == Kind::Tcp && other.listening && other.port == port)
-        {
-            return Err(Error::PortInUse);
-        }
-        net.fresh_connection(program, id)?;
-        let entry = net.table.entry(program, id)?;
-        net.sockets
-            .get_mut::<tcp::Socket>(entry.handle)
-            .listen(port)
-            .map_err(|_| Error::BadArgument)?;
-        entry.port = port;
-        entry.listening = true;
-        Ok(())
+        net.table.is_free_for(&net.sockets, entry, port)
     })
     .ok_or(Error::NoNetwork)?
 }
 
-/// The machine that has connected to a socket that listens on `port`, if one has.
-fn who_has_come(socket: &mut tcp::Socket<'static>, port: u16) -> Option<IpEndpoint> {
-    match (socket.state(), socket.remote_endpoint()) {
-        (tcp::State::Listen | tcp::State::SynReceived, _) => None,
-        (tcp::State::Closed, _) | (_, None) => {
+/// Makes a socket wait on a port for a machine to connect. `door` says who may. If that is nobody the program waits all
+/// the same.
+pub fn listen(program: u32, id: u32, port: u16, door: Door) -> Result<(), Error> {
+    can_listen(program, id, port)?;
+    with(|net| {
+        let entry = net.table.entry(program, id)?;
+        // One that waits there already goes on to: somebody may be about to connect.
+        if !(entry.listening && entry.port == port) {
+            net.fresh_connection(program, id)?;
+            let entry = net.table.entry(program, id)?;
+            (entry.port, entry.listening) = (port, true);
+        }
+        let place = net.table.place(program, id)?;
+        // Somebody else can have taken it since.
+        if let Err(error) = net.table.is_free_for(&net.sockets, &net.table.entries[place], port) {
+            let entry = &mut net.table.entries[place];
+            (entry.port, entry.listening) = (0, false);
+            return Err(error);
+        }
+        net.open_door(place, door.open);
+        Ok(())
+    })
+    .ok_or(Error::NoNetwork)??;
+    look_again_since(Some(door));
+    Ok(())
+}
+
+/// The machine that has connected to a socket that listens on `port`, if one has that may come. `open` says who may, and
+/// `here` where the computer is.
+fn who_has_come(socket: &mut tcp::Socket<'static>, port: u16, open: Open, here: &Whereabouts) -> Option<IpEndpoint> {
+    let remote = socket.remote_endpoint();
+    let may_stay = remote.is_some_and(|remote| here.lets_in(open, v4_of(remote.addr).into()));
+    match socket.state() {
+        // The stack does not know of the program.
+        tcp::State::Closed if open == Open::default() => None,
+        tcp::State::Listen if open != Open::default() => None,
+        tcp::State::SynReceived if may_stay => None,
+        tcp::State::Closed | tcp::State::Listen | tcp::State::SynReceived => {
             // Somebody came and was gone before anybody looked: the
-            // socket waits for the next one.
-            socket.abort();
-            let _ = socket.listen(port);
+            // socket waits for the next one, if one may come.
+            listen_anew(socket, port, open);
             None
         }
-        (_, remote) => remote,
+        _ if !may_stay => {
+            listen_anew(socket, port, open);
+            None
+        }
+        _ => remote,
+    }
+}
+
+/// Lets go of whoever is connected, and has the stack listen again, if anybody may come.
+fn listen_anew(socket: &mut tcp::Socket<'static>, port: u16, open: Open) {
+    socket.abort();
+    if open != Open::default() {
+        let _ = socket.listen(port);
     }
 }
 
@@ -678,13 +829,13 @@ pub fn accept(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) -
             return Err(entry.line.ended.unwrap_or(Error::BadArgument));
         }
         let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
-        let Some(remote) = who_has_come(socket, entry.port).map(end_of) else {
+        let Some(remote) = who_has_come(socket, entry.port, entry.door.unwrap_or_default(), &net.whereabouts).map(end_of) else {
             return Ok(None);
         };
         socket.set_timeout(Some(TCP_PATIENCE));
         let line = net.table.new_line();
         let entry = net.table.entry(program, id)?;
-        entry.listening = false;
+        (entry.listening, entry.door) = (false, None);
         entry.was_connected = true;
         entry.line = Line { to: Some(remote), has_come_in: true, ..line };
         Ok(Some(remote))
@@ -707,7 +858,8 @@ pub fn found(program: u32, id: u32, wanted: u32) -> u32 {
             Kind::Tcp if entry.listening && wanted & poll::WRITE != 0 => return None,
             Kind::Tcp if entry.listening => {
                 let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
-                (who_has_come(socket, entry.port).is_some(), false, false)
+                let open = entry.door.unwrap_or_default();
+                (who_has_come(socket, entry.port, open, &net.whereabouts).is_some(), false, false)
             }
             Kind::Tcp => {
                 let socket = net.sockets.get::<tcp::Socket>(entry.handle);
@@ -738,8 +890,8 @@ pub fn found(program: u32, id: u32, wanted: u32) -> u32 {
     }
 }
 
-/// Whether a program can send `length` bytes there without anybody being asked: it is a connection, or a socket that has
-/// sent something there before, and no rule has changed since. An error if it could not even if it was allowed to.
+/// Whether a program can send `length` bytes there without anybody being asked: it is a connection, or an answer to
+/// somebody who was let in, or a socket that has sent something there before, and no rule has changed since. An error if it could not even if it was allowed to.
 pub fn is_passed(program: u32, id: u32, (address, port): (Ipv4, u16), length: usize) -> Result<bool, Error> {
     with(|net| {
         let entry = net.table.entry(program, id)?;
@@ -748,6 +900,10 @@ pub fn is_passed(program: u32, id: u32, (address, port): (Ipv4, u16), length: us
         }
         if length > abi::MAX_DATAGRAM || port == 0 || address.is_unspecified() {
             return Err(Error::BadArgument);
+        }
+        let is_an_answer = entry.heard == Some((address, port));
+        if is_an_answer && entry.door.is_some_and(|open| net.whereabouts.lets_in(open, address.into())) {
+            return Ok(true);
         }
         Ok(entry.line.to == Some((address, port)) && entry.line.change == firewall::changes() && entry.line.ended.is_none())
     })
@@ -882,7 +1038,8 @@ pub fn receive(
                         let taken = datagram.len().min(buffer.len());
                         buffer[..taken].copy_from_slice(&datagram[..taken]);
                         entry.line.received += taken as u64;
-                        Ok(Some((taken, Some(end_of(from.endpoint)))))
+                        entry.heard = Some(end_of(from.endpoint));
+                        Ok(Some((taken, entry.heard)))
                     }
                     Err(_) => Ok(None),
                 }
@@ -936,6 +1093,7 @@ pub fn close(program: u32, id: u32) -> Result<(), Error> {
         net.table.leaving.push(Leaving {
             handle: entry.handle,
             how,
+            owner: entry.owner(),
             judged: entry.judged(),
         });
         Ok(())
@@ -964,6 +1122,7 @@ pub fn close_all(program: u32) -> usize {
                     leaving.push(Leaving {
                         handle: entry.handle,
                         how: Left::Cut { looks: 0 },
+                        owner: entry.owner(),
                         judged: None,
                     });
                 }
@@ -1098,7 +1257,7 @@ pub fn neighbours() -> Vec<NeighbourRecord> {
     .unwrap_or_default()
 }
 
-/// Something that leads somewhere because a program wanted it to, for whoever judges it again.
+/// Something that leads somewhere, for whoever judges it again.
 #[derive(Clone)]
 pub(super) struct Judged {
     number: u64,
@@ -1106,15 +1265,47 @@ pub(super) struct Judged {
     program: u32,
     way: Arc<Way>,
     to: (Ipv4, u16),
-    names: Arc<[Name]>,
+    how: How,
     protocol: Protocol,
+}
+
+/// Why it is there.
+#[derive(Clone)]
+enum How {
+    /// The program wanted it, and had these names for the place.
+    Went(Arc<[Name]>),
+    /// Somebody else has come to this port of the program.
+    Came(u16),
+}
+
+/// A socket that waits for others, for whoever finds out for whom it is open now.
+pub(super) struct Waits {
+    /// The number of its line.
+    number: u64,
+    way: Arc<Way>,
+    port: u16,
+    protocol: Protocol,
+}
+
+impl Waits {
+    /// For whom it is open as the rules are now. Not for whoever holds the lock on the network.
+    pub fn is_open_to(&self) -> Open {
+        self.way.is_open_to(self.port, self.protocol)
+    }
 }
 
 impl Judged {
     /// Whether it may stay as the rules are now. Not for whoever holds the lock on the network.
     pub fn may_stay(&self) -> bool {
         let (address, port) = self.to;
-        self.way.still_goes(duffos_net::IpAddress::V4(address), port, self.protocol, &self.names)
+        let address = duffos_net::IpAddress::V4(address);
+        match &self.how {
+            How::Went(names) => self.way.still_goes(address, port, self.protocol, names),
+            How::Came(on) => {
+                let open = self.way.is_open_to(*on, self.protocol);
+                with(|net| net.whereabouts.lets_in(open, address)) == Some(true)
+            }
+        }
     }
 
     /// Writes into the log that it was ended. A UDP socket has no connection that could end: what it sends there from now
@@ -1128,7 +1319,68 @@ impl Judged {
 }
 
 impl Net {
-    /// Everything that programs have begun and that leads somewhere, also what they have closed and is not over yet.
+    /// Says to the judge of the frames which ports the programs have, if they are others than at the last look.
+    pub(super) fn tell_ports(&mut self) {
+        if self.port.firewall.has_ports(self.table.ports(&self.sockets)) {
+            return;
+        }
+        // Without memory for the list the old one counts until the next look: what is new in it is open to nobody.
+        if let Ok(ports) = room::gather(self.table.ports(&self.sockets)) {
+            self.port.firewall.set_ports(ports);
+        }
+    }
+
+    /// Those who were kept from coming to a program since the last time.
+    pub(super) fn kept_out(&mut self, now_ms: u64) -> Vec<(Arc<Program>, Attempt, u32)> {
+        self.knocks_told_ms = now_ms;
+        let mut list = Vec::new();
+        for (Knock { protocol, from, port, owner, .. }, times) in self.port.take_knocks() {
+            // Its program may have ended since.
+            let Some(entry) = self.table.entries.iter().find(|entry| entry.owner() == owner) else {
+                continue;
+            };
+            let attempt = Attempt {
+                host: None,
+                address: Some(from),
+                port,
+                kind: if protocol == Protocol::Tcp { abi::TCP } else { abi::UDP } as u8,
+                is_local: scope_of(from, self.whereabouts.subnets()) == Scope::Local,
+                has_come_in: true,
+            };
+            let _ = room::push(&mut list, (entry.way.own().program().clone(), attempt, times));
+        }
+        list
+    }
+
+    /// The sockets that wait for others.
+    pub(super) fn doors(&self) -> Result<Vec<Waits>, NoMemory> {
+        room::gather(self.table.entries.iter().filter(|entry| entry.door.is_some()).map(|entry| Waits {
+            number: entry.line.number,
+            way: entry.way.clone(),
+            port: entry.port,
+            protocol: entry.kind.protocol(),
+        }))
+    }
+
+    /// This socket is open to these from now on, if it still waits.
+    pub(super) fn set_door(&mut self, waits: &Waits, open: Open) {
+        let is_it = |entry: &Entry| entry.line.number == waits.number && entry.door.is_some();
+        if let Some(place) = self.table.entries.iter().position(is_it) {
+            self.open_door(place, open);
+        }
+    }
+
+    /// Opens the door of this socket to these, and to nobody else: who is about to come in and may not is sent away.
+    fn open_door(&mut self, place: usize, open: Open) {
+        let entry = &mut self.table.entries[place];
+        entry.door = Some(open);
+        if entry.kind == Kind::Tcp {
+            let socket = self.sockets.get_mut::<tcp::Socket>(entry.handle);
+            let _ = who_has_come(socket, entry.port, open, &self.whereabouts);
+        }
+    }
+
+    /// Everything that leads somewhere, also what programs have closed and is not over yet.
     pub(super) fn judged(&self) -> Result<Vec<Judged>, NoMemory> {
         // One that has nothing to say any more, and only remembers that it was there, is not.
         let is_open = |handle| self.sockets.get::<tcp::Socket>(handle).is_open();
@@ -1185,21 +1437,17 @@ pub fn end(number: u64) -> Result<(), Error> {
 pub fn connections(mut tell: impl FnMut(ConnectionRecord, [&str; 3]) -> Result<(), NoMemory>) -> Result<(), NoMemory> {
     with(|net| {
         let now = millis();
-        let own = net.lease.as_ref().map(|lease| Subnet { address: duffos_net::IpAddress::V4(lease.address), prefix: lease.prefix });
         for entry in &net.table.entries {
-            let (state, local_port) = match entry.kind {
-                Kind::Tcp => {
-                    let socket = net.sockets.get::<tcp::Socket>(entry.handle);
-                    (state_of(socket), socket.local_endpoint().map_or(entry.port, |local| local.port))
-                }
-                Kind::Udp => (if entry.port == 0 { abi::state::IDLE } else { abi::state::BOUND }, entry.port),
-            };
+            let (state, local_port) = (entry.state(&net.sockets), entry.local_port(&net.sockets));
             if state == abi::state::IDLE {
                 continue;
             }
             let line = &entry.line;
             let to = line.to.map(|(address, port)| (duffos_net::IpAddress::V4(address), port));
-            let is_local = to.is_some_and(|(address, _)| scope_of(address, own.as_slice()) == Scope::Local);
+            let is_local = to.is_some_and(|(address, _)| scope_of(address, net.whereabouts.subnets()) == Scope::Local);
+            let door = entry.door.map_or(0, |open| {
+                WAITS | if open.local { OPEN_TO_LOCAL } else { 0 } | if open.internet { OPEN_TO_INTERNET } else { 0 }
+            });
             let record = ConnectionRecord {
                 number: line.number,
                 sent: line.sent,
@@ -1211,7 +1459,7 @@ pub fn connections(mut tell: impl FnMut(ConnectionRecord, [&str; 3]) -> Result<(
                 local_port,
                 kind: if entry.kind == Kind::Tcp { abi::TCP as u8 } else { abi::UDP as u8 },
                 state,
-                flags: if line.has_come_in { CAME_IN } else { 0 } | if is_local { LOCAL } else { 0 },
+                flags: if line.has_come_in { CAME_IN } else { 0 } | if is_local { LOCAL } else { 0 } | door,
                 ..ConnectionRecord::default()
             };
             let program = entry.way.own().program();
@@ -1245,22 +1493,18 @@ pub fn list() -> Vec<SocketRecord> {
             record.name = entry.name;
             record.name_len = entry.name_len;
             record.local = own;
+            record.state = entry.state(&net.sockets);
+            record.local_port = entry.local_port(&net.sockets);
             match entry.kind {
                 Kind::Tcp => {
                     let socket = net.sockets.get::<tcp::Socket>(entry.handle);
                     record.kind = abi::TCP as u8;
-                    record.local_port = socket.local_endpoint().map_or(entry.port, |local| local.port);
                     if let Some((address, port)) = socket.remote_endpoint().map(end_of) {
                         record.remote = address.0;
                         record.remote_port = port;
                     }
-                    record.state = state_of(socket);
                 }
-                Kind::Udp => {
-                    record.kind = abi::UDP as u8;
-                    record.local_port = entry.port;
-                    record.state = if entry.port == 0 { abi::state::IDLE } else { abi::state::BOUND };
-                }
+                Kind::Udp => record.kind = abi::UDP as u8,
             }
             records.push(record);
         }

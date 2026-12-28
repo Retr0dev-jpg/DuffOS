@@ -36,6 +36,12 @@ pub mod firewall {
     /// The other end is in the own network.
     pub const LOCAL: u8 = 1 << 1;
 
+    /// Flags of a [`crate::ConnectionRecord`] alone: the program waits for others there, and by the rules those of the own
+    /// network may come, or those of the Internet. In a public network nobody comes in all the same.
+    pub const WAITS: u8 = 1 << 2;
+    pub const OPEN_TO_LOCAL: u8 = 1 << 3;
+    pub const OPEN_TO_INTERNET: u8 = 1 << 4;
+
     /// Flags of a [`crate::NetworkRecord`]: it is one at home. Without this one it is public.
     pub const HOME: u8 = 1 << 0;
     /// An administrator has said which of the two it is.
@@ -106,7 +112,7 @@ pub struct ConnectionRecord {
     pub kind: u8,
     /// One of [`crate::net::state`].
     pub state: u8,
-    /// [`firewall::CAME_IN`] and [`firewall::LOCAL`].
+    /// [`firewall::CAME_IN`], [`firewall::LOCAL`], and [`firewall::WAITS`] with the ones after it.
     pub flags: u8,
     pub reserved: u8,
     pub name_len: u16,

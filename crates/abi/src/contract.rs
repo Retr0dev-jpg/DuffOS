@@ -348,7 +348,7 @@ pub const NUMBERS: &[Number] = numbers! {
     2 => [
         firewall::PROGRAMS, firewall::CONNECTIONS, firewall::KEPT_OUT, firewall::NETWORKS, firewall::END, firewall::FORGET,
         firewall::RUNS, firewall::OF_THE_SYSTEM, firewall::FOR_NOW, firewall::CAME_IN, firewall::LOCAL, firewall::HOME,
-        firewall::SAID, firewall::IS_KNOWN,
+        firewall::SAID, firewall::IS_KNOWN, firewall::WAITS, firewall::OPEN_TO_LOCAL, firewall::OPEN_TO_INTERNET,
     ],
     // Power.
     2 => [

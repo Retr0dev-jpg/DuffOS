@@ -6,9 +6,12 @@
 
 use alloc::vec::Vec;
 
-use duffos_abi::{ConnectionRecord, Error, KeptOutRecord, Plain, TrafficRecord, call, firewall as abi};
-pub use duffos_net::traffic::{Connection, KeptOut, Place, Traffic};
-use duffos_net::IpAddress;
+use duffos_abi::{ConnectionRecord, Error, KeptOutRecord, NetworkRecord, Plain, TrafficRecord, call, firewall as abi};
+pub use duffos_net::firewall::Open;
+pub use duffos_net::network::network_name;
+pub use duffos_net::traffic::{Connection, Here, KeptOut, Place, Traffic};
+use duffos_net::network::Place as Whereabouts;
+use duffos_net::{IpAddress, Mac};
 use duffos_net::time::Date;
 
 use crate::net::{kind_of, state_of};
@@ -31,6 +34,12 @@ pub fn connections() -> Result<Vec<Connection>, Error> {
 /// What was kept from the programs, the last of it first.
 pub fn kept_out() -> Result<Vec<KeptOut>, Error> {
     with_buffer(call::FIREWALL_LIST, &[abi::KEPT_OUT]).map(|bytes| kept_out_in(&bytes))
+}
+
+/// The networks the computer is in now, and whether each is one at home. An administrator says so in the registry, at the key
+/// of its `place` with one of the words of [`network_name`].
+pub fn networks() -> Result<Vec<Here>, Error> {
+    with_buffer(call::FIREWALL_LIST, &[abi::NETWORKS]).map(|bytes| networks_in(&bytes))
 }
 
 /// Ends the connection with this number. [`Error::NotFound`] if it has ended already.
@@ -103,6 +112,10 @@ fn connections_in(bytes: &[u8]) -> Vec<Connection> {
         state: state_of(record.state),
         to: place_of(host, record.address, record.port, record.flags),
         local_port: record.local_port,
+        open: (record.flags & abi::WAITS != 0).then_some(Open {
+            local: record.flags & abi::OPEN_TO_LOCAL != 0,
+            internet: record.flags & abi::OPEN_TO_INTERNET != 0,
+        }),
         has_come_in: record.flags & abi::CAME_IN != 0,
         sent: record.sent,
         received: record.received,
@@ -131,6 +144,20 @@ fn kept_out_in(bytes: &[u8]) -> Vec<KeptOut> {
             }),
         }
     })
+}
+
+fn networks_in(bytes: &[u8]) -> Vec<Here> {
+    let records = bytes.chunks_exact(size_of::<NetworkRecord>()).filter_map(duffos_abi::from_bytes::<NetworkRecord>);
+    let read = |record: NetworkRecord| {
+        let address = IpAddress::from_mapped(record.address);
+        let place = match address {
+            IpAddress::V4(address) if record.flags & abi::IS_KNOWN != 0 => Whereabouts::new(Mac(record.router), address, record.prefix),
+            _ => None,
+        };
+        let (is_home, is_said) = (record.flags & abi::HOME != 0, record.flags & abi::SAID != 0);
+        Here { address, prefix: record.prefix, place, is_home, is_said }
+    };
+    records.map(read).collect()
 }
 
 #[cfg(test)]
@@ -185,6 +212,11 @@ mod tests {
         assert_eq!((found[0].to.shown().as_deref(), found[0].local_port), (Some("api.chat.com:443"), 50_000));
         assert_eq!((found[0].to.address, found[0].has_come_in), (Some(address), false));
         assert_eq!((found[1].to.shown(), found[1].to.is_local, found[1].has_come_in), (None, true, true));
+        assert_eq!((found[0].open, found[1].open), (None, None));
+        let of = |flags| connections_in(&written(&ConnectionRecord { flags, ..connection }, &texts))[0].open;
+        assert_eq!(of(abi::WAITS), Some(Open::default()));
+        assert_eq!(of(abi::WAITS | abi::OPEN_TO_LOCAL), Some(Open { local: true, internet: false }));
+        assert_eq!(of(abi::WAITS | abi::OPEN_TO_LOCAL | abi::OPEN_TO_INTERNET), Some(Open::EVERYBODY));
 
         let last = duffos_abi::DateTime { year: 2026, month: 12, day: 28, hour: 14, minute: 3, second: 9, valid: 1 };
         let kept = KeptOutRecord { last, address: [0; 16], times: 3, port: 443, kind: 0, name_len, host_len, place_len, ..KeptOutRecord::default() };
@@ -195,5 +227,17 @@ mod tests {
         let kept = KeptOutRecord { last: duffos_abi::DateTime::default(), kind: 2, ..kept };
         let found = kept_out_in(&written(&kept, &texts));
         assert_eq!((found[0].last, found[0].kind), (None, Some(SocketKind::Udp)));
+    }
+    #[test]
+    fn a_network_is_known_by_its_router() {
+        let address = IpAddress::V4(Ipv4::new(10, 77, 0, 50));
+        let router = Mac([2, 0x4c, 0x41, 0x42, 0, 1]);
+        let record = NetworkRecord { address: address.to_mapped(), prefix: 24, flags: abi::HOME | abi::SAID | abi::IS_KNOWN, router: router.0 };
+        let unknown = NetworkRecord { flags: 0, router: [0; 6], ..record };
+        let found = networks_in(&[written(&record, &[]), written(&unknown, &[])].concat());
+        let place = Whereabouts::new(router, Ipv4::new(10, 77, 0, 50), 24);
+        assert_eq!(found[0], Here { address, prefix: 24, place, is_home: true, is_said: true });
+        assert_eq!(found[1], Here { address, prefix: 24, place: None, is_home: false, is_said: false });
+        assert_eq!(place.map(|place| place.key()).as_deref(), Some("system/firewall/networks/02-4c-41-42-00-01 10.77.0.0-24"));
     }
 }

@@ -394,6 +394,11 @@ The network:
   firewall connections         who is connected with whom, by name
   firewall kept                what the programs were kept from
   firewall end 7               end the connection with this number
+  firewall network             which network this is, and whether it is
+                               one at home
+  firewall network home        it is: others in it can connect to the
+                               programs that you have opened to them.
+                               With "public" nobody can
   firewall mode blocked        nothing gets out or in; "ask" and "allowed"
                                are the other two
   curl http://files.lab/a.txt  show what the address names

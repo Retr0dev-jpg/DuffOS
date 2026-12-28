@@ -63,6 +63,20 @@ An address by hand
   used is said below the fields, and nothing changes then. The switch
   on again asks a DHCP server.
 
+Who gets in
+
+  Nobody, before you say so. When a program wants to let others connect
+  to it, you are asked: "Only from my home network", "From anywhere" or
+  "No". What you say can be taken back, and holds at once.
+
+  A network is one at home, or a public one, such as that of a hotel. In
+  a public one nobody can connect to this computer, whatever you have
+  allowed, and it does not answer whoever looks for it, not even a ping.
+  Each network is a public one until an administrator has said that it
+  is at home. He is asked when it matters, and "firewall network home"
+  says it at any time. A network is known by its router: with another
+  router it is another network.
+
 The same in the registry (see shell.txt), below "system/network/":
 
   address                   "automatic", or the address

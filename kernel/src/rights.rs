@@ -36,6 +36,7 @@
 //! volume answers that one, if it keeps rights, for each file by itself. So whatever is done with a file for a
 //! program is done with the [`Judge::files`] of whoever is signed in, and both have to say yes.
 
+pub mod entrance;
 pub mod files;
 pub mod reach;
 pub mod standing;
@@ -351,9 +352,13 @@ pub fn socket(process: &Process) -> Result<(), Error> {
     })
 }
 
-/// Fails unless the program may take what others have sent to it.
-pub fn receive(process: &Process) -> Result<(), Error> {
-    allowed(process, rules::socket)
+/// Fails unless the program may take whoever has come to a port where it waits.
+pub fn accept(process: &Process) -> Result<(), Error> {
+    allowed(process, |asker| match rules::word(asker, Word::NetworkListen) {
+        // The firewall has let nobody in before somebody has said something about that.
+        Verdict::AskFirst(asks) if reach::is_left_to_the_firewall(process, asks) => Verdict::Yes,
+        verdict => verdict,
+    })
 }
 
 /// Fails unless the program may use the clipboard. `has_keyboard` says whether the user works in

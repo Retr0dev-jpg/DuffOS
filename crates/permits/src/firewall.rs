@@ -13,19 +13,17 @@
 use alloc::format;
 use alloc::string::String;
 
-use duffos_net::addr::network_of;
-pub use duffos_net::firewall::Network;
+pub use duffos_net::firewall::{Network, Open};
+pub use duffos_net::network::{NETWORKS, Place, network_name, read_network};
 pub use duffos_net::{Ipv4, Mac};
 use duffos_registry::key;
 
 use crate::identity::{PERMISSIONS, REACHES, Whose};
-use crate::reach::Said;
+use crate::reach::{Entrance, Said};
 
 /// Where the mode is, and whether a device at home gets an answer to a ping (yes, if nothing is there).
 pub const MODE: &str = "system/firewall/mode";
 pub const ANSWER_PINGS: &str = "system/firewall/answer pings";
-/// What the networks lie below that somebody has said something about.
-pub const NETWORKS: &str = "system/firewall/networks";
 /// What the rules of the programs of the system lie below, in the branch of the user as in that of the computer.
 const SYSTEM: &str = "firewall/system";
 
@@ -92,6 +90,24 @@ impl Mode {
             (Mode::Ask, Said::Nothing) => Decision::Ask,
         }
     }
+
+    /// For whom a port of a program is open about which the rules say `said`. `None` if the user is to be asked. Whoever
+    /// `comes_with_the_system` is open to everybody as long as nobody has said anything at all.
+    pub fn decide_entrance(self, said: Entrance, comes_with_the_system: bool) -> Option<Open> {
+        let is_untouched = said.local == Said::Nothing && said.internet == Said::Nothing;
+        match self {
+            Mode::Blocked => Some(Open::default()),
+            _ if is_untouched && comes_with_the_system => Some(Open::EVERYBODY),
+            Mode::Ask if said.is_unsaid() => None,
+            _ => Some(said.open()),
+        }
+    }
+}
+
+/// What the log says of this key when what is there has changed. In which networks the computer was, it leaves out.
+pub fn shown_in_log(key: &str) -> &str {
+    let is_below = key.get(..NETWORKS.len()).is_some_and(|start| start.eq_ignore_ascii_case(NETWORKS));
+    if is_below && key.len() > NETWORKS.len() { "system/firewall/networks (one of them)" } else { key }
 }
 
 /// The key of the list with the rules of a program of the system, whose `file` is known by its name. `None` for a name
@@ -104,65 +120,6 @@ pub fn rules_of_the_system(whose: Whose, file: &str) -> Option<String> {
 /// The key that the rules of all programs of the system lie below, each at the name of its file.
 pub fn below_the_system(whose: Whose) -> String {
     format!("{}/{SYSTEM}", whose.branch())
-}
-
-/// Which network the computer is in: the router says so by the address of its adapter, together with the addresses
-/// it gives out. Another router with the same addresses is another network.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Place {
-    router: Mac,
-    network: Ipv4,
-    prefix: u8,
-}
-
-impl Place {
-    /// `address` is that of the computer. `None` if the router has no address that one adapter can have.
-    pub fn new(router: Mac, address: Ipv4, prefix: u8) -> Option<Place> {
-        (router.is_unicast() && prefix <= 32).then(|| Place { router, network: network_of(address, prefix), prefix })
-    }
-
-    /// The key of what was said about it.
-    pub fn key(&self) -> String {
-        let router = format!("{}", self.router).replace(':', "-");
-        format!("{NETWORKS}/{router} {}-{}", self.network, self.prefix)
-    }
-
-    /// Reads such a key, for whoever shows all networks there are.
-    pub fn of_key(key: &str) -> Option<Place> {
-        let start = key.get(..NETWORKS.len()).filter(|start| start.eq_ignore_ascii_case(NETWORKS))?;
-        let (router, network) = key[start.len()..].strip_prefix('/')?.split_once(' ')?;
-        let mut bytes = [0; 6];
-        let mut parts = router.split('-');
-        for byte in &mut bytes {
-            *byte = u8::from_str_radix(parts.next().filter(|part| part.len() == 2)?, 16).ok()?;
-        }
-        let (network, prefix) = network.split_once('-')?;
-        let place = Place::new(Mac(bytes), Ipv4::parse(network)?, prefix.parse().ok()?)?;
-        // Whatever else is written there is another key.
-        place.key().eq_ignore_ascii_case(key).then_some(place)
-    }
-
-    /// What it is called: the addresses it gives out.
-    pub fn shown(&self) -> String {
-        format!("{}/{}", self.network, self.prefix)
-    }
-
-    pub fn router(&self) -> Mac {
-        self.router
-    }
-}
-
-/// The word in the registry for what kind of network one is.
-pub fn network_name(network: Network) -> &'static str {
-    match network {
-        Network::Home => "home",
-        Network::Public => "public",
-    }
-}
-
-/// Reads that word, or that there is none. Any other one is as good as none, and nobody comes in.
-pub fn read_network(text: Option<&str>) -> Network {
-    if text == Some(network_name(Network::Home)) { Network::Home } else { Network::Public }
 }
 
 #[cfg(test)]
@@ -190,6 +147,46 @@ mod tests {
             assert_eq!(Mode::read(mode.name()), Some(mode));
         }
         assert_eq!((Mode::read("block"), Mode::read(""), Mode::default()), (None, None, Mode::Ask));
+    }
+
+    #[test]
+    fn a_mode_decides_for_whom_a_port_is_open() {
+        let (nobody, home, all) = (Open::default(), Open { local: true, internet: false }, Open::EVERYBODY);
+        let said = |local, internet| Entrance { local, internet };
+        let (yes, no, nothing) = (Said::Yes, Said::No, Said::Nothing);
+        for (said, asked, allowed, of_the_system) in [
+            (said(nothing, nothing), None, nobody, all),
+            (said(yes, nothing), Some(home), home, home),
+            (said(yes, yes), Some(all), all, all),
+            (said(yes, no), Some(home), home, home),
+            (said(no, nothing), Some(nobody), nobody, nobody),
+            (said(no, no), Some(nobody), nobody, nobody),
+            (said(nothing, no), None, nobody, nobody),
+        ] {
+            assert_eq!(Mode::Ask.decide_entrance(said, false), asked, "{said:?}");
+            assert_eq!(Mode::Allowed.decide_entrance(said, false), Some(allowed), "{said:?}");
+            assert_eq!(Mode::Allowed.decide_entrance(said, true), Some(of_the_system), "{said:?}");
+            for is_of_the_system in [false, true] {
+                assert_eq!(Mode::Blocked.decide_entrance(said, is_of_the_system), Some(nobody), "{said:?}");
+            }
+        }
+        // Somebody has refused the Internet to a sample, and nobody has said anything about the home: he is asked.
+        assert_eq!(Mode::Ask.decide_entrance(said(nothing, no), true), None);
+        assert_eq!(Mode::Ask.decide_entrance(said(nothing, nothing), true), Some(all));
+    }
+
+    #[test]
+    fn the_log_does_not_say_in_which_networks_the_computer_was() {
+        let short = "system/firewall/networks (one of them)";
+        for (key, expected) in [
+            ("system/firewall/networks/52-55-0a-00-02-02 10.0.2.0-24", short),
+            ("System/Firewall/Networks/52-55-0a-00-02-02 10.0.2.0-24", short),
+            (NETWORKS, NETWORKS),
+            (MODE, MODE),
+            ("user/firewall/system/curl.app", "user/firewall/system/curl.app"),
+        ] {
+            assert_eq!(shown_in_log(key), expected);
+        }
     }
 
     #[test]

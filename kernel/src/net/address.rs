@@ -242,7 +242,7 @@ impl Net {
         let servers: Vec<IpAddress> = lease.dns.iter().map(|&server| IpAddress::Ipv4(to_v4(server))).collect();
         self.sockets.get_mut::<dns::Socket>(self.dns).update_servers(&servers);
         if changed {
-            self.port.seen.forget();
+            self.port.forget();
         }
         self.lease = Some(lease);
     }
@@ -252,7 +252,7 @@ impl Net {
         self.iface.update_ip_addrs(|addresses| addresses.clear());
         self.iface.routes_mut().remove_default_ipv4_route();
         self.sockets.get_mut::<dns::Socket>(self.dns).update_servers(&[]);
-        self.port.seen.forget();
+        self.port.forget();
         self.lease = None;
     }
 
@@ -294,7 +294,8 @@ impl Net {
                 }
                 _ => log_info!("Network {what} ({connections})"),
             }
-            self.port.seen.forget();
+            self.port.forget();
+            self.whereabouts.is_cut_off();
             self.asking_since_ms = None;
             self.renew_by_hand_ms = None;
         }
