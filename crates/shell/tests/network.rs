@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, VecDeque};
 use duffos_fs::{FsError, Metadata, WriteMode};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo, SocketKind, SocketState};
 use duffos_net::status::{Clock, Counters, Link};
-use duffos_net::{Ipv4, Mac, Source, State, Status, Unused};
+use duffos_net::time::Date;
+use duffos_net::traffic::{Connection, KeptOut, Place, Traffic};
+use duffos_net::{IpAddress, Ipv4, Mac, Source, State, Status, Unused};
 use duffos_shell::net::NetError;
 use duffos_shell::{Env, Outcome, ProgramEnd, Shell, Start, Started};
 
@@ -51,6 +53,7 @@ fn connected() -> Status {
         wifi_unused: false,
         unused: None,
         safe_mode: false,
+        blocked: false,
     }
 }
 
@@ -70,6 +73,12 @@ struct Lab {
     pinged: Vec<(Ipv4, u16)>,
     neighbours: Vec<Neighbour>,
     sockets: Vec<SocketInfo>,
+    traffic: Vec<Traffic>,
+    connections: Vec<Connection>,
+    kept_out: Vec<KeptOut>,
+    /// What the registry has, and whether an administrator lets it be changed.
+    registry: BTreeMap<String, String>,
+    is_administrator: bool,
     files: BTreeMap<String, Vec<u8>>,
     /// The programs that were started, with their words.
     started: Vec<String>,
@@ -93,6 +102,11 @@ impl Lab {
             pinged: Vec::new(),
             neighbours: Vec::new(),
             sockets: Vec::new(),
+            traffic: Vec::new(),
+            connections: Vec::new(),
+            kept_out: Vec::new(),
+            registry: BTreeMap::new(),
+            is_administrator: true,
             files: BTreeMap::new(),
             started: Vec::new(),
             waited_ms: 0,
@@ -200,12 +214,40 @@ impl Env for Lab {
         Some(ProgramEnd::Exited(1))
     }
 
-    fn registry_list(&mut self, _: &str) -> Result<Vec<(String, String)>, String> {
-        Ok(Vec::new())
+    fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String> {
+        Ok(self.registry.get_key_value(key).map(|(key, value)| (key.clone(), value.clone())).into_iter().collect())
     }
 
-    fn registry_set(&mut self, _: &str, _: &str) -> Result<(), String> {
+    fn registry_set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        self.registry.insert(key.into(), value.into());
         Ok(())
+    }
+
+    fn as_administrator(&mut self) -> Result<(), String> {
+        if self.is_administrator { Ok(()) } else { Err("cancelled".into()) }
+    }
+
+    fn firewall_programs(&mut self) -> Result<Vec<Traffic>, NetError> {
+        Ok(self.traffic.clone())
+    }
+
+    fn firewall_connections(&mut self) -> Result<Vec<Connection>, NetError> {
+        Ok(self.connections.clone())
+    }
+
+    fn firewall_kept_out(&mut self) -> Result<Vec<KeptOut>, NetError> {
+        Ok(self.kept_out.clone())
+    }
+
+    fn firewall_forget(&mut self) -> Result<(), NetError> {
+        self.kept_out.clear();
+        Ok(())
+    }
+
+    fn firewall_end(&mut self, connection: u64) -> Result<bool, NetError> {
+        let before = self.connections.len();
+        self.connections.retain(|known| known.number != connection);
+        Ok(self.connections.len() < before)
     }
 
     fn registry_remove(&mut self, _: &str) -> Result<bool, String> {
@@ -548,6 +590,116 @@ fn arp_lists_the_neighbours() {
     assert_eq!(lab.run("arp"), listed);
     assert_eq!(lab.run("arp -a"), listed);
     assert_eq!(lab.run("arp -d"), "arp: unexpected argument \"-d\" (usage: arp [-a])\n");
+}
+
+#[test]
+fn a_network_that_the_firewall_blocks_says_so() {
+    let blocked = Status { blocked: true, state: State::NoCable, address: None, ..connected() };
+    let mut lab = Lab::new(blocked);
+    assert!(lab.run("ipconfig").contains("\nState             blocked by the firewall\n"));
+    assert_eq!(lab.run("ping files.lab"), "ping: The network is blocked by the firewall\n");
+}
+
+#[test]
+fn the_mode_of_the_firewall_is_shown_and_changed() {
+    let mut lab = Lab::new(connected());
+    let nothing = "Programs          0\nConnections       0\nKept out          0\n";
+    assert_eq!(lab.run("firewall"), format!("Mode              ask: asks before a program reaches a new server\n{nothing}"));
+    assert_eq!(lab.run("firewall mode Blocked"), "");
+    assert_eq!(lab.run("firewall"), format!("Mode              blocked: blocks everything\n{nothing}"));
+    assert_eq!(lab.run("firewall mode"), "blocks everything\n");
+    assert_eq!(lab.run("firewall mode off"), "firewall: the mode is one of these: ask, allowed, blocked\n");
+    lab.is_administrator = false;
+    assert_eq!(lab.run("firewall mode ask"), "firewall: cancelled\n");
+    assert_eq!(lab.registry["system/firewall/mode"], "blocked");
+    // What somebody has written there by hand and is no mode lets nothing through that nobody has allowed.
+    lab.registry.insert("system/firewall/mode".into(), "off".into());
+    assert_eq!(lab.run("firewall mode"), "asks before a program reaches a new server\n");
+    assert_eq!(lab.run("firewall mode ask now"), "firewall: unexpected argument \"now\" (usage: firewall [<list>])\n");
+    assert_eq!(lab.run("firewall rules"), "firewall: unexpected argument \"rules\" (usage: firewall [<list>])\n");
+}
+
+#[test]
+fn the_firewall_lists_who_goes_where() {
+    let mut lab = Lab::new(connected());
+    for (list, none) in [
+        ("programs", "No program has used the network yet.\n"),
+        ("connections", "No program has a connection.\n"),
+        ("kept", "Nothing was kept from any program.\n"),
+    ] {
+        assert_eq!(lab.run(&format!("firewall {list}")), none);
+        assert!(lab.run(&format!("firewall {list} all")).contains("unexpected argument \"all\""));
+    }
+    let chat = Traffic {
+        name: "Chat".into(),
+        place: "permissions/files/00".into(),
+        sent: 1200,
+        received: 34 * 1024,
+        connections: 1,
+        runs: true,
+        is_of_the_system: false,
+        has_rules_for_now: true,
+    };
+    lab.traffic = vec![chat.clone(), Traffic { name: "curl".into(), runs: false, has_rules_for_now: false, connections: 0, ..chat }];
+    assert_eq!(
+        lab.run("firewall programs"),
+        "Sent        Received    Open    Program\n\
+         1 KB        34 KB       1       Chat (runs; something was allowed or refused until it ends)\n\
+         1 KB        34 KB       0       curl (has ended)\n"
+    );
+    let server = Place {
+        host: Some("api.chat.com".into()),
+        address: Some(IpAddress::V4(Ipv4::new(203, 0, 113, 7))),
+        port: 443,
+        is_local: false,
+    };
+    let goes_out = Connection {
+        number: 12,
+        name: "Chat".into(),
+        program: 7,
+        rules: "permissions/files/00".into(),
+        kind: SocketKind::Tcp,
+        state: SocketState::Connected,
+        to: server.clone(),
+        local_port: 49153,
+        has_come_in: false,
+        sent: 1200,
+        received: 34 * 1024,
+        seconds: 5,
+    };
+    let waits = Connection { number: 13, state: SocketState::Listening, to: Place::default(), local_port: 8080, ..goes_out.clone() };
+    let guest = Place { host: None, address: Some(IpAddress::V4(SERVER)), port: 5000, is_local: true };
+    let has_come = Connection { number: 14, to: guest, has_come_in: true, ..goes_out.clone() };
+    lab.connections = vec![goes_out, waits, has_come];
+    assert_eq!(
+        lab.run("firewall connections"),
+        "Number  Kind  State       Program               Other end\n\
+         12      TCP   connected   Chat (7)              api.chat.com:443 (203.0.113.7)\n\
+         13      TCP   listening   Chat (7)              waits on port 8080\n\
+         14      TCP   connected   Chat (7)              from 10.77.0.80:5000\n"
+    );
+    assert_eq!(lab.run("firewall end 13"), "");
+    for gone in ["13", "x"] {
+        let expected = format!("firewall: {gone}: there is no connection with this number\n");
+        assert_eq!(lab.run(&format!("firewall end {gone}")), expected);
+    }
+    assert!(lab.run("firewall end").contains("the number of a connection is missing"));
+    assert_eq!(lab.connections.len(), 2);
+
+    let last = Some(Date { year: 2026, month: 12, day: 28, hour: 14, minute: 3, second: 9 });
+    let name = Place { address: None, ..server.clone() };
+    lab.kept_out = vec![
+        KeptOut { name: "Chat".into(), rules: String::new(), kind: None, to: name, has_come_in: false, times: 3, last },
+        KeptOut { name: "Chat".into(), rules: String::new(), kind: Some(SocketKind::Udp), to: server, has_come_in: false, times: 1, last: None },
+    ];
+    assert_eq!(
+        lab.run("firewall kept"),
+        "Last              Times   Kind  Program               Other end\n\
+         2026-12-28 14:03  3       -     Chat                  api.chat.com:443\n\
+         -                 1       UDP   Chat                  api.chat.com:443 (203.0.113.7)\n"
+    );
+    assert_eq!(lab.run("firewall forget"), "");
+    assert_eq!(lab.run("firewall kept"), "Nothing was kept from any program.\n");
 }
 
 #[test]

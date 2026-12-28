@@ -1,8 +1,8 @@
 //! What the commands for the network share: why something did not work, the
 //! way from a name to an address, and the words where there is no network.
 //!
-//! The commands themselves, `ipconfig`, `ping`, `nslookup`, `arp`, `netstat`
-//! and `curl`, are in `commands/`. They have the names such commands have in
+//! The commands themselves, `ipconfig`, `ping`, `nslookup`, `arp`, `netstat`,
+//! `firewall` and `curl`, are in `commands/`. They have the names such commands have in
 //! Windows, and say what they find in the words of DuffOS. Like every
 //! command they reach the system through [`crate::Env`] only, so the tests
 //! of this crate run them against a network that is made up.

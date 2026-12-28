@@ -66,6 +66,7 @@ use duffos_boot::next::NextStart;
 use duffos_fs::{Access, FsError, Metadata, Timestamp, WriteMode, path};
 use duffos_lang::{shown, tr};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
+use duffos_net::traffic::{Connection, KeptOut, Traffic};
 use duffos_net::{Ipv4, Status};
 use duffos_pack::install::{Installed, UninstallError};
 
@@ -336,6 +337,33 @@ pub trait Env {
 
     /// Every socket of every program.
     fn net_sockets(&mut self) -> Result<Vec<SocketInfo>, NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    // The firewall. An environment that says nothing about it has none.
+
+    /// The programs that have used the network since the start, the last one first.
+    fn firewall_programs(&mut self) -> Result<Vec<Traffic>, NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// The connections there are.
+    fn firewall_connections(&mut self) -> Result<Vec<Connection>, NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// What was kept from the programs, the last of it first.
+    fn firewall_kept_out(&mut self) -> Result<Vec<KeptOut>, NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// Forgets that.
+    fn firewall_forget(&mut self) -> Result<(), NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// Ends the connection with this number. `Ok(false)`: there is none.
+    fn firewall_end(&mut self, _connection: u64) -> Result<bool, NetError> {
         Err(NetError::NoNetwork)
     }
 

@@ -41,7 +41,7 @@ fn help_lists_every_command() {
     for name in [
         "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "sync", "disks", "eject", "check", "echo", "notepad", "clear",
         "dmesg", "reg", "admin", "ipconfig",
-        "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
+        "ping", "nslookup", "arp", "netstat", "firewall", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
         "set", "shift", "export", "unset", "env", "jobs", "fg", "wait", "kill", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
         "mv", "touch", "rights", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
         "seq", "calc", "date", "sleep", "which", "type", "zip", "unzip", "uninstall",
@@ -54,7 +54,7 @@ fn help_lists_every_command() {
     // The usual ones are what the window shows when it is over.
     let (_, last) = help.split_once("\nCommands:\n").unwrap();
     assert!(last.starts_with("  help ") && last.ends_with("  shutdown             turn the computer off\n"));
-    assert!(last.lines().count() <= 30, "{last}");
+    assert!(last.lines().count() <= 31, "{last}");
     assert!(help.contains("  rm [-rf] <path>...   remove files"));
     assert!(help.contains("  help [command]       list the commands"));
     // A call that is too long for its column stands on a line of its own.

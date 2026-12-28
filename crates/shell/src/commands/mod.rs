@@ -131,6 +131,7 @@ COMMANDS {
     nslookup: NSLOOKUP;
     arp: ARP;
     netstat: NETSTAT;
+    firewall: FIREWALL;
     curl: CURL;
     power: POWER;
     uninstall: UNINSTALL;

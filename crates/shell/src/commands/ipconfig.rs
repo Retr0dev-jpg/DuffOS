@@ -60,6 +60,7 @@ fn show(status: &Status, all: bool, output: &mut Output<'_>) {
         row(output, t!("Link"), &status.link);
     }
     let state = match status.state {
+        _ if status.blocked => t!("blocked by the firewall"),
         State::NoAddress if status.released => {
             t!("no address: it was given back (\"ipconfig /renew\" asks for one)")
         }

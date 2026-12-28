@@ -34,6 +34,7 @@ Commands:
   nslookup <name>      ask the name servers for the addresses of a name
   arp [-a]             list the machines heard on the cable
   netstat              list the sockets of the programs
+  firewall [<list>]    show who goes where on the network, and who may not
   curl [-I] [-C] [-o <file>] <address>
                        fetch what a web address names (-o: into a file)
   power [/brightness <0 to 100>]
@@ -387,6 +388,14 @@ The network:
                                address, MAC address, how long ago
   netstat                      every socket a program has open: TCP or
                                UDP, both ends, its state, whose it is
+  firewall                     what the firewall does, and how much there
+                               is in each of the lists below
+  firewall programs            who has sent and received how much
+  firewall connections         who is connected with whom, by name
+  firewall kept                what the programs were kept from
+  firewall end 7               end the connection with this number
+  firewall mode blocked        nothing gets out or in; "ask" and "allowed"
+                               are the other two
   curl http://files.lab/a.txt  show what the address names
   curl -o a.txt http://files.lab/a.txt
                                write it to a file instead

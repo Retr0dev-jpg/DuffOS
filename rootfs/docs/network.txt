@@ -42,8 +42,8 @@ Where it shows
   and time                  the time does not come from the network
   Task Manager              the box at the top: how the network stands,
                             how much was sent and received
-  Command Prompt            ipconfig, ping, nslookup, arp, netstat and
-                            curl (see shell.txt)
+  Command Prompt            ipconfig, ping, nslookup, arp, netstat,
+                            firewall and curl (see shell.txt)
   the log                   every change: "dmesg"
 
 An address by hand
