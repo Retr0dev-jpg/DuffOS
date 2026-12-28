@@ -280,7 +280,7 @@ machine; the kernel keeps the part that touches registers.
 | 7.5, 7.6 | Realtek: 8139C+, 8168, 8125 |
 | 7.7 | `crates/fetch`: HTTP with redirects and ranges; `curl.app` |
 | 7.8, 7.9 | HTTPS in programs, after a trial of `rustls` |
-| 7.10, 7.11 | A firewall: closed from outside, open from inside; its page in Settings |
+| 7.10, 7.17, 7.11 | A firewall, as the user has defined it on 28 December 2026: each program is asked about each server, closed from outside, networks at home and public ones; its page in Settings |
 | 7.12, 7.13 | IPv6, first the system, then programs |
 | 7.14 | Network adapters on USB, and phones that share their connection |
 

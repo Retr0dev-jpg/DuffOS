@@ -150,6 +150,9 @@ of them can be installed from packages.
   `curl` are commands of the prompt. A program can fetch over HTTPS, and
   `curl` does; the cryptography for it is the work of others, and **most of it
   was never audited**. No Wi-Fi and no IPv6.
+* A firewall: a program is asked about before it reaches a server for the first time, by the name of
+  the server; nobody gets in unless the user has said so, and nobody at all in a public network
+  (see [Firewall](#firewall)).
 * Sound: what several programs play is heard together, on computers with Intel
   HD Audio, which nearly every PC has, and on headsets and loudspeakers on a
   USB cable. **It was heard in an emulator only.** How
@@ -2268,6 +2271,7 @@ no text can be searched or marked.
 | `nslookup <name>` | asks the name servers for the addresses of a name |
 | `arp [-a]` | lists the machines that were heard on the cable, each with its MAC address |
 | `netstat` | lists the sockets the programs have open: kind, both ends, state, program |
+| `firewall` | who goes where on the network, and what was kept out; changes the mode, and says whether the network is at home (see [Firewall](#firewall)) |
 | `curl [-I] [-C] [-o <file>] <address>` | fetches what an `http://` or `https://` address names and prints it, or writes it into the file. It goes along when the server names another address, up to five times, but never from an encrypted one to one that is not. Until all of a file is there it is called `<file>.part`; `-C` goes on with one that was cut off. `-I` shows what the server says about the thing, and not the thing. `curl` is a program of its own, `/System/Apps/curl.app` |
 | `cp [-rinv] <path>... <to>`, `mv [-inv] <path>... <to>` | copies files, with `-r` folders with everything in them; gives them another name or another place. A file that takes the place of another one does so in one step, when it is whole; a folder is never replaced. `mv` to another volume copies first, and removes a thing only when the copy is safe on the other disk |
 | `calc [-d] <term>` | works out a term: `calc '2 * (3 + 4)'`. It has the functions of the Calculator and its fifty digits; angles are in radians here, and with `-d` in degrees |
@@ -4039,10 +4043,93 @@ What to know before relying on it:
 **What the network of this version does not do:** Wi-Fi; any other adapter
 (those of other makers, virtio, USB adapters, VMware's own); IPv6;
 a proxy on the way;
-shared folders in the File Explorer; a browser; a firewall. The computer
-answers echo requests (it can be pinged), and nothing else that it was not
-asked for by one of its programs. Programs from the network are there as far as
+shared folders in the File Explorer; a browser. The computer
+answers echo requests at home (it can be pinged there), and nobody at all in a public network; what
+else gets in and out is the matter of the [firewall](#firewall). Programs from the network are there as far as
 [Programs and Updates](#programs-and-updates) says, once there is an address.
+
+### Firewall
+
+**No program goes on the network behind your back.** The first time a program that you have brought to
+the computer wants to reach a server, it waits, and DuffOS asks you: "Chat wants to connect to
+`api.chat.com`, port 443 (web, encrypted)". It asks before any name server hears of it, because a name alone
+can carry something out.
+
+| Answer | What it allows |
+|---|---|
+| *Only this server* | this one, at this port. About the next one you are asked |
+| *All of the Internet* | every server there is, but not the devices at home |
+| *No*, which is what Enter and Escape do | nothing. After three times *No* the program is not asked about any more until you start it again |
+
+With *Only until it ends* ticked, the answer is forgotten with the program; otherwise it is remembered.
+
+* **The devices in your own network are not part of the Internet.** The router, a printer or another computer is
+  asked about by itself. So it is when a name on the Internet leads to one of them, which is how a web address
+  can try to get at a router, and the question says so.
+* **If a program has another one do it**, both have to be allowed: `curl`, started by Chat, reaches what Chat may.
+* **What belongs to DuffOS and its samples** is not asked about, but stands in the lists like any other
+  program and can be blocked. The address of the computer, names and the time are the system's own.
+* A program can say which servers it uses. The Installer and *Programs and Updates* show them, and you allow them
+  with the program. About any other server you are asked.
+* A program that was allowed the network by an earlier version of DuffOS is asked about its servers like any other.
+
+**Nobody gets in before you say so.** When a program wants others to connect to it, a game with somebody in the
+same house for example, DuffOS asks: *Only from my home network*, *From anywhere*, or *No*. After a *No* the
+program goes on, and nobody can reach it. The home network is the one the computer is in, and the private ones behind the
+same router; other customers of your provider are not in it.
+
+**At home or in public.** The first time it matters, that is when a program waits for others, DuffOS asks whether the
+network you are in is at home. In a public one, as in a hotel, nobody can connect to the computer, whatever
+you have allowed at home, and it answers nobody who looks for it: no ping, and not even that a port is closed.
+A network that nobody has said anything about counts as public. DuffOS knows a network by its router. On a computer with
+several users an administrator says what it is.
+
+**Settings, page *Firewall*,** has three lists. *Programs*: who uses the network, how much each has sent and received
+since the start, and its rules, each with a switch; a server can be typed in as well (`api.example.com`, or
+`*.example.com` for all that belongs to it). *Connections*: who is connected with whom at this moment; *End* cuts one
+off. *Kept out*: what the firewall did not let through lately; *Allow* lets it through from then on. What is changed there
+holds at once, for a program that runs too, and what it has open and may not have any more ends.
+
+![The page "Firewall" of Settings: where a program may go, each server with a switch](docs/firewall-rules.png)
+
+![What the firewall has kept out, with a button that allows it](docs/firewall-kept-out.png)
+
+(The programs in the first picture are made up for the scenarios.)
+
+**Three modes**, above the lists. *You are asked about new servers* is the usual one. *Only what was allowed gets out*
+asks nothing and refuses the rest. *Nothing gets out or in* is as if the cable were pulled out; the sign
+in the taskbar shows it, and a click on it leads back here.
+
+On a computer with [users](#users) everybody has rules of his own. An administrator can write some for everybody, and
+what is blocked there nobody can open for himself. The mode, too, takes an administrator.
+
+At the prompt `firewall` shows the same lists; `firewall mode ask`, `allowed` or `blocked` changes the mode, and
+`firewall network home` or `public` says what the network is.
+
+**The rules** lie in the registry beside the permissions of a program, in the value `reaches`, one text for each. Where
+two of them do not agree the more precise one counts, and between equally precise ones the one that blocks.
+
+| Rule | What it says |
+|---|---|
+| `allow api.chat.com:443` | this server, at this port |
+| `allow *.chat.com:web` | all below `chat.com`, at the ports 80 and 443 |
+| `block tracker.example` | not this one, at no port, wherever its name leads |
+| `allow internet`, `allow local` | everything on the Internet; all devices at home |
+| `allow printer.example:631 local` | this name although it leads to a device at home |
+| `allow in 5000 from local` | others at home may connect at this port |
+| `allow in 5000-5010/udp from anywhere` | anybody may send datagrams to these ports |
+
+What to know before relying on it:
+
+* **It sees where a program goes, and not what it says there.** Whoever is allowed a server can send it everything that
+  the program may read.
+* A program that finds its servers in a way of its own shows a number in place of a name. Several names can lie on one
+  address; if one of them is blocked, the address is.
+* "Web, encrypted" is what a port is commonly for. Nothing keeps a program to it.
+* Whoever imitates the hardware address of the router at home passes for the network at home.
+* A program with the permission `usb` could drive an adapter by itself, past all of this.
+* The log says that a program was refused or allowed something, and never which server that was about, because every
+  program can read the log. The rules, the networks and the lists are for programs of the system alone.
 
 ### Sound
 
@@ -4695,8 +4782,9 @@ crates/guard/        who may do what: who the users are and their homes, and wha
                      question comes first, and how long one waits after wrong passwords
                      (panel/, waiting.rs, delay.rs). It decides, and does nothing
 crates/permits/      what programs ask for (asks.rs), who they are (identity.rs), and what was
-                     said to that (records.rs): read by the kernel, written by the Installer
-                     and by Settings too
+                     said to that (records.rs); the rules of the firewall, which of them counts, and the
+                     names a program was given addresses for (reach.rs, reach/, firewall.rs): read by
+                     the kernel, written by the Installer and by Settings too
 crates/print/        pages for paper: a text laid out on them, a page as a picture, as PDF
                      and in the languages printers read; where a printer on the network is
                      (address.rs), how it is spoken to, and how a document gets there
@@ -5870,6 +5958,18 @@ test fails, user space stays closed and the log says why.
   seconds while it is made and after 130 once it stands: a printer without
   paper has no room for more, and the stack asks it less and less often whether
   it has some again, in the end once a minute.
+* **Firewall**: two places, and one judge for each, both in crates and tested there. *Which program may go where*
+  (`crates/permits/src/reach.rs`) is asked in the system calls, before anything is locked or sent: `resolve` with the
+  name, before a name server hears of it, then `connect`, `send` to an address and `ping` with the address and the
+  names under which this program knows it (`kernel/src/rights/reach.rs`). Judged is the program and everybody who has started
+  it. *Which frame gets in or out* (`crates/net/src/firewall.rs`) is asked for every frame between the adapter and the
+  stack (`kernel/src/net/port.rs`): it knows the ports that are open and for whom, whom something was sent to and when, and
+  whether the network is a public one. Its table has parts, so that no program can push out the answers another one, or the
+  system, waits for. When a rule, the mode or the network changes, everything that is open is judged again, before the
+  change is on the disk. A program that waits behind a closed port has its socket and is told nothing; the stack does not
+  hear of the port. The network is known by the hardware address of the router, which the system asks for itself every
+  half minute. In the mode that blocks everything the adapter says there is no cable, and the rest follows from
+  that.
 * **Registry**: a service that holds every value in memory, reads the files in
   `/System/Registry` at boot and writes the file of a branch at every change:
   the new text beside the file, then in its place in one step, so that an
@@ -6052,6 +6152,7 @@ what belongs there.
 | system call | its arguments and its number in `crates/abi/src/call.rs`; the answer in the file of its group in `kernel/src/user/syscall/`, as `call::NAME =>`; the function for programs in `sdk/src/` | in the table of `crates/abi/src/contract.rs`, under the next version; for the first call of a group also in `dispatch` (`syscall/mod.rs`) | `crates/abi/tests/frozen.rs`: a number used twice, a call that is in no table, one that was released and is not answered or stands in the file of another group |
 | call that takes the path of a file, or changes something that is everybody's | the same; the path goes through `rights::with_files`, which hands over a judge: he turns it into the place on the disk, if the program may use that, and what is done there is done with his `files()`, as the user and not as the system. A change for everybody begins with `rights::administrator` (`kernel/src/rights.rs`) | a new kind of file that not everybody may see: its zone in `crates/guard/src/rules.rs` | the tests of `crates/guard`; `faults.app reach <path>`, which tries seventeen ways to a file, and the scenarios `s5-two-homes` and `s2-rights-users` |
 | permission that a program can ask for | `Word` in `crates/permits/src/asks.rs`: its word, what it is to the user, its picture; and the rule that asks for it in `crates/guard/src/rules.rs` | in `WORDS` of the same file | the tests of the two crates; `cargo xtask words` for the sentences |
+| kind of rule of the firewall | `crates/permits/src/reach.rs`: how it is written, and how precise it is | in the order of what is more precise, in the same file | the table of every pair of rules in `reach/tests.rs` |
 | error, number, structure of the contract | `error.rs`, or the file of its area in `crates/abi/src/` | in the tables of `contract.rs`, the same way | the same tests |
 | command of the prompt | `crates/shell/src/commands/<name>.rs` with a `Command`: name, arguments, a line for `help` and more lines for `help <name>`, the function that runs it | in `commands!` in `commands/mod.rs`, in one of its three lists (what does something by itself, what works on files and text, what belongs to the language), at the place where `help` is to list it | the test of the table (no name twice); `help_lists_every_command` in `crates/shell/tests/commands.rs`, which names them all |
 | page of Settings | `settings/src/pages/<name>.rs` in `DuffOS Apps`, with a type that has the trait `Page` (`settings/src/page.rs`) | in `pages!` in `pages/mod.rs`, below the others, so that each keeps its row | the compiler; the scenarios that step through the pages |
@@ -8375,6 +8476,23 @@ And it brought the encrypted disk:
 * **A sector that cannot be read hides no volume.** The second copy counts for that too;
   before, one bad sector at the beginning would have been the loss of everything.
 
+The firewall is what the user has asked for, who did not want programs to be let out blindly. He has agreed to
+it point by point before it was built:
+
+* **It asks on the way out.** Most systems do not, because whoever is asked too often says yes to everything. So a
+  program can name its servers beforehand, one answer can be about all of the Internet, and three times no is the end of it.
+* **By the name, before anybody hears the name.** Whoever asks later has already let a question out, and a question for
+  `the-password-is-1234.example.com` arrives.
+* **All of the Internet does not contain the home.** A program that shows web pages needs the one and has no business with
+  the router.
+* **What the user takes back ends at once.** A rule that holds from the next connection on would be no answer to somebody who
+  sees one that he does not want.
+* **Whether a network is at home is asked when it matters** and not when the cable is plugged in. Until then it is public,
+  which nobody notices who has not opened anything.
+* **A program is not told that nobody can reach it.** It could do nothing with that but ask the user to switch the
+  firewall off.
+* **The log names no server.** It is for every program to read.
+
 ## Dependencies
 
 The kernel has ten dependencies outside this repository: the five in this
@@ -8829,7 +8947,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 4272 tests of the hardware-independent crates, of the SDK and
+* `cargo test`: 4370 tests of the hardware-independent crates, of the SDK and
   of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
   among them the FAT32 driver against an independent implementation, with power
   loss and disk failures at every single write (renaming included); the text
@@ -8951,10 +9069,10 @@ In short:
   step and up to no good; and an encrypted disk whose key lies in two places,
   each cut, damaged and unreadable in turn; the ciphers with the examples of
   their standards; and whatever reads a file or an answer from outside fed with
-  damaged data. (`cargo test` counts 4312, because 40 of them, for the ciphers, run
+  damaged data. (`cargo test` counts 4410, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 944 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 971 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -9201,7 +9319,10 @@ In short:
   an encrypted disk, alone and beside another system, started with its password
   and with its recovery key, with a disk that fails, bad sectors, a panic and
   an update on the way; and sticks that are locked when they are ejected and
-  when somebody signs out. Seven hundred and twenty-three of all run with a
+  when somebody signs out. Twenty-five came with the firewall: every answer to every question, names
+  that lead home, a program that has another one go for it, a rule that goes while somebody is connected, a public
+  network in which no frame goes out for whoever knocks, forty thousand frames of nonsense, two users with an
+  administrator, and every list of the page in Settings. Seven hundred and twenty-three of all run with a
   test build that opens the two windows of the old start, so that they test
   what they tested. Several machines run at once, each in a folder of its own,
   and each can have several processors (`--smp 4`). How long all of them take
@@ -9809,7 +9930,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   Wi-Fi, no adapter of another maker, none on the USB. Most of the adapters
   there is a driver for were never run (see [Real
   hardware](#real-hardware)). IPv4 only. No proxy, no browser, no shared
-  folders, no firewall. One
+  folders. One
   address; no routes beside the gateway. Names are asked anew every time
   (nothing remembers an answer), from two name servers at most. A program
   has eight sockets at most and all programs twenty-four; a listening socket

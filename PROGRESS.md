@@ -4665,7 +4665,7 @@ document promises them:
 | sleep, light and deep, and the sound after it | 6.14 to 6.16, 9.10 |
 | another size of the screen without a restart | 8.16 to 8.18 |
 | several screens, and a scale for very fine ones | 8.14 but for what is built, 8.15, 8.19 |
-| IPv6, and a firewall | 7.10 to 7.13 |
+| IPv6, and a firewall (until 28 December: see wave 12) | 7.10 to 7.13 |
 | Wi-Fi | 7.16 |
 
 And the notes of all steps were read once more for what is still open: 97 points,
@@ -4743,7 +4743,8 @@ then:
   is not saved.
 * **Whether the five points that rest are built at all**: sleep, another size of the
   screen without a restart, several screens and scale, IPv6 with a firewall, Wi-Fi.
-  It is asked when everything else is done, and nothing is begun before.
+  It is asked when everything else is done, and nothing is begun before. (On 28 December the user has taken IPv6 and the
+  firewall out of this list; see wave 12.)
 * **Whether the desktop is made to paint faster still** (8.21 with vector code, 8.22 on
   several processors). That hangs on times that only a real computer can say; how to
   measure them, and what follows from which, is in `TESTING.md`, section 6. If a
@@ -10180,3 +10181,68 @@ with one processor and with four, 75 of the installation with four, the tests of
   rules are asked when a file is opened.
 * Of the corrections 10.1 to 10.36 these are there: 10.1, 10.2, 10.7, 10.12, 10.25, 10.27, 10.28, 10.34, 10.35 and 10.36. Five are
   written and not finished (10.8, 10.9, 10.10, 10.15, 10.32), and the others are not begun.
+
+## What was built (phase 7, wave 12: the firewall)
+
+The user has taken the firewall out of what rests on 28 December, and has turned down what the plan had for it, "closed from
+outside, open from inside": programs are not to be let out blindly. He agreed to what was built point by point, after a
+comparison with what other systems, routers and the firewalls of firms do. Each of the four steps was read by somebody who had not
+written it.
+
+**Rules, frames and questions** (7.10a), all of it in crates that are tested without a kernel
+
+* A rule is about one program and one server, by its name or its address, with ports; or about all of the Internet, all
+  devices at home, or a port at which others may come in. The more precise one counts, and then the one that blocks.
+* A judge that every frame passes, with a table in which no program can push out what belongs to another one or to the system.
+* Four questions in the panel of the system, in both languages and down to 640x480.
+
+**The way out** (7.10b)
+
+* A program is asked about before a name server hears of the name, and again if the name leads to a device at home.
+* Both the program and whoever has started it are judged. After three noes nobody is asked any more.
+* What is taken back ends at once, also for what a program has closed and still sends.
+* Three modes, the lists of who goes where and what was kept out, and the command `firewall`.
+
+**The way in, and networks** (7.17)
+
+* Nobody comes to a program before the user has said so, and nobody at all in a public network, where no frame goes out for
+  whoever knocks. A network is known by its router, and is public until somebody says that it is at home.
+* "From my home network" is the network of the computer and the private ones (RFC 1918). The addresses that a provider gives to its
+  customers (100.64.0.0/10) are not in it, although they are no public ones.
+
+**Settings, Installer and makers of programs** (7.11)
+
+* The page *Firewall* with programs, connections and what was kept out; the way there from *Permissions*, *Network* and the sign in the
+  taskbar.
+* A program can name its servers in its note. The Installer, the catalogue and *Programs and Updates* show them before
+  anything is installed.
+
+**Scenarios**: 971, of which 27 are new, all of them run with one processor and with four. Thirteen older ones were changed, each for a reason that
+its note names: a program that listens is asked about now, and Settings has a page more.
+
+## Found on the way (phase 7, wave 12)
+
+* **A program that answers datagrams could be silenced by one of them**: the stack waited without an end for a machine that is not
+  there, and everything else in that socket waited with it. The flood of the scenarios found it.
+* The four reviews found thirty-eight faults in what was new, before anybody else could: a question that came again whatever was
+  answered; a rule that held only when a slow disk had written it; an answer about a network that was kept for the next
+  one; a connection that slipped between two versions of the rules.
+* The kernel took `127.1` for a name and asked a name server for it.
+
+## Final checks (phase 7, wave 12)
+
+**The complete suite runs on GitHub** after this was published; what it says will stand here. Before that, step by step:
+
+* the 27 new scenarios, with one processor and with four, and beside them those of the network, the permissions, Settings, the
+  Installer, *Programs and Updates* and the panel that what was new touches;
+* the tests of the build machine: 4,370 in DuffOS, 40 of them once more, and 262 in DuffOS Apps; Clippy in every form of the
+  CI; the Italian texts complete.
+
+## Missing / open (phase 7, wave 12)
+
+* IPv6 comes next (7.12, 7.13). The rules and the page know its addresses already; no frame of it gets in or out until then.
+* Too little memory at the very moment when a rule is judged: by the code nothing is let through then. No scenario brings that
+  moment about.
+* A socket that listens takes one connection at a time. Somebody who is let in and connects under a false address holds
+  the port for up to half a minute.
+* Nothing of this was on a real computer or in a real network.

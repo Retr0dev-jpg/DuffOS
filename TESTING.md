@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-4272 tests. (Who adds up what `cargo test` prints
+4370 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
@@ -705,6 +705,26 @@ with the number of the area behind the letter:
 | `n-net-web` | the same for a program, with the module `web` of the SDK (`knock.app page`): a page into memory, one that is longer than the program allows, a file that is cut off and gone on with, and errors with the name of the server in them |
 | `n-net-https` | encrypted connections of a program: the certificate of the lab not trusted, then trusted through `/System/Certificates`; TLS 1.3 and 1.2; a certificate that has run out, is not good yet, is for another name, for signing others, not for a server, too short, or sent in the wrong order, each refused in words; a server that has signed for itself; no way from an encrypted address to one that is not; two connections at once; a clock that says 2019 |
 | `n-net-curl-https` | the same with `curl`: a page, its head, a file that is cut off without a goodbye and gone on with, a certificate that has run out, in English and in Italian |
+| `n-fw-ask` | the firewall asks: a server by its name, before a name server hears of it; the same one again, also after a restart, without a question, and another one with one; a number that no name has led to; a program that has another one go; nothing in the log about where |
+| `n-fw-answers` | *All of the Internet* and not the devices at home; *No*, three times, and then no question any more; *Only until it ends*, and the program once more |
+| `n-fw-home` | a name that is allowed and leads to a device at home, which is asked about anew; such a device by its address; one address with two names, one allowed and one refused |
+| `n-fw-back` | a rule taken back while two connections stand: one ends; `firewall end`; everything blocked and back, with the address of the computer; the mode in which nobody is asked |
+| `n-fw-full` | sixty-four rules and one more: it holds until the program ends, and a notice says so, once |
+| `n-fw-old` | Knock as it was made for DuffOS 0.6.0, before there were permissions; a program that names its servers in its note |
+| `n-fw-users` | Anna's rules and Bruno's; a rule of an administrator for everybody; nobody is asked while the screen is locked; the mode takes an administrator |
+| `n-fw-safe`, `n-fw-it` | safe mode, where nobody is asked and nothing is remembered; every question in Italian |
+| `n-fw-in-ask` | the way in: the three answers for a program that waits for others, the question about the network after the first yes and not again, a machine of another network kept out |
+| `n-fw-in-public` | in a public network not one frame goes out for whoever knocks, by TCP, UDP or a ping, at a closed port or an open one, while the computer gets its address, names and time; at home the same is answered; the cable out and in |
+| `n-fw-in-back` | the rule goes, the network becomes a public one, the router is another one: each time with somebody connected, who is sent away |
+| `n-fw-in-datagrams` | datagrams by a rule, and as answers for two minutes and no longer |
+| `n-fw-in-users` | a user who is no administrator is not asked about the network; an administrator says at the prompt what it is; the locked screen |
+| `n-fw-in-flood` | two times twenty thousand frames of nonsense, eight thousand a second: a connection that stands stays, new ones can be made, and what is written down has an end |
+| `n-fw-in-it-640x480` | the questions about the way in, in Italian on the smallest screen |
+| `n-fw-page-programs` | the page *Firewall*: programs and their rules, a switch, a server typed in, something that is none, sixty-four rules, a program without the permission, `curl` blocked and then refused at the prompt; with the keys and with the mouse |
+| `n-fw-page-connections` | a connection ended from the page; the marked line stays where it is while others come and go; what was kept out is allowed, and the program gets through |
+| `n-fw-page-nothing` | nothing to show, no network, and everything blocked from the page; the sign in the taskbar leads there |
+| `n-fw-page-users`, `-ways`, `-it-640x480` | the page on a computer with two users; the ways to it from *Permissions*, *Network* and a notice; all of it in Italian on the smallest screen, dark and light |
+| `n-fw-install`, `-it-640x480`, `-catalogue` | the servers of a program in the Installer, sixteen of them with long names on the smallest screen, and in *Programs and Updates* before anything is fetched; with a newer version what is new |
 | `p6-net-renew` | `ipconfig /release`: the lab is told, the computer has no address and says so; `ipconfig /renew`: an address again; a renewal with an address, which keeps it; an address set by hand in the registry: in use at once, `ipconfig /all` names where it is from, `/renew` and `/release` say that there is nobody to ask, a ping by name; back to the DHCP server; a value that is no address, passed over with a warning; and a renewal nobody answers: the address lost after twelve seconds, with the warning, and the command says that nobody answered |
 | `p6-net-commands-offline` | a machine without an adapter: one line of information in the log; each of the six commands, and `knock`, says that there is no adapter and does nothing; no line of the network at the shutdown; nothing warns |
 | `p6-net-no-adapter` | the same machine on the desktop: the sign of the taskbar says "No network adapter" when the pointer rests on it, a click opens Settings on the page "Network", which shows that there is none and offers no renewal, and the box of the Task Manager says "no adapter" |
@@ -990,7 +1010,8 @@ A program that is on the volume can be made a package of, too: `option
 signed-package /samples/hello.app anna /Home/a.duff build-1`. What stands behind
 that says how it differs: `build-<n>` is another build of the same version,
 `asks-files-read+network` one that asks for these permissions and no others
-(`asks-nothing`, and `asks-permissions` for one that does not say), and
+(`asks-nothing`, and `asks-permissions` for one that does not say),
+`asks-network@api.chat.example+*.chat.example` one that names these servers as well, and
 `before-files-read+network` the same as version 0.0.0, which the one on the volume
 is an update of. Signed by `nobody` it is a package without a signature. `option
 packages-of <program> <folder> <count> <needs>` makes many small ones of one
@@ -1349,14 +1370,17 @@ What the lab is, to the machine:
 |---------|--------------|----------------------------|
 | DHCP server | gives 10.77.0.50 for two hours, with the mask, itself as the gateway, as the name server and as the time server; says in its notes which name the computer sent | `lab dhcp off` and `on`; `lab lease <seconds>` |
 | Name server | knows `gateway.lab`, `files.lab`, `time.lab` and `printer.lab` (all 10.77.0.1), `old-printer.lab` (10.77.0.9) and `silent.lab` (10.77.0.99, an address nobody has); every other name is answered with "no such name" | `lab name <name> <address>` |
+| Two servers on its Internet, 203.0.113.7 and 203.0.113.8 | have the echo and nothing else, and no names: a scenario gives them some. 10.77.0.1 is a device at home for the firewall | `lab name <name> 203.0.113.7` |
+| A router | is 10.77.0.1, whose hardware address tells the machine which network it is in | `lab router other` and `own` |
 | Time server (SNTP) | says the time of the build machine | `lab time <date> <time>` for another time, which then runs on; `lab time off` and `on` |
 | Web server, port 80 | has no file until a scenario gives it one; answers 404 otherwise; sends the rest of a file to whoever has its beginning | `lab file <path> "<text>"`; `lab bytes <path> <count>` for a file whose bytes the runner can check on the disk later (`host-bytes`); `lab chunks <path> "<text>"` for an answer in pieces; `lab page <path> redirect <to>` for one that sends on; `lab page <path> cut <count>` for a file that ends after so many bytes, each time it is asked for, `stall <count>` for one where nothing more comes then, `endless` for one that goes on for ever, and `spoil` for one with a wrong byte in the middle; `lab catalogue <folder> <date>` for a signed list of the packages and updates in that folder, by other makers, with a wrong signature or without one of the files, if the words behind it say so |
 | The same, encrypted, port 443 | nobody is there until a scenario says so; shows the certificate it names (`good`, `expired`, `othername` and 17 more in `xtask/src/lab_tls.rs`). `option add-file tests/certificates/root.der /System/Certificates/lab.der` has the machine trust whoever signed the good ones | `lab https <certificate>`, with `1.2` behind it for a server that knows nothing newer; `lab https off` |
 | Printers, port 631 | eleven that speak IPP, each at a path of its own (`/ipp/print`, `air`, `laser`, `studio`, `secret`, `refuses`, `busy`, `vanishes`, `silent`, `rubbish`, `endless`): four that read one of the languages or two, and seven that do not do as they should; the head of `xtask/src/lab_printer.rs` says what each does. With `lab https <certificate>` they encrypt for whoever wants it. None says anything by itself, as no real one does | `lab printer paper out` and `in`; `lab-pages`, `lab-printed` |
 | A printer at 10.77.0.9, port 9100 | prints what comes and answers nothing | the same |
-| Echo, port 7 | sends back what it gets, over TCP (four connections at once) and over UDP | |
+| Echo, port 7 | sends back what it gets, over TCP (four connections at once) and over UDP | `lab echo "<text>"` sends this to whoever has spoken to it last over UDP |
 | Echo requests | answered (`ping 10.77.0.1`) | |
-| A caller | `lab connect <port> "<text>"`: connects to a port of the machine, sends the text as a line and notes what came back, or that it was refused. With an empty text it connects and says nothing; with `last` behind the text it closes its side after the line, and still hears the answer | |
+| A caller | `lab connect <port> "<text>"`: connects to a port of the machine, sends the text as a line and notes what came back, or that it was refused. With an empty text it connects and says nothing; with `last` behind the text it closes its side after the line, and still hears the answer; with `stay` it keeps the connection. `from <address>` says who it is: 10.77.0.1, 10.77.0.9 or one of the two on the Internet | |
+| Somebody who knocks | `lab knock tcp <port>`, `udp <port>` or `ping`, with `again` from the port of the last one, and `from <address>`: sends a single frame and says what came back (open, closed, unreachable, answered, no answer). `lab heard` says how many frames the machine has sent since it was asked last, but for ARP and DHCP. `lab flood <count>` sends frames of all kinds to all ports | |
 
 The same words after `option lab` are told to the lab before the machine
 starts. The lab keeps notes of what it sees (`DHCP: gave 10.77.0.50 to
@@ -1399,7 +1423,7 @@ is in `PROGRESS.md`.
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
 fifth, the 112 of the sixth, the 48 of the seventh, the 65 of the eighth, the 29 of the ninth,
-the 22 of the tenth and the 17 of the first part of the eleventh, with which there are 944, are there too.
+the 22 of the tenth, the 17 of the first part of the eleventh and the 27 of the twelfth, with which there are 971, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -2631,6 +2655,13 @@ network, which `cargo xtask run` sets)
       mask, the gateway, the name server, the lease and where the time
       comes from.
 - [ ] `ping` with the address of the gateway: four answers and their sum.
+- [ ] The firewall, with a program that is none of DuffOS: `cp /samples/knock.app /Home/mine.app`,
+      `echo . >> /Home/mine.app`, then `/Home/mine.app tcp example.com 80 hello`. The question names
+      `example.com` and port 80; *No*, and the program says that the firewall does not let it. In
+      Settings, page *Firewall*, *Kept out*: *Allow*, and the same line gets through.
+- [ ] `/Home/mine.app listen 5000` and *Only from my home network*: DuffOS asks whether this network is at home.
+      With *Public*, another computer in the network gets no answer from this one, neither to a ping nor at port
+      5000. With the switch *Home network* on, it gets both. (DuffOS was never in a real network with a firewall.)
 - [ ] `nslookup example.com` gives addresses, and `ping example.com` names
       one of them (whether it answers depends on the network).
 - [ ] `curl http://example.com/` prints a page, and so does
