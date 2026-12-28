@@ -97,9 +97,11 @@ impl Reaches {
     }
 
     /// Those that nothing was said about yet: neither did the version before name them (`had`), nor is there a rule about
-    /// all of what they are. Who has said no to a server is not asked about it by the next version.
+    /// all of what they are. Who has said no to a server is not asked about it by the next version, and who has said no to
+    /// a part of all servers (`block internet:80`) not about one of them with that part in it: he is asked when the
+    /// program wants to go there, by which port.
     pub fn beyond(&self, had: &Reaches, said: &Rules) -> Reaches {
-        let is_new = |reach: &&Reach| !had.0.iter().any(|known| known.covers(reach)) && !said.cover(reach);
+        let is_new = |reach: &&Reach| !had.0.iter().any(|known| known.covers(reach)) && !said.settle(reach);
         Reaches(self.0.iter().filter(is_new).cloned().collect())
     }
 
@@ -107,7 +109,7 @@ impl Reaches {
     /// about when the program wants to go there.
     pub fn allowed(&self, said: &Rules) -> Rules {
         let mut rules = said.clone();
-        for reach in self.0.iter().filter(|reach| !said.cover(reach)) {
+        for reach in self.0.iter().filter(|reach| !said.settle(reach)) {
             let _ = rules.say(Rule { allows: true, about: About::Out(reach.clone()) });
         }
         rules

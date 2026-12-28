@@ -180,6 +180,16 @@ impl Ports {
         }
     }
 
+    /// Whether one port is among both. If there is one, it is the first of a row on one of the two sides.
+    fn meets(self, other: Ports) -> bool {
+        let has_first_of = |all: Ports, ports: Ports| match ports {
+            Ports::Every => true,
+            Ports::Web => all.has(80) || all.has(443),
+            Ports::Range(first, _) => all.has(first),
+        };
+        has_first_of(self, other) || has_first_of(other, self)
+    }
+
     /// Where something else begins to hold: the first port of each row, and the one behind it.
     fn edges(self) -> [Option<u16>; 4] {
         match self {
@@ -267,7 +277,21 @@ impl Reach {
 
     /// Whether everything that `other` is about is a part of this.
     fn covers(&self, other: &Reach) -> bool {
-        let is_server = match (&self.server, &other.server) {
+        self.server.covers(&other.server) && self.ports.covers(other.ports) && (self.protocol.is_none() || self.protocol == other.protocol)
+    }
+
+    /// Whether this is about a part of what `other` is about, and less precise: with a rule about `other` it would not
+    /// hold any more for that part.
+    fn gives_way_to(&self, other: &Reach) -> bool {
+        let meets = self.ports.meets(other.ports) && (self.protocol.is_none() || other.protocol.is_none() || self.protocol == other.protocol);
+        meets && self.server != other.server && self.server.covers(&other.server)
+    }
+}
+
+impl Server {
+    /// Whether everything that `other` stands for is among what this one does.
+    fn covers(&self, other: &Server) -> bool {
+        match (self, other) {
             (Server::Internet, Server::Address(address)) => scope_of(*address, &[]) == Scope::Internet,
             (Server::Local, Server::Address(address)) => scope_of(*address, &[]) == Scope::Local,
             (Server::Internet, Server::Named { at_home, .. }) => !at_home,
@@ -276,12 +300,9 @@ impl Reach {
                 at_home == other_at_home && (other.is_below(name) || *below && other == name)
             }
             (own, other) => own == other,
-        };
-        is_server && self.ports.covers(other.ports) && (self.protocol.is_none() || self.protocol == other.protocol)
+        }
     }
-}
 
-impl Server {
     fn read(text: &str) -> Option<Server> {
         match text {
             INTERNET => return Some(Server::Internet),
@@ -444,6 +465,18 @@ impl Rules {
         is_room.then(|| self.0.push(rule)).ok_or(NoRoom)
     }
 
+    /// Says something that holds until the program ends. It is written down nowhere, so there is room for it however long
+    /// the name in it is. Of more than [`MOST_RULES`] the first one that allows something goes, and the user is
+    /// asked about that again.
+    pub fn say_for_now(&mut self, rule: Rule) {
+        self.forget(&rule.about);
+        if self.0.len() >= MOST_RULES {
+            let first = self.0.iter().position(|rule| rule.allows).unwrap_or(0);
+            self.0.remove(first);
+        }
+        self.0.push(rule);
+    }
+
     /// Takes back what was said about this.
     pub fn forget(&mut self, about: &About) {
         self.0.retain(|rule| rule.about != *about);
@@ -458,16 +491,16 @@ impl Rules {
 
     /// What two of these come to, where both are of the same user: that of the program that was there before, and that
     /// of the one in its place. If there is no room for all of it, what blocks comes first.
-    pub(crate) fn with(mut self, other: &Rules) -> Rules {
-        for blocks in [true, false] {
-            for rule in other.0.iter().filter(|rule| rule.allows != blocks) {
-                let is_blocked = self.about(&rule.about) == Some(false);
-                if !is_blocked {
-                    let _ = self.say(rule.clone());
+    pub(crate) fn with(&self, other: &Rules) -> Rules {
+        let mut both = Rules::default();
+        for allows in [false, true] {
+            for rule in self.0.iter().chain(&other.0).filter(|rule| rule.allows == allows) {
+                if both.about(&rule.about) != Some(false) {
+                    let _ = both.say(rule.clone());
                 }
             }
         }
-        self
+        both
     }
 
     /// The rules that block, alone.
@@ -475,9 +508,10 @@ impl Rules {
         Rules(self.0.iter().filter(|rule| !rule.allows).cloned().collect())
     }
 
-    /// Whether one of these is about all of `reach`.
-    fn cover(&self, reach: &Reach) -> bool {
-        self.0.iter().any(|rule| matches!(&rule.about, About::Out(own) if own.covers(reach)))
+    /// Whether there is nothing new in a yes to `reach`: one of these is about all of it, or refuses a part of it that a yes
+    /// to so precise a thing would open.
+    fn settle(&self, reach: &Reach) -> bool {
+        self.0.iter().any(|rule| matches!(&rule.about, About::Out(own) if own.covers(reach) || !rule.allows && own.gives_way_to(reach)))
     }
 
     /// The most precise rule about this, and those that are as precise.
@@ -688,10 +722,11 @@ impl Entrance {
         Entrance { local: self.local.and(starter.local), internet: self.internet.and(starter.internet) }
     }
 
-    /// Whether the user is still to be asked: nobody has allowed anything, and not everything is refused.
+    /// Whether the user is still to be asked: nobody has said anything about those at home, and nobody else is
+    /// let in. Where the home is refused he is not. Each yes would be one to the home as well, and if it was an administrator
+    /// who has refused that, "only from my home network" would change nothing, and he would be asked again and again.
     pub fn is_unsaid(self) -> bool {
-        let said = [self.local, self.internet];
-        !said.contains(&Said::Yes) && said.contains(&Said::Nothing)
+        self.local == Said::Nothing && self.internet != Said::Yes
     }
 
     /// For whom the port is open, as the judge of the frames wants to know it.

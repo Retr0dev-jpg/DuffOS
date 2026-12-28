@@ -1,6 +1,6 @@
 //! What the user is asked about a program and the network, and the rule that his answer is.
 
-use super::{About, Host, IpAddress, Ports, Protocol, Reach, Rule, Scope, Server};
+use super::{About, Host, IpAddress, Ports, Protocol, Reach, Rule, Scope, Server, Subnet, scope_of};
 
 /// Where a program wants to go that nobody has said anything about.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,6 +13,8 @@ pub struct Asked {
     pub port: Option<u16>,
     /// It is a device in the own network. A name can lead there that nobody has expected it of.
     pub is_local: bool,
+    /// More than one machine there hears what is sent: everybody in the own network, or a group.
+    pub is_for_many: bool,
 }
 
 /// What the user answers.
@@ -26,6 +28,17 @@ pub enum Choice {
 }
 
 impl Asked {
+    /// The question about this place, on a computer in these `networks`.
+    pub fn new(host: Host, address: Option<IpAddress>, port: Option<u16>, networks: &[Subnet]) -> Asked {
+        let there = match host {
+            Host::Address(address) => Some(address),
+            Host::Name(_) => address,
+        };
+        let is_local = there.is_some_and(|there| scope_of(there, networks) == Scope::Local);
+        let is_for_many = there.is_some_and(|there| there.is_for_many() || networks.iter().any(|own| own.is_for_all(there)));
+        Asked { host, address, port, is_local, is_for_many }
+    }
+
     /// The rule that the answer is. With it nobody is asked about the same again.
     pub fn rule(&self, choice: Choice) -> Rule {
         let one = || match &self.host {

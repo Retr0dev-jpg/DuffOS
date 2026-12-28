@@ -89,16 +89,11 @@ pub(super) fn name_of(protocol: Protocol) -> &'static str {
     }
 }
 
-/// Whether what is sent there reaches more than one machine.
-fn is_for_many(to: &Asked) -> bool {
-    matches!(to.host, Host::Address(address) if address.is_for_many())
-}
-
 /// The button that allows what was asked, and nothing else.
 pub(super) fn this(to: &Asked) -> Button {
     match to.is_local {
         false => Button::ThisServer,
-        true if is_for_many(to) => Button::ThisAddress,
+        true if to.is_for_many => Button::ThisAddress,
         true => Button::ThisDevice,
     }
 }
@@ -120,7 +115,7 @@ impl Rows {
         };
         self.text(&port, Tone::Plain, indent);
         let place = match (&to.host, to.address, to.is_local) {
-            _ if is_for_many(to) => Some(String::from(tr("All devices in your own network hear what is sent there."))),
+            _ if to.is_for_many => Some(String::from(tr("All devices in your own network hear what is sent there."))),
             (Host::Address(_), _, true) => Some(String::from(tr("This is a device in your own network."))),
             (Host::Address(_), _, false) => Some(String::from(tr("This is an address. The program has not said the name of the server."))),
             (Host::Name(_), Some(address), true) => {

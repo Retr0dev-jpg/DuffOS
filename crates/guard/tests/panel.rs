@@ -55,7 +55,9 @@ fn at_most() -> Box<Asking> {
 
 fn server(by: Box<Asking>, host: &str, address: Option<&str>, port: Option<u16>, is_local: bool) -> Question {
     let address = address.map(|address| IpAddress::parse(address).unwrap());
-    Question::Server { by, to: Asked { host: Host::read(host).unwrap(), address, port, is_local } }
+    let to = Asked::new(Host::read(host).unwrap(), address, port, &[]);
+    assert_eq!(to.is_local, is_local);
+    Question::Server { by, to }
 }
 
 fn type_in(panel: &mut Panel, text: &str) {

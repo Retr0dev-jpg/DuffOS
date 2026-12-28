@@ -414,7 +414,7 @@ fn who_may_come_in() {
     assert_eq!(of("allow in 5000 from anywhere", "allow in from local"), Entrance { local: yes, internet: yes });
     // Asked is who has not had an answer yet. "Only from my home network" is one, and so is a no.
     for (local, internet, is_unsaid) in
-        [(nothing, nothing, true), (yes, nothing, false), (yes, yes, false), (no, no, false), (no, nothing, true), (nothing, no, true), (nothing, yes, false)]
+        [(nothing, nothing, true), (yes, nothing, false), (yes, yes, false), (no, no, false), (no, nothing, false), (nothing, no, true), (nothing, yes, false)]
     {
         assert_eq!(Entrance { local, internet }.is_unsaid(), is_unsaid, "{local:?} {internet:?}");
     }
@@ -438,7 +438,8 @@ fn an_answer_is_the_end_of_the_question() {
         ("2001:db8::1", None, Some(443), false, "allow [2001:db8::1]:443", "allow internet", "block [2001:db8::1]:443"),
         ("localhost", None, Some(80), true, "allow 127.0.0.1:80", "allow local", "block 127.0.0.1:80"),
     ] {
-        let asked = Asked { host: Host::read(host).unwrap(), address, port, is_local };
+        let asked = Asked::new(Host::read(host).unwrap(), address, port, &networks());
+        assert_eq!((asked.is_local, asked.is_for_many), (is_local, false), "{host}");
         for (choice, expected, said) in [(Choice::This, this, Said::Yes), (Choice::All, all, Said::Yes), (Choice::No, no, Said::No)] {
             let rule = asked.rule(choice);
             assert_eq!(rule.to_string(), expected);
@@ -470,6 +471,60 @@ fn an_answer_is_the_end_of_the_question() {
         assert_eq!(entrance, Entrance { local, internet });
         assert!(!entrance.is_unsaid());
     }
+}
+
+/// Whoever is asked is told when it is more than one machine that hears the program.
+#[test]
+fn an_address_can_be_that_of_many() {
+    for (host, address, is_local, is_for_many) in [
+        ("255.255.255.255", None, true, true),
+        ("192.168.1.255", None, true, true),
+        ("::ffff:192.168.1.255", None, true, true),
+        ("224.0.0.251", None, true, true),
+        ("ff02::fb", None, true, true),
+        ("all.example", Some("192.168.1.255"), true, true),
+        ("all.example", None, false, false),
+        // The same number in a network that this computer is not in, and one on the Internet.
+        ("192.168.2.255", None, true, false),
+        ("203.0.113.255", None, false, false),
+        ("192.168.1.20", None, true, false),
+    ] {
+        let asked = Asked::new(Host::read(host).unwrap(), address.map(at), Some(137), &networks());
+        assert_eq!((asked.is_local, asked.is_for_many), (is_local, is_for_many), "{host} {address:?}");
+    }
+}
+
+/// The same for the way in, whatever the user and an administrator have said before: who was asked is not asked again, and
+/// what he has said holds.
+#[test]
+fn an_answer_about_the_way_in_is_the_end_of_that_question() {
+    let mut all = Vec::from([String::new()]);
+    for verb in ["allow", "block"] {
+        for ports in ["", " 5000", " 5000/tcp", " 5000/udp", " 1-6000"] {
+            all.extend(["local", "anywhere"].map(|from| format!("{verb} in{ports} from {from}")));
+        }
+    }
+    let of = |texts: [&String; 2]| rules(&texts.map(String::as_str).into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>());
+    let mut open = 0;
+    for (one, two) in all.iter().flat_map(|one| all.iter().map(move |two| (one, two))) {
+        for common in &all {
+            let (own, common) = (of([one, two]), of([common, &all[0]]));
+            if !judge_entrance(&own, &common, 5000, Protocol::Tcp).is_unsaid() {
+                continue;
+            }
+            open += 1;
+            for choice in [Choice::This, Choice::All, Choice::No] {
+                let mut own = own.clone();
+                own.say(for_entrance(5000, Protocol::Tcp, choice)).unwrap();
+                let after = judge_entrance(&own, &common, 5000, Protocol::Tcp);
+                let what = format!("{:?} and {:?}", own.lines(), common.lines());
+                assert!(!after.is_unsaid(), "{what}: {after:?}");
+                assert_eq!(after.open().local, choice != Choice::No, "{what}");
+                assert!(choice == Choice::All || !after.open().internet, "{what}");
+            }
+        }
+    }
+    assert!(open > 100, "{open}");
 }
 
 /// Rules, places and answers of chance: what holds does not depend on the order, what is written is read again, and an
@@ -527,9 +582,8 @@ fn whatever_the_rules_are_an_answer_holds() {
             continue;
         }
         open += 1;
-        let is_local = address.is_some_and(|address| scope_of(address, &networks()) == Scope::Local);
         let host = known.first().map_or_else(|| Host::Address(address.unwrap()), |name| Host::Name(name.clone()));
-        let asked = Asked { host, address, port, is_local };
+        let asked = Asked::new(host, address, port, &networks());
         for (choice, expected) in [(Choice::This, Said::Yes), (Choice::All, Said::Yes), (Choice::No, Said::No)] {
             let mut own = own.clone();
             own.say(asked.rule(choice)).unwrap();
@@ -585,8 +639,35 @@ fn there_is_an_end_to_the_rules() {
     assert!(all.lines().join(", ").len() > MOST_BYTES - 100);
     check(&all);
     // The longest name there is has no room beside its port, and the answer holds until the program ends.
-    let longest = "a.".repeat(122) + "b.example";
-    assert_eq!(Rules::default().say(rule(&format!("allow {longest}:50000/udp local"))), Err(NoRoom));
+    let longest = rule(&("allow ".to_string() + &"a.".repeat(122) + "b.example:50000/udp local"));
+    let mut now = Rules::default();
+    assert_eq!(now.say(longest.clone()), Err(NoRoom));
+    now.say_for_now(longest.clone());
+    assert_eq!(now.all(), [longest]);
+    // There is an end to that as well. What was allowed goes first, for about that the user is only asked again.
+    now.say_for_now(rule("block tracker.example"));
+    for count in 0..1000 {
+        now.say_for_now(rule(&format!("allow a{count}.example")));
+        now.say_for_now(rule(&format!("allow a{count}.example")));
+        assert!(now.all().len() <= MOST_RULES);
+    }
+    assert_eq!((now.all().len(), now.about(&rule("allow tracker.example").about)), (MOST_RULES, Some(false)));
+    assert_eq!((now.about(&rule("allow a999.example").about), now.about(&rule("allow a0.example").about)), (Some(true), None));
+}
+
+/// Two lists are made one, as with a program whose next version has replaced two others. What was refused is what may
+/// not get lost.
+#[test]
+fn of_two_lists_the_refusals_come_first() {
+    let mut full = Rules::default();
+    while full.say(rule(&format!("allow a{}.example", full.all().len()))).is_ok() {}
+    let other = rules(&["allow b.example", "block tracker.example", "block a7.example"]);
+    for both in [full.clone().with(&other), other.with(&full)] {
+        assert_eq!(both.all().len(), MOST_RULES);
+        for blocked in ["tracker.example", "a7.example"] {
+            assert_eq!(both.about(&rule(&format!("allow {blocked}")).about), Some(false), "{blocked}");
+        }
+    }
 }
 
 #[test]
@@ -649,6 +730,13 @@ fn a_newer_version_asks_for_what_is_new() {
         ("a.example", "", &["block a.example:80"], "a.example"),
         ("*.chat.com", "", &["block tracker.chat.com"], "*.chat.com"),
         ("a.example", "", &["block a.example local", "allow in from local"], "a.example"),
+        // One to a part of more than that is not: this server would be more precise, and would open what was refused.
+        ("x.chat.com", "", &["block *.chat.com:443"], ""),
+        ("x.chat.com:80, x.chat.com:443", "", &["block *.chat.com:443"], "x.chat.com:80"),
+        ("a.example, 203.0.113.7, b.example:443", "", &["block internet:80"], "b.example:443"),
+        ("*.x.chat.com:web", "", &["block *.chat.com:400-500/tcp"], ""),
+        ("a.example/tcp, b.example", "", &["block internet/udp"], "a.example/tcp"),
+        ("a.example", "", &["block local:80", "block *.a.example:80"], "a.example"),
     ] {
         let said = rules(said);
         let found = reaches(now).beyond(&reaches(had), &said);
@@ -656,8 +744,15 @@ fn a_newer_version_asks_for_what_is_new() {
         // With a yes to them nothing that was refused is allowed.
         let after = found.allowed(&said);
         assert_eq!(after.all().len(), said.all().len() + found.shown().count());
-        for blocked in said.all().iter().filter(|rule| !rule.allows) {
-            assert_eq!(after.about(&blocked.about), Some(false));
+        for host in ["a.example", "b.example", "x.chat.com", "y.x.chat.com", "tracker.chat.com", "203.0.113.7"].map(|host| Host::read(host).unwrap()) {
+            for (port, protocol) in [80, 443, 450, 8443].into_iter().flat_map(|port| [(port, Protocol::Tcp), (port, Protocol::Udp)]) {
+                let goal = match &host {
+                    Host::Name(name) => Goal::Name(name),
+                    Host::Address(address) => Goal::Address { address: *address, names: &[] },
+                };
+                let judge = |rules| judge(rules, &Rules::default(), Wish { goal, port: Some(port), protocol: Some(protocol) }, &networks());
+                assert!(judge(&said) != Said::No || judge(&after) == Said::No, "{host}:{port} after {now}, {said:?}");
+            }
         }
     }
     let mut full = Rules::default();

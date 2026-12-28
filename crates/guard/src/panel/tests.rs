@@ -6,7 +6,7 @@ use std::vec::Vec;
 use duffos_kcore::keyboard::Modifiers;
 
 use super::*;
-use crate::reach::Host;
+use crate::reach::{Host, IpAddress, Ipv4, Subnet};
 use crate::testing::Chance;
 use crate::users::{Kind, New, Password};
 
@@ -42,8 +42,15 @@ fn chat(other: Option<Other>) -> Box<Asking> {
     Box::new(Asking { program: "Chat".into(), icon: Icon::Program, file: "/Apps/Chat/chat.app".into(), maker: None, other })
 }
 
-fn server(host: &str, port: Option<u16>, is_local: bool) -> Question {
-    Question::Server { by: chat(None), to: Asked { host: Host::read(host).unwrap(), address: None, port, is_local } }
+/// Where Chat wants to go, on a computer at home.
+fn to(host: &str, address: Option<&str>, port: Option<u16>) -> Question {
+    let home = Subnet { address: Ipv4::new(192, 168, 1, 10).into(), prefix: 24 };
+    let address = address.map(|address| IpAddress::parse(address).unwrap());
+    Question::Server { by: chat(None), to: Asked::new(Host::read(host).unwrap(), address, port, &[home]) }
+}
+
+fn server(host: &str, port: Option<u16>) -> Question {
+    to(host, None, port)
 }
 
 fn entrance() -> Question {
@@ -774,8 +781,8 @@ fn whatever_happens_there_is_an_order_in_it() {
         8 => volume(chance.below(2) == 0),
         9 => Question::NewRecoveryKey,
         10 => Question::NewPassword { whose: Whose::Disk, old: chance.below(2) == 0 },
-        11 => server("api.chat.com", Some(443), chance.below(2) == 0),
-        12 => server("255.255.255.255", None, true),
+        11 => to("api.chat.com", [None, Some("192.168.1.1")][chance.below(2)], Some(443)),
+        12 => server("255.255.255.255", None),
         13 => entrance(),
         14 => network(),
         _ => Question::users_damaged(),
@@ -927,11 +934,12 @@ fn a_command_of_the_desktop_is_none_of_the_panel() {
 #[test]
 fn a_server_is_allowed_as_far_as_the_user_says() {
     for (question, this, all) in [
-        (server("api.chat.com", Some(443), false), Button::ThisServer, Button::AllServers),
-        (server("203.0.113.7", None, false), Button::ThisServer, Button::AllServers),
-        (server("printer.example", Some(631), true), Button::ThisDevice, Button::AllDevices),
-        (server("192.168.1.20", Some(631), true), Button::ThisDevice, Button::AllDevices),
-        (server("255.255.255.255", Some(1900), true), Button::ThisAddress, Button::AllDevices),
+        (server("api.chat.com", Some(443)), Button::ThisServer, Button::AllServers),
+        (server("203.0.113.7", None), Button::ThisServer, Button::AllServers),
+        (to("printer.example", Some("192.168.1.20"), Some(631)), Button::ThisDevice, Button::AllDevices),
+        (server("192.168.1.20", Some(631)), Button::ThisDevice, Button::AllDevices),
+        (server("255.255.255.255", Some(1900)), Button::ThisAddress, Button::AllDevices),
+        (server("192.168.1.255", Some(137)), Button::ThisAddress, Button::AllDevices),
         (entrance(), Button::FromHome, Button::FromAnywhere),
     ] {
         assert!(!question.is_full());
@@ -969,7 +977,7 @@ fn a_server_is_allowed_as_far_as_the_user_says() {
 /// Somebody types, or clicks, when the question comes: he has neither answered it nor ticked anything.
 #[test]
 fn a_question_about_a_server_takes_nothing_at_once() {
-    let mut panel = Panel::new(server("api.chat.com", Some(443), false), SCREEN, 1000);
+    let mut panel = Panel::new(server("api.chat.com", Some(443)), SCREEN, 1000);
     for part in [Part::Tick, Part::Button(Button::AllServers)] {
         let at = place(&panel, part);
         panel.mouse(at, Press::Down { clicks: 1 }, 1000 + MOMENT_MS - 1);
@@ -995,21 +1003,22 @@ fn a_network_is_public_unless_somebody_says_otherwise() {
 #[test]
 fn the_panel_says_whose_server_it_is() {
     let words = |question| texts(&asked(question)).join(" ");
-    let to = |host: &str, address: &str, is_local| Question::Server {
-        by: chat(None),
-        to: Asked { host: Host::read(host).unwrap(), address: crate::reach::IpAddress::parse(address), port: Some(80), is_local },
-    };
-    let shown = words(server("API.Chat.com.", Some(443), false));
+    let shown = words(server("API.Chat.com.", Some(443)));
     assert!(shown.starts_with("Chat wants to connect to api.chat.com Port 443 (web, encrypted) It was started from"), "{shown}");
-    let shown = words(to("api.chat.com", "203.0.113.7", false));
+    let shown = words(to("api.chat.com", Some("203.0.113.7"), Some(80)));
     assert!(!shown.contains("203.0.113.7"), "{shown}");
-    let shown = words(to("evil.example", "192.168.1.1", true));
+    let shown = words(to("evil.example", Some("192.168.1.1"), Some(80)));
     assert!(shown.contains("evil.example Port 80 (web) This name leads to a device in your own network: 192.168.1.1."), "{shown}");
-    let shown = words(to("203.0.113.7", "203.0.113.7", false));
+    let shown = words(to("203.0.113.7", Some("203.0.113.7"), Some(80)));
     assert!(shown.contains("The program has not said the name of the server."), "{shown}");
+    // One address that is that of everybody at home, by its number and by a name.
+    for question in [server("192.168.1.255", Some(137)), to("all.example", Some("192.168.1.255"), Some(137))] {
+        let shown = words(question);
+        assert!(shown.contains("All devices in your own network hear what is sent there.") && !shown.contains("a device in"), "{shown}");
+    }
     // Whatever stands in front, the end of the name is there, which says whose it is.
     let long = format!("api.chat.com.{}evil.example", "a-long-part.".repeat(18));
-    let panel = asked(server(&long, Some(443), false));
+    let panel = asked(server(&long, Some(443)));
     let name = texts(&panel).into_iter().find(|text| text.starts_with("api.chat.com")).unwrap();
     assert!(name.ends_with("a-long-part.evil.example") && name.contains("..."), "{name}");
     assert_eq!(texts(&panel).iter().filter(|text| text.contains("evil")).count(), 1);
@@ -1030,8 +1039,8 @@ fn the_panel_names_the_one_who_has_started_it() {
         assert!(words.starts_with(names), "{words}");
         assert_eq!(words.contains("The answer is for Chat."), is_two, "{words}");
     }
-    let panel = asked(server("api.chat.com", None, true));
-    assert_eq!(panel.state(), "server: Chat to api.chat.com, any port, at home");
+    let panel = asked(to("nas.example", Some("192.168.1.20"), None));
+    assert_eq!(panel.state(), "server: Chat to nas.example = 192.168.1.20, any port, at home");
 }
 
 /// A program can name its servers. They stand below the network, and none of them is allowed that does not.
