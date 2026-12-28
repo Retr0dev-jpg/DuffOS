@@ -344,6 +344,9 @@ Settings
   Network                 how the network stands, an address by hand,
                           the name of the computer, the time (see
                           network.txt)
+  Firewall                where the programs go on the network, who gets
+                          in, and what was kept out: see "The page
+                          Firewall of Settings" in network.txt
   Apps                    the programs that were installed;
                           "Uninstall" takes one off the system, "Put on
                           the desktop" makes a shortcut to it (see

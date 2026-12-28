@@ -35,9 +35,13 @@ Where it shows
                             cable out, no address, no adapter. The
                             pointer resting on it says which, with the
                             address; a click opens Settings on the page
-                            "Network"
+                            "Network". A shield on it: the firewall lets
+                            nothing through, and the click leads there
   Settings, page Network    how the network stands, "Renew", the address
-                            by hand, the name of the computer, the time
+                            by hand, the name of the computer, the time;
+                            whether this network is at home
+  Settings, page Firewall   who goes where, who was kept out, and the
+                            rules: see below
   Settings, page Date       the time zone, and the clock by hand where
   and time                  the time does not come from the network
   Task Manager              the box at the top: how the network stands,
@@ -63,6 +67,57 @@ An address by hand
   used is said below the fields, and nothing changes then. The switch
   on again asks a DHCP server.
 
+Where programs go
+
+  A program goes nowhere before you say so, not even one that may use the
+  network. When it wants to connect to a server, you are asked: the
+  question names the program, the server and the port.
+
+  Only this server          from now on, and to this port
+  All of the Internet       wherever it wants to, but not to the devices
+                            in your own network
+  No (or Esc)               not there. The program is told so
+  Only until it ends        a box: the answer is forgotten with the
+                            program
+
+  A server can also be a device in your own network, such as a printer or
+  the router. The question says so then, and an answer about the Internet
+  is none about it. Some programs name their servers when they are
+  installed; the Installer shows them, and you are asked about any other.
+
+The page Firewall of Settings
+
+  At the top is what happens where you have said nothing, and "Change"
+  beside it: "You are asked about new servers"; "Only what was allowed
+  gets out", and nobody is asked about the rest; "Nothing gets out or in",
+  as if the cable was not there. Below it is whether this network is at
+  home, with a switch, and then there are three lists:
+
+  Programs                  who has rules or has used the network. Enter,
+                            or a double click, shows the rules of one,
+                            each with a switch and with a cross that
+                            removes it (or Delete). You are asked again
+                            then. "All of the Internet" and "Home
+                            network" are switches of their own. The
+                            field below them takes another server:
+                            "api.example.com", "*.example.com:443" for
+                            all below a name, "203.0.113.7:web"
+  Connections               who is connected with whom, by name. "End"
+                            ends the connection that is marked
+  Kept out                  what was not let through since the computer
+                            was started. "Allow" makes a rule of it, and
+                            it holds at once
+
+  Where two rules are about the same server, the more precise one counts,
+  and a no before a yes. A program can have 64 rules. With "For everybody
+  on this computer" ticked the rules are those for all who use it, and an
+  administrator has to allow a change; what is blocked there nobody can
+  allow for himself.
+
+  Whether a program may use the network at all is said on the page
+  "Permissions" (see programs.txt). "Forget" there takes back the rules
+  as well.
+
 Who gets in
 
   Nobody, before you say so. When a program wants to let others connect
@@ -73,9 +128,10 @@ Who gets in
   a public one nobody can connect to this computer, whatever you have
   allowed, and it does not answer whoever looks for it, not even a ping.
   Each network is a public one until an administrator has said that it
-  is at home. He is asked when it matters, and "firewall network home"
-  says it at any time. A network is known by its router: with another
-  router it is another network.
+  is at home. He is asked when it matters, and can say it at any time on
+  the pages "Firewall" and "Network", or with "firewall network home". A
+  network is known by its router: with another router it is another
+  network.
 
 The same in the registry (see shell.txt), below "system/network/":
 

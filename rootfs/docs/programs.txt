@@ -63,6 +63,11 @@ Installing
   shows what is new, marked "New:". Without your yes the older version
   stays, with what it had.
 
+  Below "Use the network" are the servers that the program uses, such as
+  "api.example.com:443". You allow them with the rest. When it wants to go
+  to any other one you are asked, and about each if it names none: see
+  "Where programs go" in network.txt.
+
   A program that is installed already is replaced, after a question.
   What the program has kept for itself stays, and so does the desktop:
   no icon is added, and the one that is there starts the newer version.
@@ -142,10 +147,13 @@ What a program may do
   "Install", for everybody who uses the computer. What was refused to it
   before stays refused.
 
-  A program that was not installed asks when it needs something, and so
-  does one that "Programs and Updates" has brought from a catalogue. The
-  first time it does something of that kind, the screen goes dark and the
-  system asks: "<program> wants to", with all the program asks for, the
+  "Programs and Updates" says the same in its question about a program, if
+  the catalogue has it. What comes along with that program is asked about
+  later, and so is what "Update all" brings.
+
+  A program that was not installed asks when it needs something. The first
+  time it does something of that kind, the screen goes dark and the system
+  asks: "<program> wants to", with all the program asks for, the
   file it was started from and the maker, if it was signed. Meanwhile the
   program waits.
 
@@ -169,6 +177,10 @@ What a program may do
   started by another one has no more permissions than that one. And where
   nobody can answer, in safe mode for instance, nothing is allowed and
   nothing is remembered.
+
+  Where a program goes on the network that may use it, and who gets in, is
+  on the page "Firewall" of Settings. "Servers", above the permissions of
+  the program, leads there.
 
   Settings has all of it on the page "Permissions". Choose a program, and
   there is a switch for each permission that it asks for. "Show the
@@ -244,3 +256,16 @@ Making a program
   "DuffOS Apps", which goes with the sources of the system, holds the
   programs of the system and the samples, and a tool that starts a new
   program from a template and packs it.
+
+  What a program needs beside its window it says in its note, in two
+  lines:
+
+    asks: "documents, network",
+    reaches: "api.example.com, *.example.com:443",
+
+  "asks" has the words from above. "reaches" names the servers, 16 at the
+  most, each with a port or without: a name, an address, or "*." and a
+  name for all that is below it. Whoever installs the program allows them
+  with it. A device in the network of the user cannot be named there, nor
+  "*" for everything. The tool says what is wrong with a line when the
+  program is built.

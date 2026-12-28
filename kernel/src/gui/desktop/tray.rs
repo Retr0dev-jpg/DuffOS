@@ -42,8 +42,8 @@ const HINT_HEIGHT: i32 = 30;
 const SAFE_MODE: &str = t!("Safe mode");
 /// What Settings is started with to show its page on the network, the one on
 /// the firewall, and the one on the battery.
-const NETWORK_PAGE: &str = "Network";
-pub const FIREWALL_PAGE: &str = "Firewall";
+const NETWORK_PAGE: &str = "network";
+pub const FIREWALL_PAGE: &str = "firewall";
 const POWER_PAGE: &str = "power";
 
 /// What a sign looks like.
@@ -176,8 +176,8 @@ impl TraySign for NetworkSign {
 
     fn click(&self) {
         // Where the firewall blocks everything, that is what one wants to change.
-        let page = if self.is_blocked { FIREWALL_PAGE } else { NETWORK_PAGE };
-        mirror!("network sign: opens Settings on its page {page}");
+        let (page, title) = if self.is_blocked { (FIREWALL_PAGE, "Firewall") } else { (NETWORK_PAGE, "Network") };
+        mirror!("network sign: opens Settings on its page {title}");
         open_settings(page);
     }
 }
