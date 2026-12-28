@@ -17,13 +17,18 @@ wait-serial "shell| knock: no random numbers: it took too long" 100
 wait-serial "shell? /> " 60
 # Nor does it become enough by waiting: the clock of the system and the board
 # are as even as before, however often they are looked at.
-line "samples/knock.app random"
+# (The line is brought back with a key and not typed again: what is typed comes from outside, at
+# moments that nobody can know, and does count. Some eighty keys have been enough.)
+key up
+key ret
 wait-serial "shell| knock: no random numbers: it took too long" 100
 wait-serial "shell? /> " 60
-line "samples/knock.app random"
+key up
+key ret
 wait-serial "shell| knock: no random numbers: it took too long" 100
 wait-serial "shell? /> " 60
-line "samples/knock.app random"
+key up
+key ret
 wait-serial "shell| knock: no random numbers: it took too long" 100
 wait-serial "shell? /> " 60
 wait-log "[ WARN ] Random numbers — this computer repeats itself, and not enough was collected yet; programs that ask for some have to wait" 200
