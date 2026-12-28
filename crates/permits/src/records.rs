@@ -248,14 +248,18 @@ pub fn change(whose: Whose, record: &Record, word: Word, on: bool) -> Vec<(Strin
 }
 
 /// What is to be written, and what goes then, when the user or an administrator has other rules for a program: `rules` are
-/// all of them. With the last thing that was said about it goes the record.
-pub fn change_rules(whose: Whose, record: &Record, rules: &Rules) -> Changes {
+/// all of them. With the last thing that was said about it goes the record. If they are allowed something that needs a
+/// permission nobody has said anything about yet, `needs` is that one, and the rules are a yes to it as well: the
+/// user is not asked whether a program may use the network that he has just let go somewhere.
+pub fn change_rules(whose: Whose, record: &Record, rules: &Rules, needs: Option<Word>) -> Changes {
+    let needs = needs.filter(|word| record.stand(*word) == Stand::Open);
+    let answered = needs.map(|word| record.said_by(whose).unwrap_or_default().with(word, true));
     if rules.is_empty() {
         let is_empty = record.said_by(whose).is_none();
         let gone = if is_empty { keys_of(whose, &record.place).into() } else { Vec::from([key_of(whose, &record.place, REACHES)]) };
         return Changes { values: Vec::new(), gone };
     }
-    let written = Written { answered: None, rules: Some(rules) };
+    let written = Written { answered, rules: Some(rules) };
     Changes { values: values_at(whose, &record.place, written, &record.name, record.unsigned()), gone: Vec::new() }
 }
 
@@ -371,10 +375,13 @@ pub fn taken_over(files: &[&str], id: &str, place: &str, file: Option<&str>, hel
     let of_user = |record: &Record| record.has_said(Whose::User);
     let is_it = |record: &Record| record.place.eq_ignore_ascii_case(place);
     if let Some(record) = each(held).filter(of_user).find(is_it) {
-        // One that was written down before an id was. The version after this one is to find it.
-        let lacks_it = file.is_some() && record.id.is_none();
-        let value = (key_of(Whose::User, place, ID), Value::from(id));
-        return lacks_it.then(|| Changes { values: Vec::from([value]), gone: Vec::new() });
+        // One that was written down before an id was, or by Settings, which does not know where a program is that nobody was
+        // asked about. The version after this one is to find it.
+        let file = file?;
+        let lacks_file = record.from.is_none().then(|| (key_of(Whose::User, place, FROM), Value::Text(kept(file, MOST_PATH_BYTES))));
+        let lacks_id = record.id.is_none().then(|| (key_of(Whose::User, place, ID), Value::from(id)));
+        let values: Vec<_> = lacks_file.into_iter().chain(lacks_id).collect();
+        return (!values.is_empty()).then(|| Changes { values, gone: Vec::new() });
     }
     let mut here: Vec<Record> = before(files, place, held).filter(of_user).collect();
     here.sort_by_key(in_order);

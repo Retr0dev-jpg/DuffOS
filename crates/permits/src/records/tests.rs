@@ -237,6 +237,15 @@ fn what_the_user_has_said_holds_for_the_version_that_is_installed_over_it() {
         // Once is enough.
         assert_eq!(taken_over(&[file], "knock", &now, from, &registry), None);
     }
+    // Settings can have written it down, which knows neither the file nor the id of one that nobody was asked about.
+    let mut by_settings = Vec::new();
+    write(&mut by_settings, &change_rules(Whose::User, &Record::of(&place(2)), &rules(&["block internet"]), None).values);
+    let Changes { values, gone } = taken_over(&[file], "knock", &place(2), Some(file), &by_settings).unwrap();
+    assert_eq!((values.len(), gone.len()), (2, 0));
+    write(&mut by_settings, &values);
+    let record = &records(&by_settings)[0];
+    assert_eq!((record.from.as_deref(), record.id.as_deref()), (Some(file), Some("knock")));
+    assert_eq!(taken_over(&[file], "knock", &place(2), Some(file), &by_settings), None);
     // Where the user has said something about the new one itself, that holds. And where nothing was said, nothing is.
     let itself = Unsigned { file: "/tmp/knock.app", id: "knock" };
     write(&mut registry, &values_at(Whose::User, &place(2), permits("network", "network"), "Knock", Some(itself)));
@@ -327,7 +336,7 @@ fn rules_alone_are_a_record() {
     record.from = Some(String::from("/Home/knock.app"));
     let mut registry = Vec::new();
     let said = rules(&["allow api.chat.com:443", "block tracker.example"]);
-    let Changes { values, gone } = change_rules(Whose::User, &record, &said);
+    let Changes { values, gone } = change_rules(Whose::User, &record, &said, None);
     write(&mut registry, &values);
     assert!(gone.is_empty());
     let all = records(&registry);
@@ -337,17 +346,25 @@ fn rules_alone_are_a_record() {
     assert_eq!(all[0].stand(Word::Network), Stand::Open);
     // An administrator has a list of his own.
     let common = rules(&["block internet"]);
-    write(&mut registry, &change_rules(Whose::Computer, &all[0], &common).values);
+    write(&mut registry, &change_rules(Whose::Computer, &all[0], &common, None).values);
     let both = &records(&registry)[0];
     assert_eq!((both.rules_of(Whose::User), both.rules_of(Whose::Computer)), (&said, &common));
     // The switch of a permission leaves the rules as they are, and the last rule that goes leaves what else was said.
     write(&mut registry, &change(Whose::User, both, Word::Network, true));
     let both = &records(&registry)[0];
     assert_eq!((both.own, &both.own_rules), (Some(answered("network", "network")), &said));
-    let Changes { values, gone } = change_rules(Whose::User, both, &Rules::default());
+    let Changes { values, gone } = change_rules(Whose::User, both, &Rules::default(), None);
     assert_eq!((values, &gone[..]), (Vec::new(), &[format!("user/{place}/reaches")][..]));
+    // A server that is allowed is a yes to the network where nobody has said anything about that, and to nothing else.
+    let fresh = Record::of(&place);
+    let mut registry_of_another = Vec::new();
+    write(&mut registry_of_another, &change_rules(Whose::User, &fresh, &said, Some(Word::Network)).values);
+    assert_eq!(records(&registry_of_another)[0].own, Some(answered("network", "network")));
+    let refused = Record { own: Some(answered("network", "nothing")), ..fresh };
+    let values = change_rules(Whose::User, &refused, &said, Some(Word::Network)).values;
+    assert!(values.iter().all(|(key, _)| !key.ends_with("/may")), "{values:?}");
     // Where nothing else was said the whole record goes.
-    let Changes { values, gone } = change_rules(Whose::Computer, both, &Rules::default());
+    let Changes { values, gone } = change_rules(Whose::Computer, both, &Rules::default(), None);
     assert_eq!((values, gone), (Vec::new(), Vec::from(keys_of(Whose::Computer, &place))));
 }
 

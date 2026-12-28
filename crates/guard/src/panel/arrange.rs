@@ -4,6 +4,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_gfx::canvas::Rect;
+pub(super) use duffos_gfx::controls::shortened as tidy;
 use duffos_gfx::controls::{TICK_BOX, TICK_LINE, button_rects, button_width, wrap};
 use duffos_gfx::font::{CELL_H, CELL_W, text_width};
 use duffos_gfx::icons::{self, Icon};
@@ -104,18 +105,6 @@ impl Item {
         };
         Self { area, what, part }
     }
-}
-
-/// A text from elsewhere in one line of `most` characters at the most. What is
-/// left out is left out of the middle: the end of a path says most.
-pub(super) fn tidy(text: &str, most: usize) -> String {
-    let plain: Vec<char> = text.chars().filter(|ch| !ch.is_control()).collect();
-    if plain.len() <= most {
-        return plain.into_iter().collect();
-    }
-    let front = (most - 3) / 3;
-    let back = most - 3 - front;
-    plain[..front].iter().chain(&['.'; 3]).chain(&plain[plain.len() - back..]).collect()
 }
 
 /// Where a program is from, and who stands for it. If there is little room (`short`), with half as much of both.

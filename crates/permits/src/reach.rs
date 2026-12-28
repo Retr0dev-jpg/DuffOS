@@ -40,6 +40,8 @@ pub use duffos_net::scope::{Scope, Subnet, scope_of};
 pub use duffos_net::{IpAddress, Ipv4, Ipv6};
 use duffos_registry::value::{MAX_ITEM_BYTES, MAX_ITEMS};
 
+use crate::records::Stand;
+
 mod asked;
 mod names;
 mod note;
@@ -479,6 +481,56 @@ impl Rules {
         self.0.push(rule);
     }
 
+    /// Allows just what was `asked`, whatever these rules have said about that until now.
+    pub fn allow(&mut self, asked: &Asked) -> Result<(), NoRoom> {
+        let scope = if asked.is_local { Scope::Local } else { Scope::Internet };
+        let place = match &asked.host {
+            Host::Name(name) => Place { name: Some(name), address: asked.address.map(|address| (address.plain(), scope)) },
+            Host::Address(address) => Place { name: None, address: Some((address.plain(), scope)) },
+        };
+        self.say(asked.rule(Choice::This))?;
+        // Of two that are equally precise the one that blocks counts: with this rule for the name there may be one for the
+        // address. All others are less precise.
+        self.0.retain(|rule| {
+            let About::Out(reach) = &rule.about else {
+                return true;
+            };
+            let is_as_precise = place.precision(&reach.server, rule.allows) == Some(Place::ONE)
+                && match asked.port {
+                    Some(port) => reach.ports != Ports::Every && reach.ports.has(port),
+                    None => reach.ports == Ports::Every,
+                };
+            rule.allows || !is_as_precise
+        });
+        Ok(())
+    }
+
+    /// The same for those who come to this port.
+    pub fn allow_entrance(&mut self, port: u16, protocol: Protocol, choice: Choice) -> Result<(), NoRoom> {
+        self.say(for_entrance(port, protocol, choice))?;
+        self.0.retain(|rule| {
+            let About::In { ports, protocol: only, from } = rule.about else {
+                return true;
+            };
+            let is_as_precise = ports != Ports::Every && ports.has(port) && only.is_none_or(|only| only == protocol);
+            rule.allows || !is_as_precise || from == Scope::Internet && choice == Choice::This
+        });
+        Ok(())
+    }
+
+    /// Turns the switch round that is about just this, beside what the administrators say (`common`). Taking back what
+    /// was said is enough where that comes to the other side: the user is asked again then. Whoever
+    /// `comes_with_the_system` is allowed what nobody has said anything about.
+    pub fn flip(&mut self, common: &Rules, about: &About, comes_with_the_system: bool) -> Result<(), NoRoom> {
+        let is_on = |own: &Rules| match stand_of(own, common, about) {
+            Stand::Open => comes_with_the_system,
+            stand => stand == Stand::Yes,
+        };
+        let was_on = is_on(self);
+        self.forget(about);
+        if is_on(self) == was_on { self.say(Rule { allows: !was_on, about: about.clone() }) } else { Ok(()) }
+    }
+
     /// Takes back what was said about this.
     pub fn forget(&mut self, about: &About) {
         self.0.retain(|rule| rule.about != *about);
@@ -548,6 +600,16 @@ impl Rules {
             }
         }
         Said::of(best)
+    }
+}
+
+/// How the switch stands that is about just this, of which the user and the administrators can have said something.
+pub fn stand_of(own: &Rules, common: &Rules, about: &About) -> Stand {
+    match (own.about(about), common.about(about)) {
+        (_, Some(false)) => Stand::NoForAll,
+        (Some(false), _) => Stand::No,
+        (None, None) => Stand::Open,
+        _ => Stand::Yes,
     }
 }
 
@@ -623,13 +685,15 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
+    /// How precise a rule is that names the one server.
+    const ONE: (u8, usize) = (3, 0);
+
     /// How precisely a rule with this server is about the place, if it is. The greater one is the more precise.
     fn precision(&self, server: &Server, allows: bool) -> Option<(u8, usize)> {
-        const ONE: (u8, usize) = (3, 0);
         const WIDE: (u8, usize) = (1, 0);
         let scope = self.address.map(|(_, scope)| scope);
         match server {
-            Server::Address(address) => self.address.is_some_and(|(own, _)| own == address.plain()).then_some(ONE),
+            Server::Address(address) => self.address.is_some_and(|(own, _)| own == address.plain()).then_some(Self::ONE),
             Server::Named { name, below, at_home } => {
                 let leads_there = match (at_home, scope) {
                     // As long as nobody knows where it leads, one that is allowed at home can be asked for.
@@ -641,7 +705,7 @@ impl Place<'_> {
                 let own = self.name.filter(|_| leads_there)?;
                 match below {
                     true => own.is_below(name).then_some((2, name.as_str().len())),
-                    false => (own == name).then_some(ONE),
+                    false => (own == name).then_some(Self::ONE),
                 }
             }
             // A name server is one of the Internet, whoever has it, and so is what is asked there.

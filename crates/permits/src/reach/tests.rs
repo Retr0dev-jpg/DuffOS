@@ -765,3 +765,79 @@ fn a_port_says_what_it_is_commonly_for() {
     assert_eq!(port_shown(443), "443 (web, encrypted)");
     assert_eq!(port_shown(5000), "5000");
 }
+
+/// What was kept out, allowed in Settings: it gets through then, whatever the user had said about just that before.
+#[test]
+fn what_was_kept_out_can_be_allowed_afterwards() {
+    let (server, home) = (at("203.0.113.7"), at("192.168.1.1"));
+    let asked = |host: &str, address: Option<IpAddress>, port| Asked::new(Host::read(host).unwrap(), address, port, &networks());
+    let judged = |own: &Rules, asked: &Asked| {
+        let (names, address) = match &asked.host {
+            Host::Name(name) => (Vec::from([name.clone()]), asked.address),
+            Host::Address(address) => (Vec::new(), Some(*address)),
+        };
+        let goal = match address {
+            Some(address) => Goal::Address { address, names: &names },
+            None => Goal::Name(&names[0]),
+        };
+        judge(own, &Rules::default(), Wish { goal, port: asked.port, protocol: None }, &networks())
+    };
+    let is = |own: &mut Rules, asked: &Asked| {
+        assert_ne!(judged(own, asked), Said::Yes, "{own:?}");
+        own.allow(asked).unwrap();
+        assert_eq!(judged(own, asked), Said::Yes, "{own:?}");
+    };
+    let to_server = asked("a.example", Some(server), Some(443));
+    // Nothing was said; all of the Internet was refused; it was, by its name, by its address, by some of its ports.
+    for before in [
+        &[][..], &["block internet"], &["block a.example"], &["block a.example:443"], &["block 203.0.113.7:web", "block a.example:443/tcp"],
+        &["block *.example.com", "block a.example:400-500"],
+    ] {
+        is(&mut rules(before), &to_server);
+    }
+    // What is less precise stays, and so does what is about something else.
+    let mut own = rules(&["block internet", "block a.example", "block a.example:443", "block b.example:443", "block a.example:80"]);
+    is(&mut own, &to_server);
+    assert_eq!(own.lines(), ["block internet", "block a.example", "block b.example:443", "block a.example:80", "allow a.example:443"]);
+    // Before anybody knows where the name leads, and without a port.
+    is(&mut rules(&["block a.example", "block a.example:25"]), &asked("a.example", None, None));
+    // A name that leads home is allowed there, and only there.
+    let mut own = rules(&["block a.example:80", "block 192.168.1.1:80"]);
+    is(&mut own, &asked("a.example", Some(home), Some(80)));
+    assert_eq!(own.lines(), ["allow a.example:80 local"]);
+    is(&mut rules(&["block local"]), &asked("192.168.1.1", None, Some(80)));
+
+    // The way in.
+    let open = |own: &Rules| judge_entrance(own, &Rules::default(), 5000, Protocol::Tcp).open();
+    for before in [&[][..], &["block in 5000 from local"], &["block in 5000-5010 from local", "block in from anywhere"]] {
+        let mut own = rules(before);
+        own.allow_entrance(5000, Protocol::Tcp, Choice::This).unwrap();
+        assert_eq!(open(&own), Open { local: true, internet: false }, "{before:?}");
+        own.allow_entrance(5000, Protocol::Tcp, Choice::All).unwrap();
+        assert_eq!(open(&own), Open::EVERYBODY, "{before:?}");
+    }
+    let mut own = rules(&["block in 5000/tcp from anywhere", "block in 5000/udp from local"]);
+    own.allow_entrance(5000, Protocol::Tcp, Choice::This).unwrap();
+    assert_eq!(own.lines(), ["block in 5000/tcp from anywhere", "block in 5000/udp from local", "allow in 5000/tcp from local"]);
+}
+
+#[test]
+fn a_switch_goes_back_to_the_question_where_that_is_enough() {
+    let about = rule("allow internet").about;
+    let flipped = |own: &[&str], common: &[&str], comes_with_the_system| {
+        let (mut own, common) = (rules(own), rules(common));
+        own.flip(&common, &about, comes_with_the_system).unwrap();
+        (own.lines().join(", "), stand_of(&own, &common, &about))
+    };
+    let is = |text: &str, stand| (String::from(text), stand);
+    assert_eq!(flipped(&[], &[], false), is("allow internet", Stand::Yes));
+    assert_eq!(flipped(&["allow internet"], &[], false), is("", Stand::Open));
+    assert_eq!(flipped(&["block internet"], &[], false), is("allow internet", Stand::Yes));
+    // An administrator has allowed it, and so the user has to say no.
+    assert_eq!(flipped(&[], &["allow internet"], false), is("block internet", Stand::No));
+    assert_eq!(flipped(&["block internet"], &["allow internet"], false), is("", Stand::Yes));
+    // One that comes with the system may as long as nobody says no.
+    assert_eq!(flipped(&["allow a.example"], &[], true), is("allow a.example, block internet", Stand::No));
+    assert_eq!(flipped(&["block internet"], &[], true), is("", Stand::Open));
+    assert_eq!(stand_of(&rules(&["allow internet"]), &rules(&["block internet"]), &about), Stand::NoForAll);
+}

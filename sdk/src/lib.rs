@@ -76,6 +76,8 @@ pub mod notify;
 pub mod packages;
 #[cfg(feature = "permissions")]
 pub mod permissions;
+#[cfg(feature = "permissions")]
+pub mod servers;
 pub mod pick;
 pub mod poll;
 pub mod power;

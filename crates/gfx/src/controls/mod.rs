@@ -255,6 +255,18 @@ pub fn panel_over(painter: &mut Painter<'_, '_>, area: Rect, panel: Rect) {
     painter.panel(panel, theme::RADIUS_PANEL, theme::SURFACE, theme::BORDER);
 }
 
+/// A text from elsewhere in one line of `most` characters at the most, of which there are more than three. What is
+/// left out is left out of the middle: the end of a path says most, and that of the name of a server whose it is.
+pub fn shortened(text: &str, most: usize) -> String {
+    let plain: Vec<char> = text.chars().filter(|ch| !ch.is_control()).collect();
+    if plain.len() <= most {
+        return plain.into_iter().collect();
+    }
+    let front = (most - 3) / 3;
+    let back = most - 3 - front;
+    plain[..front].iter().chain(&['.'; 3]).chain(&plain[plain.len() - back..]).collect()
+}
+
 /// Breaks text into lines of at most `columns` characters, at blanks where
 /// that is possible. A line break in the text starts a new line.
 pub fn wrap(text: &str, columns: usize) -> Vec<String> {

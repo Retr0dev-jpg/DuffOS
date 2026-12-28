@@ -21,7 +21,7 @@ pub use dialog::Dialog;
 pub use duffos_gfx::controls::{
     Edited, Look, MENU_COPY, MENU_CUT, MENU_PASTE, MENU_REDO, MENU_SELECT_ALL, MENU_UNDO, SWITCH_SIZE, Scrollbar, Slider,
     TICK_BOX, TICK_LINE, TextField, Touch, button, button_rects, button_width, cells_of, edit_key, edit_menu, edit_menu_items,
-    icon_button, icon_text_button, option_ring, stepped, switch, tick_box, wrap,
+    icon_button, icon_text_button, option_ring, shortened, stepped, switch, tick_box, wrap,
 };
 pub use picker::{ChooserPanel, looks_like_text, pick_file, pick_folder, way_to};
 pub use print::{PrintPanel, show_progress};
