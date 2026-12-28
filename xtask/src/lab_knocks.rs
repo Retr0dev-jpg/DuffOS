@@ -2,7 +2,8 @@
 //! machine, so that nothing goes over the cable but what a scenario wants.
 //!
 //! * `lab knock tcp|udp <port>` and `lab knock ping` send one frame, and say what comes back: `open`, `closed`,
-//!   `unreachable`, `answered`, or `no answer`, which means that not one frame did.
+//!   `unreachable`, `answered`, or `no answer`, which means that not one frame did. Each one comes from another port. With
+//!   `again` it is the port of the last one: whoever was answered there speaks once more.
 //! * `lab heard` says how many frames the guest has sent since this was asked the last time. Finding addresses on the
 //!   cable (ARP) and asking for one (DHCP) are not counted: that goes on in every network.
 //! * `lab flood <count>` sends so many frames of all kinds, eight thousand a second: requests to connect and
@@ -25,8 +26,8 @@ const PATIENCE_MS: u64 = 3000;
 /// How many frames of a flood go out in a millisecond. With many more QEMU throws most of them away, for the adapter has
 /// no room for them, and the system never sees them.
 const FLOOD_PER_MS: u64 = 8;
-/// The first of the ports that is knocked from.
-const FIRST_PORT: u16 = 33_000;
+/// The first one is knocked with from the port after this.
+const PORT_BEFORE: u16 = 33_000;
 
 /// What is knocked with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +40,8 @@ pub enum Kind {
 /// What a scenario wants of whoever knocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wish {
-    Knock { kind: Kind, from: Ipv4Addr },
+    /// `is_again`: from the same port as the last time.
+    Knock { kind: Kind, from: Ipv4Addr, is_again: bool },
     Heard,
     Flood(u32),
 }
@@ -54,10 +56,14 @@ impl Wish {
             }
             _ => (words, from),
         };
+        let (words, is_again) = match words[..] {
+            ["knock", ref before @ .., "again"] => ([&["knock"], before].concat(), true),
+            _ => (words, false),
+        };
         Ok(match words[..] {
-            ["knock", "tcp", port] => Wish::Knock { kind: Kind::Tcp(port.parse()?), from },
-            ["knock", "udp", port] => Wish::Knock { kind: Kind::Udp(port.parse()?), from },
-            ["knock", "ping"] => Wish::Knock { kind: Kind::Ping, from },
+            ["knock", "tcp", port] => Wish::Knock { kind: Kind::Tcp(port.parse()?), from, is_again },
+            ["knock", "udp", port] => Wish::Knock { kind: Kind::Udp(port.parse()?), from, is_again },
+            ["knock", "ping"] => Wish::Knock { kind: Kind::Ping, from, is_again },
             ["heard"] => Wish::Heard,
             ["flood", count] => Wish::Flood(count.parse()?),
             _ => return Err(format!("lab: not understood: {}", words.join(" ")).into()),
@@ -89,7 +95,7 @@ struct Flood {
 /// Whoever knocks.
 pub struct Knocks {
     waiting: Option<Waiting>,
-    next_port: u16,
+    last_port: u16,
     heard: u32,
     flood: Option<Flood>,
     seed: u64,
@@ -97,7 +103,7 @@ pub struct Knocks {
 
 impl Knocks {
     pub fn new() -> Self {
-        Self { waiting: None, next_port: FIRST_PORT, heard: 0, flood: None, seed: 0x4C41_4221_D0FF_0506 }
+        Self { waiting: None, last_port: PORT_BEFORE, heard: 0, flood: None, seed: 0x4C41_4221_D0FF_0506 }
     }
 
     /// Whether the next wish can be taken.
@@ -108,9 +114,9 @@ impl Knocks {
     /// Does what the scenario wants. Returns what there is to say about it, and what is to be sent.
     pub fn take(&mut self, wish: Wish, ends: Ends, now_ms: u64) -> (Option<String>, Option<Vec<u8>>) {
         match wish {
-            Wish::Knock { kind, from } => {
-                self.next_port += 1;
-                let port = self.next_port;
+            Wish::Knock { kind, from, is_again } => {
+                self.last_port += u16::from(!is_again);
+                let port = self.last_port;
                 self.waiting = Some(Waiting { kind, from, port, since_ms: now_ms });
                 (None, Some(knock(kind, from, port, ends)))
             }
@@ -318,12 +324,14 @@ mod tests {
 
     #[test]
     fn the_steps_are_read() {
-        assert_eq!(parse("knock tcp 5000").unwrap(), Wish::Knock { kind: Kind::Tcp(5000), from: LAB });
+        let knock = |kind, from, is_again| Wish::Knock { kind, from, is_again };
+        assert_eq!(parse("knock tcp 5000").unwrap(), knock(Kind::Tcp(5000), LAB, false));
         let elsewhere = Ipv4Addr::new(203, 0, 113, 7);
-        assert_eq!(parse("knock udp 53 from 203.0.113.7").unwrap(), Wish::Knock { kind: Kind::Udp(53), from: elsewhere });
-        assert_eq!(parse("knock ping").unwrap(), Wish::Knock { kind: Kind::Ping, from: LAB });
+        assert_eq!(parse("knock udp 53 from 203.0.113.7").unwrap(), knock(Kind::Udp(53), elsewhere, false));
+        assert_eq!(parse("knock udp 53 again from 203.0.113.7").unwrap(), knock(Kind::Udp(53), elsewhere, true));
+        assert_eq!(parse("knock ping").unwrap(), knock(Kind::Ping, LAB, false));
         assert_eq!((parse("heard").unwrap(), parse("flood 10000").unwrap()), (Wish::Heard, Wish::Flood(10_000)));
-        for wrong in ["knock", "knock tcp", "knock tcp 70000", "knock ping from here", "flood", "heard 3"] {
+        for wrong in ["knock", "knock again", "knock tcp again", "heard again", "knock tcp", "knock tcp 70000", "knock ping from here", "flood", "heard 3"] {
             assert!(parse(wrong).is_err(), "{wrong}");
         }
     }
@@ -336,10 +344,17 @@ mod tests {
         assert!(said.is_none() && sent.is_some() && !knocks.is_free());
         // Something else that the guest sends is counted, and no answer.
         assert_eq!(knocks.look(&knock(Kind::Udp(53), ENDS.address, 4000, back)), None);
-        let answer = knock(Kind::Udp(FIRST_PORT + 1), ENDS.address, 5000, back);
+        let answer = knock(Kind::Udp(PORT_BEFORE + 1), ENDS.address, 5000, back);
         assert_eq!(knocks.look(&answer).as_deref(), Some("knock udp 5000 from 10.77.0.1: answered \"anybody there?\""));
         assert_eq!(knocks.take(Wish::Heard, ENDS, 0).0.as_deref(), Some("heard 2 frames from the guest"));
         assert_eq!(knocks.take(Wish::Heard, ENDS, 0).0.as_deref(), Some("heard 0 frames from the guest"));
+
+        // Again from the same port, and then from another one.
+        knocks.take(parse("knock udp 5000 again").unwrap(), ENDS, 0);
+        assert!(knocks.look(&answer).is_some_and(|said| said.contains("answered")));
+        knocks.take(parse("knock udp 5000").unwrap(), ENDS, 0);
+        assert_eq!(knocks.look(&answer), None);
+        assert!(knocks.poll(ENDS, PATIENCE_MS, |_| ()).is_some());
 
         knocks.take(parse("knock tcp 5000").unwrap(), ENDS, 100);
         assert_eq!(knocks.poll(ENDS, 100 + PATIENCE_MS - 1, |_| ()), None);

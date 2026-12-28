@@ -616,3 +616,44 @@ fn it_knows_the_ports_it_was_told() {
     let now_open = [port(5000, Some(Open::EVERYBODY)), ports[1]];
     assert!(!firewall.has_ports(now_open.into_iter()) && !firewall.has_ports(ports[..1].iter().copied()));
 }
+
+#[test]
+fn whoever_was_answered_goes_with_the_door() {
+    let own = || vec![Subnet { address: Ipv4(OWN).into(), prefix: 24 }];
+    let ports = |open| vec![port(Protocol::Udp, 5000, 7, open), port(Protocol::Udp, 50_000, 7, None)];
+    // The program has answered two who have come, and has asked a third one from another port.
+    let answered = || {
+        let mut firewall = at_home();
+        firewall.set_ports(ports(ANYBODY));
+        for from in [NEIGHBOUR, STRANGER] {
+            assert!(firewall.incoming(&udp((from, 40000), (OWN, 5000)), 0).passes());
+            assert!(firewall.outgoing(&udp((OWN, 5000), (from, 40000)), 0).passes());
+        }
+        assert!(firewall.outgoing(&udp((OWN, 50_000), (SERVER, 53)), 0).passes());
+        firewall
+    };
+    let come = |firewall: &mut Firewall| {
+        let mut passes = |from, to| firewall.incoming(&udp(from, (OWN, to)), 1000).passes();
+        [passes((NEIGHBOUR, 40000), 5000), passes((STRANGER, 40000), 5000), passes((SERVER, 53), 50_000)]
+    };
+    assert_eq!(come(&mut answered()), [true, true, true]);
+    for (open, expected) in [(NOBODY, [false, false, true]), (HOME, [true, false, true])] {
+        let mut firewall = answered();
+        firewall.set_ports(ports(open));
+        assert_eq!(come(&mut firewall), expected, "{open:?}");
+    }
+    let mut firewall = answered();
+    firewall.set_network(Network::Public, own());
+    assert_eq!(come(&mut firewall), [false, false, true]);
+    // At home again he comes in by the door, and not because he was answered before.
+    firewall.set_network(Network::Home, own());
+    assert_eq!(come(&mut firewall), [true, true, true]);
+
+    // A program that asks somebody from a port that was never open to him has its answer in any case.
+    let mut firewall = at_home();
+    firewall.set_ports(ports(HOME));
+    assert!(firewall.outgoing(&udp((OWN, 5000), (SERVER, 53)), 0).passes());
+    firewall.set_ports(ports(NOBODY));
+    firewall.set_network(Network::Public, own());
+    assert!(firewall.incoming(&udp((SERVER, 53), (OWN, 5000)), 1000).passes());
+}

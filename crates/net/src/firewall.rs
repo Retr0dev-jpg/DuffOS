@@ -218,6 +218,22 @@ impl Flow {
     }
 }
 
+/// For whom the ports are open to datagrams that nobody has asked for.
+struct Doors<'a> {
+    network: Network,
+    own: &'a [Subnet],
+    ports: &'a [Port],
+}
+
+impl Doors<'_> {
+    /// Whether the other side of this line could send something there without having been sent anything.
+    fn are_open_to(&self, flow: &Flow) -> bool {
+        let is_it = |port: &&Port| port.protocol == Protocol::Udp && port.number == flow.port;
+        let is_open = |open: Open| flow.to.map_or(open != Open::default(), |to| open.to(scope_of(to, self.own)));
+        flow.kind == Kind::Udp && self.network == Network::Home && self.ports.iter().filter(is_it).filter_map(|port| port.open).any(is_open)
+    }
+}
+
 /// Judges the frames of one adapter.
 #[derive(Debug, Default)]
 pub struct Firewall {
@@ -236,9 +252,14 @@ impl Firewall {
     }
 
     /// Says where the computer is: in which networks, with which addresses, and whether that is at home.
+    ///
+    /// Whom a program has answered because he was let in comes in no more if the door is closed to him by that.
     pub fn set_network(&mut self, network: Network, own: Vec<Subnet>) {
-        self.network = network;
-        self.own = own;
+        let before = (core::mem::replace(&mut self.network, network), core::mem::replace(&mut self.own, own));
+        let ports = &self.ports;
+        let was = Doors { network: before.0, own: &before.1, ports };
+        let is = Doors { network, own: &self.own, ports };
+        self.flows.retain(|flow| !was.are_open_to(flow) || is.are_open_to(flow));
     }
 
     /// Says whether devices at home get an answer to a ping.
@@ -254,15 +275,20 @@ impl Firewall {
     /// socket still has something to send. Otherwise that would be taken for something of the system, in whose part
     /// of the table a program has no business.
     ///
-    /// Answers to a program that has closed its port do not come to the next one that gets it.
+    /// Answers to a program that has closed its port do not come to the next one that gets it. And whoever could send
+    /// datagrams to a port because it was open to him, and was answered, comes in no more when it is open to him no longer:
+    /// the answer would let him in for some time yet.
     pub fn set_ports(&mut self, ports: Vec<Port>) {
-        self.ports = ports;
-        let (ports, flows) = (&self.ports, &mut self.flows);
-        flows.retain_mut(|flow| {
+        let before = core::mem::replace(&mut self.ports, ports);
+        let (ports, network, own) = (&self.ports, self.network, &self.own);
+        let was = Doors { network, own, ports: &before };
+        let is = Doors { network, own, ports };
+        self.flows.retain_mut(|flow| {
             let is_its_own = flow.kind == Kind::Echo || owner_of(ports, flow.kind, flow.port) == flow.owner;
             // A connection still says goodbye when its program is gone.
             flow.is_cut |= !is_its_own;
-            is_its_own || flow.kind == Kind::Tcp
+            let is_shut_out = was.are_open_to(flow) && !is.are_open_to(flow);
+            is_its_own && !is_shut_out || flow.kind == Kind::Tcp
         });
     }
 

@@ -1,6 +1,7 @@
 # Phase 7, step 7.17: datagrams. To a port that a program names itself they come by a rule, and it can answer whoever was
-# let in without another question. To any other port come answers alone: from where the program has sent something, to the
-# port it has sent it from, and for two minutes.
+# let in without another question. When the network becomes a public one, or the rule goes, whoever was answered a moment
+# ago comes in no more. To any other port come answers alone: from where the program has sent something, to the port it has
+# sent it from, and for two minutes.
 option features test-mirror,start-windows
 option network lab
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
@@ -31,6 +32,26 @@ line "clear; cat /tmp/letters.txt; firewall kept"
 wait-serial "knock: 10.77.0.9:{n} said over UDP: anybody there?" 20
 wait-serial "UDP   Knock                 from 203.0.113.7 to port 5000" 20
 wait-serial "shell? /> " 20
+
+# Whoever was answered could go on with it for two minutes, if the door did not count for him as well.
+lab knock udp 5000
+wait-lab "knock udp 5000 from 10.77.0.1: answered" 20
+lab knock udp 5000 again
+wait-lab "knock udp 5000 from 10.77.0.1: answered" 20
+line "firewall network public"
+wait-serial "[ INFO ] Network is a public one (" 20
+wait-serial "shell? /> " 20
+lab knock udp 5000 again
+wait-lab "knock udp 5000 from 10.77.0.1: no answer" 20
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+lab knock udp 5000 again
+wait-lab "knock udp 5000 from 10.77.0.1: answered" 20
+line "place=$(reg user/permissions | grep /reaches); reg set ${place%% =*} = [block in 5000 from local]"
+wait-serial "shell? /> " 20
+lab knock udp 5000 again
+wait-lab "knock udp 5000 from 10.77.0.1: no answer" 20
 
 line "samples/knock.app all 10.77.0.1 7 5001"
 wait-serial "knock: listening on port 5001, and to you" 30

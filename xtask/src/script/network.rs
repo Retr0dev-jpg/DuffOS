@@ -66,9 +66,10 @@
 //!                               the guest ends it. It connects from this one of its addresses: 10.77.0.1
 //!                               (default) or 10.77.0.9 in the network of the machine, 203.0.113.7 or
 //!                               203.0.113.8 on the Internet
-//! lab knock tcp <port> | udp <port> | ping [from <address>]
+//! lab knock tcp <port> | udp <port> | ping [again] [from <address>]
 //!                               a single frame goes to the machine, and the lab says what came back:
-//!                               open, closed, unreachable, answered, or no answer (`lab_knocks.rs`)
+//!                               open, closed, unreachable, answered, or no answer (`lab_knocks.rs`).
+//!                               With again it comes from the same port as the last one
 //! lab heard                     the lab says how many frames the machine has sent since this was asked
 //!                               last, but for ARP and DHCP
 //! lab flood <count>             so many frames of all kinds go to the machine, sense and nonsense, to
