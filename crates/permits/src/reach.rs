@@ -678,6 +678,11 @@ pub struct Entrance {
 }
 
 impl Entrance {
+    /// What two say who can both decide it: for one, what holds until the program ends and what is written down.
+    pub fn or(self, other: Entrance) -> Entrance {
+        Entrance { local: self.local.or(other.local), internet: self.internet.or(other.internet) }
+    }
+
     /// What it comes to for a program and one that has started it.
     pub fn and(self, starter: Entrance) -> Entrance {
         Entrance { local: self.local.and(starter.local), internet: self.internet.and(starter.internet) }

@@ -421,6 +421,8 @@ fn who_may_come_in() {
     assert_eq!(Entrance { local: yes, internet: nothing }.open(), Open { local: true, internet: false });
     let (own, starter) = (Entrance { local: yes, internet: yes }, Entrance { local: yes, internet: nothing });
     assert_eq!(own.and(starter), starter);
+    let refused = Entrance { local: nothing, internet: no };
+    assert_eq!(starter.or(refused), Entrance { local: yes, internet: no });
 }
 
 /// With the answer the question is answered: whoever was asked is not asked the same again.
