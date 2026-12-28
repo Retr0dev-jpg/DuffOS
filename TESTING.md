@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-4247 tests. (Who adds up what `cargo test` prints
+4272 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
@@ -1616,6 +1616,13 @@ this time the change was not that far yet, so there was nothing to complete. The
 A second run (`e9f78ab`) had what was corrected after that and the scenarios around it. One of them failed, with one
 processor: `s1-card-same-name` wanted the second card to have the number of the first one, which a
 program still held on to. Both scenarios were corrected and pass.
+
+The first part of wave 11 ran on 28 December (`4e6ff5b`, the programs at `a2c87e0`): 944 scenarios and 4,574 tests of the
+build machine, in 47 minutes. The job **Linux** passed as a whole. Of 1,888 runs 1,879 passed, 8 were skipped,
+and one failed: `n-random-none` with one processor. It has a computer on which nothing is uncertain, and
+expects that there never are random numbers; but it typed four long lines, and the moments of the keys come
+from outside. They were enough this time. It types one line now. That such a computer does not find enough by itself
+was tried again, with nobody at the keyboard for four minutes: it had not found enough at the end of them.
 
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138

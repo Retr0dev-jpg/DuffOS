@@ -10164,7 +10164,12 @@ corrected, and each correction was read by somebody who had not written it.
 
 ## Final checks (phase 7, wave 11, first part)
 
-@@CHECKS@@
+**The complete suite ran on GitHub** on 28 December 2026 (DuffOS `4e6ff5b`, DuffOS Apps `a2c87e0`), in 47 minutes: 4,574
+tests of the build machine pass, 4,272 in DuffOS, 40 of them once more, and 262 in DuffOS Apps; of the 944
+scenarios 939 pass with one processor and 940 with four, 4 are left out each time, and one failed, for a
+fault of its own (`TESTING.md`, section 4). Before that, where the wave is put together, on each of the two
+branches with what was published: 40 scenarios of the memory and 105 of users, permissions and the panel,
+with one processor and with four, 75 of the installation with four, the tests of the build machine and Clippy.
 
 ## Missing / open (phase 7, wave 11, first part)
 
