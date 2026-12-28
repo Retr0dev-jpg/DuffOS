@@ -1,0 +1,131 @@
+# Phase 7, step 7.10: the firewall on a computer with users. What Anna says about a program is hers, and Bruno is asked
+# himself. What an administrator writes down for the whole computer holds for everybody, whatever somebody has said for
+# himself: he is not asked, and cannot open what she has closed. While the computer is locked nobody is asked: the program
+# is refused, and as nobody has said no, he is asked the next time. The mode is everybody's, so it takes an administrator.
+# Whoever signs in does not see where another one's programs were.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+option network lab
+option lab name server.example 203.0.113.7
+option lab name other.example 203.0.113.8
+option lab name third.example 203.0.113.8
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 60
+wait-idle
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cp samples/knock.app tmp/mine.app; echo . >> tmp/mine.app"
+wait-serial "shell? /> " 20
+line "tmp/mine.app tcp server.example 7 hello"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "answered over TCP: hello" 30
+wait-serial "shell? /> " 20
+
+# Nobody is there to be asked.
+line "sleep 6; tmp/mine.app tcp third.example 7 is anybody there"
+key meta_l-l
+wait-serial "guard| locked: Anna, field empty" 20
+wait-serial "[ INFO ] Refused Knock (program {n}): a connection, by the firewall" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Unlocked the screen" 30
+wait-aside "guard| closed" 20
+reject-serial "guard| server: Knock to third.example"
+line "tmp/mine.app tcp third.example 7 now"
+wait-serial "guard| server: Knock to third.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "knock: third.example: the firewall does not let this program connect there" 20
+wait-serial "shell? /> " 20
+
+# For everybody. Anna has allowed the server for herself, and that is over as well.
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "shell? /> " 20
+line "place=$(reg user/permissions | grep /reaches); place=${place%% =*}"
+line "reg set system/${place#user/} = [block server.example, allow other.example]"
+wait-serial "shell? /> " 20
+line "tmp/mine.app each 7 server.example other.example"
+wait-serial "knock: server.example: the firewall does not let this program connect there" 30
+wait-serial "knock: connected to 203.0.113.8:7" 30
+wait-serial "knock: that were all" 30
+wait-serial "shell? /> " 20
+line "firewall kept"
+wait-serial "server.example:7" 20
+wait-serial "third.example:7" 20
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Anna (" 60
+
+wait-serial "guard| sign in: Anna" 20
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "firewall kept; reg system/firewall"
+wait-serial "shell| Nothing was kept from any program." 20
+wait-serial "shell? /> " 20
+# He has not said yet that it may use the network. Where to, the administrator has said for him.
+line "tmp/mine.app each 7 server.example other.example third.example"
+wait-aside "knock: server.example: the firewall does not let this program connect there" 30
+wait-serial "guard| permission: Knock (network, network-listen)\n" 30
+sleep 1500
+key tab
+key ret
+wait-aside "knock: connected to 203.0.113.8:7" 30
+wait-serial "guard| server: Knock to third.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "knock: connected to 203.0.113.8:7" 30
+wait-serial "knock: that were all" 20
+wait-serial "shell? /> " 20
+line "firewall mode blocked"
+wait-serial "guard| administrator: Command Prompt (" 20
+wait-idle
+shot n-fw-users-mode
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "shell? /> " 20
+line "firewall mode"
+wait-serial "shell| asks before a program reaches a new server" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

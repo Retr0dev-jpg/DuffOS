@@ -1,0 +1,54 @@
+# Phase 7, step 7.10: the firewall in Italian: the question about a server, the one about a device at home that a name leads
+# to, what the program and the prompt say, and how it looks when everything is blocked.
+option features test-mirror,start-windows
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option network lab
+option lab name server.example 203.0.113.7
+option lab name casa.example 10.77.0.1
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3" 20
+wait-log "Started desktop (" 20
+line "cp samples/knock.app Home/mine.app; echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+line "Home/mine.app tcp server.example 7 ciao"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+wait-idle
+shot n-fw-it-1-server
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "answered over TCP: ciao" 30
+wait-serial "shell? /> " 20
+line "Home/mine.app tcp casa.example 7 ciao"
+wait-serial "guard| server: Knock to casa.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "guard| server: Knock to casa.example = 10.77.0.1, port 7, at home\n" 30
+wait-idle
+shot n-fw-it-2-home
+sleep 1500
+key esc
+wait-serial "knock: 10.77.0.1:7: " 20
+wait-serial "shell? /> " 20
+line "clear; firewall; firewall programs; firewall kept; firewall connections; help firewall"
+wait-serial "shell? /> " 20
+wait-idle
+shot n-fw-it-3-prompt
+line "clear; firewall mode blocked; sleep 2; ipconfig; samples/knock.app tcp server.example 7 ciao"
+wait-serial "shell| knock: server.example: " 30
+wait-serial "shell? /> " 20
+screen 1280 800
+mouse-to 1097 779
+wait-idle
+shot n-fw-it-4-blocked
+mouse-click
+wait-serial "settings| " 30
+wait-idle
+shot n-fw-it-5-settings
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

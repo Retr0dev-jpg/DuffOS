@@ -1,0 +1,32 @@
+# Phase 7, step 7.10: the firewall in safe mode. There is no network then, and nobody is asked about anything: a program
+# that nobody knows is refused, and nothing of that is remembered. The mode can be changed, for the next start. What is
+# in the registry and is none of the modes is as good as nothing: then the user is asked.
+option features test-mirror,start-windows
+option boot-options safe
+option network lab
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 120
+wait-log "Network: not started (safe mode)" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cp samples/knock.app Home/mine.app; echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+line "Home/mine.app tcp 203.0.113.7 7 hello"
+wait-serial "shell| knock: 203.0.113.7:7: " 30
+wait-serial "shell? /> " 20
+line "samples/knock.app tcp server.example 7 hello"
+wait-serial "shell| knock: server.example: " 30
+wait-serial "shell? /> " 20
+line "reg user/permissions"
+wait-serial "nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+line "firewall mode allowed; firewall"
+wait-serial "shell| Mode              allowed: only what was allowed gets out" 20
+wait-serial "shell| Programs          " 20
+wait-serial "shell? /> " 20
+line "reg set system/firewall/mode = nonsense; firewall mode"
+wait-serial "shell| asks before a program reaches a new server" 20
+wait-serial "shell? /> " 20
+reject-serial "guard| "
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

@@ -1,0 +1,107 @@
+# Phase 7, step 7.10: what else the user can say to the firewall. *All of the Internet* is about every server there and
+# about no device at home. *No* is about this server and is remembered. Whoever has heard three noes is asked about nothing
+# more: what it wants then is refused, until the user starts it again. With *Only until it ends* the answer is gone
+# with the program. What was refused stands in the list of the prompt.
+option features test-mirror,start-windows
+option network lab
+option lab name server.example 203.0.113.7
+option lab name other.example 203.0.113.8
+option lab name a.example 203.0.113.7
+option lab name b.example 203.0.113.7
+option lab name c.example 203.0.113.7
+option lab name d.example 203.0.113.7
+option lab name e.example 203.0.113.7
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "for name in all noes short; do cp samples/knock.app Home/$name.app; echo $name >> Home/$name.app; done"
+wait-serial "shell? /> " 20
+
+line "Home/all.app each 7 server.example other.example 203.0.113.8 files.lab"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): all of the Internet\n" 20
+wait-aside "knock: connected to 203.0.113.7:7" 30
+wait-aside "knock: connected to 203.0.113.8:7" 30
+wait-aside "knock: connected to 203.0.113.8:7" 30
+wait-serial "guard| server: Knock to files.lab = 10.77.0.1, port 7, at home\n" 30
+wait-idle
+shot n-fw-answers-1-home
+sleep 1500
+key esc
+wait-serial "[ INFO ] Refused Knock (program {n}): a device in the own network (the user has said no)" 20
+wait-serial "knock: 10.77.0.1:7: the firewall does not let this program connect there" 20
+wait-serial "knock: that were all" 20
+wait-serial "shell? /> " 20
+
+# Three noes, and then none is asked any more.
+line "Home/noes.app each 7 a.example b.example c.example d.example e.example"
+wait-serial "guard| server: Knock to a.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "[ INFO ] Refused Knock (program {n}): a server (the user has said no)" 20
+wait-serial "guard| server: Knock to b.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "guard| server: Knock to c.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "knock: c.example: the firewall does not let this program connect there" 20
+wait-serial "knock: d.example: the firewall does not let this program connect there" 20
+wait-serial "knock: e.example: the firewall does not let this program connect there" 20
+wait-serial "knock: that were all" 20
+wait-serial "shell? /> " 20
+reject-serial "guard| server: Knock to d.example"
+reject-lab "a.example"
+reject-lab "d.example"
+line "firewall kept"
+wait-serial "e.example:7" 20
+wait-serial "d.example:7" 20
+wait-serial "a.example:7" 20
+wait-serial "files.lab:7 (10.77.0.1)" 20
+wait-serial "shell? /> " 20
+# What he has said no to is remembered. What nobody was asked about is not.
+line "Home/noes.app each 7 a.example d.example"
+wait-aside "knock: a.example: the firewall does not let this program connect there" 30
+wait-serial "guard| server: Knock to d.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "knock: connected to 203.0.113.7:7" 30
+wait-serial "knock: that were all" 20
+wait-serial "shell? /> " 20
+
+# For as long as it runs.
+line "Home/short.app each 7 server.example server.example"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key tab
+key spc
+wait-serial "guard| server: Knock to server.example, port 7, until it ends\n" 20
+wait-idle
+shot n-fw-answers-2-until
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): a server, until it ends\n" 20
+wait-serial "knock: connected to 203.0.113.7:7" 30
+wait-serial "knock: connected to 203.0.113.7:7" 30
+wait-serial "knock: that were all" 20
+wait-serial "shell? /> " 20
+line "Home/short.app each 7 server.example"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "knock: server.example: the firewall does not let this program connect there" 20
+wait-serial "shell? /> " 20
+line "firewall forget; firewall kept"
+wait-serial "shell| Nothing was kept from any program." 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

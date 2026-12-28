@@ -919,8 +919,9 @@ impl Machine {
 
     fn serve_echo(&mut self) {
         while let Ok((said, from)) = self.sockets.get_mut::<udp::Socket>(self.echo).recv() {
-            let (said, from) = (said.to_vec(), from.endpoint);
-            say(&self.shared, format!("echo: {} said \"{}\" over UDP", from.addr, shown(&said)));
+            let said = said.to_vec();
+            say(&self.shared, format!("echo: {} said \"{}\" over UDP", from.endpoint.addr, shown(&said)));
+            // Whom it was sent to answers: `from` has that address as well.
             let _ = self.sockets.get_mut::<udp::Socket>(self.echo).send_slice(&said, from);
         }
     }
