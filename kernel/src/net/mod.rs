@@ -571,7 +571,9 @@ fn look_again() {
         // Without the lock: whoever judges reads the registry, and that can be slow.
         Some(Ok(judged)) => {
             for line in judged.iter().filter(|line| !line.may_stay()) {
-                with(|net| net.cut(line.number));
+                if with(|net| net.cut(line.number)) == Some(true) {
+                    line.tell();
+                }
             }
         }
     }

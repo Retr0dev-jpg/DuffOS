@@ -528,8 +528,11 @@ fn ask(process: &Process, caller: &Arc<Caller>, asked: &Asked, open: Asks) -> Re
         (Choice::No | Choice::This, false) => "a server",
     };
     let until = if is_kept { "" } else { ", until it ends" };
-    // For the one that the answer is about, which may be the one that has started this one.
-    let name = caller.program.name();
+    // The answer may be about the one that has started this one.
+    let name = match is_own {
+        true => String::from(process.name()),
+        false => format!("{}, which has started {}", caller.program.name(), process.name()),
+    };
     if is_yes {
         log_info!("Allowed {name} (program {}): {what}{until}", process.id());
     } else {

@@ -38,6 +38,7 @@ use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
 use super::names::v4_of;
 use super::{Net, WAITERS, firewall, kick, kick_soon, micros, millis, with};
 use crate::arch::cpu;
+use crate::klog::log_info;
 use crate::rights::reach::{Pass, Way};
 use crate::room::NoMemory;
 use crate::sync::WaitList;
@@ -1070,6 +1071,8 @@ pub fn neighbours() -> Vec<NeighbourRecord> {
 /// Something that leads somewhere because a program wanted it to, for whoever judges it again.
 pub(super) struct Judged {
     pub number: u64,
+    /// The program it is of.
+    program: u32,
     way: Arc<Way>,
     to: (Ipv4, u16),
     names: Arc<[Name]>,
@@ -1082,6 +1085,15 @@ impl Judged {
         let (address, port) = self.to;
         self.way.still_goes(duffos_net::IpAddress::V4(address), port, self.protocol, &self.names)
     }
+
+    /// Writes into the log that it was ended. A UDP socket has no connection that could end: what it sends there from now
+    /// on is refused.
+    pub fn tell(&self) {
+        if self.protocol == Protocol::Tcp {
+            let name = self.way.own().program().name();
+            log_info!("Ended a connection of {name} (program {}): the firewall does not allow it any more", self.program);
+        }
+    }
 }
 
 impl Net {
@@ -1093,6 +1105,7 @@ impl Net {
             let is_open = entry.kind == Kind::Udp || sockets.get::<tcp::Socket>(entry.handle).is_open();
             is_open.then(|| Judged {
                 number: entry.line.number,
+                program: entry.program,
                 way: entry.way.clone(),
                 to,
                 names: entry.line.names.clone(),
@@ -1101,12 +1114,14 @@ impl Net {
         }))
     }
 
-    /// Ends the line with this number, because it is not allowed any more.
-    pub(super) fn cut(&mut self, number: u64) {
-        if let Some(place) = self.table.entries.iter().position(|entry| entry.line.number == number) {
-            self.end(place);
-            self.table.entries[place].line.is_cut = true;
-        }
+    /// Ends the line with this number, because it is not allowed any more. Returns whether it was there.
+    pub(super) fn cut(&mut self, number: u64) -> bool {
+        let Some(place) = self.table.entries.iter().position(|entry| entry.line.number == number) else {
+            return false;
+        };
+        self.end(place);
+        self.table.entries[place].line.is_cut = true;
+        true
     }
 }
 
