@@ -86,6 +86,10 @@ Where programs go
   is none about it. Some programs name their servers when they are
   installed; the Installer shows them, and you are asked about any other.
 
+  The programs of DuffOS that go to servers for you, such as curl and
+  "Programs and Updates", and the samples in /samples go without a
+  question. They have rules like any other, and can be blocked.
+
 The page Firewall of Settings
 
   At the top is what happens where you have said nothing, and "Change"
@@ -94,20 +98,23 @@ The page Firewall of Settings
   as if the cable was not there. Below it is whether this network is at
   home, with a switch, and then there are three lists:
 
-  Programs                  who has rules or has used the network. Enter,
-                            or a double click, shows the rules of one,
-                            each with a switch and with a cross that
-                            removes it (or Delete). You are asked again
-                            then. "All of the Internet" and "Home
-                            network" are switches of their own. The
-                            field below them takes another server:
-                            "api.example.com", "*.example.com:443" for
-                            all below a name, "203.0.113.7:web"
-  Connections               who is connected with whom, by name. "End"
-                            ends the connection that is marked
+  Programs                  who uses the network, or has rules. Enter,
+                            or a click, shows the rules of one, each
+                            with a switch and with a cross that removes
+                            it (or Delete). You are asked again then.
+                            "All of the Internet" and "Home network" are
+                            switches of their own. The field below them
+                            takes another server: "api.example.com",
+                            "*.example.com:443" for all below a name,
+                            "203.0.113.7:web"
+  Connections               who is connected with whom, by name, and
+                            who waits for others. "End" beside it ends
+                            it, and so does Enter on the line
   Kept out                  what was not let through since the computer
-                            was started. "Allow" makes a rule of it, and
-                            it holds at once
+                            was started, the last 64 of it. "Allow"
+                            makes a rule for just that, which holds at
+                            once, also if you have said no "until it
+                            ends"
 
   Where two rules are about the same server, the more precise one counts,
   and a no before a yes. A program can have 64 rules. With "For everybody
