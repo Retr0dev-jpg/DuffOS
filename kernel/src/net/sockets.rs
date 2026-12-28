@@ -12,7 +12,8 @@
 //! its ports are free again.
 //!
 //! Every socket has a [`Line`]: where it leads, and by which names that was judged. When the rules of the firewall have
-//! changed, the task of the network goes over them ([`lines`]) and ends what is not allowed any more ([`cut`]).
+//! changed, the task of the network goes over them ([`Net::judged`]) and ends what is not allowed any more
+//! ([`Net::cut`]). That a program has closed a socket changes nothing: what waited in it goes on to be sent.
 //!
 //! What is small here, and said in the README: a listening socket takes
 //! one connection at a time, with nobody queued behind it; a datagram
@@ -122,8 +123,9 @@ struct Line {
     change: u64,
     /// Somebody else has begun it.
     has_come_in: bool,
-    /// The firewall has ended it: the program is told so.
-    is_cut: bool,
+    /// Somebody has ended it, and the program is told this: [`Error::Blocked`] if it was the firewall,
+    /// [`Error::ConnectionClosed`] if it was the user.
+    ended: Option<Error>,
     sent: u64,
     received: u64,
     since_ms: u64,
@@ -138,7 +140,7 @@ impl Line {
             names: Arc::default(),
             change: 0,
             has_come_in: false,
-            is_cut: false,
+            ended: None,
             sent: 0,
             received: 0,
             since_ms: millis(),
@@ -147,7 +149,7 @@ impl Line {
 
     /// It leads there now, which was allowed.
     fn passes(&mut self, to: (Ipv4, u16), pass: Pass) {
-        (self.to, self.names, self.change, self.is_cut) = (Some(to), pass.names.into(), pass.change, false);
+        (self.to, self.names, self.change, self.ended) = (Some(to), pass.names.into(), pass.change, None);
     }
 }
 
@@ -165,6 +167,8 @@ struct Ping {
 struct Leaving {
     handle: SocketHandle,
     how: Left,
+    /// Where that goes, if its program wanted it to. It ends like any other when it is not allowed any more.
+    judged: Option<Judged>,
 }
 
 enum Left {
@@ -175,6 +179,22 @@ enum Left {
     /// A connection that was cut: gone after the stack has had the looks
     /// it needs to tell the other side.
     Cut { looks: u8 },
+}
+
+impl Entry {
+    /// Where it leads because its program wanted it to, for whoever judges that again. Nothing if somebody else has begun
+    /// it, or it was ended already.
+    fn judged(&self) -> Option<Judged> {
+        let to = self.line.to.filter(|_| !self.line.has_come_in && self.line.ended.is_none())?;
+        Some(Judged {
+            number: self.line.number,
+            program: self.program,
+            way: self.way.clone(),
+            to,
+            names: self.line.names.clone(),
+            protocol: if self.kind == Kind::Tcp { Protocol::Tcp } else { Protocol::Udp },
+        })
+    }
 }
 
 /// The sockets of all programs; part of [`Net`].
@@ -400,12 +420,14 @@ impl Net {
             room_for_one_more(&self.sockets)?;
             let fresh = tcp_socket()?;
             self.sockets.get_mut::<tcp::Socket>(entry.handle).close();
+            let judged = entry.judged();
             let old = core::mem::replace(&mut entry.handle, self.sockets.add(fresh));
             self.table.leaving.push(Leaving {
                 handle: old,
                 how: Left::Closing {
                     until_ms: millis() + TCP_LEAVE_MS,
                 },
+                judged,
             });
         }
         let line = self.table.new_line();
@@ -417,18 +439,21 @@ impl Net {
         Ok(())
     }
 
-    /// Ends what this socket has open. It stays with its program.
-    fn end(&mut self, place: usize) {
+    /// Ends what this socket has open, and does not have it wait for anybody any more. It stays with its program, which is
+    /// told `why`.
+    fn end(&mut self, place: usize, why: Error) {
         let entry = &mut self.table.entries[place];
         match entry.kind {
             Kind::Tcp => self.sockets.get_mut::<tcp::Socket>(entry.handle).abort(),
             Kind::Udp => {
                 // What waits in it goes nowhere any more, and nothing comes in.
                 self.sockets.get_mut::<udp::Socket>(entry.handle).close();
-                entry.port = 0;
                 entry.line.to = None;
             }
         }
+        entry.listening = false;
+        entry.port = 0;
+        entry.line.ended = Some(why);
     }
 }
 
@@ -518,6 +543,8 @@ pub fn bind(program: u32, id: u32, port: u16) -> Result<u16, Error> {
             .bind(port)
             .map_err(|_| Error::BadArgument)?;
         entry.port = port;
+        // The program begins anew with it.
+        entry.line.ended = None;
         Ok(port)
     })
     .ok_or(Error::NoNetwork)?
@@ -570,9 +597,10 @@ pub fn connect(
         let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
         match socket.state() {
             tcp::State::SynSent | tcp::State::SynReceived => Ok(None),
-            _ if entry.line.is_cut => Err(Error::Blocked),
-            // The other side said no, or the cable went out.
-            tcp::State::Closed | tcp::State::Listen => Err(if net.link.up { Error::Refused } else { Error::NoNetwork }),
+            // Somebody here has ended it, the other side said no, or the cable went out.
+            tcp::State::Closed | tcp::State::Listen => {
+                Err(entry.line.ended.unwrap_or(if net.link.up { Error::Refused } else { Error::NoNetwork }))
+            }
             _ => {
                 socket.set_timeout(Some(TCP_PATIENCE));
                 Ok(Some(()))
@@ -647,7 +675,7 @@ pub fn accept(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) -
     wait_for(timeout_ms, stop, |net| {
         let entry = net.table.entry(program, id)?;
         if entry.kind != Kind::Tcp || !entry.listening {
-            return Err(Error::BadArgument);
+            return Err(entry.line.ended.unwrap_or(Error::BadArgument));
         }
         let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
         let Some(remote) = who_has_come(socket, entry.port).map(end_of) else {
@@ -721,7 +749,7 @@ pub fn is_passed(program: u32, id: u32, (address, port): (Ipv4, u16), length: us
         if length > abi::MAX_DATAGRAM || port == 0 || address.is_unspecified() {
             return Err(Error::BadArgument);
         }
-        Ok(entry.line.to == Some((address, port)) && entry.line.change == firewall::changes() && !entry.line.is_cut)
+        Ok(entry.line.to == Some((address, port)) && entry.line.change == firewall::changes() && entry.line.ended.is_none())
     })
     .ok_or(Error::NoNetwork)?
 }
@@ -748,8 +776,8 @@ pub fn send(
     wait_for(timeout_ms, stop, |net| {
         let connected = net.connected();
         let entry = net.table.entry(program, id)?;
-        if entry.line.is_cut {
-            return Err(Error::Blocked);
+        if let Some(why) = entry.line.ended {
+            return Err(why);
         }
         match entry.kind {
             Kind::Tcp => {
@@ -821,8 +849,8 @@ pub fn receive(
 ) -> Result<(usize, Option<(Ipv4, u16)>), Error> {
     wait_for(timeout_ms, stop, |net| {
         let entry = net.table.entry(program, id)?;
-        if entry.line.is_cut {
-            return Err(Error::Blocked);
+        if let Some(why) = entry.line.ended {
+            return Err(why);
         }
         match entry.kind {
             Kind::Tcp => {
@@ -874,8 +902,8 @@ pub fn flush(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) ->
         if !entry.was_connected {
             return Err(Error::NotConnected);
         }
-        if entry.line.is_cut {
-            return Err(Error::Blocked);
+        if let Some(why) = entry.line.ended {
+            return Err(why);
         }
         let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
         match socket.send_queue() {
@@ -908,6 +936,7 @@ pub fn close(program: u32, id: u32) -> Result<(), Error> {
         net.table.leaving.push(Leaving {
             handle: entry.handle,
             how,
+            judged: entry.judged(),
         });
         Ok(())
     })
@@ -935,6 +964,7 @@ pub fn close_all(program: u32) -> usize {
                     leaving.push(Leaving {
                         handle: entry.handle,
                         how: Left::Cut { looks: 0 },
+                        judged: None,
                     });
                 }
                 Kind::Udp => {
@@ -1069,8 +1099,9 @@ pub fn neighbours() -> Vec<NeighbourRecord> {
 }
 
 /// Something that leads somewhere because a program wanted it to, for whoever judges it again.
+#[derive(Clone)]
 pub(super) struct Judged {
-    pub number: u64,
+    number: u64,
     /// The program it is of.
     program: u32,
     way: Arc<Way>,
@@ -1097,39 +1128,51 @@ impl Judged {
 }
 
 impl Net {
-    /// Everything that programs have begun and that leads somewhere.
+    /// Everything that programs have begun and that leads somewhere, also what they have closed and is not over yet.
     pub(super) fn judged(&self) -> Result<Vec<Judged>, NoMemory> {
-        let sockets = &self.sockets;
-        room::gather(self.table.entries.iter().filter_map(|entry| {
-            let to = entry.line.to.filter(|_| !entry.line.has_come_in && !entry.line.is_cut)?;
-            let is_open = entry.kind == Kind::Udp || sockets.get::<tcp::Socket>(entry.handle).is_open();
-            is_open.then(|| Judged {
-                number: entry.line.number,
-                program: entry.program,
-                way: entry.way.clone(),
-                to,
-                names: entry.line.names.clone(),
-                protocol: if entry.kind == Kind::Tcp { Protocol::Tcp } else { Protocol::Udp },
-            })
-        }))
+        // One that has nothing to say any more, and only remembers that it was there, is not.
+        let is_open = |handle| self.sockets.get::<tcp::Socket>(handle).is_open();
+        let open = self.table.entries.iter().filter(|entry| entry.kind == Kind::Udp || is_open(entry.handle));
+        let leaving = self.table.leaving.iter().filter(|leaving| match leaving.how {
+            Left::Closing { .. } => is_open(leaving.handle),
+            Left::Draining { .. } => true,
+            Left::Cut { .. } => false,
+        });
+        room::gather(open.filter_map(Entry::judged).chain(leaving.filter_map(|leaving| leaving.judged.clone())))
     }
 
-    /// Ends the line with this number, because it is not allowed any more. Returns whether it was there.
-    pub(super) fn cut(&mut self, number: u64) -> bool {
-        let Some(place) = self.table.entries.iter().position(|entry| entry.line.number == number) else {
+    /// Ends this, because it is not allowed any more. Returns whether it was still there.
+    pub(super) fn cut(&mut self, judged: &Judged) -> bool {
+        // A socket for datagrams can lead somewhere else by now, where it was allowed to.
+        let is_it = |entry: &Entry| entry.line.number == judged.number && entry.line.to == Some(judged.to);
+        if let Some(place) = self.table.entries.iter().position(is_it) {
+            self.end(place, Error::Blocked);
+            return true;
+        }
+        let is_it = |leaving: &&mut Leaving| leaving.judged.as_ref().is_some_and(|left| left.number == judged.number);
+        let Some(leaving) = self.table.leaving.iter_mut().find(is_it) else {
             return false;
         };
-        self.end(place);
-        self.table.entries[place].line.is_cut = true;
+        leaving.judged = None;
+        match leaving.how {
+            Left::Closing { .. } => {
+                self.sockets.get_mut::<tcp::Socket>(leaving.handle).abort();
+                leaving.how = Left::Cut { looks: 0 };
+            }
+            // It has nothing to send any more, and goes at the next look.
+            Left::Draining { .. } => self.sockets.get_mut::<udp::Socket>(leaving.handle).close(),
+            Left::Cut { .. } => {}
+        }
         true
     }
 }
 
-/// Ends the line with this number. The program finds that its connection is closed. Fails if there is none any more.
+/// Ends the line with this number, also one that only waits for somebody. The program finds that its connection is
+/// closed. Fails if there is none any more.
 pub fn end(number: u64) -> Result<(), Error> {
     with(|net| {
         let place = net.table.entries.iter().position(|entry| entry.line.number == number).ok_or(Error::NotFound)?;
-        net.end(place);
+        net.end(place, Error::ConnectionClosed);
         Ok(())
     })
     .ok_or(Error::NotFound)??;

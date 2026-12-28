@@ -29,7 +29,8 @@ use duffos_registry::Value;
 use super::clock;
 use crate::klog::log_ok;
 use crate::sync::Mutex;
-use crate::{registry, room};
+use crate::registry;
+use crate::room::{self, NoMemory};
 
 /// So many programs are in the list. The one that was quiet for the longest time goes.
 const MOST_PROGRAMS: usize = 128;
@@ -110,16 +111,17 @@ impl Program {
         self.received.load(Ordering::Relaxed)
     }
 
-    /// It runs, or somebody has a connection of it yet.
+    /// Whether it runs.
     pub fn runs(&self) -> bool {
         self.running.load(Ordering::Relaxed) > 0
     }
 
-    pub fn starts(&self) {
-        self.running.fetch_add(1, Ordering::Relaxed);
+    /// One more of it starts. Returns whether none ran.
+    pub fn starts(&self) -> bool {
+        self.running.fetch_add(1, Ordering::Relaxed) == 0
     }
 
-    /// The last one of all that are the same one has ended, and nothing of it is open any more.
+    /// One of it has ended.
     pub fn ends(&self) {
         if self.running.fetch_sub(1, Ordering::Relaxed) == 1 {
             self.has_rules_for_now.store(false, Ordering::Relaxed);
@@ -163,10 +165,11 @@ impl Program {
 }
 
 /// The programs that have used the network, those first that did so last.
-pub fn programs() -> Vec<Arc<Program>> {
-    let mut programs = room::gather(PROGRAMS.lock().iter().cloned()).unwrap_or_default();
-    programs.sort_by_key(|program| core::cmp::Reverse(program.last_ms.load(Ordering::Relaxed)));
-    programs
+pub fn programs() -> Result<Vec<Arc<Program>>, NoMemory> {
+    let mut programs = room::gather(PROGRAMS.lock().iter().cloned())?;
+    // Each moment is read once: one that changes while the list is put in order would be in two places.
+    programs.sort_by_cached_key(|program| core::cmp::Reverse(program.last_ms.load(Ordering::Relaxed)));
+    Ok(programs)
 }
 
 /// Where a program wanted to go, or somebody who wanted to come to one was.
@@ -219,8 +222,8 @@ pub fn kept_out(program: &Arc<Program>, attempt: Attempt) {
 }
 
 /// What was refused, the last of it first.
-pub fn all_kept_out() -> Vec<KeptOut> {
-    room::gather(KEPT_OUT.lock().iter().rev().cloned()).unwrap_or_default()
+pub fn all_kept_out() -> Result<Vec<KeptOut>, NoMemory> {
+    room::gather(KEPT_OUT.lock().iter().rev().cloned())
 }
 
 /// Forgets what was refused, for whoever has seen it.
@@ -264,13 +267,20 @@ pub fn rules_changed() {
     look_again();
 }
 
+/// The computer has another address. What is a device at home is another question now, and what is open is judged again when
+/// the task of the network, which says this, looks the next time.
+pub(super) fn is_in_another_network() {
+    CHANGES.fetch_add(1, Ordering::SeqCst);
+    look_later();
+}
+
 /// Has the task of the network judge what is open.
 pub fn look_again() {
     IS_TO_LOOK.store(true, Ordering::SeqCst);
     super::kick();
 }
 
-/// Has it do so when it looks at the network the next time: it could not, for want of memory.
+/// Has it do so when it looks at the network the next time: for one, because it could not, for want of memory.
 pub(super) fn look_later() {
     IS_TO_LOOK.store(true, Ordering::SeqCst);
 }

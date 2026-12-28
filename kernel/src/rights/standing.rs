@@ -61,7 +61,7 @@ use duffos_pack::{Sha256, install, is_id, keys};
 use duffos_registry::{Entry, Value, programs};
 
 use super::files::FileGiven;
-use super::reach::{Caller, Way};
+use super::reach::{Caller, Runs, Way};
 use crate::gui::desktop::guard;
 use crate::gui::icons::Icon;
 use crate::klog::log_info;
@@ -279,6 +279,8 @@ pub struct Standing {
     holders: Arc<Holders>,
     /// Who has to be allowed to go somewhere on the network if it is to go there.
     way: Arc<Way>,
+    /// Until it ends, for what was said about it until then.
+    _runs: Runs,
     /// The servers that it says it wants to reach. The user sees them when he is asked for the network.
     reaches: Reaches,
     /// The files that it was given since it runs.
@@ -350,7 +352,7 @@ impl Standing {
         });
         let is_vouched = identity.is_some_and(|(_, is_vouched)| is_vouched);
         let known_as = if here.is_some() { program.id } else { "" };
-        let caller = Caller::to(program, identity.map(|(identity, _)| identity), is_vouched, known_as);
+        let runs = Caller::to(program, identity.map(|(identity, _)| identity), is_vouched, known_as);
         let has_own_id = match &installed {
             Some(installed) => here.is_some() || is_free(program.id, installed) && !left::has_left(&mut installer::Kernel, program.id),
             // One of the system that limits itself keeps its settings like any other program. Whoever has started
@@ -364,7 +366,8 @@ impl Standing {
         Ok(Arc::new(Self {
             has_own_id,
             folder: here.map(|here| here.folder.clone()),
-            way: Arc::new(Way::new(holders.clone(), caller, starter.map(|starter| &*starter.way))),
+            way: Arc::new(Way::new(holders.clone(), runs.caller().clone(), starter.map(|starter| &*starter.way))),
+            _runs: runs,
             holders,
             reaches: Reaches::read(program.reaches),
             files: Mutex::new("permissions-files", Vec::new()),
@@ -520,7 +523,8 @@ impl Standing {
             return Err(NOBODY_THERE);
         };
         let answer = Answered { about: asks, may: if is_yes { asks } else { Asks::NONE } };
-        let rules: Option<Rules> = (is_yes && !servers.is_empty()).then(|| servers.allowed(&own_rules));
+        // The rules as they are now: somebody can have written others while the question stood there.
+        let rules: Option<Rules> = (is_yes && !servers.is_empty()).then(|| servers.allowed(&caller.both_rules().0));
         given.keep(answer, |all| caller.write(Some(all), rules.as_ref()));
         let words = asks.words().map(Word::shown).collect::<Vec<_>>().join(", ");
         if is_yes {

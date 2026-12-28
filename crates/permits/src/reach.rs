@@ -41,9 +41,11 @@ pub use duffos_net::{IpAddress, Ipv4, Ipv6};
 use duffos_registry::value::{MAX_ITEM_BYTES, MAX_ITEMS};
 
 mod asked;
+mod names;
 mod note;
 
 pub use asked::{Asked, Choice, for_entrance};
+pub use names::Names;
 pub use note::{BadReach, MOST_REACHES, Reaches};
 
 /// So many rules a program can have: the registry has no longer lists.

@@ -537,7 +537,7 @@ impl Net {
             snapshot.lease = lease.seconds;
             snapshot.lease_since_ms = lease.since_ms;
         }
-        let changed = {
+        let (changed, is_elsewhere) = {
             let mut current = SNAPSHOT.lock();
             // What the sign in the taskbar shows and says.
             let changed = current.state != snapshot.state
@@ -545,9 +545,13 @@ impl Net {
                 || current.address != snapshot.address
                 || current.automatic != snapshot.automatic
                 || current.released != snapshot.released;
+            let is_elsewhere = (current.address, current.prefix) != (snapshot.address, snapshot.prefix);
             *current = snapshot;
-            changed
+            (changed, is_elsewhere)
         };
+        if is_elsewhere {
+            firewall::is_in_another_network();
+        }
         if changed {
             crate::gui::desktop::signs_changed();
         }
@@ -571,7 +575,7 @@ fn look_again() {
         // Without the lock: whoever judges reads the registry, and that can be slow.
         Some(Ok(judged)) => {
             for line in judged.iter().filter(|line| !line.may_stay()) {
-                if with(|net| net.cut(line.number)) == Some(true) {
+                if with(|net| net.cut(line)) == Some(true) {
                     line.tell();
                 }
             }

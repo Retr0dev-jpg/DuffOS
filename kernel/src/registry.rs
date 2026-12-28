@@ -225,6 +225,11 @@ fn save_for(whose: &Whose, branch: &str, path: &mut String) -> Result<(), FsErro
 /// names the change for the log.
 fn changed(branch: &str, what: &str) -> Result<(), FsError> {
     CHANGES.fetch_add(1, Ordering::Relaxed);
+    if [key::SYSTEM, key::USER].contains(&branch) {
+        // What was said about the programs and the network is in both. The disk can take its time, and whom the user has
+        // forbidden something is not to go on until then.
+        crate::net::firewall::rules_changed();
+    }
     let mut path = String::new();
     let stored = save(branch, &mut path);
     {
@@ -247,8 +252,6 @@ fn changed(branch: &str, what: &str) -> Result<(), FsError> {
     }
     if [key::SYSTEM, key::USER].contains(&branch) {
         settings::refresh();
-        // What was said about the programs and the network is in both.
-        crate::net::firewall::rules_changed();
     }
     if branch == key::SYSTEM {
         // The programs of the Menu are named in the same branch.

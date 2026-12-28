@@ -206,7 +206,7 @@ const RULES: [&[&str]; 42] = [
     &["usb", "usb-input", "input-queue", "scheduler"],
     &["usb", "bluetooth-mail"],
     &["paired-input", "input-queue"],
-    &["firewall-callers", "firewall-programs"],
+    &["firewall-callers", "firewall-programs", "firewall-rules"],
     &["ps2", "input-queue"],
     &["program-threads", "program-windows", "scheduler"],
     &["interrupts", "io-apic"],

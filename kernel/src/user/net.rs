@@ -423,7 +423,7 @@ impl List {
     fn programs(&mut self) -> Result<(), NoMemory> {
         let mut open = Vec::new();
         sockets::connections(|_, [_, _, place]| room::push(&mut open, String::from(place)))?;
-        for program in firewall::programs() {
+        for program in firewall::programs()? {
             let flags = [
                 (program.runs(), abi_firewall::RUNS),
                 (program.comes_with_the_system(), abi_firewall::OF_THE_SYSTEM),
@@ -444,7 +444,7 @@ impl List {
     }
 
     fn kept_out(&mut self) -> Result<(), NoMemory> {
-        for KeptOut { program, attempt, times, last } in firewall::all_kept_out() {
+        for KeptOut { program, attempt, times, last } in firewall::all_kept_out()? {
             let texts = [program.name(), attempt.host.as_deref().unwrap_or(""), program.place()];
             let [name_len, host_len, place_len] = lengths(texts);
             let came_in = if attempt.has_come_in { abi_firewall::CAME_IN } else { 0 };

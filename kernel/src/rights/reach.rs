@@ -16,7 +16,7 @@
 //!
 //! A name is judged before a name server is asked for it: whoever asks for `secret.of.somebody.example` has told somebody
 //! the secret. When a program connects to an address, it is judged by the names that it was given that address for,
-//! the last [`MOST_NAMES`] that it has asked for. An address that it was given by no name stands for itself.
+//! the last ones that it has asked for ([`Names`]). An address that it was given by no name stands for itself.
 //!
 //! # Not two questions for one thing
 //!
@@ -43,7 +43,7 @@ use duffos_guard::firewall::{Decision, Mode, rules_of_the_system};
 use duffos_guard::identity::{self, Identity, Unsigned, Whose, Written};
 use duffos_guard::panel::{Answer, Asking, Other, Question, Verdict as Judged};
 use duffos_guard::reach::{
-    Asked, Choice, Goal, Host, IpAddress, Name, Protocol, Rule, Rules, Said, Scope, Subnet, Wish, judge, scope_of,
+    Asked, Choice, Goal, Host, IpAddress, Name, Names, Protocol, Rule, Rules, Said, Scope, Subnet, Wish, judge, scope_of,
 };
 use duffos_guard::records;
 use duffos_guard::rules::{self, Verdict};
@@ -61,8 +61,6 @@ use crate::user::Process;
 use crate::users::{self, Sitting};
 use crate::{net, registry, task};
 
-/// So many names a program has together with the addresses it was given for them.
-const MOST_NAMES: usize = 64;
 /// So many noes there are until the user starts something himself again.
 const MOST_NOES: u32 = 3;
 /// What stands in the log behind the name of a program that was refused a connection. The log is for every program to
@@ -83,8 +81,8 @@ pub struct Caller {
     /// The id it was installed with; empty for one that was not.
     id: String,
     said: Mutex<Known>,
-    /// The names it was given addresses for, the last one at the end.
-    names: Mutex<Vec<Led>>,
+    /// The names it was given addresses for.
+    names: Mutex<Names>,
     /// There is a question about it before the user.
     is_asking: AtomicBool,
     /// The user knows that there is no room for more rules about it.
@@ -104,10 +102,27 @@ struct Known {
     unread: usize,
 }
 
-/// A name, and where it has led.
-struct Led {
-    name: Name,
-    addresses: Vec<IpAddress>,
+impl Known {
+    /// Whether these rules were read when the registry had seen that many changes, or later.
+    fn is_of(&self, since: u64) -> bool {
+        self.since.is_some_and(|read| read >= since)
+    }
+}
+
+/// That a program runs. As long as nobody has one of these for a [`Caller`], what was said about it until it ends is over:
+/// a connection that it has closed can need its caller for some seconds yet.
+pub(super) struct Runs(Arc<Caller>);
+
+impl Runs {
+    pub(super) fn caller(&self) -> &Arc<Caller> {
+        &self.0
+    }
+}
+
+impl Drop for Runs {
+    fn drop(&mut self) {
+        self.0.program.ends();
+    }
 }
 
 /// Those that run, or have a connection yet.
@@ -119,9 +134,10 @@ fn lines_at(key: &str) -> Option<Vec<String>> {
 }
 
 impl Caller {
-    /// The one for this program. If it runs already, that is the one it has. `identity` is there for one that is not of the
-    /// system; `is_vouched` says that it comes with the system all the same. `id` is the one it was installed with.
-    pub(super) fn to(program: &Starting<'_>, identity: Option<&Identity>, is_vouched: bool, id: &str) -> Arc<Self> {
+    /// The one for this program, which starts. If it runs already, that is the one it has. `identity` is there for one
+    /// that is not of the system; `is_vouched` says that it comes with the system all the same. `id` is the one it was
+    /// installed with.
+    pub(super) fn to(program: &Starting<'_>, identity: Option<&Identity>, is_vouched: bool, id: &str) -> Runs {
         let user = format!("{}/", Whose::User.branch());
         let place = match identity {
             Some(identity) => identity.place(),
@@ -135,7 +151,11 @@ impl Caller {
         callers.retain(|caller| caller.strong_count() > 0);
         let is_it = |caller: &Arc<Caller>| caller.program.place() == place && caller.sitting == sitting;
         if let Some(caller) = callers.iter().filter_map(Weak::upgrade).find(is_it) {
-            return caller;
+            if caller.program.starts() {
+                caller.said.lock().for_now = Rules::default();
+                caller.has_told_no_room.store(false, Ordering::Relaxed);
+            }
+            return Runs(caller);
         }
         let is_of_the_system = identity.is_none();
         let caller = Arc::new(Self {
@@ -146,13 +166,13 @@ impl Caller {
             file: String::from(program.path),
             id: String::from(id),
             said: Mutex::new("firewall-rules", Known::default()),
-            names: Mutex::new("firewall-names", Vec::new()),
+            names: Mutex::new("firewall-names", Names::default()),
             is_asking: AtomicBool::new(false),
             has_told_no_room: AtomicBool::new(false),
         });
         caller.program.starts();
         callers.push(Arc::downgrade(&caller));
-        caller
+        Runs(caller)
     }
 
     /// What it has sent and received, for whoever counts it.
@@ -191,25 +211,35 @@ impl Caller {
     }
 
     /// Does something with what was said about it, as that is at this moment.
-    fn with_said<T>(&self, work: impl FnOnce(&mut Known) -> T) -> T {
+    fn with_said<T>(&self, work: impl FnOnce(&Known) -> T) -> T {
         // Before the values: whatever changes from here on is another change.
         let since = registry::generation();
-        if self.said.lock().since != Some(since) {
-            let ((own, unread), (common, more)) = (self.rules_of(Whose::User), self.rules_of(Whose::Computer));
-            let unread = unread + more;
-            let is_new = {
-                let mut said = self.said.lock();
-                let is_new = unread > 0 && said.unread != unread;
-                (said.own, said.common, said.unread, said.since) = (own, common, unread, Some(since));
-                is_new
-            };
-            if is_new {
-                // Not which ones: they may name a server.
-                let lines = duffos_net::words::count(unread as u64, "line is no rule", "lines are no rules");
-                log_warn!("Firewall — {lines} among those for {}; whoever wanted something with that has not got it", self.program.name());
+        {
+            let said = self.said.lock();
+            if said.is_of(since) {
+                return work(&said);
             }
         }
-        work(&mut self.said.lock())
+        let ((own, unread), (common, more)) = (self.rules_of(Whose::User), self.rules_of(Whose::Computer));
+        let unread = unread + more;
+        let (result, is_new) = {
+            let mut said = self.said.lock();
+            // Somebody else may have read them meanwhile, and later than this one. Older ones never take the place of
+            // newer ones, and what is read here is what the work goes by, or something newer: a rule that was
+            // taken back while two of them read would be good for a connection yet.
+            let is_newer = !said.is_of(since);
+            let is_new = is_newer && unread > 0 && said.unread != unread;
+            if is_newer {
+                (said.own, said.common, said.unread, said.since) = (own, common, unread, Some(since));
+            }
+            (work(&said), is_new)
+        };
+        if is_new {
+            // Not which ones: they may name a server.
+            let lines = duffos_net::words::count(unread as u64, "line is no rule", "lines are no rules");
+            log_warn!("Firewall — {lines} among those for {}; whoever wanted something with that has not got it", self.program.name());
+        }
+        result
     }
 
     /// What was said about a wish.
@@ -270,27 +300,13 @@ impl Caller {
 
     /// The names it was given this address for, the newest first.
     fn names_of(&self, address: IpAddress) -> Result<Vec<Name>, NoMemory> {
-        let address = address.plain();
-        let names = self.names.lock();
-        room::gather(names.iter().rev().filter(|led| led.addresses.contains(&address)).map(|led| led.name.clone()))
+        room::gather(self.names.lock().of(address).cloned())
     }
 
     /// The program is about to be told where this name leads. Without memory for that it is told nothing: it could go
     /// there as if nobody knew the name.
     fn has_learned(&self, name: &Name, addresses: &[IpAddress]) -> Result<(), NoMemory> {
-        let addresses = room::gather(addresses.iter().map(|address| address.plain()))?;
-        let mut names = self.names.lock();
-        names.retain(|led| led.name != *name);
-        if names.len() >= MOST_NAMES {
-            names.remove(0);
-        }
-        room::push(&mut names, Led { name: name.clone(), addresses })
-    }
-}
-
-impl Drop for Caller {
-    fn drop(&mut self) {
-        self.program.ends();
+        Ok(self.names.lock().learn(name, addresses)?)
     }
 }
 
@@ -423,18 +439,15 @@ pub fn go(process: &Process, to: To<'_>, port: Option<u16>, protocol: Option<Pro
         let mut open = Asks::NONE;
         match rules::word(&super::asker(process, &users::view()), Word::Network) {
             Verdict::Yes => {}
-            Verdict::AskFirst(asks) if mode != Mode::Blocked => {
-                let is_about_the_network = asks.without(Word::Network).without(Word::NetworkListen).is_empty();
-                if mode == Mode::Ask && is_left_to_the_firewall(process, asks) {
+            Verdict::AskFirst(asks) if mode == Mode::Ask => {
+                if is_left_to_the_firewall(process, asks) {
                     open = asks;
-                } else if mode == Mode::Ask || !is_about_the_network {
+                } else {
                     super::permission(process, Word::Network)?;
                     continue;
-                } else {
-                    // Nobody is asked, and nobody has allowed it.
-                    return Err(refused(process, way.own(), attempt(way, to, port, protocol)));
                 }
             }
+            // Nobody is asked in the other modes, and nobody has allowed it.
             Verdict::AskFirst(_) => return Err(refused(process, way.own(), attempt(way, to, port, protocol))),
             // This is no question any more: it says why not.
             Verdict::No(_) => return Err(super::permission(process, Word::Network).err().unwrap_or(Error::NotAllowed)),
