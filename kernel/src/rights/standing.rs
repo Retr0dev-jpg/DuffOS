@@ -47,6 +47,7 @@ use duffos_fs::FsError;
 use duffos_guard::asks::{Answered, Asks, Rights, WORDS, Word};
 use duffos_guard::identity::{self, Identity, Installed, Unsigned, Whose, Written};
 use duffos_guard::panel::{Answer, Question, Verdict as Judged};
+use duffos_guard::reach::Reaches;
 use duffos_guard::records::{self, Changes};
 use duffos_guard::rules;
 use duffos_guard::view::View;
@@ -452,6 +453,7 @@ impl Standing {
             file: String::from(process.file()),
             maker: maker_of(identity),
             asks,
+            servers: Reaches::default(),
         };
         let mut said = None;
         guard::ask(question, &|| process.is_killed(), |answer| {

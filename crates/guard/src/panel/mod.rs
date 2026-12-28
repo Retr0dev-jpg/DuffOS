@@ -20,8 +20,10 @@
 
 mod after;
 mod arrange;
+mod network;
 mod paint;
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -35,10 +37,12 @@ use duffos_lang::{t, tf, tr};
 use zeroize::Zeroizing;
 
 use crate::asks::Asks;
+use crate::reach::{Asked, Choice, Protocol, Reaches};
 use crate::users::{User, Users};
 
 pub use after::Meant;
 pub use arrange::{Item, STRIP, Tone, What};
+pub use network::{Asking, MOST_SERVERS, Other};
 
 /// How long the panel is on the screen before one of its buttons does anything,
 /// in milliseconds, whatever it asks: whoever was typing or clicking when it came
@@ -97,8 +101,16 @@ pub enum Question {
     Elevate { program: String, reason: String, who: Vec<PanelUser>, own: bool, holds: bool },
     /// Whether a program is given the permissions it asks for. `file` is where
     /// it was started from, as it is shown. `maker` is who has signed the package
-    /// it was installed from, as it follows "signed by"; nothing if nobody has.
-    Permission { program: String, icon: Icon, file: String, maker: Option<String>, asks: Asks },
+    /// it was installed from, as it follows "signed by"; nothing if nobody has. `servers` are those of its note
+    /// that nothing was said about yet, [`MOST_SERVERS`] at the most: a yes to the network is one to them.
+    Permission { program: String, icon: Icon, file: String, maker: Option<String>, asks: Asks, servers: Reaches },
+    /// Whether a program may connect to a server, or to a device in the own network.
+    Server { by: Box<Asking>, to: Asked },
+    /// Whether others may connect to a program, which waits for them at this port.
+    Entrance { by: Box<Asking>, port: u16, protocol: Protocol },
+    /// Whether a network that nobody has said anything about is one at home. `network` is what tells it from
+    /// others: the addresses it has. Yes is for at home, no for a public one.
+    Network { network: String },
     /// A new password, typed twice, and the present one before it if `old`.
     NewPassword { whose: Whose, old: bool },
     /// The password of an encrypted disk with this name. Full. If `bluetooth_waits`, a
@@ -147,6 +159,9 @@ impl Question {
             self,
             Question::Elevate { .. }
                 | Question::Permission { .. }
+                | Question::Server { .. }
+                | Question::Entrance { .. }
+                | Question::Network { .. }
                 | Question::NewPassword { .. }
                 | Question::Volume { .. }
                 | Question::NewRecoveryKey
@@ -164,6 +179,11 @@ impl Question {
     /// Whether what is to be typed is a recovery key.
     fn wants_key(&self) -> bool {
         matches!(self, Question::RecoveryKey | Question::Volume { by_key: true, .. })
+    }
+
+    /// Whether the user says to what his answer is, and for how long.
+    fn is_about_reach(&self) -> bool {
+        matches!(self, Question::Server { .. } | Question::Entrance { .. })
     }
 
     /// The users one of whom is chosen on the panel.
@@ -215,6 +235,9 @@ pub enum Answer {
     NewPassword { old: Option<Secret>, new: Secret },
     Yes,
     No,
+    /// What the user has said about a server, or about those who come to a program. `for_now`: it holds until
+    /// the program ends, and is written down nowhere.
+    Reach { choice: Choice, for_now: bool },
     Restart,
     ShutDown,
     /// The recovery key is to be asked for in place of the password,
@@ -283,6 +306,21 @@ pub enum Button {
     RecoveryKey,
     /// The password in place of the recovery key.
     Password,
+    /// This server, or all there are on the Internet,
+    ThisServer,
+    AllServers,
+    /// this device at home, or an address there that more than one of them listens to, or all of them,
+    ThisDevice,
+    ThisAddress,
+    AllDevices,
+    /// those at home, or anybody,
+    FromHome,
+    FromAnywhere,
+    /// or none of it.
+    No,
+    /// What a network is.
+    AtHome,
+    Public,
     Restart,
     ShutDown,
 }
@@ -299,6 +337,16 @@ impl Button {
             Button::ChangeUser => t!("Change user"),
             Button::RecoveryKey => t!("Use the recovery key"),
             Button::Password => t!("Use the password"),
+            Button::ThisServer => t!("Only this server"),
+            Button::AllServers => t!("All of the Internet"),
+            Button::ThisDevice => t!("Only this device"),
+            Button::ThisAddress => t!("Only this address"),
+            Button::AllDevices => t!("All devices at home"),
+            Button::FromHome => t!("Only from my home network"),
+            Button::FromAnywhere => t!("From anywhere"),
+            Button::No => t!("No"),
+            Button::AtHome => t!("At home"),
+            Button::Public => t!("Public"),
             Button::Restart => t!("Restart"),
             Button::ShutDown => t!("Shut down"),
         })
@@ -313,6 +361,8 @@ pub enum Part {
     Field(usize),
     /// The name of the layout of the keyboard, at the right end of the field.
     Layout,
+    /// The box for an answer that does not hold for longer than the program runs.
+    Tick,
     Button(Button),
 }
 
@@ -326,6 +376,8 @@ pub struct Panel {
     fields: Vec<TextField>,
     /// The user who is chosen, among those of the question.
     chosen: usize,
+    /// The answer holds until the program ends.
+    for_now: bool,
     focus: Option<Part>,
     hovered: Option<Part>,
     /// What the mouse button went down on, while it is held.
@@ -360,6 +412,7 @@ impl Panel {
             items: Vec::new(),
             fields: Vec::new(),
             chosen,
+            for_now: false,
             focus: None,
             hovered: None,
             pressed: None,
@@ -396,7 +449,8 @@ impl Panel {
         let fields = match &self.question {
             Question::NewPassword { old, .. } => 2 + usize::from(*old),
             question if question.is_about_a_disk() => 1,
-            Question::Permission { .. } | Question::Notice { .. } => 0,
+            Question::Permission { .. } | Question::Network { .. } | Question::Notice { .. } => 0,
+            question if question.is_about_reach() => 0,
             _ => usize::from(self.person().is_some_and(|user| user.has_password)),
         };
         let hint = self.hint();
@@ -414,6 +468,8 @@ impl Panel {
             Part::Button(match self.question {
                 Question::Elevate { .. } => Button::Cancel,
                 Question::Permission { .. } => Button::Refuse,
+                Question::Server { .. } | Question::Entrance { .. } => Button::No,
+                Question::Network { .. } => Button::Public,
                 Question::Notice { .. } => Button::Restart,
                 Question::Unlock { .. } => Button::Unlock,
                 _ => Button::SignIn,
@@ -589,7 +645,8 @@ impl Panel {
             Part::Person(_) => 0,
             Part::Field(_) => 1,
             Part::Layout => 2,
-            Part::Button(_) => 3,
+            Part::Tick => 3,
+            Part::Button(_) => 4,
         });
         parts
     }
@@ -680,7 +737,7 @@ impl Panel {
     /// Escape says no where there is a no, and otherwise empties the field.
     fn escape(&mut self) -> Step {
         if !self.question.is_full() {
-            return Step::Answered(Answer::No);
+            return Step::Answered(self.no());
         }
         if self.fields.is_empty() {
             return Step::Nothing;
@@ -690,10 +747,20 @@ impl Panel {
         self.redraw()
     }
 
+    /// The answer that changes nothing.
+    fn no(&self) -> Answer {
+        if self.question.is_about_reach() { self.reach(Choice::No) } else { Answer::No }
+    }
+
+    fn reach(&self, choice: Choice) -> Answer {
+        Answer::Reach { choice, for_now: self.for_now }
+    }
+
     /// Enter goes from field to field, and behind the last one it is the button
-    /// that answers. On a button it is that button.
+    /// that answers. On a button it is that button. On the box to tick it is a no: the blank ticks it.
     fn enter(&mut self) -> Step {
         match self.focus {
+            Some(Part::Tick) => Step::Answered(self.no()),
             Some(Part::Field(index)) if index + 1 < self.fields.len() => {
                 self.set_focus(Some(Part::Field(index + 1)));
                 Step::Redraw
@@ -704,12 +771,15 @@ impl Panel {
         }
     }
 
-    /// The button that takes what is in the fields.
+    /// The button that takes what is in the fields, or allows no more than what was asked.
     fn answers_with(&self) -> Button {
-        match self.question {
+        match &self.question {
             Question::SignIn { .. } => Button::SignIn,
             Question::Elevate { .. } | Question::Permission { .. } => Button::Allow,
             Question::NewPassword { .. } | Question::NewRecoveryKey => Button::Ok,
+            Question::Server { to, .. } => network::this(to),
+            Question::Entrance { .. } => Button::FromHome,
+            Question::Network { .. } => Button::AtHome,
             _ => Button::Unlock,
         }
     }
@@ -722,6 +792,10 @@ impl Panel {
         let answer = match part {
             Part::Field(_) => return Step::Nothing,
             Part::Layout => return Step::NextLayout,
+            Part::Tick => {
+                self.for_now = !self.for_now;
+                return Step::Redraw;
+            }
             Part::Person(person) => {
                 if person != self.chosen {
                     self.choose(person);
@@ -740,7 +814,10 @@ impl Panel {
                 Button::Ok => return self.answer_new(),
                 Button::Allow if matches!(self.question, Question::Permission { .. }) => Answer::Yes,
                 Button::SignIn | Button::Unlock | Button::Allow => return self.answer_password(),
-                Button::Cancel | Button::Refuse => Answer::No,
+                Button::ThisServer | Button::ThisDevice | Button::ThisAddress | Button::FromHome => self.reach(Choice::This),
+                Button::AllServers | Button::AllDevices | Button::FromAnywhere => self.reach(Choice::All),
+                Button::AtHome => Answer::Yes,
+                Button::Cancel | Button::Refuse | Button::No | Button::Public => self.no(),
                 Button::ChangeUser => Answer::OtherUser,
                 Button::RecoveryKey => Answer::UseRecoveryKey,
                 Button::Password => Answer::UsePassword,
@@ -847,14 +924,18 @@ impl Panel {
 
     /// What is on the panel in one line, for the lines a test build writes:
     /// `sign in: Anna, field empty`. Never what is in a field, nor how long it
-    /// is.
+    /// is. It can name a server, which the log of a usual build never does.
     pub fn state(&self) -> String {
         let name = self.person().map_or("", |user| &user.name);
         let mut state = match &self.question {
             Question::SignIn { .. } => format!("sign in: {name}"),
             Question::Unlock { .. } => format!("locked: {name}"),
             Question::Elevate { program, reason, .. } => format!("administrator: {program} ({reason}), {name}"),
-            Question::Permission { program, asks, .. } => format!("permission: {program} ({asks})"),
+            Question::Permission { program, asks, servers, .. } if servers.is_empty() => format!("permission: {program} ({asks})"),
+            Question::Permission { program, asks, servers, .. } => format!("permission: {program} ({asks}; {servers})"),
+            Question::Server { by, to } => format!("server: {by} to {}", network::place(to)),
+            Question::Entrance { by, port, protocol } => format!("way in: {by} at {port}/{}", network::name_of(*protocol)),
+            Question::Network { network } => format!("network: {network}"),
             Question::NewPassword { whose: Whose::User(user), .. } => format!("new password: {user}"),
             Question::NewPassword { whose: Whose::Disk, .. } => String::from("new password: the disk"),
             Question::Disk { label, .. } => format!("disk: {label}"),
@@ -866,6 +947,9 @@ impl Panel {
         };
         for field in &self.fields {
             state += if field.is_empty() { ", field empty" } else { ", field filled" };
+        }
+        if self.for_now {
+            state += ", until it ends";
         }
         if self.busy {
             state += ", busy";

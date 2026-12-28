@@ -8,6 +8,7 @@ use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use super::*;
 use crate::asks::Asks;
 use crate::panel::{Panel, PanelUser, Secret, Step};
+use crate::reach::Reaches;
 use crate::testing::Chance;
 
 const ENTER: KeyEvent = KeyEvent {
@@ -24,6 +25,7 @@ fn permission(program: &str) -> Question {
         file: format!("/samples/{program}.app"),
         maker: None,
         asks: Asks::read("network"),
+        servers: Reaches::default(),
     }
 }
 

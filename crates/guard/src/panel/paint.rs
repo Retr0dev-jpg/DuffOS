@@ -1,14 +1,14 @@
 //! How the panel looks. It is drawn with the controls every window has.
 
 use duffos_gfx::color::Color;
-use duffos_gfx::controls::{Look, Touch, button, panel_over};
+use duffos_gfx::controls::{Look, Touch, button, panel_over, tick_box};
 use duffos_gfx::font::{CELL_H, Weight, text_width};
 use duffos_gfx::icons;
 use duffos_gfx::painter::{Painter, text_y};
 use duffos_gfx::theme;
 
 use super::arrange::in_groups;
-use super::{Item, Panel, Part, Tone, What};
+use super::{Item, Panel, Part, Tone, What, network};
 
 impl Panel {
     /// Draws the panel. A question darkens what the painter has below it; a
@@ -46,6 +46,10 @@ impl Panel {
             }
             What::Person(index) => self.paint_person(painter, item, *index),
             What::Field(index) => self.fields[*index].paint(painter),
+            What::Tick => {
+                let is = |other| other == Some(Part::Tick);
+                tick_box(painter, area, area.right(), network::until_it_ends(), self.for_now, is(self.hovered), is(self.focus));
+            }
             What::Layout => button(painter, area, &self.layout, Look::Quiet, self.touch(Part::Layout)),
             What::Button(kind) => {
                 let is_answer = *kind == self.answers_with();

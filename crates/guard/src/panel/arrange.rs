@@ -4,13 +4,16 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_gfx::canvas::Rect;
-use duffos_gfx::controls::{button_rects, button_width, wrap};
+use duffos_gfx::controls::{TICK_BOX, TICK_LINE, button_rects, button_width, wrap};
 use duffos_gfx::font::{CELL_H, CELL_W, text_width};
 use duffos_gfx::icons::{self, Icon};
 use duffos_gfx::theme::CONTROL_HEIGHT;
 use duffos_lang::{tf, tr};
 use zeroize::Zeroizing;
 
+use crate::asks::Word;
+
+use super::network::until_it_ends;
 use super::{Button, Panel, Part, Question, SHORT, Whose};
 
 /// Width of the panel, where the screen is wide enough for it.
@@ -18,16 +21,19 @@ const WIDTH: i32 = 440;
 /// Width of the one with three buttons in a row, whose names are long in some
 /// languages.
 const WIDE: i32 = 480;
+/// Width of the one with a server on it, whose name is long and whose buttons say what is allowed. It fits on the
+/// smallest screen.
+const WIDEST: i32 = 560;
 /// Blank space between the edge of the panel and what is in it, and between
 /// the panel and the edge of the screen.
 const INSET: i32 = 20;
 const MARGIN: i32 = 16;
 /// Blank space between two rows of different things.
-const GAP: i32 = 10;
+pub(super) const GAP: i32 = 10;
 /// Height of a line of text.
 const LINE: i32 = 20;
 /// Side of the picture beside the heading, and of the one of a single user.
-const PICTURE: i32 = icons::HUGE as i32;
+pub(super) const PICTURE: i32 = icons::HUGE as i32;
 /// Width and height of a user among others: his picture and his name. Six of them
 /// go into a panel on the smallest screen, so that the most there can be take
 /// three rows.
@@ -47,8 +53,8 @@ pub const STRIP: i32 = CONTROL_HEIGHT + MARGIN;
 /// The longest name, reason or path that is shown. All of them come from
 /// elsewhere, some from a program nobody knows, and none may push the buttons
 /// out of the panel.
-const MAX_NAME: usize = 40;
-const MAX_TEXT: usize = 160;
+pub(super) const MAX_NAME: usize = 40;
+pub(super) const MAX_TEXT: usize = 160;
 
 /// How a text looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +78,7 @@ pub enum What {
     /// The recovery key as it was typed so far, in groups.
     Typed,
     Layout,
+    Tick,
     Button(Button),
 }
 
@@ -91,6 +98,7 @@ impl Item {
             What::Person(index) => Some(Part::Person(index)),
             What::Field(index) => Some(Part::Field(index)),
             What::Layout => Some(Part::Layout),
+            What::Tick => Some(Part::Tick),
             What::Button(button) => Some(Part::Button(button)),
             What::Icon(_) | What::Text { .. } | What::Typed => None,
         };
@@ -100,7 +108,7 @@ impl Item {
 
 /// A text from elsewhere in one line of `most` characters at the most. What is
 /// left out is left out of the middle: the end of a path says most.
-fn tidy(text: &str, most: usize) -> String {
+pub(super) fn tidy(text: &str, most: usize) -> String {
     let plain: Vec<char> = text.chars().filter(|ch| !ch.is_control()).collect();
     if plain.len() <= most {
         return plain.into_iter().collect();
@@ -108,6 +116,19 @@ fn tidy(text: &str, most: usize) -> String {
     let front = (most - 3) / 3;
     let back = most - 3 - front;
     plain[..front].iter().chain(&['.'; 3]).chain(&plain[plain.len() - back..]).collect()
+}
+
+/// Where a program is from, and who stands for it. If there is little room (`short`), with half as much of both.
+pub(super) fn where_from(file: &str, maker: Option<&str>, short: bool) -> String {
+    let most = if short { MAX_TEXT / 4 } else { MAX_TEXT / 2 };
+    let file = tidy(file, most);
+    match maker {
+        Some(maker) => {
+            let maker = tidy(maker, most);
+            tf!("It was started from {file}. It is signed by {maker}.", file = file, maker = maker)
+        }
+        None => tf!("It was started from {file}. Nobody has checked this program.", file = file),
+    }
 }
 
 /// What was typed of a recovery key, as it is written on paper: capitals, in
@@ -131,10 +152,10 @@ fn what_a_key_is() -> &'static str {
 
 /// What stands below each other in the panel, as it is put together. The
 /// places count from the corner where the first of it begins.
-struct Rows {
+pub(super) struct Rows {
     items: Vec<Item>,
-    width: i32,
-    y: i32,
+    pub(super) width: i32,
+    pub(super) y: i32,
 }
 
 impl Rows {
@@ -142,13 +163,13 @@ impl Rows {
         self.items.push(Item::new(Rect::new(x, self.y, width, height), what));
     }
 
-    fn gap(&mut self) {
+    pub(super) fn gap(&mut self) {
         self.y += GAP;
     }
 
     /// A text in as many lines as it takes, `indent` from the left.
-    fn text(&mut self, text: &str, tone: Tone, indent: i32) {
-        for line in wrap(text, ((self.width - indent) / CELL_W as i32) as usize) {
+    pub(super) fn text(&mut self, text: &str, tone: Tone, indent: i32) {
+        for line in wrap(text, self.columns(indent)) {
             self.put(indent, self.width - indent, LINE, What::Text { text: line, tone, centred: false });
             self.y += LINE;
         }
@@ -160,8 +181,13 @@ impl Rows {
         self.y += LINE;
     }
 
+    /// How many characters stand in a line that begins `indent` from the left.
+    pub(super) fn columns(&self, indent: i32) -> usize {
+        ((self.width - indent) / CELL_W as i32) as usize
+    }
+
     /// A picture with the heading beside it, and lines below that.
-    fn heading(&mut self, icon: Icon, heading: &str, lines: &[(&str, Tone)]) {
+    pub(super) fn heading(&mut self, icon: Icon, heading: &str, lines: &[(&str, Tone)]) {
         let from = self.y;
         self.put(0, PICTURE, PICTURE, What::Icon(icon));
         let indent = PICTURE + GAP;
@@ -197,8 +223,15 @@ impl Rows {
         self.y += CONTROL_HEIGHT;
     }
 
+    /// The box for an answer that does not hold for long.
+    pub(super) fn tick(&mut self) {
+        let width = TICK_BOX + 8 + text_width(until_it_ends());
+        self.put(0, width, TICK_LINE, What::Tick);
+        self.y += TICK_LINE;
+    }
+
     /// The buttons at the bottom, the answer first.
-    fn buttons(&mut self, buttons: &[Button]) {
+    pub(super) fn buttons(&mut self, buttons: &[Button]) {
         let labels: Vec<&str> = buttons.iter().map(|button| button.label()).collect();
         for (button, area) in buttons.iter().zip(button_rects(&labels, self.width, self.y)) {
             self.items.push(Item::new(area, What::Button(*button)));
@@ -298,14 +331,19 @@ impl Panel {
 
     fn width(&self) -> i32 {
         let people = if self.question.people().len() > 1 { self.in_a_row() as i32 * PERSON.0 } else { 0 };
-        let least = if matches!(self.question, Question::Volume { .. }) { WIDE } else { WIDTH };
+        let least = match self.question {
+            Question::Volume { .. } => WIDE,
+            Question::Server { .. } | Question::Entrance { .. } | Question::Network { .. } => WIDEST,
+            Question::Permission { ref servers, .. } if !servers.is_empty() => WIDEST,
+            _ => WIDTH,
+        };
         least.max(people + 2 * INSET).min(self.screen.w - 2 * MARGIN)
     }
 
     /// Puts together what the question needs. If that is too much for the
     /// screen, a second time and `short`: without the name of the user below the
-    /// pictures with all names, and with a reason in one line and nothing about how
-    /// long a yes holds.
+    /// pictures with all names, with a reason in one line and nothing about how
+    /// long a yes holds, and with less of the names of files, makers and servers.
     fn rows(&self, short: bool) -> Rows {
         let mut rows = Rows { items: Vec::new(), width: self.width() - 2 * INSET, y: 0 };
         let people = self.question.people();
@@ -332,8 +370,7 @@ impl Panel {
             Question::Elevate { program, reason, own, holds, .. } => {
                 let program = tidy(program, MAX_NAME);
                 let heading = tf!("{program} wants to change this computer", program = program);
-                let line = ((rows.width - PICTURE - GAP) / CELL_W as i32) as usize;
-                let reason = tidy(reason, if short { line } else { MAX_TEXT });
+                let reason = tidy(reason, if short { rows.columns(PICTURE + GAP) } else { MAX_TEXT });
                 let how_long = tf!("Holds until {program} is closed.", program = program);
                 let lines = [(reason.as_str(), Tone::Plain), (how_long.as_str(), Tone::Muted)];
                 rows.heading(Icon::Shield, &heading, if short || !holds { &lines[..1] } else { &lines });
@@ -349,7 +386,7 @@ impl Panel {
                 rows.gap();
                 rows.buttons(&[Button::Allow, Button::Cancel]);
             }
-            Question::Permission { program, icon, file, maker, asks } => {
+            Question::Permission { program, icon, file, maker, asks, servers } => {
                 let program = tidy(program, MAX_NAME);
                 rows.heading(*icon, &tf!("{program} wants to", program = program), &[]);
                 rows.y += GAP / 2;
@@ -357,20 +394,18 @@ impl Panel {
                     let dot = What::Text { text: '\u{2022}'.to_string(), tone: Tone::Plain, centred: false };
                     rows.put(PICTURE - CELL_W as i32, CELL_W as i32, LINE, dot);
                     rows.text(tr(word.shown()), Tone::Plain, PICTURE + GAP);
+                    if word == Word::Network && !servers.is_empty() {
+                        rows.servers(servers, short);
+                    }
                 }
                 rows.gap();
-                let file = tidy(file, MAX_TEXT / 2);
-                let text = match maker {
-                    Some(maker) => {
-                        let maker = tidy(maker, MAX_TEXT / 2);
-                        tf!("It was started from {file}. It is signed by {maker}.", file = file, maker = maker)
-                    }
-                    None => tf!("It was started from {file}. Nobody has checked this program.", file = file),
-                };
-                rows.text(&text, Tone::Muted, 0);
+                rows.text(&where_from(file, maker.as_deref(), short), Tone::Muted, 0);
                 rows.y += 2 * GAP;
                 rows.buttons(&[Button::Allow, Button::Refuse]);
             }
+            Question::Server { by, to } => rows.server(by, to),
+            Question::Entrance { by, port, protocol } => rows.entrance(by, *port, *protocol),
+            Question::Network { network } => rows.network(network),
             Question::NewPassword { whose, old } => {
                 let heading = match whose {
                     Whose::User(user) => tf!("New password for {user}", user = tidy(user, MAX_NAME)),
