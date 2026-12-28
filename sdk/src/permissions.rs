@@ -39,12 +39,12 @@ pub fn sentence(word: Word) -> String {
 }
 
 /// Everything that is written down about programs, by the user and for everybody.
-fn held() -> Vec<(String, Value)> {
+pub(crate) fn held() -> Vec<(String, Value)> {
     let below = |whose: Whose| registry::list(&records::all_of(whose)).unwrap_or_default();
     [Whose::User, Whose::Computer].into_iter().flat_map(below).collect()
 }
 
-fn write(values: &[(String, Value)]) -> Result<(), Error> {
+pub(crate) fn write(values: &[(String, Value)]) -> Result<(), Error> {
     values.iter().try_for_each(|(key, value)| registry::write(key, value).map(drop))
 }
 
@@ -193,6 +193,8 @@ pub fn forget(whose: Whose, program: &Program) -> Result<(), Error> {
 pub struct Agreement {
     /// All that the program asks for.
     pub asks: Asks,
+    /// It says which servers it uses. About any other one the user is asked.
+    pub names_servers: bool,
     /// Its file does not say what it asks for, because it was made before there were permissions.
     pub is_old: bool,
     pub agreed: Agreed,
@@ -217,16 +219,18 @@ impl Agreement {
             _ => Identity::File(head.program().sum),
         };
         let asks = Asks::of_note(about.asks.as_deref());
+        let reaches = servers_of(&about);
         let (answered, rules) = plan.replaces.as_ref().map(said_for_everybody).unwrap_or_default();
         // What cannot be read any more has asked for nothing that anybody knows of.
-        let before = plan.replaces.as_ref().map(|old| {
-            let asks = programs::about(&old.program).map_or(Asks::NONE, |about| Asks::of_note(about.asks.as_deref()));
-            (asks, answered)
-        });
+        let about_before = plan.replaces.as_ref().and_then(|old| programs::about(&old.program).ok());
+        let had = about_before.as_ref().map(servers_of).unwrap_or_default();
+        let asked_before = about_before.map_or(Asks::NONE, |about| Asks::of_note(about.asks.as_deref()));
+        let before = plan.replaces.as_ref().map(|_| (asked_before, answered));
         Some(Self {
             asks,
+            names_servers: !reaches.is_empty(),
             is_old: about.asks.is_none(),
-            agreed: Agreed::to(asks, before).reaching(&Reaches::default(), &Reaches::default(), &rules),
+            agreed: Agreed::to(asks, before).reaching(&reaches, &had, &rules),
             place: identity.place(),
             id: description.id.clone(),
             name: description.name.clone(),
@@ -253,6 +257,12 @@ impl Agreement {
         let gone_for_everybody = records::gone_with(&files, &self.place, &held());
         gone_for_everybody.iter().chain(&gone).try_for_each(|key| registry::remove(key).map(drop))
     }
+}
+
+/// The servers that a program names. Without the permission for the network they are of no use to it.
+fn servers_of(about: &About) -> Reaches {
+    let uses_the_network = Asks::of_note(about.asks.as_deref()).has(Word::Network);
+    Reaches::read(about.reaches.as_deref().filter(|_| uses_the_network))
 }
 
 /// What was said for everybody about a program that is installed, and about where it may go.

@@ -24,7 +24,8 @@ use std::process::Command;
 
 use duffos_exe::{Image, LIBRARY_ENDING, LIBRARY_FOLDER, Manifest, Places, Program as Parts};
 use duffos_gfx::icons::{Drawing, Icon};
-use duffos_guard::asks::Asks;
+use duffos_guard::asks::{Asks, Word};
+use duffos_guard::reach::Reaches;
 use duffos_licences::{Parts as Licences, Workspace};
 use duffos_pack::host::Made;
 use duffos_pack::published;
@@ -170,7 +171,7 @@ fn parse_list(text: &str) -> Result<Vec<Listed>> {
 }
 
 /// Holds what the note of a program says against what the system needs of
-/// it: a picture that can be shown, permissions that there are, and, for a program of the system
+/// it: a picture that can be shown, permissions and servers that there can be, and, for a program of the system
 /// itself, the same id, name, picture and number of windows as the system
 /// has written down for when the file cannot be read. `path` is where the
 /// program goes on the volume.
@@ -182,7 +183,13 @@ fn check_note(manifest: &Manifest<'_>, path: &str) -> std::result::Result<(), St
         })?;
     }
     // A system that runs gives nothing for a word that it does not know, without saying so.
-    Asks::parse(manifest.get("asks").unwrap_or("")).map_err(|error| format!("its note says wrong what it asks for: {error}"))?;
+    let asks = Asks::parse(manifest.get("asks").unwrap_or("")).map_err(|error| format!("its note says wrong what it asks for: {error}"))?;
+    if let Some(servers) = manifest.get("reaches") {
+        if !asks.has(Word::Network) {
+            return Err("its note names servers (reaches) and does not ask for the network (asks: \"network\")".into());
+        }
+        Reaches::parse(servers).map_err(|error| format!("its note says wrong which servers it reaches: {error}"))?;
+    }
     let Some(system) = known::SYSTEM.iter().find(|system| system.file.eq_ignore_ascii_case(path)) else {
         return Ok(());
     };

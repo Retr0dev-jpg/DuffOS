@@ -163,6 +163,14 @@ impl Termination for i32 {
 /// having the system print or show something. A program of the system may do everything, unless it
 /// names something here: then it may do just that.
 ///
+/// A program that asks for `network` can name the servers it uses, 16 at the most, as in
+/// `reaches: "api.example.com, *.example.com:443"`. `*.` stands for every name below the one behind it, which has
+/// at least two parts; behind a server can be a port, several (`8000-8010`) or `web` (80 and 443). The user sees them
+/// where he installs the program, and allows all of them with it. About any other server, and about each one of a
+/// program that names none, he is asked the first time the program wants to go there: `net::resolve_for`, `connect`
+/// and `send` wait for that, and answer [`Error::Blocked`] if he does not want it. Devices in his own network cannot
+/// be named, for no maker knows them.
+///
 /// The function takes nothing and returns nothing or an `i32`, the code
 /// the program ends with.
 #[macro_export]

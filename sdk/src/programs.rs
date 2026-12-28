@@ -45,6 +45,8 @@ pub struct About {
     /// What it asks for: the words of `asks` in its note. Nothing if the note has no such line, which means that
     /// the program was made before there were permissions.
     pub asks: Option<String>,
+    /// The servers it names: the words of `reaches` in its note.
+    pub reaches: Option<String>,
 }
 
 /// Why a file told nothing about a program.
@@ -128,6 +130,7 @@ pub(crate) fn about_within(path: &str, begin: u64, size: u64) -> Result<About, A
                 window: manifest.get("window").is_some(),
                 is_for_the_prompt: manifest.is_for_the_prompt(),
                 asks: manifest.get("asks").map(|asks| String::from(asks.trim())),
+                reaches: manifest.get("reaches").map(|reaches| String::from(reaches.trim())),
             })
         }
         Err(NoteError::NotAProgram(error)) => Err(AboutError::NotAProgram(error)),
