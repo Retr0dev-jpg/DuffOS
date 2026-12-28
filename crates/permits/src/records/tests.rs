@@ -1,8 +1,8 @@
 use super::*;
 use crate::identity::Identity;
 
-fn held(entries: &[(&str, &str)]) -> Vec<(String, String)> {
-    entries.iter().map(|(key, text)| (String::from(*key), String::from(*text))).collect()
+fn held(entries: &[(&str, &str)]) -> Vec<(String, Value)> {
+    entries.iter().map(|(key, text)| (String::from(*key), Value::from(*text))).collect()
 }
 
 fn asks(text: &str) -> Asks {
@@ -13,12 +13,16 @@ fn answered(about: &str, may: &str) -> Answered {
     Answered { about: asks(about), may: asks(may) }
 }
 
+fn permits(about: &str, may: &str) -> Written<'static> {
+    Written { answered: Some(answered(about, may)), rules: None }
+}
+
 /// Writes these values where `held` is, as the registry does.
-fn write(held: &mut Vec<(String, String)>, values: &[(String, String)]) {
-    for (key, text) in values {
+fn write(held: &mut Vec<(String, Value)>, values: &[(String, Value)]) {
+    for (key, value) in values {
         match held.iter_mut().find(|(other, _)| other.eq_ignore_ascii_case(key)) {
-            Some((_, there)) => there.clone_from(text),
-            None => held.push((key.clone(), text.clone())),
+            Some((_, there)) => there.clone_from(value),
+            None => held.push((key.clone(), value.clone())),
         }
     }
 }
@@ -113,6 +117,8 @@ fn a_switch_changes_one_permission_and_nothing_before_it_is_said() {
         id: None,
         own: None,
         common: None,
+        own_rules: Rules::default(),
+        common_rules: Rules::default(),
     };
     let mut registry = Vec::new();
     let steps = [
@@ -132,7 +138,7 @@ fn a_switch_changes_one_permission_and_nothing_before_it_is_said() {
         for count in 0..=values.len() {
             let mut cut = registry.clone();
             write(&mut cut, &values[..count]);
-            let read = |key: &str| cut.iter().find(|(other, _)| other == key).map(|(_, text)| text.clone());
+            let read = |key: &str| cut.iter().find(|(other, _)| other == key).and_then(|(_, value)| value.as_text()).map(String::from);
             let may = identity.said_by(Whose::User, read).map_or(Asks::NONE, |said| said.may);
             assert_eq!(may.beyond(most), Asks::NONE, "{word:?} {on} {count}");
         }
@@ -206,7 +212,7 @@ fn what_the_user_has_said_holds_for_the_version_that_is_installed_over_it() {
     let file = "/Apps/Knock/knock.app";
     let place = |sum: u8| Identity::File([sum; 32]).place();
     let own = |place: &str, about: &str, may: &str, from: &str| {
-        values_at(Whose::User, place, answered(about, may), "Knock", known(from))
+        values_at(Whose::User, place, permits(about, may), "Knock", known(from))
     };
     let mut registry = Vec::new();
     // An administrator has agreed to all of it, for everybody. This user has said no to a part since.
@@ -218,7 +224,7 @@ fn what_the_user_has_said_holds_for_the_version_that_is_installed_over_it() {
     for (now, from) in [(place(2), Some(file)), (signed, None)] {
         let mut registry = registry.clone();
         write(&mut registry, &Agreed::to(asks("network, camera"), None).values(&now, "Knock", from.and_then(known)));
-        let TakenOver { values, gone } = taken_over(&[file], "knock", &now, from, &registry).unwrap();
+        let Changes { values, gone } = taken_over(&[file], "knock", &now, from, &registry).unwrap();
         write(&mut registry, &values);
         registry.retain(|(key, _)| !gone.contains(key));
         let all = records(&registry);
@@ -233,15 +239,15 @@ fn what_the_user_has_said_holds_for_the_version_that_is_installed_over_it() {
     }
     // Where the user has said something about the new one itself, that holds. And where nothing was said, nothing is.
     let itself = Unsigned { file: "/tmp/knock.app", id: "knock" };
-    write(&mut registry, &values_at(Whose::User, &place(2), answered("network", "network"), "Knock", Some(itself)));
+    write(&mut registry, &values_at(Whose::User, &place(2), permits("network", "network"), "Knock", Some(itself)));
     assert_eq!(taken_over(&[file], "knock", &place(2), Some(file), &registry), None);
     assert_eq!(taken_over(&["/Apps/Nobody/nobody.app"], "nobody", &place(4), Some(file), &registry), None);
     // Two records about one place, which the kernel does not leave behind: a no in one of them is a no.
     write(&mut registry, &own(&place(5), "network, camera", "network, camera", file));
-    let TakenOver { values, gone } = taken_over(&[file], "knock", &place(4), Some(file), &registry).unwrap();
-    assert!(values.contains(&(format!("user/{}/may", place(4)), String::from("camera"))), "{values:?}");
+    let Changes { values, gone } = taken_over(&[file], "knock", &place(4), Some(file), &registry).unwrap();
+    assert!(values.contains(&(format!("user/{}/may", place(4)), Value::from("camera"))), "{values:?}");
     // With them goes the one that had this id and was in no such place: there he has refused nothing.
-    assert_eq!(gone.len(), 15);
+    assert_eq!(gone.len(), 18);
 }
 
 /// The next version may be in another folder, or be called something else. Whoever comes later than the one who has
@@ -250,14 +256,14 @@ fn what_the_user_has_said_holds_for_the_version_that_is_installed_over_it() {
 fn a_no_is_found_again_in_another_folder() {
     let place = |sum: u8| Identity::File([sum; 32]).place();
     let own = |place: &str, about: &str, may: &str, file: &str, id: &str| {
-        values_at(Whose::User, place, answered(about, may), "Knock", Some(Unsigned { file, id }))
+        values_at(Whose::User, place, permits(about, may), "Knock", Some(Unsigned { file, id }))
     };
     let (before, now) = ("/Apps/Knock/knock.app", "/Apps/Knock Knock/knocker.app");
     let mut registry = Vec::new();
     write(&mut registry, &own(&place(1), "network, camera, documents", "camera", before, "knock"));
     write(&mut registry, &own(&place(2), "network", "none", "/Apps/Other/other.app", "other"));
     write(&mut registry, &own(&place(3), "network", "none", before, ""));
-    let TakenOver { values, gone } = taken_over(&[now], "Knock", &place(4), Some(now), &registry).unwrap();
+    let Changes { values, gone } = taken_over(&[now], "Knock", &place(4), Some(now), &registry).unwrap();
     // What he has refused, and nothing of what he has allowed: that was about a program that may be of
     // somebody else.
     write(&mut registry, &values);
@@ -274,19 +280,19 @@ fn a_no_is_found_again_in_another_folder() {
     // The version that he has answered about where the one before was: that is the same program, and all of it holds.
     let mut registry = own(&place(1), "network, camera", "camera", before, "knock");
     write(&mut registry, &own(&place(5), "documents, camera", "documents", "/Apps/Knock Old/knock.app", "knock"));
-    let TakenOver { values, gone } = taken_over(&[before], "knock", &place(4), Some(before), &registry).unwrap();
-    assert!(values.contains(&(format!("user/{}/may", place(4)), String::from("none"))), "{values:?}");
-    assert!(values.contains(&(format!("user/{}/asks", place(4)), String::from("network, camera"))), "{values:?}");
-    assert_eq!(gone.len(), 10);
+    let Changes { values, gone } = taken_over(&[before], "knock", &place(4), Some(before), &registry).unwrap();
+    assert!(values.contains(&(format!("user/{}/may", place(4)), Value::from("none"))), "{values:?}");
+    assert!(values.contains(&(format!("user/{}/asks", place(4)), Value::from("network, camera"))), "{values:?}");
+    assert_eq!(gone.len(), 12);
 
     // With nothing but a yes about the one elsewhere he is asked again, and what is of no use any more goes.
     let registry = own(&place(1), "network", "network", before, "knock");
     let taken = taken_over(&[now], "knock", &place(4), Some(now), &registry).unwrap();
-    assert_eq!((taken.values, taken.gone.len()), (Vec::new(), 5));
+    assert_eq!((taken.values, taken.gone.len()), (Vec::new(), 6));
     // A signed one takes the no over too, and needs neither a file nor an id.
     let registry = own(&place(1), "network", "none", before, "knock");
     let signed = Identity::Signed { id: String::from("knock"), key: [9; 32] }.place();
-    let TakenOver { values, .. } = taken_over(&[now], "knock", &signed, None, &registry).unwrap();
+    let Changes { values, .. } = taken_over(&[now], "knock", &signed, None, &registry).unwrap();
     assert_eq!(values.iter().map(|(key, _)| key.rsplit('/').next().unwrap()).collect::<Vec<_>>(), ["asks", "name", "may"]);
 }
 
@@ -295,11 +301,136 @@ fn a_no_is_found_again_in_another_folder() {
 fn a_record_without_an_id_gets_one() {
     let file = "/Apps/Knock/knock.app";
     let place = Identity::File([1; 32]).place();
-    let mut registry = values_at(Whose::User, &place, answered("network", "none"), "Knock", known(file));
-    let TakenOver { values, gone } = taken_over(&[file], "knock", &place, Some(file), &registry).unwrap();
+    let mut registry = values_at(Whose::User, &place, permits("network", "none"), "Knock", known(file));
+    let Changes { values, gone } = taken_over(&[file], "knock", &place, Some(file), &registry).unwrap();
     assert_eq!((values.len(), gone.len()), (1, 0));
     write(&mut registry, &values);
     let record = &records(&registry)[0];
     assert_eq!((record.id.as_deref(), record.own), (Some("knock"), Some(answered("network", "none"))));
     assert_eq!(taken_over(&[file], "knock", &place, Some(file), &registry), None);
+}
+
+fn rules(lines: &[&str]) -> Rules {
+    Rules::read(lines.iter().copied(), |line| panic!("{line}"))
+}
+
+fn list(lines: &[&str]) -> Value {
+    Value::List(lines.iter().copied().map(String::from).collect())
+}
+
+/// One who has said where a program may go has said something about it, though nothing about what else it may.
+#[test]
+fn rules_alone_are_a_record() {
+    let place = Identity::File([7; 32]).place();
+    let mut record = Record::of(&place);
+    record.name = String::from("Knock");
+    record.from = Some(String::from("/Home/knock.app"));
+    let mut registry = Vec::new();
+    let said = rules(&["allow api.chat.com:443", "block tracker.example"]);
+    let Changes { values, gone } = change_rules(Whose::User, &record, &said);
+    write(&mut registry, &values);
+    assert!(gone.is_empty());
+    let all = records(&registry);
+    assert_eq!(all.len(), 1);
+    assert_eq!((all[0].own, &all[0].own_rules, all[0].from.as_deref()), (None, &said, Some("/Home/knock.app")));
+    assert_eq!((all[0].has_said(Whose::User), all[0].has_said(Whose::Computer)), (true, false));
+    assert_eq!(all[0].stand(Word::Network), Stand::Open);
+    // An administrator has a list of his own.
+    let common = rules(&["block internet"]);
+    write(&mut registry, &change_rules(Whose::Computer, &all[0], &common).values);
+    let both = &records(&registry)[0];
+    assert_eq!((both.rules_of(Whose::User), both.rules_of(Whose::Computer)), (&said, &common));
+    // The switch of a permission leaves the rules as they are, and the last rule that goes leaves what else was said.
+    write(&mut registry, &change(Whose::User, both, Word::Network, true));
+    let both = &records(&registry)[0];
+    assert_eq!((both.own, &both.own_rules), (Some(answered("network", "network")), &said));
+    let Changes { values, gone } = change_rules(Whose::User, both, &Rules::default());
+    assert_eq!((values, &gone[..]), (Vec::new(), &[format!("user/{place}/reaches")][..]));
+    // Where nothing else was said the whole record goes.
+    let Changes { values, gone } = change_rules(Whose::Computer, both, &Rules::default());
+    assert_eq!((values, gone), (Vec::new(), Vec::from(keys_of(Whose::Computer, &place))));
+}
+
+#[test]
+fn a_program_of_the_system_has_its_rules_elsewhere() {
+    let said = rules(&["block tracker.example"]);
+    let Changes { values, gone } = change_rules_of_the_system(Whose::User, "curl.app", &said);
+    assert_eq!((&values[..], gone.len()), (&[(String::from("user/firewall/system/curl.app"), list(&["block tracker.example"]))][..], 0));
+    let mut registry = values;
+    write(&mut registry, &change_rules_of_the_system(Whose::Computer, "Curl.app", &rules(&["allow internet"])).values);
+    write(&mut registry, &change_rules_of_the_system(Whose::Computer, "clock.app", &rules(&["block internet"])).values);
+    // It is no program with a record, whatever its rules say.
+    assert!(records(&registry).is_empty());
+    let all = of_the_system(&registry);
+    assert_eq!(all.iter().map(|program| program.file.as_str()).collect::<Vec<_>>(), ["clock.app", "curl.app"]);
+    assert_eq!((&all[1].own_rules, all[1].common_rules.lines()), (&said, Vec::from([String::from("allow internet")])));
+    let Changes { values, gone } = change_rules_of_the_system(Whose::User, "curl.app", &Rules::default());
+    assert_eq!((values.len(), &gone[..]), (0, &["user/firewall/system/curl.app"].map(String::from)[..]));
+    assert_eq!(change_rules_of_the_system(Whose::User, "a/", &said), Changes::default());
+    // What is there and is no list, or none with a rule in it, is nothing.
+    let nothing = [(String::from("user/firewall/system/x.app"), Value::from("allow internet")), (String::from("user/firewall/system/y.app"), list(&["x"]))];
+    assert!(of_the_system(&nothing).is_empty());
+}
+
+/// What the maker has written into the note is agreed to with the rest, and what was refused stays refused.
+#[test]
+fn installing_is_agreeing_to_the_servers_as_well() {
+    let reaches = |line: &str| Reaches::parse(line).unwrap();
+    let new = || Agreed::to(asks("network"), None);
+    let place = Identity::File([1; 32]).place();
+    let agreed = new().reaching(&reaches("api.chat.com:443, *.chat.com:443"), &Reaches::default(), &Rules::default());
+    assert_eq!(agreed.new_servers.to_string(), "api.chat.com:443, *.chat.com:443");
+    let values = agreed.values(&place, "Knock", known("/Apps/Knock/knock.app"));
+    assert!(values.contains(&(format!("system/{place}/reaches"), list(&["allow api.chat.com:443", "allow *.chat.com:443"]))), "{values:?}");
+    // The next version names one more. An administrator has refused one since, and allowed one that nobody has named.
+    let since = rules(&["block api.chat.com:443", "allow *.chat.com:443", "allow other.example"]);
+    let next = reaches("api.chat.com:443, *.chat.com:443, files.example");
+    let agreed = Agreed::default().reaching(&next, &reaches("api.chat.com:443, *.chat.com:443"), &since);
+    assert_eq!(agreed.new_servers.to_string(), "files.example");
+    assert_eq!(agreed.rules.lines(), ["block api.chat.com:443", "allow *.chat.com:443", "allow other.example", "allow files.example"]);
+    assert!(agreed.is_something());
+    // One that names nothing goes on with the rules of the one before it.
+    let agreed = Agreed::default().reaching(&Reaches::default(), &Reaches::default(), &since);
+    assert_eq!((agreed.new_servers.is_empty(), &agreed.rules, agreed.is_something()), (true, &since, true));
+    let written: Vec<_> = agreed.values(&place, "Knock", None).into_iter().map(|(key, _)| key).collect();
+    assert_eq!(written, [format!("system/{place}/name"), format!("system/{place}/reaches")]);
+    assert!(!Agreed::default().reaching(&Reaches::default(), &Reaches::default(), &Rules::default()).is_something());
+}
+
+/// The rules of the user go on to hold for the version that comes, as his answers do.
+#[test]
+fn rules_go_on_with_the_next_version() {
+    let place = |sum: u8| Identity::File([sum; 32]).place();
+    let (before, now) = ("/Apps/Knock/knock.app", "/Apps/Knock Knock/knock.app");
+    let own = |sum: u8, answered: Option<Answered>, lines: &[&str], file: &str| {
+        let rules = rules(lines);
+        let written = Written { answered, rules: Some(&rules) };
+        values_at(Whose::User, &place(sum), written, "Knock", Some(Unsigned { file, id: "knock" }))
+    };
+    let said = ["allow api.chat.com:443", "block tracker.example"];
+    // In the same place all of them, also where nothing else was said.
+    for before_said in [None, Some(answered("network", "network"))] {
+        let mut registry = own(1, before_said, &said, before);
+        let Changes { values, gone } = taken_over(&[before], "knock", &place(2), Some(before), &registry).unwrap();
+        write(&mut registry, &values);
+        registry.retain(|(key, _)| !gone.contains(key));
+        let all = records(&registry);
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].place.clone(), all[0].own, &all[0].own_rules), (place(2), before_said, &rules(&said)));
+    }
+    // Elsewhere, where it may be the program of somebody else, only what it may not.
+    let registry = own(1, Some(answered("network", "network")), &said, before);
+    let Changes { values, .. } = taken_over(&[now], "knock", &place(2), Some(now), &registry).unwrap();
+    assert!(values.contains(&(format!("user/{}/reaches", place(2)), list(&["block tracker.example"]))), "{values:?}");
+    assert!(!values.iter().any(|(key, _)| key.ends_with("/may")), "{values:?}");
+    // Both of them: a no in one is a no.
+    let mut registry = own(1, None, &["allow a.example", "block b.example"], before);
+    write(&mut registry, &own(3, None, &["block a.example", "allow b.example", "allow c.example"], "/Apps/Other/knock.app"));
+    let Changes { values, gone } = taken_over(&[before], "knock", &place(2), Some(before), &registry).unwrap();
+    assert!(values.contains(&(format!("user/{}/reaches", place(2)), list(&["block b.example", "block a.example"]))), "{values:?}");
+    assert_eq!(gone.len(), 12);
+    // What was said for everybody goes with the version it was said about.
+    let common = rules(&["block internet"]);
+    let registry = values_at(Whose::Computer, &place(1), Written { answered: None, rules: Some(&common) }, "Knock", known(before));
+    assert_eq!(gone_with(&[before], &place(2), &registry), keys_of(Whose::Computer, &place(1)));
 }

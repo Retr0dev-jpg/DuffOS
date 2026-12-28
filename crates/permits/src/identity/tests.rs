@@ -4,6 +4,7 @@ use std::string::{String, ToString};
 use std::vec::Vec;
 
 use super::*;
+use crate::reach::Rule;
 
 const KEY: [u8; 32] = [0xA5; 32];
 
@@ -15,27 +16,40 @@ fn said(about: &str, may: &str) -> Answered {
     Answered { about: Asks::read(about), may: Asks::read(may) }
 }
 
+/// What is written when the user has said this about the permissions, and nothing about servers.
+fn permits(answered: Answered) -> Written<'static> {
+    Written { answered: Some(answered), rules: None }
+}
+
 /// A program that was started from this file and never installed.
 fn loose(file: &str) -> Unsigned<'_> {
     Unsigned { file, id: "" }
 }
 
+fn some_rules() -> Rules {
+    Rules::read(["allow api.chat.com:443", "block tracker.example"], |line| panic!("{line}"))
+}
+
+fn everything(rules: &Rules) -> Written<'_> {
+    Written { answered: Some(said("network", "none")), rules: Some(rules) }
+}
+
 /// A registry with what an answer about each of these left in it.
 #[derive(Default)]
-struct Registry(BTreeMap<String, String>);
+struct Registry(BTreeMap<String, Value>);
 
 impl Registry {
     fn keep(&mut self, identity: &Identity, answered: Answered, file: &str) {
-        self.0.extend(identity.values(answered, "Knock", loose(file)));
+        self.0.extend(identity.values(permits(answered), "Knock", loose(file)));
     }
 
     fn answered(&self, identity: &Identity) -> Option<Answered> {
-        identity.answered(|key| self.0.get(key).cloned())
+        identity.answered(|key| self.0.get(key).and_then(Value::as_text).map(String::from))
     }
 
-    fn files(&self) -> Vec<(String, String)> {
+    fn files(&self) -> Vec<(String, Value)> {
         let folder = files_of_user() + "/";
-        self.0.iter().filter(|(key, _)| key.starts_with(&folder)).map(|(key, text)| (key.clone(), text.clone())).collect()
+        self.0.iter().filter(|(key, _)| key.starts_with(&folder)).map(|(key, value)| (key.clone(), value.clone())).collect()
     }
 }
 
@@ -45,7 +59,7 @@ fn a_record_has_keys_the_registry_can_have() {
     for round in 0..200 {
         let sum: [u8; 32] = std::array::from_fn(|at| (round * 7 + at * 31) as u8);
         for identity in [Identity::File(sum), Identity::Signed { id: "a-very-long-id-of-32-characters-".into(), key: sum }] {
-            for (key, _) in identity.values(said("network", "none"), "Knock", Unsigned { file: "/tmp/knock.app", id: "knock" }) {
+            for (key, _) in identity.values(everything(&some_rules()), "Knock", Unsigned { file: "/tmp/knock.app", id: "knock" }) {
                 assert_eq!(duffos_registry::key::normalize(&key).as_ref(), Ok(&key));
                 assert!(duffos_registry::key::place(&key).is_ok_and(|(branch, _)| branch == "user"));
             }
@@ -77,15 +91,16 @@ fn an_answer_is_found_again() {
     // One that was installed has its id as well, by which its next version is known, and what holds comes last. Of
     // one that is known by who has signed it neither is of any use.
     let installed = Unsigned { file: "/Apps/Knock/knock.app", id: "knock" };
+    let rules = some_rules();
     let names = |identity: &Identity| {
-        let values = identity.values(said("network", "none"), "Knock", installed);
+        let values = identity.values(everything(&rules), "Knock", installed);
         values.into_iter().map(|(key, _)| String::from(key.rsplit('/').next().unwrap())).collect::<Vec<_>>()
     };
-    assert_eq!(names(&program), ["asks", "name", "from", "id", "may"]);
-    assert_eq!(names(&clock(KEY)), ["asks", "name", "may"]);
+    assert_eq!(names(&program), ["asks", "name", "from", "id", "reaches", "may"]);
+    assert_eq!(names(&clock(KEY)), ["asks", "name", "reaches", "may"]);
     // The word for no is one that is read.
     registry.keep(&program, said("network", "none"), "/tmp/knock.app");
-    assert_eq!(registry.0[&format!("{record}/may")], "none");
+    assert_eq!(registry.0[&format!("{record}/may")], Value::from("none"));
     // Somebody has taken the answer away, and left the rest.
     registry.0.remove(&format!("{record}/may"));
     assert_eq!(registry.answered(&program), None);
@@ -204,18 +219,55 @@ fn no_name_keeps_an_answer_out_of_the_registry() {
     let long = "\u{e8} un nome ".repeat(1000);
     for name in [long.as_str(), "", "a bell \u{7}\u{85}, \"quotes\" and \\"] {
         let file = format!("/Home/{name}/x.app");
-        let values = program.values(said("network", "none"), name, loose(&file));
-        for (key, text) in &values {
-            assert_eq!(duffos_registry::Value::Text(text.clone()).check(), Ok(()), "{key}");
+        let values = program.values(everything(&some_rules()), name, loose(&file));
+        for (key, value) in &values {
+            assert_eq!(value.check(), Ok(()), "{key}");
         }
         let mut registry = Registry::default();
         registry.0.extend(values);
         assert_eq!(registry.answered(&program), Some(said("network", "none")));
         // It is known again as the file that was here before.
-        assert_eq!(Identity::File([2; 32]).to_forget(&file, &registry.files()).len(), 4);
+        assert_eq!(Identity::File([2; 32]).to_forget(&file, &registry.files()).len(), 5);
         assert_eq!(Identity::File([2; 32]).to_forget("/Home/other.app", &registry.files()).len(), 0);
     }
-    // All there can be, each as long as it can be, is a file that the registry still reads.
-    let most: usize = program.values(said("files, network", "none"), &long, Unsigned { file: &long, id: &long }).iter().map(|(key, text)| key.len() + 2 * text.len() + 8).sum();
-    assert!(most * MOST_FILES < duffos_registry::MAX_FILE_BYTES / 2, "{most}");
+}
+
+/// All there can be, each as long as it can be, is a file that the registry still reads, and leaves room for more.
+#[test]
+fn what_is_remembered_of_all_files_has_room() {
+    let long = "\u{e8} un nome ".repeat(1000);
+    let mut rules = Rules::default();
+    while rules.say(Rule::read(&format!("allow a{}.{}.example:50000/tcp", rules.all().len(), "b".repeat(40))).unwrap()).is_ok() {}
+    let written = Written { answered: Some(said("files, network", "none")), rules: Some(&rules) };
+    let values = Identity::File([1; 32]).values(written, &long, Unsigned { file: &long, id: &long });
+    // A sign that is not a letter can take two in the file. In a rule there is none.
+    let bytes = |value: &Value| if value.as_list().is_some() { value.to_string().len() } else { 2 * value.to_string().len() };
+    let most: usize = values.iter().map(|(key, value)| key.len() + bytes(value) + 8).sum();
+    assert!(most * MOST_FILES < duffos_registry::MAX_FILE_BYTES * 7 / 8, "{most}");
+    assert!(values.len() * MOST_FILES <= duffos_registry::MAX_BRANCH_VALUES * 5 / 8, "{}", values.len());
+}
+
+/// The user and an administrator have a list each. What is no rule in them is told, and left out.
+#[test]
+fn the_rules_are_beside_the_answer() {
+    let mut registry = Registry::default();
+    let clock = clock(KEY);
+    let only_rules = Written { answered: None, rules: Some(&some_rules()) };
+    registry.0.extend(clock.values(only_rules, "Clock", loose("/Apps/Clock/clock.app")));
+    let common = format!("{}/reaches", clock.record(Whose::Computer));
+    registry.0.insert(common.clone(), Value::List(Vec::from(["block *.example.com".into(), "blok x.example".into()])));
+    let mut unread = Vec::new();
+    let mut of = |whose| {
+        let list = |key: &str| registry.0.get(key).and_then(Value::as_list).map(Vec::from);
+        clock.rules_of(whose, list, |line| unread.push(String::from(line)))
+    };
+    assert_eq!(of(Whose::User), some_rules());
+    assert_eq!(of(Whose::Computer).lines(), ["block *.example.com"]);
+    assert_eq!(unread, ["blok x.example"]);
+    // Who has said where it may go has not said that it may use the network, nor that it may not.
+    assert_eq!(registry.answered(&clock), None);
+    // A text is no list.
+    registry.0.insert(common, Value::from("allow internet"));
+    let list = |key: &str| registry.0.get(key).and_then(Value::as_list).map(Vec::from);
+    assert!(clock.rules_of(Whose::Computer, list, |_| {}).is_empty());
 }

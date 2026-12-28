@@ -45,9 +45,9 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_fs::FsError;
 use duffos_guard::asks::{Answered, Asks, Rights, WORDS, Word};
-use duffos_guard::identity::{self, Identity, Installed, Unsigned, Whose};
+use duffos_guard::identity::{self, Identity, Installed, Unsigned, Whose, Written};
 use duffos_guard::panel::{Answer, Question, Verdict as Judged};
-use duffos_guard::records::{self, TakenOver};
+use duffos_guard::records::{self, Changes};
 use duffos_guard::rules;
 use duffos_guard::view::View;
 use duffos_guard::grants;
@@ -130,8 +130,13 @@ fn text_at(key: &str) -> Option<String> {
     }
 }
 
-/// The keys and texts that the registry has at and below a key. There are more of them the more is installed. Whoever
+/// The keys and values that the registry has at and below a key. There are more of them the more is installed. Whoever
 /// gets none for want of memory must not go on as if there were none.
+fn values_below(key: &str) -> Result<Vec<(String, Value)>, NoMemory> {
+    room::gather(registry::list(key).ok_or(NoMemory)?.into_iter().map(|Entry { key, value }| (key, value)))
+}
+
+/// The same of the texts alone.
 fn texts_below(key: &str) -> Result<Vec<(String, String)>, NoMemory> {
     let texts = |entry: Entry| if let Value::Text(text) = entry.value { Some((entry.key, text)) } else { None };
     room::gather(registry::list(key).ok_or(NoMemory)?.into_iter().filter_map(texts))
@@ -142,11 +147,11 @@ fn texts_below(key: &str) -> Result<Vec<(String, String)>, NoMemory> {
 /// does so for whoever has installed it. This is for everybody else, who comes to it later.
 fn take_over(identity: &Identity, id: &str, file: &str) -> Result<(), NoMemory> {
     let from = matches!(identity, Identity::File(_)).then_some(file);
-    let held = texts_below(&records::all_of(Whose::User))?;
-    if let Some(TakenOver { values, gone }) = records::taken_over(&[file], id, &identity.place(), from, &held) {
+    let held = values_below(&records::all_of(Whose::User))?;
+    if let Some(Changes { values, gone }) = records::taken_over(&[file], id, &identity.place(), from, &held) {
         // Without room for it the user has said nothing about this version, and what holds is what was said when it
         // was installed.
-        let _ = registry::write_texts(values, &gone, "what the version before may do");
+        let _ = registry::replace_together(values, &gone, "what the version before may do");
     }
     Ok(())
 }
@@ -205,10 +210,10 @@ impl Given {
         let before = identity.said_by(Whose::User, text_at);
         let all = before.map_or(answer, |before| before.then(answer));
         let id = if process.standing().folder.is_some() { process.registry_id() } else { "" };
-        let values = identity.values(all, process.name(), Unsigned { file: process.file(), id });
+        let values = identity.values(Written { answered: Some(all), rules: None }, process.name(), Unsigned { file: process.file(), id });
         // Without memory for the list nothing is forgotten this time. The next answer makes up for it.
-        let gone = identity.to_forget(process.file(), &texts_below(&identity::files_of_user()).unwrap_or_default());
-        let kept = registry::write_texts(values, &gone, &format!("what {} may do", process.name()));
+        let gone = identity.to_forget(process.file(), &values_below(&identity::files_of_user()).unwrap_or_default());
+        let kept = registry::replace_together(values, &gone, &format!("what {} may do", process.name()));
         let mut now = self.now.lock();
         if kept.is_err() {
             now.unkept = Some(now.unkept.map_or(answer, |before| before.then(answer)));

@@ -335,11 +335,10 @@ pub fn write_together(values: &[(&str, Value)]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Stores texts that belong together, all of them in one branch, and takes others out of it, as one
+/// Stores values that belong together, all of them in one branch, and takes others out of it, as one
 /// change that the log calls `what`. An error says that there is no room for all of them; then everything is
 /// as it was.
-pub fn write_texts(texts: Vec<(String, String)>, gone: &[String], what: &str) -> Result<(), Error> {
-    let values = texts.into_iter().map(|(key, text)| (key, Value::Text(text))).collect();
+pub fn replace_together(values: Vec<(String, Value)>, gone: &[String], what: &str) -> Result<(), Error> {
     let branch = REGISTRY.lock().set_together(values, gone)?;
     if let Some(branch) = branch {
         // As above: what does not get to the disk is in use, and the log says so.

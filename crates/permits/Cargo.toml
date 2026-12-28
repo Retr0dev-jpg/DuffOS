@@ -12,9 +12,11 @@ duffos-fs = { path = "../fs" }
 duffos-gfx = { path = "../gfx" }
 # The words the user is spoken to in.
 duffos-lang = { path = "../lang" }
+# Addresses, and where they are.
+duffos-net = { path = "../net" }
+# What an answer is kept as.
+duffos-registry = { path = "../registry" }
 
 [dev-dependencies]
-# Whether it takes the keys that an answer is kept under.
-duffos-registry = { path = "../registry" }
 # Whoever takes a program off removes what it was allowed.
 duffos-pack = { path = "../pack" }

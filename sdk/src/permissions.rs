@@ -15,7 +15,8 @@ use duffos_abi::{DateTime, Error};
 pub use duffos_permits::asks::{Answered, Asks, WORDS, Word};
 use duffos_permits::identity::{Identity, Unsigned};
 pub use duffos_permits::identity::Whose;
-use duffos_permits::records::{self, TakenOver};
+use duffos_permits::reach::{Reaches, Rules};
+use duffos_permits::records::{self, Changes};
 pub use duffos_permits::records::{Agreed, Record, Stand, stand};
 use duffos_lang::tr;
 use duffos_pack::Sha256;
@@ -38,14 +39,13 @@ pub fn sentence(word: Word) -> String {
 }
 
 /// Everything that is written down about programs, by the user and for everybody.
-fn held() -> Vec<(String, String)> {
+fn held() -> Vec<(String, Value)> {
     let below = |whose: Whose| registry::list(&records::all_of(whose)).unwrap_or_default();
-    let texts = |(key, value)| if let Value::Text(text) = value { Some((key, text)) } else { None };
-    [Whose::User, Whose::Computer].into_iter().flat_map(below).filter_map(texts).collect()
+    [Whose::User, Whose::Computer].into_iter().flat_map(below).collect()
 }
 
-fn write(values: &[(String, String)]) -> Result<(), Error> {
-    values.iter().try_for_each(|(key, text)| registry::write(key, &Value::from(text.as_str())).map(drop))
+fn write(values: &[(String, Value)]) -> Result<(), Error> {
+    values.iter().try_for_each(|(key, value)| registry::write(key, value).map(drop))
 }
 
 /// A program that the user, or an administrator, can say something about.
@@ -86,7 +86,7 @@ struct Sum {
 pub struct Programs {
     all: Vec<Program>,
     /// What was written down when they were read.
-    held: Vec<(String, String)>,
+    held: Vec<(String, Value)>,
     /// It takes a while to make them.
     sums: Vec<Sum>,
 }
@@ -113,14 +113,8 @@ impl Programs {
             };
             let place = identity.place();
             let at = others.iter().position(|record| record.place.eq_ignore_ascii_case(&place));
-            let mut record = at.map(|at| others.remove(at)).unwrap_or_else(|| Record {
-                place,
-                name: String::new(),
-                from: matches!(identity, Identity::File(_)).then(|| program.program.clone()),
-                id: None,
-                own: None,
-                common: None,
-            });
+            let from = || matches!(identity, Identity::File(_)).then(|| program.program.clone());
+            let mut record = at.map(|at| others.remove(at)).unwrap_or_else(|| Record { from: from(), ..Record::of(&place) });
             record.name = program.name;
             record.id = record.from.is_some().then_some(program.id);
             all.push(Program {
@@ -130,8 +124,12 @@ impl Programs {
             });
         }
         all.extend(others.into_iter().map(|record| {
-            let about = |said: Option<Answered>| said.map_or(Asks::NONE, |said| said.about);
-            Program { asks: about(record.own).with(about(record.common)), record, version: None }
+            // Whoever has said where it may go was asked because it uses the network.
+            let about = |whose: Whose| {
+                let network = if record.rules_of(whose).is_empty() { Asks::NONE } else { Asks::of(&[Word::Network]) };
+                record.said_by(whose).map_or(Asks::NONE, |said| said.about).with(network)
+            };
+            Program { asks: about(Whose::User).with(about(Whose::Computer)), record, version: None }
         }));
         self.all = all;
     }
@@ -172,13 +170,13 @@ impl Programs {
 pub fn say(whose: Whose, program: &Program, word: Word, on: bool) -> Result<(), Error> {
     // The user can have answered the system since the programs were read.
     let now = records::records(&held()).into_iter().find(|record| record.place.eq_ignore_ascii_case(&program.record.place));
-    let record = Record {
-        own: now.as_ref().and_then(|record| record.own),
-        common: now.as_ref().and_then(|record| record.common),
-        ..program.record.clone()
+    let (name, from, id) = (program.record.name.clone(), program.record.from.clone(), program.record.id.clone());
+    let record = match now {
+        Some(now) => Record { name, from, id, ..now },
+        None => Record { name, from, id, ..Record::of(&program.record.place) },
     };
     let written = write(&records::change(whose, &record, word, on));
-    if written.is_err() && record.said_by(whose).is_none() {
+    if written.is_err() && !record.has_said(whose) {
         // There was no room for the last value of it, and the others say nothing by themselves.
         let _ = forget(whose, program);
     }
@@ -219,15 +217,16 @@ impl Agreement {
             _ => Identity::File(head.program().sum),
         };
         let asks = Asks::of_note(about.asks.as_deref());
+        let (answered, rules) = plan.replaces.as_ref().map(said_for_everybody).unwrap_or_default();
         // What cannot be read any more has asked for nothing that anybody knows of.
         let before = plan.replaces.as_ref().map(|old| {
             let asks = programs::about(&old.program).map_or(Asks::NONE, |about| Asks::of_note(about.asks.as_deref()));
-            (asks, said_for_everybody(old))
+            (asks, answered)
         });
         Some(Self {
             asks,
             is_old: about.asks.is_none(),
-            agreed: Agreed::to(asks, before),
+            agreed: Agreed::to(asks, before).reaching(&Reaches::default(), &Reaches::default(), &rules),
             place: identity.place(),
             id: description.id.clone(),
             name: description.name.clone(),
@@ -245,7 +244,7 @@ impl Agreement {
         // The version before was another program if nobody has signed it. What this user has refused to it comes
         // first, so that nothing of that is ever allowed; the system does the same for everybody else.
         let taken_over = records::taken_over(&files, &self.id, &self.place, file, &held());
-        let TakenOver { values, gone } = taken_over.unwrap_or_default();
+        let Changes { values, gone } = taken_over.unwrap_or_default();
         write(&values)?;
         if self.agreed.is_something() {
             write(&self.agreed.values(&self.place, &self.name, file.map(|file| Unsigned { file, id: &self.id })))?;
@@ -256,13 +255,19 @@ impl Agreement {
     }
 }
 
-/// What was said for everybody about a program that is installed.
-fn said_for_everybody(program: &Installed) -> Option<Answered> {
+/// What was said for everybody about a program that is installed, and about where it may go.
+fn said_for_everybody(program: &Installed) -> (Option<Answered>, Rules) {
     let records = records::records(&held());
     let is_signed_so = |record: &Record| {
         let identity = program.key.as_deref().and_then(read_key).map(|key| Identity::Signed { id: program.id.clone(), key });
         identity.is_some_and(|identity| record.place.eq_ignore_ascii_case(&identity.place()))
     };
     let was_there = |record: &Record| record.from.as_deref().is_some_and(|from| from.eq_ignore_ascii_case(&program.program));
-    records.iter().filter(|record| is_signed_so(record) || was_there(record)).find_map(|record| record.common)
+    let mut answered = None;
+    let mut rules = Rules::default();
+    for record in records.iter().filter(|record| is_signed_so(record) || was_there(record)) {
+        answered = answered.or(record.common);
+        rules = if rules.is_empty() { record.common_rules.clone() } else { rules };
+    }
+    (answered, rules)
 }

@@ -1,0 +1,49 @@
+//! What the user is asked about a program and the network, and the rule that his answer is.
+
+use super::{About, Host, IpAddress, Ports, Protocol, Reach, Rule, Scope, Server};
+
+/// Where a program wants to go that nobody has said anything about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asked {
+    /// The name that it wants to reach, or an address that it was given no name for.
+    pub host: Host,
+    /// Where the name has led to, if that is known.
+    pub address: Option<IpAddress>,
+    /// Without one the answer is about all ports.
+    pub port: Option<u16>,
+    /// It is a device in the own network. A name can lead there that nobody has expected it of.
+    pub is_local: bool,
+}
+
+/// What the user answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    No,
+    /// To what was asked, and nothing else: this server, this device, or this port for the own network.
+    This,
+    /// To all of its kind: all of the Internet, all devices at home, or this port for anybody.
+    All,
+}
+
+impl Asked {
+    /// The rule that the answer is. With it nobody is asked about the same again.
+    pub fn rule(&self, choice: Choice) -> Rule {
+        let one = || match &self.host {
+            Host::Name(name) => Server::Named { name: name.clone(), below: false, at_home: self.is_local },
+            Host::Address(address) => Server::Address(address.plain()),
+        };
+        let ports = self.port.map_or(Ports::Every, Ports::one);
+        let (server, ports) = match (choice, self.is_local) {
+            (Choice::No | Choice::This, _) => (one(), ports),
+            (Choice::All, true) => (Server::Local, Ports::Every),
+            (Choice::All, false) => (Server::Internet, Ports::Every),
+        };
+        Rule { allows: choice != Choice::No, about: About::Out(Reach { server, ports, protocol: None }) }
+    }
+}
+
+/// The rule that the answer is when a program wants others to come to this port.
+pub fn for_entrance(port: u16, protocol: Protocol, choice: Choice) -> Rule {
+    let from = if choice == Choice::This { Scope::Local } else { Scope::Internet };
+    Rule { allows: choice != Choice::No, about: About::In { ports: Ports::one(port), protocol: Some(protocol), from } }
+}

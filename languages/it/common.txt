@@ -1183,3 +1183,23 @@
 "Secure Boot is on, and this version is not signed for it: the computer will most likely refuse it at the next start, and go on with the one that runs now." = "Secure Boot è attivo e questa versione non ha la firma necessaria: al prossimo avvio il computer molto probabilmente la rifiuterà e userà quella attuale."
 "Secure Boot is on, and this version is signed with a key that this computer may not know (\"{name}\"). If it does not, it goes on with the one that runs now." = "Secure Boot è attivo e questo computer potrebbe non conoscere la chiave con cui è firmata questa versione (\"{name}\"). In quel caso continua con quella attuale."
 "Secure Boot is on, and this version is signed with a key that this computer may not know. If it does not, it goes on with the one that runs now." = "Secure Boot è attivo e questo computer potrebbe non conoscere la chiave con cui è firmata questa versione. In quel caso continua con quella attuale."
+
+# --- What a port of a computer is for ----------------------------------------------
+# In brackets, behind the number of the port: "443 (web, cifrato)".
+
+"sending files" = "invio di file"
+"remote control" = "controllo a distanza"
+"remote control, encrypted" = "controllo a distanza, cifrato"
+"sending mail" = "invio di posta"
+"sending mail, encrypted" = "invio di posta, cifrato"
+"receiving mail" = "ricezione di posta"
+"receiving mail, encrypted" = "ricezione di posta, cifrata"
+"asking for names" = "ricerca di nomi"
+"asking for names, encrypted" = "ricerca di nomi, cifrata"
+"asking for the time" = "richiesta dell'ora"
+"web" = "web"
+"web, encrypted" = "web, cifrato"
+"shared folders" = "cartelle condivise"
+"printing" = "stampa"
+"looking for devices" = "ricerca di dispositivi"
+"the screen of another computer" = "schermo di un altro computer"
