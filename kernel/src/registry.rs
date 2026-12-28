@@ -44,6 +44,7 @@ use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use duffos_fs::{FsError, Metadata, WriteMode};
+use duffos_guard::firewall::tells_where;
 use duffos_kcore::keyboard::layout::{Choice, Layout};
 use duffos_registry::system::KEYBOARD_LAYOUT;
 use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, key, old_settings, reset, system};
@@ -289,11 +290,11 @@ pub fn lines(prefix: &str, may_read: &dyn Fn(&str) -> bool) -> Result<Result<Str
 }
 
 /// Adds to a line of the log that `value` was stored at `key`, a normalized one. The log is there
-/// for whoever sits before the computer: what a user has set, and what is secret, is not told
-/// in it. What is too long for a line is left out.
+/// for whoever sits before the computer: what a user has set, what is secret, and where programs go on the
+/// network is not told in it. What is too long for a line is left out.
 fn tell(line: &mut FixedString<MAX_LINE>, key: &str, value: &Value) {
     let _ = match key::place(key) {
-        Ok((branch, _)) if [key::USER, key::SECRET].contains(&branch.as_str()) => line.write_str(key),
+        Ok((branch, _)) if [key::USER, key::SECRET].contains(&branch.as_str()) || tells_where(key) => line.write_str(key),
         _ => write!(line, "{key} = {value}"),
     };
 }

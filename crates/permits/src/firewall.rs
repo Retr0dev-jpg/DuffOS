@@ -18,7 +18,7 @@ pub use duffos_net::firewall::Network;
 pub use duffos_net::{Ipv4, Mac};
 use duffos_registry::key;
 
-use crate::identity::Whose;
+use crate::identity::{PERMISSIONS, REACHES, Whose};
 use crate::reach::Said;
 
 /// Where the mode is, and whether a device at home gets an answer to a ping (yes, if nothing is there).
@@ -28,6 +28,21 @@ pub const ANSWER_PINGS: &str = "system/firewall/answer pings";
 pub const NETWORKS: &str = "system/firewall/networks";
 /// What the rules of the programs of the system lie below, in the branch of the user as in that of the computer.
 const SYSTEM: &str = "firewall/system";
+
+/// Whether the registry has something at this key that tells where somebody goes on the network, or where the computer
+/// was: the rules of a program, and the networks. The log, which everybody can read, does not say what it is.
+pub fn tells_where(key: &str) -> bool {
+    let is = |name: Option<&str>, words: &[&str]| name.is_some_and(|name| words.iter().any(|word| name.eq_ignore_ascii_case(word)));
+    let mut names = key.split('/').map(str::trim);
+    if !is(names.next(), &[Whose::User.branch(), Whose::Computer.branch()]) {
+        return false;
+    }
+    match names.next() {
+        name if is(name, &["firewall"]) => is(names.next(), &["networks", "system"]),
+        name if is(name, &[PERMISSIONS]) => is(names.next_back(), &[REACHES]),
+        _ => false,
+    }
+}
 
 /// What is done where the rules say nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -220,5 +235,18 @@ mod tests {
         assert_eq!(rules_of_the_system(Whose::Computer, "update.app").as_deref(), Some("system/firewall/system/update.app"));
         assert_eq!(rules_of_the_system(Whose::User, "/System/Apps/"), None);
         assert_eq!(below_the_system(Whose::User), "user/firewall/system");
+    }
+
+    #[test]
+    fn what_tells_where_somebody_goes_is_known_by_its_key() {
+        for key in [
+            "system/permissions/files/0123/reaches", "User/Permissions/makers/0123/chat/Reaches", "user/firewall/system/curl.app",
+            "system/firewall/system", "System/Firewall/Networks/52-55-0A-00-02-02 10.0.2.0-24",
+        ] {
+            assert!(tells_where(key), "{key}");
+        }
+        for key in [MODE, ANSWER_PINGS, "system/firewall", "system/permissions/files/0123/may", "system/permissions", "apps/firewall/system", "types/reaches", ""] {
+            assert!(!tells_where(key), "{key}");
+        }
     }
 }

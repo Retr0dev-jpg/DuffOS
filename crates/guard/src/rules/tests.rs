@@ -890,6 +890,8 @@ fn a_program_has_the_keys_of_its_own() {
         ("system/name", "YNYYYNYN"),
         ("System/name", "YNYYYNYN"),
         ("system/permissions/files/0123/may", "YNYYYNYN"),
+        ("system/permissions/files/0123/reaches", "YNYYNNNN"),
+        ("System/Permissions/makers/0123/chat/Reaches", "YNYYNNNN"),
         ("system/firewall", "YNYYNNNN"),
         ("system/firewall/mode", "YNYYNNNN"),
         ("System/Firewall/networks/52-55-0a-00-02-02 10.0.2.0-24", "YNYYNNNN"),

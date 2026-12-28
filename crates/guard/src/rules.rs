@@ -62,6 +62,7 @@ use duffos_fs::words::RIGHTS_OF_THE_SYSTEM;
 use duffos_lang::t;
 
 use crate::asks::{Asks, Rights, Word};
+use crate::firewall::tells_where;
 use crate::grants::Grant;
 use crate::view::{BIN, HOME, HOMES, KEPT, KEPT_BIN, KEPT_REGISTRY, View, below, below_recovered, same};
 
@@ -616,7 +617,8 @@ pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdic
         return if is_everybodys { administrator(asker) } else { Verdict::Yes };
     }
     let is_own = is_branch("apps") && names.next().zip(id).is_some_and(|(name, id)| name.eq_ignore_ascii_case(id.trim()));
-    let may_read = is_branch("system") && !is_key_below(key, FIREWALL) || is_branch("types");
+    let is_open = !is_key_below(key, FIREWALL) && !tells_where(key);
+    let may_read = is_branch("system") && is_open || is_branch("types");
     if is_own || (may_read && matches!(need, Need::See | Need::Read)) { Verdict::Yes } else { Verdict::No(NOT_ITS_KEY) }
 }
 
