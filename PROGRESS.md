@@ -4445,7 +4445,7 @@ tagged.
 | 8. An encrypted disk; keyboards and mice by Bluetooth; touchpads, on the USB and on the I2C bus of a laptop | done on 27 December 2026; what ran is in "Final checks (phase 7, wave 8)" |
 | 9. Processors that rest, and a clock that does not tick while nobody works; cards that are changed, and write protection; the licences of what others have written | done on 27 December 2026; what ran is in "Final checks (phase 7, wave 9)" |
 | 10. Files that stay open, pipes, programs side by side at the prompt, and a C library with which Lua runs; controllers that were left asleep | done on 27 December 2026; what ran is in "Final checks (phase 7, wave 10)" |
-| 11 | in work: the corrections of what was still open, as they are finished. Nothing of it is in this tree yet. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
+| 11 | the corrections of what was still open, as they are finished. The first two are there since 28 December 2026: who may do what (10.1), and the memory keeper that waits for the disk (10.35); see "What was built (phase 7, wave 11, first part)". The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -9429,7 +9429,7 @@ followed the system: they counted the texts in `/docs` (`s2-vol-4k`, `-explorer`
 one processor and with four, where the waves are put together; the runs there, below,
 had been of what was thought to be touched, and these were not among them.
 
-**One is a fault of DuffOS**, and is open: in `k-swap-too-large` with one processor the
+**One is a fault of DuffOS**, corrected with the eleventh wave (10.35): in `k-swap-too-large` with one processor the
 memory keeper ended a program that had 0.4 MiB in memory and the rest of its 66 MiB on
 the disk, because a file of 17 MiB was opened while two programs exchanged their pages.
 There was room on the disk, and the program lost its work for nothing. The scenario
@@ -9493,7 +9493,7 @@ Run along the way, on the parts, and not again on the merged source:
   clock beside a Windows, the guide, and how long a picture of the desktop takes.
 * **With swap, a program can be ended although there is room on the disk**, when a large
   file is opened while others exchange their pages (`k-swap-too-large`, once in three
-  complete runs). Step 10.35 is about that.
+  complete runs). Corrected with the eleventh wave (10.35).
 * **Not one picture of a real camera has been seen.** Not run either: thirty pictures a
   second, 1280x720, USB 3, a camera behind a hub, and any of the hundreds that other
   systems treat in a way of their own. H.264, the settings of a camera, its button and
@@ -10127,3 +10127,51 @@ The two scenarios with Lua ran where the wave was put together, with one process
 * **Room on the volume of the live system**: below 2.2 MiB it says that it is nearly full. A larger one
   does not fit into a computer with 128 MiB of memory.
 * Nothing of this was on a real computer.
+
+## What was built (phase 7, wave 11, first part)
+
+Two corrections of what was still open. Each fault was shown on the code as it was before it was
+corrected, and each correction was read by somebody who had not written it.
+
+**The memory keeper and the disk** (10.35)
+
+* **A program is not ended any more while there is room for its memory on the disk.** A large piece of the
+  kernel's own memory was given away down to the last page that may go, and the tables that lead to it came
+  on top: for want of one to twelve pages a program had to go. A margin stays free now.
+* **The keeper waits for pages that are on their way to the disk**, twelve seconds at the most, and not at all if the
+  disk is full.
+* Of programs that are alike the one goes that gives back the most for what is lost on the disk.
+
+**Who may do what** (10.1)
+
+* **No program can have itself started later.** The profile of the prompt and shortcuts are written by programs of
+  the system only; before, any program that may use all files could put its own there.
+* **The folders that the start looks for stay where they are**, for every program and with every password.
+* **What an administrator has allowed ends when he is none any more**, and what a user has refused an unsigned
+  program stays refused for its next version, wherever that lies.
+* **Files that a program leaves behind are asked about** when it is taken off, and are kept from another program with
+  the same id.
+* **The first half second of a panel takes no answer**, and the second click of a double click stays with it.
+* **The lock answers while the files of a removed user are deleted.**
+
+**Scenarios**: 944, of which 17 are new: six for the memory, eleven for the rest.
+
+## Found on the way (phase 7, wave 11, first part)
+
+* Deleting the files of a program that still ran and went on making folders never came to an end.
+* A program that only claims the id of one that was taken off got its settings at the first start and lost them at the
+  next, if another user of the computer still had files of the first one.
+
+## Final checks (phase 7, wave 11, first part)
+
+@@CHECKS@@
+
+## Missing / open (phase 7, wave 11, first part)
+
+* **A disk that answers and is slower than twelve seconds** still costs a program, although there was room.
+* **A program that may use all files of the user can change his backups too.** That is so on purpose: a file manager
+  of somebody else could not copy them otherwise. The user has decided it.
+* A file that a program has opened with the yes of an administrator stays open for it when he is none any more: the
+  rules are asked when a file is opened.
+* Of the corrections 10.1 to 10.36 these are there: 10.1, 10.2, 10.7, 10.12, 10.25, 10.27, 10.28, 10.34, 10.35 and 10.36. Five are
+  written and not finished (10.8, 10.9, 10.10, 10.15, 10.32), and the others are not begun.

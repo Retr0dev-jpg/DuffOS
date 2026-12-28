@@ -2691,12 +2691,14 @@ the volume. *Uninstall* (or Delete) asks, and then removes the folder of
 the program with everything in it, its line in the Menu, its shortcuts on
 the desktop (the question says that they go too), what the program
 kept in the registry, and what was allowed to it. The files it has in
-`/Home/AppData` stay. A window of the program that is still open stays
+`/Home/AppData` stay, unless the box *Delete its files as well* is ticked. Those that stay are found again
+by the same program if it is installed once more by the same maker; for a program of anybody else with
+that id they are put aside, as `AppData/<its id>.old`, and the Installer says so. A window of the program that is still open stays
 until it is closed. A shortcut to the program in another folder is not
 looked for: it stays, is shown with a warning, and says when it is opened that
 the program is not there. If another program needs this one, the question names
 it; that one stays, and may not work any more. The command `uninstall clock` at
-the prompt does the same. **Put on the desktop**, beside *Uninstall*, makes a
+the prompt does the same, and `uninstall -d clock` deletes the files too. **Put on the desktop**, beside *Uninstall*, makes a
 shortcut to the program that is marked.
 
 ![The page "Apps" of Settings with Clock on it](docs/settings-apps.png)
@@ -2887,7 +2889,9 @@ only user and has no password is let in without a question; without a password
 everybody can sign in as him. Three wrong passwords cost nothing. After that
 each one takes longer, 2, 4, 8, 16, 32 and then 60 seconds, for signing in, for
 the lock and for an administrator together, and a restart does not make it
-shorter.
+shorter. In the first half second of a panel none of its buttons works, *Restart* and *Shut down* among
+them, so that nobody presses one that has come under his finger; and the second click of a double click on
+it does not reach the window behind it.
 
 **The lock and signing out.** The Windows key with L locks the screen, and so
 does *Lock* in the Menu; after ten minutes in which nobody has touched the
@@ -2924,7 +2928,8 @@ the program goes on where it was.
 | *Welcome* | before it changes something of the computer, such as its name, and only if there is a user. Whoever has just made the first one there has given his password a moment ago and is not asked again |
 | the Command Prompt | for `uninstall`; for anything else only if one asks for it, with the command `admin` |
 
-* **The yes is for this one program, until it ends.** It is not asked again,
+* **The yes is for this one program, until it ends**, or until whoever gave it is no administrator
+  any more. It is not asked again,
   and no time runs out: whoever allows something should see that the window is
   closed afterwards. A program that is started from it asks for itself.
 * **A change to the users is asked about each time** while somebody is signed
@@ -2939,6 +2944,10 @@ the program goes on where it was.
   on a cable, for a camera in the program *Camera*, for the volume and for the
   brightness.
 * A program that is not of the system cannot ask.
+* **Some things nobody is asked about, for no program can do them**: to move, rename or remove a folder that the
+  start looks for (`/Home`, `/Apps`, `/tmp`, `/System` and what it needs in there, `/Users` and the homes). And
+  what says what is started, `/Home/.profile` and shortcuts (`.link`), is written by programs of
+  the system only, whatever else a program may do with the files of the user.
 
 **What is each one's own, and what is everybody's:**
 
@@ -3135,6 +3144,7 @@ key is a path of names, a value is a text, a number, yes or no, or a list
 | `system/...` | what Settings shows (`system/desktop/colour`, `system/taskbar/date`, `system/display/screen size`, `system/keyboard/shortcut hints`, `system/keyboard/layout`), the look (`system/appearance/theme`, `system/appearance/accent`), the language and the scale (`system/language`, `system/display/scale`), the mouse (`system/mouse/speed`, `system/mouse/left-handed`), whether windows take places at the edges and whether notifications come up (`system/windows/snap`, `system/notifications/show`), how many processors are used (`system/processors/use`), what the power button and the lid do and how bright the screen is (`system/power/...`), how loud everything is and what it comes out of (`system/sound/...`), the settings of the network (`system/network/...`, see [The network](#the-network)), the printers (`system/printers/...`), whether disks that are plugged in are opened (`system/storage/open removable disks`), whether there is swap (`system/memory/swap`), what is known of the clock of the computer (`system/clock/...`), what is backed up (`system/backup/...`), the touchpad (`system/touchpad/...`), whether Bluetooth is on (`system/bluetooth/on`), what the first start has still to ask (`system/first start`), where new versions come from (`system/update/...`), what programs may do for everybody (`system/permissions/...`), the programs of the Menu (`system/programs/<name> = <path of the file>`) and what was installed (`system/installed/<name>/...`, with the key of its maker and what it needs) |
 | `types/...` | which program opens the files of an ending (`types/txt/program = notepad`) |
 | `apps/<name>/...` | what a program keeps for itself; no other program reads or writes it but those of the system, and uninstalling the program removes it |
+| `system/left/<id>` | that a program with this id was taken off and has left files in `AppData`: the key of its maker, or `nobody` |
 | `user/...` | what the user has said about programs (`user/permissions/...`, see [Permissions of programs](#permissions-of-programs)); and on a computer with [users](#users) what he has set for himself, under the name it has in `system/` (`user/desktop/colour`), and after how many minutes the screen locks (`user/security/lock after`) |
 | `secret/...` | what only programs of the system may read. The keys of the devices that are paired by Bluetooth are there (`secret/bluetooth`), and those not even such a program reads, only the system itself |
 
@@ -5195,7 +5205,7 @@ responding.
   file or a key, starts a program, or changes something that is not the user's
   alone. A refusal has a reason in words. There are three kinds of programs:
   any other one; one of the system, which are the files in `/System/Apps`; and
-  one of the system that an administrator has said yes to, until it ends.
+  one of the system that an administrator has said yes to, until it ends or he is none any more.
   **Without users every program of the system is of the third kind**, and
   nobody is asked for a password.
   * *Files*: the rules divide the volume into zones. A program of the system does
@@ -8944,7 +8954,7 @@ In short:
   damaged data. (`cargo test` counts 4287, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 927 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 944 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -9750,8 +9760,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   for the next 16 MiB; the shell stops with a sentence before it takes more
   than a quarter of the memory a program may have. While a command runs, at
   most 64 keys are kept. `cat file > file` empties the file, as in other
-  shells. Whoever can write `/Home/.profile` has the prompt, a program of the
-  system, do what it says: every program can that may use all files of the user.
+  shells.
 * **Power**: the power button and the lid can shut the computer down or do
   nothing. DuffOS cannot put a computer to sleep or switch only the screen off,
   not even when nobody is there for hours, and it does not slow a processor down
@@ -9820,7 +9829,8 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   firmware has them only once enough was collected, which on a quiet machine
   can take a moment after the first start, and one on which time runs
   perfectly evenly (which only an emulator does) has none for programs.
-* **Backup**: what it writes is as readable as the disk it goes to. What comes back
+* **Backup**: what it writes is as readable as the disk it goes to, and a program that may use all files of the user
+  can change his backups too, as it can his files. What comes back
   has the time of now as that of its last change. The older states of one file are
   not listed together: the backups are opened one after the other, and the File
   Explorer has no way there. Nothing goes to another computer on the network. The
