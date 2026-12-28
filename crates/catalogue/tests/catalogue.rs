@@ -54,7 +54,9 @@ fn example() -> String {
          name = Dictionary\n\
          version = 1.4\n\
          file = dictionary.duff, 90000, {SUM}\n\
-         picture = book\n"
+         picture = book\n\
+         asks = network, documents\n\
+         reaches = api.words.example, *.words.example:443\n"
     )
 }
 
@@ -205,6 +207,10 @@ fn a_catalogue_is_read() {
     let dictionary = catalogue.get("dictionary").unwrap();
     assert_eq!((dictionary.about.as_str(), dictionary.needs.as_slice()), ("", [].as_slice()));
     assert_eq!(catalogue.get("Words"), None);
+    // One that says nothing about it is another thing than one that asks for nothing.
+    assert_eq!((words.asks.as_deref(), words.reaches.as_deref()), (None, None));
+    let asks = (dictionary.asks.as_deref(), dictionary.reaches.as_deref());
+    assert_eq!(asks, (Some("network, documents"), Some("api.words.example, *.words.example:443")));
 
     // The same with the ends of lines of Windows, and with blanks around.
     assert_eq!(read(&example().replace('\n', "\r\n")).unwrap(), catalogue);
@@ -331,6 +337,8 @@ fn what_is_wrong_is_named_with_its_line() {
         ("dictionary >= 1.0", "Dictionary >= 1.0", 12, no_needs),
         ("dictionary >= 1.0", "dictionary, dictionary >= 1.0", 12, "it needs the same thing twice"),
         ("dictionary >= 1.0", "words", 12, "it needs itself"),
+        ("network, documents", &long("files, ", 1200), 19, "what the program asks for is too long, or not text"),
+        ("reaches = ", "asks = ", 20, "a key is there twice"),
     ] {
         assert_eq!(changed(old, new), (line, reason), "{old:?} -> {new:?}");
     }

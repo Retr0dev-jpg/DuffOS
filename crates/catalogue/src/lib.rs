@@ -14,6 +14,8 @@
 //! about = Writes letters.
 //! file = words-1.2.0/words-1.2.0.duff, 412233, <SHA-256 as 64 digits>
 //! needs = dictionary >= 1.0, system >= 0.8.0
+//! asks = network, documents
+//! reaches = api.example.com, *.example.com:443
 //! ```
 //!
 //! * Empty lines and lines that begin with `#` say nothing. A key that is not
@@ -28,6 +30,10 @@
 //! * `needs` names what has to be there before the program is of any use: other
 //!   programs, or packages with data. "At least this version" is the only thing
 //!   that can be said about a version. `system` is DuffOS itself.
+//! * `asks` and `reaches` are what the note of the program says about its
+//!   permissions and its servers, word for word: whoever wants it sees that before
+//!   it is fetched. They may be missing. The package says the same once more, and
+//!   that is what counts.
 //!
 //! # What comes from the network and what comes from the maker
 //!

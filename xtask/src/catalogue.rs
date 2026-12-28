@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use duffos_catalogue::{Catalogue, MAX_BYTES, Program, date_text, read_date, resolve};
+use duffos_guard::reach;
 use duffos_net::time::Date;
 use duffos_pack::needs::Need;
 use duffos_pack::{ENDING, File, Sha256, check_sum, compare_versions, from_memory, published, read_head, system};
@@ -75,6 +76,8 @@ fn program<'a>(file: &'a Offered) -> Result<(String, Newest<'a>)> {
     let bytes = &file.1;
     let head = read_head(bytes.len() as u64, from_memory(bytes)).map_err(|why| why.to_string())?;
     check_sums(&head.files, bytes)?;
+    let (from, size) = (head.program().offset as usize, head.program().size as usize);
+    let code = bytes.get(from..).and_then(|rest| rest.get(..size)).ok_or("its program is not all there")?;
     let description = head.description;
     if let Some(own) = programs::of_the_system(&description.id) {
         return Err(format!("it has the id \"{}\", which is that of {} of DuffOS itself", own.id, own.name).into());
@@ -85,6 +88,14 @@ fn program<'a>(file: &'a Offered) -> Result<(String, Newest<'a>)> {
     }
     if !description.needs.is_empty() {
         lines += &format!("needs = {}\n", Need::text(&description.needs));
+    }
+    // What the program asks for its user is shown before he fetches it. Of a package with data for others there is no note.
+    if let Ok(image) = duffos_exe::parse(code) {
+        let [asks, reaches] = ["asks", "reaches"].map(|key| image.manifest.get(key));
+        reach::check_note(asks, reaches)?;
+        for (key, value) in [("asks", asks), ("reaches", reaches)] {
+            lines += &value.map(|value| format!("{key} = {value}\n")).unwrap_or_default();
+        }
     }
     Ok((description.id, Newest { version: description.version, file, lines }))
 }

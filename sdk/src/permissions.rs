@@ -218,19 +218,12 @@ impl Agreement {
             Some(key) if about.id.eq_ignore_ascii_case(&description.id) => Identity::Signed { id: description.id.clone(), key: *key },
             _ => Identity::File(head.program().sum),
         };
-        let asks = Asks::of_note(about.asks.as_deref());
-        let reaches = servers_of(&about);
-        let (answered, rules) = plan.replaces.as_ref().map(said_for_everybody).unwrap_or_default();
-        // What cannot be read any more has asked for nothing that anybody knows of.
-        let about_before = plan.replaces.as_ref().and_then(|old| programs::about(&old.program).ok());
-        let had = about_before.as_ref().map(servers_of).unwrap_or_default();
-        let asked_before = about_before.map_or(Asks::NONE, |about| Asks::of_note(about.asks.as_deref()));
-        let before = plan.replaces.as_ref().map(|_| (asked_before, answered));
+        let (asks, reaches) = (about.asks.as_deref(), about.reaches.as_deref());
         Some(Self {
-            asks,
-            names_servers: !reaches.is_empty(),
+            asks: Asks::of_note(asks),
+            names_servers: !servers_of(asks, reaches).is_empty(),
             is_old: about.asks.is_none(),
-            agreed: Agreed::to(asks, before).reaching(&reaches, &had, &rules),
+            agreed: agreed(asks, reaches, plan.replaces.as_ref()),
             place: identity.place(),
             id: description.id.clone(),
             name: description.name.clone(),
@@ -238,6 +231,17 @@ impl Agreement {
             is_a_file: matches!(identity, Identity::File(_)),
             file_before: plan.replaces.as_ref().map(|old| old.program.clone()),
         })
+    }
+
+    /// What is new in it, for the log. Which servers it is about, nobody is to read there. Empty if nothing is new.
+    pub fn told(&self) -> String {
+        let mut words: Vec<String> = self.agreed.new.words().map(|word| String::from(word.shown())).collect();
+        match self.agreed.new_servers.shown().count() {
+            0 => {}
+            1 => words.push(String::from("1 server")),
+            servers => words.push(format!("{servers} servers")),
+        }
+        words.join(", ")
     }
 
     /// Writes it down, once the program is there. If that cannot be done the user is asked when the program
@@ -259,10 +263,22 @@ impl Agreement {
     }
 }
 
+/// What the user agrees to when he installs a program whose note has these lines, over the version `old` if there is
+/// one. [`Agreement::to`] is the same for a package that is there: a catalogue has the lines before that.
+pub fn agreed(asks: Option<&str>, reaches: Option<&str>, old: Option<&Installed>) -> Agreed {
+    let (answered, rules) = old.map(said_for_everybody).unwrap_or_default();
+    // What cannot be read any more has asked for nothing that anybody knows of.
+    let about_before = old.and_then(|old| programs::about(&old.program).ok());
+    let had = about_before.as_ref().map(|about| servers_of(about.asks.as_deref(), about.reaches.as_deref())).unwrap_or_default();
+    let asked_before = about_before.map_or(Asks::NONE, |about| Asks::of_note(about.asks.as_deref()));
+    let before = old.map(|_| (asked_before, answered));
+    Agreed::to(Asks::of_note(asks), before).reaching(&servers_of(asks, reaches), &had, &rules)
+}
+
 /// The servers that a program names. Without the permission for the network they are of no use to it.
-fn servers_of(about: &About) -> Reaches {
-    let uses_the_network = Asks::of_note(about.asks.as_deref()).has(Word::Network);
-    Reaches::read(about.reaches.as_deref().filter(|_| uses_the_network))
+fn servers_of(asks: Option<&str>, reaches: Option<&str>) -> Reaches {
+    let uses_the_network = Asks::of_note(asks).has(Word::Network);
+    Reaches::read(reaches.filter(|_| uses_the_network))
 }
 
 /// What was said for everybody about a program that is installed, and about where it may go.
