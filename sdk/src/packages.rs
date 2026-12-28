@@ -23,12 +23,12 @@ use alloc::vec::Vec;
 
 use duffos_abi::Error;
 use duffos_lang::{Catalogue, Plain, Said, said, t};
-use duffos_pack::install::{self, Entry, Room, System};
+use duffos_pack::install::{self, Entry, Room, System, left};
 use duffos_pack::needs::left_without;
 #[cfg(feature = "signatures")]
 use duffos_pack::keys;
 pub use duffos_pack::install::{
-    APPS, DOWNLOAD, Failure, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError, WORK,
+    APPS, Aside, DOWNLOAD, Failure, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError, WORK,
 };
 #[cfg(feature = "signatures")]
 pub use duffos_pack::keys::{Keyring, check_maker_name};
@@ -38,7 +38,8 @@ pub use duffos_pack::{Description, ENDING, Head, Maker, PackError, Sha256, compa
 use crate::appearance::look;
 use crate::programs::{self, About, AboutError};
 use crate::registry::{self, Value};
-use crate::system::{self, Activity};
+use crate::system::{self, Activity, LogLevel};
+use crate::users::{self, User};
 use crate::{env, fs, lang, time};
 
 /// The volume and the registry as a program reaches them.
@@ -141,6 +142,19 @@ impl System for Here {
     fn keys(&mut self, below: &str) -> Vec<String> {
         registry::list(below).unwrap_or_default().into_iter().map(|(key, _)| key).collect()
     }
+
+    fn homes(&mut self) -> Vec<String> {
+        let users = users::list().unwrap_or_default();
+        if users.is_empty() { Vec::from([String::from(HOME)]) } else { users.iter().map(home_of).collect() }
+    }
+}
+
+/// The home folder of whoever is signed in, as every program knows it.
+const HOME: &str = "/Home";
+
+/// Where the home folder of a user is on the volume.
+fn home_of(user: &User) -> String {
+    format!("/Users/{}", user.folder)
 }
 
 /// Reads the bytes of the file at `path` from `offset` on until `into` is
@@ -261,15 +275,29 @@ pub fn program_in(path: &str, head: &Head) -> Result<About, AboutError> {
 ///
 /// Another program can be installing something at that moment. This one waits some
 /// seconds for its turn, and then does nothing.
+///
+/// Files that an earlier program of somebody else has left are put aside. Where those of the user are
+/// says the answer, as every program knows the place; those of others are not his affair.
 pub fn install_file(
     here: &mut Here,
     path: &str,
     head: &Head,
     plan: &Plan,
     progress: impl FnMut(&str, u64),
-) -> Result<(), InstallError> {
+) -> Result<Option<Aside>, InstallError> {
     let _turn = Turn::wait_for(here).map_err(InstallError::Undone)?;
-    install::install(here, head, plan, |offset, into| read_whole(path, offset, into), progress)
+    let aside = install::install(here, head, plan, |offset, into| read_whole(path, offset, into), progress)?;
+    if !aside.is_empty() {
+        // Whose they are is not in it: everybody can read the log.
+        let (id, folders) = (&head.description.id, if aside.len() == 1 { "folder" } else { "folders" });
+        let _ = system::write_log(
+            LogLevel::Info,
+            &format!("Put aside what an earlier program with the id {id} had kept in AppData ({} {folders})", aside.len()),
+        );
+    }
+    let home = users::signed_in().map_or_else(|| String::from(HOME), |user| home_of(&user));
+    let shown = |path: &str| path.strip_prefix(&home).filter(|rest| rest.starts_with('/')).map(|rest| format!("{HOME}{rest}"));
+    Ok(aside.iter().find_map(|aside| Some(Aside { from: shown(&aside.from)?, to: shown(&aside.to)? })))
 }
 
 /// The programs that were installed from packages, in the order of their
@@ -309,9 +337,26 @@ pub fn size_of(program: &Installed) -> Option<(usize, u64)> {
     held(&program.folder, 0)
 }
 
+/// The files that the program with this id has kept for the user: the folder they are in, how many they are and
+/// their bytes. `None` if there are none, or nobody can look.
+pub fn kept_by(id: &str) -> Option<(String, usize, u64)> {
+    let folder = left::folder_in(HOME, id);
+    let (files, bytes) = held(&folder, 0).filter(|(files, _)| *files != 0)?;
+    Some((folder, files, bytes))
+}
+
+/// What becomes of the files that a program has kept for the user when it is taken off the system. Those of others who
+/// use the computer stay with them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// They stay, for when the user installs it again. No program of anybody else gets them.
+    Stay,
+    Delete,
+}
+
 /// Takes an installed program off the system.
-pub fn uninstall(id: &str) -> Result<Removed, UninstallError> {
-    install::uninstall(&mut Here, id)
+pub fn uninstall(id: &str, kept: Kept) -> Result<Removed, UninstallError> {
+    install::uninstall(&mut Here, id, (kept == Kept::Delete).then_some(HOME))
 }
 
 /// Undoes an installation that did not end, if there is one. One that another program is

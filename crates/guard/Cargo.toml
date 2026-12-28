@@ -25,3 +25,7 @@ zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 [dev-dependencies]
 # Which files are one user's own affair is said there too, for the programs.
 duffos-explorer = { path = "../explorer" }
+duffos-pack = { path = "../pack" }
+# What the prompt calls the file with its first commands, and the registry a shortcut.
+duffos-registry = { path = "../registry" }
+duffos-shell = { path = "../shell" }

@@ -1,0 +1,72 @@
+# Step 10.1: what an administrator has allowed a program holds as long as he is one. Eve lets
+# Bruno's prompt do what an administrator may. Then Anna makes an ordinary user of her, and the
+# same prompt, which is still running, may only what Bruno may.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Eve:Maple-4-Otter Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Eve, field empty" 10
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo no > /Users/anna/Documents/Letter.txt || echo not written"
+wait-serial "shell| not written" 20
+wait-serial "shell? /> " 20
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
+sleep 1500
+key down
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Eve, field empty" 10
+line "Maple-4-Otter"
+wait-aside "guard| closed" 30
+wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Eve: The commands that are typed into this window)" 30
+wait-serial "shell? /> " 20
+line "echo a letter > /Users/anna/Documents/Letter.txt"
+wait-serial "shell? /> " 20
+line "cat /Users/anna/Documents/Letter.txt"
+wait-serial "shell| a letter\nshell? /> " 20
+
+line "crash users allow 2 standard"
+wait-serial "guard| administrator: Command Prompt (Change the user Eve), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "[  OK  ] Changed what Eve may do (" 30
+wait-serial "shell? /> " 20
+line "echo another letter > /Users/anna/Documents/Letter.txt || echo not written"
+wait-serial "shell| not written" 20
+wait-serial "shell? /> " 20
+line "cat /Users/anna/Documents/Letter.txt || echo not read"
+wait-serial "shell| not read" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s5-admin-no-more-1-not-any-more
+# Somebody who is one can allow it again.
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Anna: The commands that are typed into this window)" 30
+wait-serial "shell? /> " 20
+line "cat /Users/anna/Documents/Letter.txt"
+wait-serial "shell| a letter\nshell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "Quark"
+reject-serial "Maple"
+host-file "/Users/anna/Documents/Letter.txt" "a letter"

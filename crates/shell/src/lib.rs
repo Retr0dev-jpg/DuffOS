@@ -288,9 +288,14 @@ pub trait Env {
         Vec::new()
     }
 
-    /// Takes one of them off the system. The error is a sentence that says why it is
-    /// still there.
-    fn uninstall(&mut self, program: &Installed) -> Result<(), String> {
+    /// The folder with the files that one of them has kept for the user, if it has kept some.
+    fn kept_by(&mut self, _program: &Installed) -> Option<String> {
+        None
+    }
+
+    /// Takes one of them off the system. Those files stay, unless they are to be deleted as well. The error is a
+    /// sentence that says what is still there, and why.
+    fn uninstall(&mut self, program: &Installed, _deletes_files: bool) -> Result<(), String> {
         Err(format!("{}", shown(&UninstallError::NotInstalled(program.id.clone()))))
     }
 
@@ -371,8 +376,9 @@ const SCRIPT_ENDING: &str = ".sh";
 const PROMPT_FOR_MORE: &str = "> ";
 /// The most that can be typed for one command, in bytes.
 const MAX_TYPED: usize = 64 * 1024;
-/// Commands that run when a prompt begins, if there is such a file.
-const PROFILE: &str = "/Home/.profile";
+/// Commands that run when a prompt begins, if there is such a file. Only programs of the system
+/// may write it (`duffos_guard::rules`).
+pub const PROFILE: &str = "/Home/.profile";
 /// The folder `~` stands for.
 const HOME: &str = "/Home";
 

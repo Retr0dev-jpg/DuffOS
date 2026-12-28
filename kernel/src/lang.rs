@@ -106,6 +106,11 @@ fn speak(language: Language) -> String {
     words
 }
 
+/// Speaks this language from now on, for what is written on the disk before [`start`].
+pub fn before_the_desktop(language: Language) {
+    speak(language);
+}
+
 /// Speaks this language with the texts that the kernel carries, for a question that is asked
 /// before the volume is there with all the others.
 pub fn before_the_volume(language: Language) {

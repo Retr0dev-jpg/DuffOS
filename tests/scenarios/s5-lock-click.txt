@@ -1,0 +1,45 @@
+# Step 10.1: the screen is locked while somebody is about to click on the button of the Menu. Where that was, there is
+# "Restart" now, and "Shut down" beside it. A click that comes in the same moment does nothing: there is time to see
+# what is there. Later the button does what it says.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+mouse-to 40 779
+wait-idle
+key meta_l-l
+mouse-click
+wait-serial "guard| locked: Anna, field empty" 20
+sleep 1500
+shot s5-lock-click-1-locked
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Unlocked the screen" 30
+sleep 1500
+wait-idle
+# With two clicks: the second one is no more meant than the first.
+key meta_l-l
+mouse-double-click
+wait-serial "guard| locked: Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Unlocked the screen" 30
+sleep 1500
+wait-idle
+reject-serial "Stopped guard"
+reject-serial "the system is restarting"
+key meta_l-l
+wait-serial "guard| locked: Anna, field empty" 20
+sleep 1500
+mouse-click
+wait-serial "[  OK  ] Loaded users (1 user, 1 administrator)" 120
+wait-serial "guard| sign in: Anna, field empty" 60
+wait-idle
+quit
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "Quark"

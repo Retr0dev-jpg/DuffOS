@@ -173,6 +173,12 @@ pub fn remove(files: &mut dyn Files, target: &str, go_on: &mut dyn FnMut() -> bo
     if !files.metadata(target)?.is_dir {
         return Ok(files.remove(target)?);
     }
+    // One that has to stay where it is says so while everything in it is still there. One that is
+    // empty is gone with this.
+    match files.remove(target) {
+        Err(FsError::FolderNotEmpty) => {}
+        answer => return Ok(answer?),
+    }
     // A folder is listed first and removed when it comes up again, by
     // which time it is empty.
     let mut pending = vec![(String::from(target), false)];

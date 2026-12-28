@@ -64,7 +64,9 @@
 //!   nothing else.
 //! * The users: who looks at a password (`users-check`) counts the wrong ones, which changes the
 //!   list of them (`users-change`). With that held files are moved and settings change hands, so
-//!   it comes before the registry and the volume. Who is signed in (`users`) is looked up for a
+//!   it comes before the registry and the volume. Before it comes the turn at the folders of the
+//!   users (`users-files`), which lasts as long as the files of somebody who goes are deleted: in
+//!   that time others may change the list. Who is signed in (`users`) is looked up for a
 //!   moment, with any of these held.
 //! * What opens the encrypted disk (`disk-lock`): whoever changes it counts the wrong passwords
 //!   (`disk-tries`) and writes to the disk with that held.
@@ -166,7 +168,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 40] = [
+const RULES: [&[&str]; 41] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
     &["program-memory", "window-surface", "swap", "disk", "nvme"],
@@ -184,6 +186,7 @@ const RULES: [&[&str]; 40] = [
     &["next-start", "disks"],
     &["next-start", "disk"],
     &["users-check", "users-change", "registry-file", "users"],
+    &["users-files", "users-change"],
     &["users-change", "settings-told"],
     &["users-change", "root-volume"],
     &["disk-lock", "disk-tries"],

@@ -31,7 +31,7 @@ use crate::time;
 const KEEP_VISIBLE: i32 = 80;
 /// Two presses count as a double click if they are at most this many ticks
 /// and this many pixels apart.
-const DOUBLE_CLICK_TICKS: u64 = 50;
+pub(super) const DOUBLE_CLICK_TICKS: u64 = 50;
 const DOUBLE_CLICK_DISTANCE: i32 = 4;
 /// A title is dragged, and not only clicked on, once the pointer is more than
 /// this many pixels away from where it was pressed.
@@ -694,6 +694,10 @@ impl Desktop {
             if before.left != buttons.left {
                 self.guard_button(buttons.left);
             }
+            return;
+        }
+        if self.guard.keeps_buttons(self.pointer, before, buttons) {
+            self.refresh_hover();
             return;
         }
         let changes = [

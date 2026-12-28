@@ -65,6 +65,12 @@ type RemoveFailure = (String, RemoveError);
 
 /// Removes the folder `root` with everything inside it.
 fn remove_tree(output: &mut Output<'_>, root: &str) -> Result<(), RemoveFailure> {
+    // One that has to stay where it is says so while everything in it is still there. One that is
+    // empty is gone with this.
+    match output.env().remove(root) {
+        Err(FsError::FolderNotEmpty) => {}
+        answer => return answer.map_err(|error| (root.into(), error.into())),
+    }
     // The folders still to deal with. A folder is visited twice: first its
     // files are removed and its subfolders are put on top of it; when it
     // comes up again (marked `true`), it is empty and is removed itself.

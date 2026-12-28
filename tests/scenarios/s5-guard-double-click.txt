@@ -1,0 +1,38 @@
+# Step 10.1: a double click on "Allow", which is one click too many. The panel goes with the first one. The second one is not
+# for the window that stood behind it, where a button of a program is in just this place.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+wait-idle
+line "crash guard in 12 permission"
+wait-serial "shell? /> " 20
+line "/System/Apps/message.app Question \"Is it to be?\" Yes No"
+wait-aside "message| Question: Is it to be? [Yes | No]" 20
+wait-serial "desktop| focus 3" 20
+wait-idle
+# Its "Yes" goes to the place where "Allow" will be.
+mouse-to 200 65
+mouse-drag-to 526 319
+wait-serial "desktop| window 3 frame 398 302 " 10
+wait-serial "guard| permission: knock (" 40
+sleep 1500
+mouse-to 706 473
+wait-idle
+shot s5-guard-double-click-1-panel
+mouse-double-click
+wait-aside "guard| the answer is yes" 10
+wait-aside "guard| kept a click at 706 473" 10
+wait-serial "guard| closed" 10
+wait-serial "desktop| focus 3" 10
+wait-idle
+shot s5-guard-double-click-2-gone
+sleep 1000
+reject-serial "message| answer"
+# Whoever clicks there now means that button.
+mouse-click
+wait-serial "message| answer: Yes" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

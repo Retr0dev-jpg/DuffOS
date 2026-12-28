@@ -1,0 +1,82 @@
+# Step 10.1: the same on a computer with accounts. An administrator with all his rights moves neither the
+# folder of the homes nor one of them, nor his own by the name "Home", and removes none. And what a program with
+# the permission for his files writes is not what his prompt runs.
+option features test-mirror
+option users Anna Bruno::standard
+wait-serial "guard| sign in: Anna" 120
+wait-serial "[  OK  ] Started desktop (1280x800, " 60
+sleep 1500
+key ret
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo a letter of Anna > /Home/Documents/letter.txt"
+wait-serial "shell? /> " 20
+line "samples/faults.app starts-later"
+wait-serial "faults: files that nothing starts: 3 of 3 ways are open" 60
+wait-serial "faults: what is started by itself: 0 of 11 ways are open" 20
+wait-serial "shell? /> " 20
+line "mv /Home /tmp/mine || echo not moved"
+wait-serial "the system looks for this folder where it is" 20
+wait-serial "shell| not moved" 20
+wait-serial "shell? /> " 20
+
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna" 20
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 30
+wait-serial "shell? /> " 20
+line "mv /Users/bruno /Users/x || echo not moved"
+wait-serial "the system looks for this folder where it is" 20
+wait-serial "shell| not moved" 20
+wait-serial "shell? /> " 20
+line "mv /Users /People || echo not moved"
+wait-serial "shell| not moved" 20
+wait-serial "shell? /> " 20
+line "rm -r /Users/bruno || echo not removed"
+wait-serial "the system looks for this folder where it is" 20
+wait-serial "shell| not removed" 20
+wait-serial "shell? /> " 20
+line "mv /System/Users /System/People || echo not moved"
+wait-serial "shell| not moved" 20
+wait-serial "shell? /> " 20
+# What is in a home is an administrator's to change.
+line "echo from Anna > /Users/bruno/a.txt; mv /Users/bruno/a.txt /Users/bruno/b.txt && echo moved"
+wait-serial "shell| moved" 20
+wait-serial "shell? /> " 20
+
+line "reboot"
+wait-serial "[  OK  ] Loaded users (2 users, 1 administrator)" 120
+wait-serial "guard| sign in: Anna" 60
+wait-serial "[  OK  ] Started desktop (1280x800, " 60
+sleep 1500
+key ret
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cat /Home/Documents/letter.txt"
+wait-serial "shell| a letter of Anna\nshell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Users/anna/Documents/letter.txt" "a letter of Anna"
+host-file "/Users/bruno/b.txt" "from Anna"
+host-missing "/Users/x"
+host-missing "/People"

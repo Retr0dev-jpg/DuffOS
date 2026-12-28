@@ -213,6 +213,14 @@ The Recycle Bin
   what is on another disk than the one DuffOS runs from: there the menu
   says "Delete...", and deleting asks and is final. See desktop.txt.
 
+What stays where it is
+
+  The system looks for some folders where they are, /Home, /Apps, /tmp
+  and those in /System among them, and for the homes in /Users on a
+  computer with users. They keep their names and their places, whoever
+  asks, so that the next start finds them. A user's home comes and goes
+  with him, on the page "Users" of Settings.
+
 Keyboard
 
   Up, Down, Page Up, Page Down, Home, End   move the selection; among the

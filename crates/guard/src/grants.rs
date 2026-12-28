@@ -18,7 +18,7 @@ use crate::rules::{self, Asker, Need, Verdict, Zone};
 use crate::view::{View, below};
 
 /// The folder in the home folder with the data of the programs, a folder for
-/// each.
+/// each. What becomes of one when its program is taken off is in `duffos_pack::install::left`.
 const DATA: &str = "AppData";
 /// Folders in there that belong to the system: what the File Explorer has opened out of an
 /// archive, and what waits for a printer. Their names are the id of no other program.

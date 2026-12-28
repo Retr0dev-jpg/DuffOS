@@ -35,6 +35,7 @@ key ret
 wait-serial "guard| recovery key, field empty" 10
 wait-idle
 shot s5-disk-lock-640x480-4-key
+sleep 1500
 key shift-tab
 wait-idle
 shot s5-disk-lock-640x480-5-shut-down

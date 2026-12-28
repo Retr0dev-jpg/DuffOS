@@ -571,7 +571,10 @@ dependencies = [
  "duffos-gfx",
  "duffos-kcore",
  "duffos-lang",
+ "duffos-pack",
  "duffos-permits",
+ "duffos-registry",
+ "duffos-shell",
  "zeroize",
 ]
 

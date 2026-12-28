@@ -137,9 +137,9 @@ fn programs_that_need_each_other() {
     assert_eq!(told(&mut fake, "words", None), ["Dictionary"]);
     assert_eq!(told(&mut fake, "dictionary", None), ["Words"]);
     // Both can go, one after the other.
-    uninstall(&mut fake, "words").unwrap();
+    uninstall(&mut fake, "words", None).unwrap();
     assert_eq!(told(&mut fake, "words", None), ["Dictionary"]);
-    uninstall(&mut fake, "dictionary").unwrap();
+    uninstall(&mut fake, "dictionary", None).unwrap();
     assert_eq!(fake.keys("system"), [""; 0]);
 }
 
@@ -183,7 +183,7 @@ fn what_is_needed_is_looked_at_once_more_before_the_installation() {
     put_on(&mut fake, &needing("dictionary", "Dictionary", "1", "")).unwrap();
     let words = needing("words", "Words", "1", "dictionary >= 1");
     let (head, plan) = check(&mut fake, words.len() as u64, reader(&words)).unwrap();
-    uninstall(&mut fake, "dictionary").unwrap();
+    uninstall(&mut fake, "dictionary", None).unwrap();
     let before = fake.state();
     let error = install(&mut fake, &head, &plan, reader(&words), |_, _| {}).unwrap_err();
     assert_eq!(error.to_string(), "Another program was installed or taken off meanwhile. Nothing was changed");

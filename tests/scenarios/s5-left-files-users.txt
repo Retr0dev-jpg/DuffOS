@@ -1,0 +1,98 @@
+# Step 10.1: the same on a computer with users. Bruno has files of a program that Anna, an administrator, takes off and that
+# she has never used herself. They stay his. One that was not installed and only says that it has the same id gets
+# no folder, neither his nor a new one. The program of another maker is installed for everybody, so his files are put
+# aside then, although he is not there: the log says how many folders, and not whose. When nobody has any of
+# them any more, the id is free again.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+option add-file tests/files/registry-it.txt /Users/bruno/AppData/peek/more/note.txt
+option signed-package /samples/peek.app anna /docs/anna.duff
+option signed-package /samples/peek.app eve /docs/eve.duff
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+
+# There is no note yet, for no package was taken off. These files are not known to be anybody's: they are put aside too.
+line "/System/Apps/installer.app /docs/anna.duff"
+wait-serial "installer| the program asks for: files-read; new are: files-read" 60
+wait-idle
+key ret
+wait-serial "guard| administrator: Installer (Install Peek " 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-aside "Put aside what an earlier program with the id peek had kept in AppData (1 folder)" 60
+wait-serial "installer| says: Peek " 60
+wait-idle
+key ret
+wait-serial "shell? /> " 20
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "shell? /> " 20
+line "mv /Users/bruno/AppData/peek.old /Users/bruno/AppData/peek && ls /Users/bruno/AppData"
+wait-serial "peek" 20
+wait-serial "shell? /> " 20
+
+# Now the program is known whose files they are. She has none, and is told of none.
+line "uninstall peek"
+wait-serial "off the system, with all it has kept?" 20
+line "y"
+wait-serial "[  OK  ] Uninstalled Peek " 30
+wait-serial "shell? /> " 20
+line "reg system/left"
+wait-serial "peek = ed25519 " 20
+wait-serial "shell? /> " 20
+line "/samples/peek.app"
+wait-aside "has no settings and no folder of its own: \"peek\" is another program, or no id" 30
+wait-serial "peek| shows nothing" 30
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+
+# Somebody else's, for everybody.
+line "/System/Apps/installer.app /docs/eve.duff"
+wait-serial "installer| the program asks for: files-read; new are: files-read" 60
+wait-idle
+key ret
+wait-serial "guard| administrator: Installer (Install Peek " 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-aside "Put aside what an earlier program with the id peek had kept in AppData (1 folder)" 60
+wait-serial "installer| says: Peek " 60
+wait-idle
+key ret
+wait-serial "shell? /> " 20
+line "cat /Users/bruno/AppData/peek.old/more/note.txt; ls /Users/bruno/AppData/peek || echo nothing there"
+wait-serial "language = it" 20
+wait-serial "shell| nothing there" 20
+wait-serial "shell? /> " 20
+
+# With that one goes the note, for nobody has files of it. The next program may be called so.
+line "uninstall -f peek; reg system/left || echo nobody has any"
+wait-serial "shell| nobody has any" 30
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "What an earlier program had saved"
+reject-serial "bruno/AppData/peek had"
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Users/bruno/AppData/peek.old/more/note.txt" "language = it"
+host-missing "/Users/bruno/AppData/peek"
+host-missing "/Users/anna/AppData/peek"

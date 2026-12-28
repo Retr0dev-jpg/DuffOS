@@ -156,6 +156,7 @@ line "crash guard sign in"
 wait-serial "guard| sign in: Anna, field empty\n" 20
 wait-idle
 shot s5-guard-questions-10-sign-in
+sleep 1500
 key down
 wait-serial "guard| sign in: Bruno\n" 10
 wait-idle
@@ -185,6 +186,7 @@ line "crash guard disk"
 wait-serial "guard| disk: DuffOS, field empty\n" 20
 wait-idle
 shot s5-guard-questions-13-disk
+sleep 1500
 key tab
 key tab
 key tab
@@ -205,6 +207,7 @@ wait-serial "guard| notice: The list of users cannot be read.\n" 20
 wait-idle
 shot s5-guard-questions-15-damaged
 # There is nothing to go on with but the two buttons.
+sleep 1500
 key esc
 key tab
 key ret

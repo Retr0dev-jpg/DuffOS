@@ -119,6 +119,7 @@ line "crash guard damaged"
 wait-serial "guard| notice: The list of users cannot be read." 20
 wait-idle
 shot s5-guard-it-12-damaged-english
+sleep 1500
 key tab
 key ret
 wait-serial "[  OK  ] Stopped guard (12 questions since boot)" 60

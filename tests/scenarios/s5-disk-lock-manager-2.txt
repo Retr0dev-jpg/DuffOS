@@ -33,6 +33,7 @@ wait-serial "shell? /> " 20
 line "reboot"
 wait-serial "DuffOS boot manager {n}" 120
 wait-serial "guard| disk: DuffOS, field empty" 120
+sleep 1500
 key shift-tab
 key ret
 wait-serial "[ INFO ] Power-off requested; shutting down" 20

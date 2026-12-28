@@ -85,6 +85,8 @@ pub struct TestEnv {
     pub registry_unsaved: bool,
     /// The programs that were installed from packages.
     pub installed: Vec<Installed>,
+    /// The ids of the programs that have kept files for the user.
+    pub with_files: Vec<String>,
     /// How often everything was to be on the disk for good.
     pub syncs: usize,
     /// How often an administrator was to be asked, and what comes back if he does not allow it.
@@ -143,6 +145,7 @@ impl TestEnv {
             registry: Registry::new(),
             registry_unsaved: false,
             installed: Vec::new(),
+            with_files: Vec::new(),
             syncs: 0,
             asked_for_an_administrator: 0,
             no_administrator: None,
@@ -375,11 +378,17 @@ impl Env for TestEnv {
         self.installed.clone()
     }
 
-    fn uninstall(&mut self, program: &Installed) -> Result<(), String> {
+    fn kept_by(&mut self, program: &Installed) -> Option<String> {
+        let folder = format!("/Home/AppData/{}", program.id);
+        self.with_files.contains(&program.id).then_some(folder)
+    }
+
+    fn uninstall(&mut self, program: &Installed, deletes_files: bool) -> Result<(), String> {
         if program.folder.is_empty() {
             return Err("its folder is not known".into());
         }
         self.installed.retain(|other| other != program);
+        self.with_files.retain(|id| !deletes_files || *id != program.id);
         Ok(())
     }
 

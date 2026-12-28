@@ -585,11 +585,14 @@
 
 # --- Taking a program off: the command "uninstall" -------------------------------
 
-"[-f] <program>..." = "[-f] <programma>..."
+"[-f] [-d] <program>..." = "[-f] [-d] <programma>..."
 "take programs off the system that you have installed" = "toglie dal sistema dei programmi installati"
 "do not ask, and take off what other programs need too" = "non chiede, e toglie anche ciò che serve ad altri programmi"
+"delete the files it has kept in AppData as well" = "elimina anche i file che ha salvato in AppData"
 "The folder of the program goes with everything in it, and so do its shortcuts on the desktop and what it has kept in the registry. \"reg system/installed\" shows what is installed." = "La cartella del programma sparisce con tutto il contenuto, insieme ai suoi collegamenti sul desktop e a quello che ha salvato nel Registro. \"reg system/installed\" mostra che cosa è installato."
 "no program with this name was installed from a package" = "nessun programma con questo nome è stato installato da un pacchetto"
 "{name} is needed by {programs}." = "{name} serve a {programs}."
+"What it has kept in {folder} stays (-d deletes that as well)." = "Quello che ha salvato in {folder} resta (-d elimina anche quello)."
+"take {name} {version} off the system?" = "togliere {name} {version} dal sistema?"
 "take {name} {version} off the system, with all it has kept?" = "togliere {name} {version} dal sistema, con tutto quello che ha salvato?"
 "it is needed by {programs} (-f takes it off all the same)" = "serve a {programs} (-f lo toglie lo stesso)"

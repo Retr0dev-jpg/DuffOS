@@ -18,12 +18,15 @@
 //! user/permissions/files/<48 digits>/may = "network"
 //! user/permissions/files/<48 digits>/asks = "network, documents"
 //! user/permissions/files/<48 digits>/name = "Knock"
-//! user/permissions/files/<48 digits>/from = "/Home/knock.app"
+//! user/permissions/files/<48 digits>/from = "/Apps/Knock/knock.app"
+//! user/permissions/files/<48 digits>/id = "knock"
 //! user/permissions/makers/<48 digits>/clock/may = "none"
 //! ```
 //!
-//! `asks` is what the answer was about, and `may` what of that it allows; the other
-//! two are for people who read it. The digits are the first ones of the SHA-256 sum of
+//! `asks` is what the answer was about, and `may` what of that it allows. `name` is for people who
+//! read it. `from` and `id` are there for a program that nobody has signed: with them its next version is
+//! found, which is another file ([`crate::records::taken_over`]). An `id` has only one that was
+//! installed, for nobody else has a right to it. The digits are the first ones of the SHA-256 sum of
 //! the file, or of the key: as many as a name in the registry can have, and far more than
 //! anybody can try out to get the answer of another program. With the key of the maker in
 //! the place, nothing that was allowed to a program is there for one of another maker, and
@@ -54,6 +57,7 @@ pub(crate) const MAY: &str = "may";
 pub(crate) const ASKS: &str = "asks";
 pub(crate) const NAME: &str = "name";
 pub(crate) const FROM: &str = "from";
+pub(crate) const ID: &str = "id";
 /// So many files the registry remembers an answer about. Whoever builds programs has a new
 /// one each time, and there is no end to them.
 pub const MOST_FILES: usize = 64;
@@ -79,6 +83,15 @@ impl Whose {
             Whose::Computer => "system",
         }
     }
+}
+
+/// What is written down of a program that nobody has signed, beside what is said about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsigned<'a> {
+    /// Where its file is.
+    pub file: &'a str,
+    /// The id that it was installed with. Empty for one that was not.
+    pub id: &'a str,
 }
 
 /// Who a program is.
@@ -108,15 +121,24 @@ pub(crate) fn kept(text: &str, most: usize) -> String {
 }
 
 /// The values of the record at this place, each with its key, in the order in which they are written:
-/// without the last one nothing is said. `file` is where the program is, if that is what it is known by.
-pub(crate) fn values_at(whose: Whose, place: &str, answered: Answered, name: &str, file: Option<&str>) -> Vec<(String, String)> {
+/// without the last one nothing is said. `unsigned` is there if its file is what the program is known by.
+pub(crate) fn values_at(
+    whose: Whose,
+    place: &str,
+    answered: Answered,
+    name: &str,
+    unsigned: Option<Unsigned<'_>>,
+) -> Vec<(String, String)> {
     let record = format!("{}/{place}", whose.branch());
     let mut values = Vec::from([
         (format!("{record}/{ASKS}"), answered.about.to_string()),
         (format!("{record}/{NAME}"), kept(name, MOST_NAME_BYTES)),
     ]);
-    if let Some(file) = file {
+    if let Some(Unsigned { file, id }) = unsigned {
         values.push((format!("{record}/{FROM}"), kept(file, MOST_PATH_BYTES)));
+        if !id.is_empty() {
+            values.push((format!("{record}/{ID}"), kept(id, MOST_NAME_BYTES)));
+        }
     }
     values.push((format!("{record}/{MAY}"), answered.may.to_string()));
     values
@@ -155,9 +177,9 @@ impl Identity {
     }
 
     /// The values of the record with an answer of the user, each with its key. `name` is what the
-    /// program calls itself, `file` where it was when he was asked.
-    pub fn values(&self, answered: Answered, name: &str, file: &str) -> Vec<(String, String)> {
-        values_at(Whose::User, &self.place(), answered, name, matches!(self, Identity::File(_)).then_some(file))
+    /// program calls itself, and `here` where it was when he was asked.
+    pub fn values(&self, answered: Answered, name: &str, here: Unsigned<'_>) -> Vec<(String, String)> {
+        values_at(Whose::User, &self.place(), answered, name, matches!(self, Identity::File(_)).then_some(here))
     }
 
     /// The keys that go when the user has answered about the program in this `file`, so that the

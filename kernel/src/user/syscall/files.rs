@@ -39,7 +39,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::FS_READ => fs_read(process, a[0], a[1], a[2], a[3], a[4]),
         call::FS_WRITE => fs_write(process, a[0], a[1], a[2], a[3], a[4]),
         call::FS_CREATE_DIR => fs_create_dir(process, a[0], a[1]),
-        call::FS_REMOVE => fs_change(process, a[0], a[1], |files, path| files.remove(path)),
+        call::FS_REMOVE => fs_remove(process, a[0], a[1]),
         call::FS_RENAME => take_to(process, [a[0], a[1], a[2], a[3]], |files, from, to| files.rename(from, to)),
         call::ERROR_DETAIL => error_detail(process, a[0], a[1]),
         call::FOLDER => folder(process, a[0], a[1]),
@@ -243,14 +243,15 @@ fn fs_write(process: &Process, path: u64, path_len: u64, data: u64, data_len: u6
     Ok(0)
 }
 
-/// What changes one file or folder, and what takes one to another place.
-type ChangeOne = fn(&Files<'_>, &str) -> Result<(), FsError>;
-type ChangeTwo = fn(&Files<'_>, &str, &str) -> Result<(), FsError>;
+/// What takes a file or folder to another place.
+type Take = fn(&Files<'_>, &str, &str) -> Result<(), FsError>;
 
-/// A call that changes one file or folder and has nothing to answer.
-fn fs_change(process: &Process, path: u64, path_len: u64, change: ChangeOne) -> Result<u64, Error> {
+fn fs_remove(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
-    path_for(process, &path, Need::Change, change)?;
+    rights::with_files(process, |judge| {
+        let path = judge.remove(&path)?;
+        judge.note_who_has(judge.files().remove(&path), &[&path])
+    })?;
     Ok(0)
 }
 
@@ -267,7 +268,7 @@ fn fs_create_dir(process: &Process, path: u64, path_len: u64) -> Result<u64, Err
 pub(super) fn take_to(
     process: &Process,
     [from, from_len, to, to_len]: [u64; 4],
-    how: ChangeTwo,
+    how: Take,
 ) -> Result<u64, Error> {
     let from = path_in(process, from, from_len)?;
     let to = path_in(process, to, to_len)?;
