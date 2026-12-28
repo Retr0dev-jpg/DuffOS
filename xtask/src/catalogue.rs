@@ -249,6 +249,22 @@ mod tests {
         build(&description, &[("a.app", version.as_bytes())]).unwrap()
     }
 
+    /// One whose program has a note with these lines.
+    fn package_with(lines: &str) -> Vec<u8> {
+        let mut program = vec![0; duffos_exe::BUILT_HEADER_BYTES + 512];
+        let note = format!("abi = 1\nid = words\nname = WORDS\nversion = 1.2.0\nprompt = yes\n{lines}");
+        let length = duffos_exe::build(&[0xc3], &note, &mut program).unwrap();
+        let description = Description {
+            id: "words".into(),
+            name: "WORDS".into(),
+            version: "1.2.0".into(),
+            program: "a.app".into(),
+            about: String::new(),
+            needs: Vec::new(),
+        };
+        build(&description, &[("a.app", &program[..length])]).unwrap()
+    }
+
     fn update_to(version: &str) -> Vec<u8> {
         let description = system::Description {
             version: version.into(),
@@ -314,6 +330,25 @@ mod tests {
         for (needs, is_there) in [("dictionary", false), ("notepad >= 0.1", true), ("system >= 0.1", true), ("system >= 99", false)] {
             let catalogue = signing::read_unsigned(&text(&[("words.duff", package("words", "1.2.0", needs))]).unwrap()).unwrap();
             assert_eq!(check(&catalogue).is_ok(), is_there, "{needs}");
+        }
+    }
+
+    #[test]
+    fn it_says_what_a_program_asks_for_and_where_it_goes() {
+        let text = |lines: &str| text(&[("words.duff", package_with(lines))]);
+        let said = |lines: &str| {
+            let catalogue = signing::read_unsigned(&text(lines).unwrap()).unwrap();
+            let words = catalogue.get("words").unwrap();
+            (words.asks.clone(), words.reaches.clone())
+        };
+        let some = |text: &str| Some(String::from(text));
+        let servers = "api.words.example, *.words.example:443";
+        assert_eq!(said(&format!("asks = network\nreaches = {servers}\n")), (some("network"), some(servers)));
+        // One that asks for nothing is another one than one from before there were permissions.
+        assert_eq!((said("asks = \n"), said("")), ((some(""), None), (None, None)));
+        for (lines, why) in [("asks = netwrok\n", "netwrok"), ("reaches = api.words.example\n", "network"), ("asks = network\nreaches = *\n", "*")] {
+            let error = text(lines).unwrap_err().to_string();
+            assert!(error.starts_with("words.duff: ") && error.contains(why), "{error}");
         }
     }
 
