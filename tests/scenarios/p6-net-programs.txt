@@ -29,7 +29,10 @@ wait-serial "shell| knock: 10.77.0.1:7 answered over UDP: hello over udp" 20
 wait-serial "shell? /> " 20
 wait-lab "echo: 10.77.0.50 said \"hello over udp\" over UDP" 10
 
-# The program listens, and the lab connects to it.
+# The program listens, and the lab connects to it: in a network at home, for in a public one nobody can.
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
 line "/samples/knock.app listen 5000"
 wait-serial "shell| knock: listening on port 5000" 20
 lab connect 5000 "hello guest"

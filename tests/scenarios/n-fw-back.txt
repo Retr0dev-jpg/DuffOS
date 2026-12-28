@@ -48,6 +48,10 @@ wait-serial "shell| firewall: 4711: there is no connection with this number" 20
 wait-serial "shell? /> " 20
 # What only waits for somebody ends as well.
 line "samples/knock.app listen 4000 &"
+# A sample may be reached, but whether anybody can come in this network nobody has said yet.
+wait-serial "guard| network: 10.77.0.0/24\n" 30
+sleep 1500
+key esc
 wait-serial "knock: listening on port 4000" 20
 line "last=$(firewall connections | grep 'port 4000'); firewall end ${last%% *}"
 wait-serial "knock: port 4000: the connection is closed" 20

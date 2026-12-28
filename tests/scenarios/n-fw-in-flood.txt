@@ -1,0 +1,61 @@
+# Phase 7, step 7.17: twenty thousand frames of all kinds, eight thousand a second, from everywhere and to all ports: requests to
+# connect, datagrams, pings, pieces of packets and nonsense, first in a public network and then in one at home, where two
+# programs wait for others. The system goes on: what is typed is done, a connection that stands stays, and new ones can be
+# made. What the firewall writes down has an end.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Set the clock from the network (" 60
+line "firewall network public"
+wait-serial "shell? /> " 20
+line "samples/knock.app guests 5001 > /tmp/guests.txt &"
+wait-serial "shell? /> " 20
+line "samples/knock.app letters 5000 > /tmp/letters.txt &"
+wait-serial "shell? /> " 20
+wait-idle
+lab heard
+wait-lab "from the guest" 10
+lab flood 20000
+line "for number in 1 2 3; do echo typed $number; sleep 1; done"
+wait-serial "shell| typed 3" 60
+wait-serial "shell? /> " 20
+wait-lab "flood: 20000 frames sent" 120
+lab heard
+wait-lab "heard 0 frames from the guest" 10
+# The list of what was kept out has room for so much, and no more.
+line "firewall kept | wc -l"
+wait-serial "shell| 65\n" 30
+wait-serial "shell? /> " 20
+line "samples/knock.app tcp 10.77.0.1 7 after the first"
+wait-serial "answered over TCP: after the first" 30
+wait-serial "shell? /> " 20
+
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app hold 10.77.0.1 7 &"
+wait-serial "knock: holding the connection (Ctrl+C ends it)" 20
+lab flood 20000
+line "samples/knock.app udp 10.77.0.1 7 in the middle"
+wait-lab "flood: 20000 frames sent" 120
+wait-aside "answered over UDP: in the middle" 60
+line "firewall kept | wc -l"
+wait-serial "shell? /> " 30
+line "firewall connections"
+wait-serial "10.77.0.1:7" 20
+wait-serial "shell? /> " 20
+lab knock tcp 4999
+wait-lab "knock tcp 4999 from 10.77.0.1: closed" 20
+lab knock udp 5000
+wait-lab "knock udp 5000 from 10.77.0.1: answered" 20
+# Whoever has asked for a connection under a false address and does not go on with it is given up after half a minute.
+sleep 35000
+lab connect 5001 "" stay
+wait-lab "connect 5001: connected" 20
+reject-lab "echo: 10.77.0.50 is gone (the connection was reset)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

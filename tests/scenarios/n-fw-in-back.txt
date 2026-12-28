@@ -1,0 +1,88 @@
+# Phase 7, step 7.17: what the user says about the way in holds at once, also for whoever is inside. The rule goes, and the
+# connection of somebody who has come in ends; a door that was closed opens for the program that waits behind it, and
+# closes again. The network becomes a public one, or the router is another one all of a sudden: then nobody stays, and
+# when the old router is back it is at home as before. `firewall end` ends such a connection as well.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "firewall network home; cp samples/knock.app Home/mine.app; echo . >> Home/mine.app"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+line "Home/mine.app guests 5000 > /tmp/guests.txt &"
+wait-serial "guard| way in: Knock at 5000/TCP\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): connections from the own network\n" 20
+wait-idle
+lab connect 5000 "" stay
+wait-lab "connect 5000: connected" 20
+line "firewall connections"
+wait-serial "connected   Knock ({n})" 20
+wait-serial "from 10.77.0.1:{n}" 20
+wait-serial "shell? /> " 20
+
+# The rule is another one, and holds for whoever is there.
+line "place=$(reg user/permissions | grep /reaches); reg set ${place%% =*} = [block in 5000 from local]"
+wait-serial "[ INFO ] Ended a connection of Knock (program {n}): the firewall does not allow it any more" 20
+wait-lab "connect 5000: the guest ended the connection" 20
+sleep 1000
+lab knock tcp 5000
+wait-lab "knock tcp 5000 from 10.77.0.1: closed" 20
+line "clear; cat /tmp/guests.txt; firewall connections"
+wait-serial "is gone: the firewall does not let this program connect there" 20
+wait-serial "waits on port 5000 (closed)" 20
+wait-serial "shell? /> " 20
+line "reg set ${place%% =*} = [allow in 5000 from local]"
+wait-serial "shell? /> " 20
+lab connect 5000 "" stay
+wait-lab "connect 5000: connected" 20
+
+# The user ends it, and the program waits for the next one.
+line "last=$(firewall connections | grep 'from 10.77.0.1'); firewall end ${last%% *}"
+wait-lab "connect 5000: the guest ended the connection" 20
+wait-serial "shell? /> " 20
+lab connect 5000 "" stay
+wait-lab "connect 5000: connected" 20
+
+# The network is a public one after all.
+line "firewall network public"
+wait-serial "[ INFO ] Network is a public one (nobody can connect to this computer)" 20
+wait-aside "[ INFO ] Ended a connection of Knock (program {n}): the firewall does not allow it any more" 20
+wait-lab "connect 5000: the guest ended the connection" 20
+sleep 1000
+lab knock tcp 5000
+wait-lab "knock tcp 5000 from 10.77.0.1: no answer" 20
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+lab connect 5000 "" stay
+wait-lab "connect 5000: connected" 20
+
+# Another router is another network, whatever its addresses are.
+lab router other
+wait-serial "[ INFO ] Network is a public one (nobody can connect to this computer)" 60
+wait-aside "[ INFO ] Ended a connection of Knock (program {n}): the firewall does not allow it any more" 20
+# The program begins to wait again, and here nobody has said yet what kind of network this is.
+wait-aside "guard| network: 10.77.0.0/24\n" 20
+sleep 1500
+key esc
+wait-serial "[ INFO ] The network is a public one (the user has said so)" 20
+wait-idle
+line "clear; firewall network"
+wait-serial "02:4c:41:42:00:02   public\n" 20
+wait-serial "shell? /> " 20
+lab knock tcp 5000
+wait-lab "knock tcp 5000 from 10.77.0.1: no answer" 20
+lab router own
+wait-serial "[ INFO ] Network is one at home (" 60
+sleep 1000
+lab connect 5000 "" stay
+wait-lab "connect 5000: connected" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

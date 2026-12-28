@@ -1,0 +1,115 @@
+# Phase 7, step 7.17: the firewall on the way in. A program that wants others to connect to it is asked about before
+# anybody can: only from the home network, from anywhere, or no. It gets its socket in any case, and with a no whoever
+# knocks finds a port that is closed, as if nobody waited there. Right after the first yes the user is asked what kind of
+# network this is, once, and not when the cable was plugged in. What was said is remembered, also after a restart; with
+# the tick it holds until the program ends. Who was kept out stands in the list, and nothing of it in the log.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Started firewall (asks before a program reaches a new server; closed to others)" 120
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "for name in mine free; do cp samples/knock.app Home/$name.app; echo $name >> Home/$name.app; done"
+wait-serial "shell? /> " 20
+line "firewall network"
+wait-serial "10.77.0.0/24        02:4c:41:42:00:01   public (nobody has said what it is)" 20
+wait-serial "shell? /> " 20
+
+line "Home/mine.app listen 5000"
+wait-serial "guard| way in: Knock at 5000/TCP\n" 30
+wait-idle
+shot n-fw-in-ask-1-program
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): connections from the own network\n" 20
+wait-serial "guard| network: 10.77.0.0/24\n" 30
+wait-idle
+shot n-fw-in-ask-2-network
+sleep 1500
+key tab
+key ret
+wait-serial "[ INFO ] The network is one at home (the user has said so)" 20
+wait-aside "[ INFO ] Network is one at home (other devices can reach the programs that are open to them)" 20
+wait-serial "knock: listening on port 5000" 20
+lab connect 5000 "hello guest"
+wait-serial "said: hello guest" 20
+wait-lab "connect 5000: the guest answered \"knock heard: hello guest\"" 20
+wait-serial "shell? /> " 20
+
+# Nobody is asked about the same again. A machine of another network is kept out, and hears nothing.
+line "Home/mine.app listen 5000 &"
+wait-serial "knock: listening on port 5000" 20
+lab connect 5000 "from outside" from 203.0.113.7
+wait-lab "connect 5000: no answer" 20
+lab connect 5000 "another device" from 10.77.0.9
+wait-lab "connect 5000: the guest answered \"knock heard: another device\"" 20
+wait-serial "said: another device" 20
+line "firewall kept"
+wait-serial "Knock                 from 203.0.113.7 to port 5000" 20
+wait-serial "shell? /> " 20
+
+# A no: the program waits, and nobody comes.
+line "Home/mine.app guests 5001 &"
+wait-serial "guard| way in: Knock at 5001/TCP\n" 30
+sleep 1500
+key esc
+wait-serial "[ INFO ] Refused Knock (program {n}): connections from others (the user has said no)" 20
+wait-serial "knock: waiting for guests at port 5001" 20
+lab connect 5001 "anybody?"
+wait-lab "connect 5001: refused" 20
+lab knock tcp 5001
+wait-lab "knock tcp 5001 from 10.77.0.1: closed" 20
+line "clear; firewall connections"
+wait-serial "waits on port 5001 (closed)" 20
+wait-serial "shell? /> " 20
+line "firewall kept"
+wait-serial "Knock                 from 10.77.0.1 to port 5001" 20
+wait-serial "shell? /> " 20
+
+# From anywhere, until it ends.
+line "Home/free.app listen 5002"
+wait-serial "guard| way in: Knock at 5002/TCP\n" 30
+sleep 1500
+key tab
+key spc
+key tab
+key tab
+wait-idle
+shot n-fw-in-ask-3-anywhere
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): connections from anywhere, until it ends\n" 20
+wait-serial "knock: listening on port 5002" 20
+lab connect 5002 "from the Internet" from 203.0.113.7
+wait-lab "connect 5002: the guest answered \"knock heard: from the Internet\"" 20
+wait-serial "shell? /> " 20
+line "Home/free.app listen 5002"
+wait-serial "guard| way in: Knock at 5002/TCP\n" 30
+sleep 1500
+key esc
+wait-serial "knock: listening on port 5002" 20
+key ctrl-c
+wait-serial "shell? /> " 20
+
+# The log, which every program can read, does not say who that was, nor which network this is.
+line "clear; for word in 203.0 02:4c 02-4c; do dmesg | grep -c $word; done"
+wait-serial "shell| 0\n" 20
+wait-serial "shell| 0\n" 20
+wait-serial "shell| 0\n" 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[  OK  ] Started firewall (asks before a program reaches a new server; closed to others)" 120
+wait-serial "[ INFO ] Network is one at home (" 60
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "firewall network; Home/mine.app listen 5000"
+wait-serial "10.77.0.0/24        02:4c:41:42:00:01   at home" 20
+wait-serial "knock: listening on port 5000" 20
+lab connect 5000 "still open"
+wait-lab "connect 5000: the guest answered \"knock heard: still open\"" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

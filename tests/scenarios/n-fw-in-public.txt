@@ -1,0 +1,88 @@
+# Phase 7, step 7.17: a public network. Whoever looks for the computer finds nothing: no answer to a ping, to a closed port
+# or to one where a program waits, and not one frame goes out for it. The computer itself has its address, its names and
+# the time as ever. At home the same is answered: a port where nobody waits is closed, the other one open, and a ping
+# comes back unless the registry says no. With the cable pulled out and put back it is the same network, and nobody is
+# asked again.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Set the clock from the network (" 60
+# A sample may be reached without a question. The network is another matter.
+line "samples/knock.app guests 5000 > /tmp/guests.txt &"
+wait-serial "guard| network: 10.77.0.0/24\n" 30
+sleep 1500
+key esc
+wait-serial "[ INFO ] The network is a public one (the user has said so)" 20
+line "samples/knock.app letters 5000 > /tmp/letters.txt &"
+wait-serial "shell? /> " 20
+line "firewall network; firewall connections"
+wait-serial "02:4c:41:42:00:01   public\n" 20
+wait-serial "waits on port 5000 (closed in a public network)" 20
+wait-serial "waits on port 5000 (closed in a public network)" 20
+wait-serial "shell? /> " 20
+wait-idle
+lab heard
+wait-lab "from the guest" 10
+lab knock ping
+wait-lab "knock ping from 10.77.0.1: no answer" 20
+lab knock tcp 4999
+wait-lab "knock tcp 4999 from 10.77.0.1: no answer" 20
+lab knock tcp 5000
+wait-lab "knock tcp 5000 from 10.77.0.1: no answer" 20
+lab knock udp 4999
+wait-lab "knock udp 4999 from 10.77.0.1: no answer" 20
+lab knock udp 5000
+wait-lab "knock udp 5000 from 10.77.0.1: no answer" 20
+lab knock tcp 5000 from 203.0.113.7
+wait-lab "knock tcp 5000 from 203.0.113.7: no answer" 20
+lab heard
+wait-lab "heard 0 frames from the guest" 10
+line "firewall kept"
+wait-serial "UDP   Knock                 from 10.77.0.1 to port 5000" 20
+wait-serial "shell? /> " 20
+# What the computer wants itself, it gets.
+line "ipconfig /renew; ping -n 1 gateway.lab; samples/knock.app tcp files.lab 7 out"
+wait-serial "[  OK  ] Renewed the DHCP lease (10.77.0.50 from 10.77.0.1" 30
+wait-serial "shell| Reply from 10.77.0.1: " 30
+wait-serial "answered over TCP: out" 30
+wait-serial "shell? /> " 20
+
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (other devices can reach the programs that are open to them)" 20
+wait-serial "shell? /> " 20
+lab knock ping
+wait-lab "knock ping from 10.77.0.1: answered" 20
+lab knock ping from 203.0.113.7
+wait-lab "knock ping from 203.0.113.7: no answer" 20
+lab knock tcp 4999
+wait-lab "knock tcp 4999 from 10.77.0.1: closed" 20
+lab knock udp 4999
+wait-lab "knock udp 4999 from 10.77.0.1: no answer" 20
+lab knock udp 5000
+wait-lab "knock udp 5000 from 10.77.0.1: answered \"knock heard: anybody there?\"" 20
+lab connect 5000 "" stay
+wait-lab "connect 5000: connected" 20
+line "reg set system/firewall/answer pings = no"
+wait-serial "shell? /> " 20
+lab knock ping
+wait-lab "knock ping from 10.77.0.1: no answer" 20
+
+# The cable.
+cable out
+wait-serial "[ INFO ] Network cable is out (gave up 10.77.0.50; 1 connection ended)" 20
+line "firewall network"
+wait-serial "shell| The computer is in no network." 20
+cable in
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
+sleep 2000
+line "firewall network"
+wait-serial "02:4c:41:42:00:01   at home" 20
+wait-serial "shell? /> " 20
+lab knock udp 5000
+wait-lab "knock udp 5000 from 10.77.0.1: answered \"knock heard: anybody there?\"" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

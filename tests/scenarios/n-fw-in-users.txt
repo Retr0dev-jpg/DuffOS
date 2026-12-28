@@ -1,0 +1,73 @@
+# Phase 7, step 7.17: somebody who is no administrator lets others connect to his program. Whether the network is one at
+# home is for the whole computer, and nobody asks him: it stays a public one, and nobody comes in. An administrator can say
+# so at the prompt, and then his yes counts, without another question. While the screen is locked nobody is asked: the
+# program waits, and its port is closed.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+option network lab
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 60
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cp samples/knock.app tmp/mine.app; echo . >> tmp/mine.app"
+wait-serial "shell? /> " 20
+line "tmp/mine.app guests 5000 &"
+wait-serial "guard| way in: Knock at 5000/TCP\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): connections from the own network\n" 20
+wait-serial "knock: waiting for guests at port 5000" 20
+reject-serial "guard| network: "
+lab connect 5000 "hello"
+wait-lab "connect 5000: no answer" 20
+line "clear; firewall network; firewall connections"
+wait-serial "public (nobody has said what it is)" 20
+wait-serial "waits on port 5000 (closed in a public network)" 20
+wait-serial "shell? /> " 20
+line "firewall network home"
+wait-serial "guard| administrator: Command Prompt (" 20
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "shell? /> " 20
+line "firewall network home"
+wait-serial "guard| administrator: Command Prompt (" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+lab connect 5000 "" stay
+wait-lab "connect 5000: connected" 20
+
+# Locked: a program that begins to wait now asks nobody, and its port stays closed.
+line "sleep 5; tmp/mine.app listen 5001"
+key meta_l-l
+wait-serial "guard| locked: Bruno" 20
+wait-serial "[ INFO ] Refused Knock (program {n}): connections from others, by the firewall" 60
+wait-aside "knock: listening on port 5001" 20
+lab knock tcp 5001
+wait-lab "knock tcp 5001 from 10.77.0.1: closed" 20
+sleep 1500
+key ret
+wait-serial "[ INFO ] Unlocked the screen" 30
+reject-serial "guard| way in: Knock at 5001"
+reject-serial "guard| network: "
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

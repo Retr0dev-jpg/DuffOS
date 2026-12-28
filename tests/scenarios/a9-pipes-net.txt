@@ -6,6 +6,10 @@ wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, le
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
+# In a public network nobody could connect.
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
 line "/samples/knock.app all files.lab 7 5000"
 wait-serial "shell| knock: listening on port 5000, and to you" 30
 # What is typed goes out, and its answer comes back.

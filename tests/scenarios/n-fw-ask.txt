@@ -8,7 +8,7 @@ option features test-mirror,start-windows
 option network lab
 option lab name server.example 203.0.113.7
 option lab name other.example 203.0.113.8
-wait-serial "[  OK  ] Started firewall (asks before a program reaches a new server)" 120
+wait-serial "[  OK  ] Started firewall (asks before a program reaches a new server; closed to others)" 120
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 60
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20

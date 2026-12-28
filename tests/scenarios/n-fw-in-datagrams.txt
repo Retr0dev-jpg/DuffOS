@@ -1,0 +1,57 @@
+# Phase 7, step 7.17: datagrams. To a port that a program names itself they come by a rule, and it can answer whoever was
+# let in without another question. To any other port come answers alone: from where the program has sent something, to the
+# port it has sent it from, and for two minutes.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "firewall network home; cp samples/knock.app Home/mine.app; echo . >> Home/mine.app"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+line "Home/mine.app letters 5000 > /tmp/letters.txt &"
+wait-serial "guard| way in: Knock at 5000/UDP\n" 30
+wait-idle
+shot n-fw-in-datagrams-1
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): connections from the own network\n" 20
+wait-idle
+lab knock udp 5000
+wait-lab "knock udp 5000 from 10.77.0.1: answered \"knock heard: anybody there?\"" 20
+lab knock udp 5000 from 10.77.0.9
+wait-lab "knock udp 5000 from 10.77.0.9: answered \"knock heard: anybody there?\"" 20
+lab knock udp 5000 from 203.0.113.7
+wait-lab "knock udp 5000 from 203.0.113.7: no answer" 20
+reject-serial "guard| server: "
+line "clear; cat /tmp/letters.txt; firewall kept"
+wait-serial "knock: 10.77.0.9:{n} said over UDP: anybody there?" 20
+wait-serial "UDP   Knock                 from 203.0.113.7 to port 5000" 20
+wait-serial "shell? /> " 20
+
+line "samples/knock.app all 10.77.0.1 7 5001"
+wait-serial "knock: listening on port 5001, and to you" 30
+wait-serial "shell? " 20
+type "first"
+key ret
+wait-serial "answered over UDP: first" 20
+lab echo "a second later"
+wait-serial "answered over UDP: a second later" 20
+sleep 122000
+lab echo "much too late"
+sleep 2000
+type "again"
+key ret
+wait-serial "answered over UDP: again" 20
+lab echo "in time"
+wait-serial "answered over UDP: in time" 20
+reject-serial "much too late"
+key ctrl-d
+wait-serial "knock: that was all" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
