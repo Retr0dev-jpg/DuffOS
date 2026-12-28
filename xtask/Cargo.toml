@@ -93,6 +93,8 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
     "socket-dns",
     # Answers a ping.
     "auto-icmp-echo-reply",
+    # The addresses of the lab: those in its network, and those on its Internet.
+    "iface-max-addr-count-4",
 ] }
 
 [dev-dependencies]

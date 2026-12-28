@@ -31,6 +31,11 @@
 //! - printers on port 631 (`lab_printer.rs`), which are also what is behind the
 //!   address 10.77.0.9.
 //!
+//! It is also a small Internet: behind the gateway there are two servers,
+//! 203.0.113.7 and 203.0.113.8, which run the same as the machine itself. Nobody has
+//! them in the real one. They are for what is not the same for a server as for a
+//! device in the own network. They have no names before a scenario gives them some.
+//!
 //! What happens there, the lab says in lines that begin with what said it
 //! (`DHCP:`, `DNS:`, `time:`, `web:`, `https:`, `echo:`, `print:`, `connect`). A scenario waits
 //! for them with `wait-lab` and changes the lab with `lab ...`; the steps
@@ -68,6 +73,8 @@ pub const GATEWAY: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 1);
 /// The mask of its network.
 const MASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 const PREFIX: u8 = 24;
+/// The servers on its Internet, from the addresses that are kept free for examples.
+const ELSEWHERE: [Ipv4Addr; 2] = [Ipv4Addr::new(203, 0, 113, 7), Ipv4Addr::new(203, 0, 113, 8)];
 /// The last part of the first address its DHCP server gives.
 const FIRST_LEASE: u8 = 50;
 /// An address of the network that nobody has.
@@ -668,8 +675,9 @@ impl Machine {
         config.random_seed = 0x4C41_4221_D0FF_0506;
         let mut iface = Interface::new(config, &mut cable, Moment::from_millis(0));
         iface.update_ip_addrs(|addresses| {
-            for address in [GATEWAY, lab_printer::LISTENER] {
-                addresses.push(IpCidr::new(IpAddress::Ipv4(address), PREFIX)).expect("room for two addresses");
+            let own = [GATEWAY, lab_printer::LISTENER].map(|address| (address, PREFIX));
+            for (address, prefix) in own.into_iter().chain(ELSEWHERE.map(|address| (address, 32))) {
+                addresses.push(IpCidr::new(IpAddress::Ipv4(address), prefix)).expect("room for four addresses");
             }
         });
         let mut sockets = SocketSet::new(Vec::new());
@@ -2129,6 +2137,12 @@ mod tests {
         let time = sntp::read_answer(&answer, 42).unwrap();
         assert_eq!(time.date().unwrap().to_string(), "2026-12-10 12:34:56");
         assert_eq!(exchange(&mut guest, ECHO_PORT, b"hello over UDP\n").as_deref(), Some(&b"hello over UDP\n"[..]));
+        // A server on the Internet answers from there.
+        for server in ELSEWHERE.map(IpAddress::Ipv4) {
+            guest.sockets.get_mut::<udp::Socket>(datagrams).send_slice(b"far", (server, ECHO_PORT)).unwrap();
+            let from = guest.until(3, |guest| guest.sockets.get_mut::<udp::Socket>(datagrams).recv().ok().map(|(_, from)| from.endpoint.addr));
+            assert_eq!(from, Some(server));
+        }
         locked(&shared).take(Order::TimeServer(false)).unwrap();
         assert_eq!(exchange(&mut guest, sntp::PORT, &sntp::request(43)), None);
 
