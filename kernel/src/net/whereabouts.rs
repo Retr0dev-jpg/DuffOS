@@ -116,6 +116,11 @@ impl Net {
         if here.own != own {
             (here.asked_ms, here.questions) = (None, 0);
         }
+        if own.is_none() {
+            // The next one is a public one at first, as after the start, until its router has said who it is. The log says
+            // so of none: with the cable back in at home it would not be true.
+            here.told = Network::Public;
+        }
         (here.own, here.place, here.is_said) = (own, place, false);
         self.is_in(Network::Public);
         firewall::is_in_another_network();

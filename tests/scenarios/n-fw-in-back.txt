@@ -1,7 +1,8 @@
 # Phase 7, step 7.17: what the user says about the way in holds at once, also for whoever is inside. The rule goes, and the
 # connection of somebody who has come in ends; a door that was closed opens for the program that waits behind it, and
 # closes again. The network becomes a public one, or the router is another one all of a sudden: then nobody stays, and
-# when the old router is back it is at home as before. `firewall end` ends such a connection as well.
+# when the old router is back it is at home as before. The question what kind of network the other one is goes with it: an
+# answer would be for a network that the computer is in no more. `firewall end` ends such a connection as well.
 option features test-mirror,start-windows
 option network lab
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
@@ -67,7 +68,18 @@ wait-lab "connect 5000: connected" 20
 lab router other
 wait-serial "[ INFO ] Network is a public one (nobody can connect to this computer)" 60
 wait-aside "[ INFO ] Ended a connection of Knock (program {n}): the firewall does not allow it any more" 20
-# The program begins to wait again, and here nobody has said yet what kind of network this is.
+# The program begins to wait again, and here nobody has said yet what kind of network this is. Before anybody does, the
+# old router is back.
+wait-aside "guard| network: 10.77.0.0/24\n" 20
+sleep 1500
+lab router own
+wait-serial "[ INFO ] Network is one at home (" 60
+wait-aside "guard| closed\n" 20
+sleep 1000
+lab connect 5000 "" stay
+wait-lab "connect 5000: connected" 20
+lab router other
+wait-serial "[ INFO ] Network is a public one (nobody can connect to this computer)" 60
 wait-aside "guard| network: 10.77.0.0/24\n" 20
 sleep 1500
 key esc

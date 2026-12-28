@@ -21,7 +21,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_abi::Error;
 use duffos_guard::asks::{Asks, Word};
-use duffos_guard::firewall::{Mode, Network, network_name};
+use duffos_guard::firewall::{Mode, Network, Place, network_name};
 use duffos_guard::panel::{Answer, Question, Verdict as Judged};
 use duffos_guard::reach::{Choice, Open, Protocol, for_entrance};
 use duffos_guard::rules::{self, Verdict};
@@ -30,7 +30,7 @@ use duffos_registry::Value;
 use super::reach::{MOST_NOES, ask, is_left_to_the_firewall};
 use super::standing::{Turn, WAIT_STEP_MS};
 use crate::gui::desktop::guard;
-use crate::klog::log_info;
+use crate::klog::{log_info, log_warn};
 use crate::net::{firewall, whereabouts};
 use crate::user::Process;
 use crate::{registry, task, users};
@@ -45,6 +45,9 @@ pub struct Door {
     /// [`firewall::changes`] when that was judged.
     pub change: u64,
 }
+
+/// So many networks one program can have the user asked about in a row, while the computer goes from one to the next.
+const MOST_NETWORKS: usize = 3;
 
 /// The user is asked what kind of network this is.
 static IS_ASKING: AtomicBool = AtomicBool::new(false);
@@ -137,24 +140,41 @@ fn ask_about_the_network(process: &Process) -> Result<(), Error> {
             task::sleep_ms(WAIT_STEP_MS);
         }
     };
-    whereabouts::wait_for_the_router(&|| process.is_killed());
-    let Some(place) = whereabouts::here().and_then(|here| here.place) else {
-        return Ok(());
-    };
-    if whereabouts::said_about(place).is_some() {
-        return Ok(());
+    for _ in 0..MOST_NETWORKS {
+        whereabouts::wait_for_the_router(&|| process.is_killed());
+        let Some(place) = whereabouts::here().and_then(|here| here.place) else {
+            return Ok(());
+        };
+        if whereabouts::said_about(place).is_some() {
+            return Ok(());
+        }
+        // The question is about the network it names. In another one an answer to it would be one about the wrong one.
+        let is_elsewhere = || whereabouts::here().and_then(|here| here.place) != Some(place);
+        let mut said = None;
+        firewall::asks();
+        guard::ask(Question::Network { network: place.shown() }, &|| process.is_killed() || is_elsewhere(), |answer| {
+            said = Some(if *answer == Answer::Yes { Network::Home } else { Network::Public });
+            Judged::Taken
+        });
+        if let Some(kind) = said {
+            keep(place, kind);
+        }
+        if process.is_killed() {
+            return Err(Error::Interrupted);
+        }
+        if said.is_some() || guard::is_locked() || !is_elsewhere() {
+            break;
+        }
     }
-    let mut said = None;
-    firewall::asks();
-    guard::ask(Question::Network { network: place.shown() }, &|| process.is_killed(), |answer| {
-        said = Some(if *answer == Answer::Yes { Network::Home } else { Network::Public });
-        Judged::Taken
-    });
-    if let Some(kind) = said {
-        let word = network_name(kind);
-        log_info!("The network is {} (the user has said so)", if kind == Network::Home { "one at home" } else { "a public one" });
-        // What cannot be written is not said, and the user is asked again.
-        let _ = registry::replace_together([(place.key(), Value::Text(String::from(word)))].into(), &[], "what kind of network this is");
+    Ok(())
+}
+
+/// Writes down what the user has said about a network.
+fn keep(place: Place, kind: Network) {
+    log_info!("The network is {} (the user has said so)", if kind == Network::Home { "one at home" } else { "a public one" });
+    let value = (place.key(), Value::Text(String::from(network_name(kind))));
+    if let Err(error) = registry::replace_together([value].into(), &[], "what kind of network this is") {
+        // It is a public one until somebody can say so again.
+        log_warn!("Firewall — there is no room for what the user has said about the network ({error}); it stays a public one");
     }
-    if process.is_killed() { Err(Error::Interrupted) } else { Ok(()) }
 }

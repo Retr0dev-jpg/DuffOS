@@ -1069,6 +1069,10 @@ impl Machine {
             tcp::State::Listen | tcp::State::SynSent | tcp::State::SynReceived => {}
             state => {
                 if !std::mem::replace(&mut call.stands, true) && call.hello.stays {
+                    // It is the guest that ends it. With `lab router` nothing that the guest says gets to the lab until it
+                    // has found the other adapter, and the lab is not to lose its patience meanwhile.
+                    socket.set_keep_alive(None);
+                    socket.set_timeout(None);
                     say(&self.shared, format!("connect {port}: connected"));
                 }
                 let text = &call.hello.text;

@@ -77,12 +77,14 @@ line "firewall network"
 wait-serial "shell| The computer is in no network." 20
 cable in
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
-sleep 2000
+wait-serial "[ INFO ] Network is one at home (" 20
 line "firewall network"
 wait-serial "02:4c:41:42:00:01   at home" 20
 wait-serial "shell? /> " 20
 lab knock udp 5000
 wait-lab "knock udp 5000 from 10.77.0.1: answered \"knock heard: anybody there?\"" 20
+# At no moment was it another one.
+reject-serial "[ INFO ] Network is a public one ("
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit
