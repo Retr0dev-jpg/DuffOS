@@ -24,8 +24,7 @@ use std::process::Command;
 
 use duffos_exe::{Image, LIBRARY_ENDING, LIBRARY_FOLDER, Manifest, Places, Program as Parts};
 use duffos_gfx::icons::{Drawing, Icon};
-use duffos_guard::asks::{Asks, Word};
-use duffos_guard::reach::Reaches;
+use duffos_guard::reach;
 use duffos_licences::{Parts as Licences, Workspace};
 use duffos_pack::host::Made;
 use duffos_pack::published;
@@ -182,14 +181,7 @@ fn check_note(manifest: &Manifest<'_>, path: &str) -> std::result::Result<(), St
             format!("its note asks for a picture (icon) that is not the name of one, and as a drawing it cannot be read: {error}")
         })?;
     }
-    // A system that runs gives nothing for a word that it does not know, without saying so.
-    let asks = Asks::parse(manifest.get("asks").unwrap_or("")).map_err(|error| format!("its note says wrong what it asks for: {error}"))?;
-    if let Some(servers) = manifest.get("reaches") {
-        if !asks.has(Word::Network) {
-            return Err("its note names servers (reaches) and does not ask for the network (asks: \"network\")".into());
-        }
-        Reaches::parse(servers).map_err(|error| format!("its note says wrong which servers it reaches: {error}"))?;
-    }
+    reach::check_note(manifest.get("asks"), manifest.get("reaches"))?;
     let Some(system) = known::SYSTEM.iter().find(|system| system.file.eq_ignore_ascii_case(path)) else {
         return Ok(());
     };

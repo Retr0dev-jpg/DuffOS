@@ -601,7 +601,8 @@ fn something_is_said_about_the_same_only_once() {
     for text in ["allow x.example:443", "allow internet", "block x.example:443", "block x.example:443", "allow x.example"] {
         all.say(rule(text)).unwrap();
     }
-    assert_eq!(all.lines(), ["allow internet", "block x.example:443", "allow x.example"]);
+    // It stands where it stood, for whoever has the list before him.
+    assert_eq!(all.lines(), ["block x.example:443", "allow internet", "allow x.example"]);
     assert_eq!(all.about(&rule("allow x.example:443").about), Some(false));
     assert_eq!(all.about(&rule("allow x.example:80").about), None);
     all.forget(&rule("allow x.example:443").about);
@@ -798,7 +799,7 @@ fn what_was_kept_out_can_be_allowed_afterwards() {
     // What is less precise stays, and so does what is about something else.
     let mut own = rules(&["block internet", "block a.example", "block a.example:443", "block b.example:443", "block a.example:80"]);
     is(&mut own, &to_server);
-    assert_eq!(own.lines(), ["block internet", "block a.example", "block b.example:443", "block a.example:80", "allow a.example:443"]);
+    assert_eq!(own.lines(), ["block internet", "block a.example", "allow a.example:443", "block b.example:443", "block a.example:80"]);
     // Before anybody knows where the name leads, and without a port.
     is(&mut rules(&["block a.example", "block a.example:25"]), &asked("a.example", None, None));
     // A name that leads home is allowed there, and only there.
@@ -844,4 +845,22 @@ fn a_switch_goes_back_to_the_question_where_that_is_enough() {
     assert_eq!(turned(&["allow internet"], &[], false, None), is("block internet", Stand::No));
     assert_eq!(turned(&["block internet"], &[], true, None), is("allow internet", Stand::Yes));
     assert_eq!(stand_of(&rules(&["allow internet"]), &rules(&["block internet"]), &about), Stand::NoForAll);
+}
+
+#[test]
+fn a_maker_is_told_what_is_wrong_with_a_note() {
+    let wrong = |asks, reaches| check_note(asks, reaches).err();
+    assert_eq!(wrong(None, None), None);
+    assert_eq!(wrong(Some("network, documents"), Some("api.chat.example, *.chat.example:443")), None);
+    for (asks, reaches, says) in [
+        (Some("netwrok"), None, "\"netwrok\""),
+        (Some("documents"), Some("api.chat.example"), "does not ask for the network"),
+        (None, Some("api.chat.example"), "does not ask for the network"),
+        (Some("network"), Some("api.chat.example, *"), "\"*\" is no server but all there are"),
+        (Some("network"), Some("192.168.1.1"), "is in the network of whoever uses the program"),
+        (Some("network"), Some("https://api.chat.example"), "is no server"),
+    ] {
+        let said = wrong(asks, reaches).unwrap_or_default();
+        assert!(said.contains(says), "{asks:?}, {reaches:?}: {said}");
+    }
 }

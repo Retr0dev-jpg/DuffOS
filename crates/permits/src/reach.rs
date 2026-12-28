@@ -48,7 +48,7 @@ mod note;
 
 pub use asked::{Asked, Choice, for_entrance};
 pub use names::Names;
-pub use note::{BadReach, MOST_REACHES, Reaches};
+pub use note::{BadReach, MOST_REACHES, Reaches, check_note};
 
 /// So many rules a program can have: the registry has no longer lists.
 pub const MOST_RULES: usize = MAX_ITEMS;
@@ -454,12 +454,12 @@ impl Rules {
         self.0.iter().map(Rule::to_string).collect()
     }
 
-    /// Says something from now on. What was said about just the same goes. An error if there is no room, and then
-    /// everything is as before.
+    /// Says something from now on. What was said about just the same goes, and this stands in its place: whoever looks at
+    /// the list finds it where it was. An error if there is no room, and then everything is as before.
     pub fn say(&mut self, rule: Rule) -> Result<(), NoRoom> {
-        if self.0.iter().any(|known| known.about == rule.about) {
-            self.0.retain(|known| known.about != rule.about);
-            self.0.push(rule);
+        if let Some(place) = self.0.iter().position(|known| known.about == rule.about) {
+            self.forget(&rule.about);
+            self.0.insert(place, rule);
             return Ok(());
         }
         let length = |rule: &Rule| rule.to_string().len();
@@ -522,12 +522,17 @@ impl Rules {
     /// what was said is enough where that comes to the same. `unsaid` is what the switch shows as long as nobody has said
     /// anything, if that is enough: a program is asked about again then, and one that comes with the system may.
     pub fn turn(&mut self, besides: &Rules, about: &About, on: bool, unsaid: Option<bool>) -> Result<(), NoRoom> {
-        self.forget(about);
-        let is_right = match stand_of(self, besides, about) {
+        let mut without = self.clone();
+        without.forget(about);
+        let is_right = match stand_of(&without, besides, about) {
             Stand::Open => unsaid == Some(on),
             stand => (stand == Stand::Yes) == on,
         };
-        if is_right { Ok(()) } else { self.say(Rule { allows: on, about: about.clone() }) }
+        if !is_right {
+            return self.say(Rule { allows: on, about: about.clone() });
+        }
+        *self = without;
+        Ok(())
     }
 
     /// Takes back what was said about this.

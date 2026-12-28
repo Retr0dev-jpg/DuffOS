@@ -8,9 +8,12 @@
 //! list. Whoever builds a program is told what is wrong with a line ([`Reaches::parse`]). A system that runs reads it
 //! again without believing any of it ([`Reaches::read`]).
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+
+use crate::asks::{Asks, Word};
 
 use super::{About, Reach, Rule, Rules, Scope, Server, scope_of};
 
@@ -114,6 +117,20 @@ impl Reaches {
         }
         rules
     }
+}
+
+/// Holds what a note says of the permissions and the servers of its program against what there can be, for the tools that build
+/// programs. What is wrong is a sentence.
+pub fn check_note(asks: Option<&str>, reaches: Option<&str>) -> Result<(), String> {
+    // A system that runs gives nothing for a word that it does not know, without saying so.
+    let asks = Asks::parse(asks.unwrap_or("")).map_err(|error| format!("its note says wrong what it asks for: {error}"))?;
+    let Some(servers) = reaches else {
+        return Ok(());
+    };
+    if !asks.has(Word::Network) {
+        return Err(String::from("its note names servers (reaches) and does not ask for the network (asks: \"network\")"));
+    }
+    Reaches::parse(servers).map(drop).map_err(|error| format!("its note says wrong which servers it reaches: {error}"))
 }
 
 /// The line that [`Reaches::parse`] reads.
