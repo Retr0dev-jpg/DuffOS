@@ -37,6 +37,7 @@
 //! program is done with the [`Judge::files`] of whoever is signed in, and both have to say yes.
 
 pub mod files;
+pub mod reach;
 pub mod standing;
 
 use alloc::format;
@@ -343,6 +344,15 @@ pub fn still(process: &Process, word: Word) -> Result<(), Error> {
 
 /// Fails unless the program may have a socket.
 pub fn socket(process: &Process) -> Result<(), Error> {
+    allowed(process, |asker| match rules::socket(asker) {
+        // To have one is nothing yet. He is asked when it wants to go somewhere with it.
+        Verdict::AskFirst(asks) if reach::is_left_to_the_firewall(process, asks) => Verdict::Yes,
+        verdict => verdict,
+    })
+}
+
+/// Fails unless the program may take what others have sent to it.
+pub fn receive(process: &Process) -> Result<(), Error> {
     allowed(process, rules::socket)
 }
 

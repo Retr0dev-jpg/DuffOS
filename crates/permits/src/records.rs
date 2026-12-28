@@ -182,9 +182,19 @@ fn record_at(held: &[(String, Value)], place: &str) -> Record {
     }
 }
 
+/// The lines of a list of rules, as the registry has it. Who types a single rule by hand does not think of
+/// making a list of it, and is not to be left without it.
+pub fn lines_in(value: &Value) -> Vec<String> {
+    match value {
+        Value::List(lines) => lines.clone(),
+        Value::Text(line) => Vec::from([line.clone()]),
+        Value::Number(_) | Value::YesNo(_) => Vec::new(),
+    }
+}
+
 /// The rules in a value. The kernel says in the log which lines of it are none.
 fn rules_in(value: Option<&Value>) -> Rules {
-    Rules::read(value.and_then(Value::as_list).unwrap_or_default().iter().map(String::as_str), |_| {})
+    Rules::read(value.map(lines_in).unwrap_or_default().iter().map(String::as_str), |_| {})
 }
 
 /// The rules of a program that comes with the system, and has no record.

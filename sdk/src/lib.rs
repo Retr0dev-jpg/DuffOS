@@ -60,6 +60,7 @@ pub mod drag;
 pub mod env;
 #[cfg(feature = "gui")]
 pub mod files;
+pub mod firewall;
 #[cfg(feature = "float")]
 pub mod float;
 pub mod fs;

@@ -267,6 +267,9 @@ pub struct Status {
     /// Nobody has looked for an adapter, because the system is in safe mode. The
     /// state is [`State::NoAdapter`] then.
     pub safe_mode: bool,
+    /// The firewall blocks everything. It is as if the cable was not there, and the state is
+    /// [`State::NoCable`].
+    pub blocked: bool,
 }
 
 impl Status {
@@ -290,6 +293,8 @@ impl Status {
     pub fn sentence(&self) -> &'static str {
         if self.safe_mode {
             t!("The network is not started in safe mode")
+        } else if self.blocked {
+            t!("The network is blocked by the firewall")
         } else if self.has_failed() {
             t!("The network adapter of this computer could not be started")
         } else {
@@ -328,6 +333,7 @@ impl Status {
             (State::NoAddress, ..) if self.released => t!("No address: it was given back"),
             (State::NoAddress, ..) if self.automatic => t!("No address yet: asking a DHCP server"),
             (State::NoAddress, ..) => t!("No address yet"),
+            (State::NoCable, ..) if self.blocked => t!("Blocked by the firewall"),
             (State::NoCable, ..) => t!("The network cable is out"),
             (State::NoAdapter, ..) if self.safe_mode => t!("No network in safe mode"),
             (State::NoAdapter, _, Some(Unused::NoDriver)) => {
@@ -418,6 +424,8 @@ mod tests {
         assert_eq!(status.sentence(), "This computer has no network adapter that DuffOS knows");
         let safe = Status { safe_mode: true, ..Status::default() };
         assert_eq!((safe.hint().as_str(), safe.sentence()), ("No network in safe mode", "The network is not started in safe mode"));
+        let blocked = Status { blocked: true, state: State::NoCable, ..Status::default() };
+        assert_eq!((blocked.hint().as_str(), blocked.sentence()), ("Blocked by the firewall", "The network is blocked by the firewall"));
         // A laptop without a socket for a cable. An adapter with a cable
         // that is used says all there is to say, whatever stands beside it.
         status.wifi_unused = true;

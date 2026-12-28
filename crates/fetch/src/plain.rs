@@ -23,8 +23,9 @@ pub trait Network {
     /// Why there is no network, in a sentence without the stop at its end
     /// ([`duffos_net::Status::sentence`]); nothing if there is one.
     fn offline(&mut self) -> Option<&'static str>;
-    /// The addresses of a name. One that is an address is its own.
-    fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError>;
+    /// The addresses of a name. One that is an address is its own. The port is the one that is to be connected to there:
+    /// the system may ask the user about it.
+    fn resolve(&mut self, name: &str, port: u16, ms: u64) -> Result<Vec<Ipv4>, WireError>;
     fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<Self::Socket, WireError>;
     /// Sends bytes and says how many were taken, at least one.
     fn send(&mut self, socket: &mut Self::Socket, bytes: &[u8], ms: u64) -> Result<usize, WireError>;
@@ -48,7 +49,8 @@ pub trait Network {
     fn ends(&self) -> bool {
         true
     }
-    /// Milliseconds since some moment in the past.
+    /// Milliseconds since some moment in the past. The clock stands still while the user is asked whether the program may
+    /// go there: nothing here is to be given up because he takes his time.
     fn now_ms(&mut self) -> u64;
 }
 
@@ -110,7 +112,7 @@ impl<N: Network> Wire for PlainWire<N> {
             return Err(WireError::Failed(said!("DuffOS does not reach addresses of IPv6")));
         }
         let end_ms = self.network.now_ms().saturating_add(ms);
-        let addresses = match self.network.resolve(host, ms.min(NAME_MS)) {
+        let addresses = match self.network.resolve(host, port, ms.min(NAME_MS)) {
             Ok(addresses) => addresses,
             Err(WireError::Quiet) => return Err(WireError::Failed(said!("no name server answered"))),
             Err(error) => return Err(error),

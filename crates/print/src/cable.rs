@@ -211,7 +211,7 @@ impl<'a> Network for Lines<'a> {
         None
     }
 
-    fn resolve(&mut self, _name: &str, _ms: u64) -> Result<Vec<Ipv4>, WireError> {
+    fn resolve(&mut self, _name: &str, _port: u16, _ms: u64) -> Result<Vec<Ipv4>, WireError> {
         // There is one printer, whatever it is called.
         Ok(vec![Ipv4::new(127, 0, 0, 1)])
     }

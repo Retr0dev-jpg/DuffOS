@@ -3,7 +3,7 @@
 //! ```ignore
 //! use duffos_sdk::net::{self, Tcp};
 //!
-//! let address = net::resolve("example.org", 5000)?[0];
+//! let address = net::resolve_for("example.org", 80, 5000)?[0];
 //! let mut connection = Tcp::connect(address, 80, 10_000)?;
 //! connection.send_all(b"GET / HTTP/1.0\r\nHost: example.org\r\n\r\n", 5000)?;
 //! let mut page = [0u8; 2048];
@@ -37,7 +37,7 @@ pub use duffos_net::status::Clock;
 pub use duffos_net::time::Zone;
 /// Amounts of bytes and spans of time in words, as the system says them.
 pub use duffos_net::words;
-pub use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status, Unused};
+pub use duffos_net::{Counters, IpAddress, Ipv4, Link, Mac, Source, State, Status, Unused};
 
 use crate::poll::Awaited;
 use crate::sys;
@@ -60,7 +60,10 @@ pub fn status() -> Status {
     let has = |flag: u8| info.flags & flag != 0;
     let unused = Unused::from_number(info.speed).filter(|_| info.state == abi::STATE_ADAPTER_UNUSED);
     Status {
-        state: State::from_number(info.state).unwrap_or_default(),
+        state: match info.state {
+            abi::STATE_BLOCKED => State::NoCable,
+            state => State::from_number(state).unwrap_or_default(),
+        },
         adapter: String::from(info.adapter()),
         place: String::from(info.place()),
         mac: Mac(info.mac),
@@ -99,6 +102,7 @@ pub fn status() -> Status {
         wifi_unused: has(abi::WIFI_UNUSED),
         unused,
         safe_mode: info.state == abi::STATE_SAFE_MODE,
+        blocked: info.state == abi::STATE_BLOCKED,
     }
 }
 
@@ -118,7 +122,11 @@ pub fn release() -> Result<(), Error> {
 /// The addresses of a name, [`MAX_ADDRESSES`] at most. A text that is an
 /// address already is answered without asking anybody.
 /// [`Error::NameNotKnown`] if the name servers say there is no such name,
-/// [`Error::TimedOut`] if none of them answers.
+/// [`Error::TimedOut`] if none of them answers, [`Error::Blocked`] if the program may not go there.
+///
+/// The first time a program wants to go to a server, the system asks the user whether it may. That does not count
+/// for the time it is given. A program that knows to which port it will connect calls [`resolve_for`]: then the user is
+/// told what for.
 pub fn resolve(name: &str, timeout_ms: u64) -> Result<Vec<Ipv4>, Error> {
     let mut addresses = [[0u8; 4]; MAX_ADDRESSES];
     let (name_at, name_len) = sys::span(name.as_bytes());
@@ -131,6 +139,25 @@ pub fn resolve(name: &str, timeout_ms: u64) -> Result<Vec<Ipv4>, Error> {
         )
     }?;
     Ok(addresses.iter().take(count as usize).map(|&address| Ipv4(address)).collect())
+}
+
+/// The addresses of a name like [`resolve`], for a program that wants to connect to this port there.
+pub fn resolve_for(name: &str, port: u16, timeout_ms: u64) -> Result<Vec<Ipv4>, Error> {
+    let mut addresses = [[0u8; 16]; MAX_ADDRESSES];
+    let (name_at, name_len) = sys::span(name.as_bytes());
+    // SAFETY: the kernel writes at most `MAX_ADDRESSES` addresses of sixteen
+    // bytes each, which is the size of the array.
+    let count = unsafe {
+        sys::ask(
+            call::NET_RESOLVE_ALL,
+            [name_at, name_len, addresses.as_mut_ptr() as u64, MAX_ADDRESSES as u64, timeout_ms, port.into()],
+        )
+    }?;
+    let of_four = |&address: &[u8; 16]| match IpAddress::from_mapped(address) {
+        IpAddress::V4(address) => Some(address),
+        IpAddress::V6(_) => None,
+    };
+    Ok(addresses.iter().take(count as usize).filter_map(of_four).collect())
 }
 
 /// Sends one echo request to an address and waits for the answer. `number`
@@ -187,6 +214,27 @@ pub fn neighbours() -> Vec<Neighbour> {
         .collect()
 }
 
+/// What kind of a socket the number in a record stands for.
+pub(crate) fn kind_of(kind: u8) -> SocketKind {
+    match u64::from(kind) {
+        abi::UDP => SocketKind::Udp,
+        abi::PING => SocketKind::Ping,
+        _ => SocketKind::Tcp,
+    }
+}
+
+/// And what the socket is doing.
+pub(crate) fn state_of(state: u8) -> SocketState {
+    match state {
+        abi::state::LISTENING => SocketState::Listening,
+        abi::state::CONNECTING => SocketState::Connecting,
+        abi::state::CONNECTED => SocketState::Connected,
+        abi::state::CLOSING => SocketState::Closing,
+        abi::state::BOUND => SocketState::Bound,
+        _ => SocketState::Idle,
+    }
+}
+
 /// Every socket and whose it is. For the programs of the system.
 pub fn sockets() -> Result<Vec<SocketInfo>, Error> {
     Ok(records::<SocketRecord>(call::NET_SOCKETS)?
@@ -194,19 +242,8 @@ pub fn sockets() -> Result<Vec<SocketInfo>, Error> {
         .map(|record| SocketInfo {
             program: record.program,
             name: String::from(record.name()),
-            kind: match record.kind as u64 {
-                abi::UDP => SocketKind::Udp,
-                abi::PING => SocketKind::Ping,
-                _ => SocketKind::Tcp,
-            },
-            state: match record.state {
-                abi::state::LISTENING => SocketState::Listening,
-                abi::state::CONNECTING => SocketState::Connecting,
-                abi::state::CONNECTED => SocketState::Connected,
-                abi::state::CLOSING => SocketState::Closing,
-                abi::state::BOUND => SocketState::Bound,
-                _ => SocketState::Idle,
-            },
+            kind: kind_of(record.kind),
+            state: state_of(record.state),
             local: (Ipv4(record.local), record.local_port),
             remote: (record.remote != [0; 4]).then_some((Ipv4(record.remote), record.remote_port)),
         })

@@ -337,8 +337,16 @@ pub fn load(
     let window = window_in(&image.manifest, arguments)?;
     let about = about(&image.manifest, path);
     // While the file is still the one that was read: it is known by what is in it.
-    let starting =
-        Starting { path, file, is_of_the_system, id: &about.id, asks: image.manifest.get("asks"), icon: &about.icon };
+    let starting = Starting {
+        name: &about.name,
+        path,
+        file,
+        is_of_the_system,
+        id: &about.id,
+        asks: image.manifest.get("asks"),
+        reaches: image.manifest.get("reaches"),
+        icon: &about.icon,
+    };
     let starter = current_thread();
     let standing = Standing::of(&starting, starter.as_ref().map(|thread| thread.process.standing()))?;
     let system = is_of_the_system && standing.is_free();

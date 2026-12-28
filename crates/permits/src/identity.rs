@@ -84,7 +84,7 @@ pub enum Whose {
 }
 
 impl Whose {
-    pub(crate) fn branch(self) -> &'static str {
+    pub fn branch(self) -> &'static str {
         match self {
             Whose::User => "user",
             Whose::Computer => "system",

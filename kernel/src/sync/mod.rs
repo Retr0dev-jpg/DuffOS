@@ -168,7 +168,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 41] = [
+const RULES: [&[&str]; 42] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
     &["program-memory", "window-surface", "swap", "disk", "nvme"],
@@ -206,6 +206,7 @@ const RULES: [&[&str]; 41] = [
     &["usb", "usb-input", "input-queue", "scheduler"],
     &["usb", "bluetooth-mail"],
     &["paired-input", "input-queue"],
+    &["firewall-callers", "firewall-programs"],
     &["ps2", "input-queue"],
     &["program-threads", "program-windows", "scheduler"],
     &["interrupts", "io-apic"],

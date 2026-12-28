@@ -330,7 +330,7 @@
 "too many connections are open" = "ci sono troppe connessioni aperte"
 "no such connection" = "la connessione non esiste"
 "not connected" = "non connesso"
-"the firewall does not let this program use the network" = "il firewall non lascia usare la rete a questo programma"
+"the firewall does not let this program connect there" = "il firewall non lascia collegare questo programma a quel computer"
 "no such device" = "il dispositivo non esiste"
 "the device is no longer connected" = "il dispositivo non è più collegato"
 "the device refused" = "il dispositivo ha rifiutato"
@@ -490,6 +490,8 @@
 "No network adapter" = "Nessuna scheda di rete"
 "No network in safe mode" = "Niente rete in modalità provvisoria"
 "The network is not started in safe mode" = "In modalità provvisoria la rete non viene avviata"
+"Blocked by the firewall" = "Bloccata dal firewall"
+"The network is blocked by the firewall" = "La rete è bloccata dal firewall"
 
 # How the cable stands: "1000 Mb/s, full duplex".
 "{speed} Mb/s, {duplex}" = "{speed} Mb/s, {duplex}"

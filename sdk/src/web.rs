@@ -199,11 +199,11 @@ pub struct Connection(SecureWire<PlainWire<Sockets>, ThisComputer>);
 impl Connection {
     /// One that is connected to nothing yet.
     pub fn new() -> Self {
-        Self::with(Sockets { beside: false })
+        Self::with(Sockets::new(false))
     }
 
     fn over(options: &Options) -> Self {
-        Self::with(Sockets { beside: options.beside })
+        Self::with(Sockets::new(options.beside))
     }
 
     fn with(sockets: Sockets) -> Self {
@@ -247,7 +247,7 @@ impl Wire for Connection {
 /// before there is room for more. While it waits it asks `goes_on` a few times a second whether to
 /// go on. [`PatientWire`] says what else is different.
 pub fn patient(goes_on: impl FnMut() -> bool) -> impl Wire {
-    SecureWire::new(PatientWire::new(Sockets { beside: false }, goes_on), ThisComputer)
+    SecureWire::new(PatientWire::new(Sockets::new(false), goes_on), ThisComputer)
 }
 
 /// What the encryption needs of the system.
@@ -299,18 +299,31 @@ const TAKEN_MS: u64 = 10;
 struct Sockets {
     /// [`Options::beside`].
     beside: bool,
+    /// How long the user has taken to say whether the program may go somewhere.
+    asked_ms: u64,
 }
 
 impl Sockets {
+    fn new(beside: bool) -> Self {
+        Self { beside, asked_ms: 0 }
+    }
+
     /// Waits so long for something, with a system call. The system cuts every such call of a
     /// program short while a request to close its window, or Ctrl+C, is among the events; beside
     /// the window it is made again then. (In a program that is being ended no thread comes back
     /// from the sleep.)
-    fn wait<T>(&self, ms: u64, mut call: impl FnMut(u64) -> Result<T, Error>) -> Result<T, Error> {
-        let end_ms = time::uptime_ms().saturating_add(ms);
+    ///
+    /// A call takes no longer than it is told, but for one thing: the firewall asks the user first. What it took beyond
+    /// its time was his.
+    fn wait<T>(&mut self, ms: u64, mut call: impl FnMut(u64) -> Result<T, Error>) -> Result<T, Error> {
+        let end_ms = self.now_ms().saturating_add(ms);
         loop {
-            let left_ms = end_ms.saturating_sub(time::uptime_ms());
-            match call(left_ms) {
+            let left_ms = end_ms.saturating_sub(self.now_ms());
+            let began_ms = time::uptime_ms();
+            let result = call(left_ms);
+            let took_ms = time::uptime_ms().saturating_sub(began_ms);
+            self.asked_ms += took_ms.saturating_sub(left_ms);
+            match result {
                 Err(Error::Interrupted) if self.beside && left_ms > 0 => time::sleep_ms(TAKEN_MS)?,
                 Err(Error::Interrupted) if self.beside => return Err(Error::TimedOut),
                 other => return other,
@@ -335,8 +348,8 @@ impl Network for Sockets {
         (!status.is_connected()).then(|| status.sentence())
     }
 
-    fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError> {
-        self.wait(ms, |ms| net::resolve(name, ms)).map_err(wire_error)
+    fn resolve(&mut self, name: &str, port: u16, ms: u64) -> Result<Vec<Ipv4>, WireError> {
+        self.wait(ms, |ms| net::resolve_for(name, port, ms)).map_err(wire_error)
     }
 
     fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<Tcp, WireError> {
@@ -363,7 +376,7 @@ impl Network for Sockets {
     }
 
     fn now_ms(&mut self) -> u64 {
-        time::uptime_ms()
+        time::uptime_ms().saturating_sub(self.asked_ms)
     }
 }
 

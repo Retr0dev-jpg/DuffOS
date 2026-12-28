@@ -246,6 +246,8 @@ fn changed(branch: &str, what: &str) -> Result<(), FsError> {
     }
     if [key::SYSTEM, key::USER].contains(&branch) {
         settings::refresh();
+        // What was said about the programs and the network is in both.
+        crate::net::firewall::rules_changed();
     }
     if branch == key::SYSTEM {
         // The programs of the Menu are named in the same branch.
@@ -713,6 +715,7 @@ pub fn put_back() -> Result<Vec<String>, FsError> {
     settings::refresh();
     apps::registry_changed();
     crate::net::settings_changed();
+    crate::net::firewall::rules_changed();
     result.map(|()| olds)
 }
 

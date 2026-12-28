@@ -67,6 +67,9 @@ pub mod net {
     /// does not use them, 10 nobody could be made to look after it. Who does not know this state takes it for
     /// a computer without an adapter.
     pub const STATE_ADAPTER_UNUSED: u32 = 5;
+    /// A state of a [`crate::NetInfo`]: the firewall blocks everything, and nothing goes over the cable. Who does not
+    /// know this one takes it for a computer without an adapter.
+    pub const STATE_BLOCKED: u32 = 6;
 
     /// The clock of a [`crate::NetInfo`]: the time from the network is
     /// switched off, no server has answered yet, or it is set.
@@ -87,7 +90,8 @@ pub struct NetInfo {
     /// Frames that could not be taken or sent.
     pub dropped: u64,
     /// How far the network has come: 0 no adapter, 1 no cable, 2 no
-    /// address, 3 connected, [`net::STATE_SAFE_MODE`] or [`net::STATE_ADAPTER_UNUSED`].
+    /// address, 3 connected, [`net::STATE_SAFE_MODE`], [`net::STATE_ADAPTER_UNUSED`] or
+    /// [`net::STATE_BLOCKED`].
     pub state: u32,
     /// Who gave the address: 0 nobody, 1 a DHCP server, 2 the user.
     pub source: u32,

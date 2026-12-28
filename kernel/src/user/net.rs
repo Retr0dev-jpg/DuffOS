@@ -2,22 +2,34 @@
 //! sockets.
 //!
 //! The calls here check what a program passed and copy bytes between its
-//! memory and the kernel's; the work is done by [`crate::net`]. A call that
+//! memory and the kernel's; the work is done by [`crate::net`]. Whoever wants to go
+//! somewhere is judged first ([`reach`]): when he asks for a name, connects, sends to somebody he
+//! names, or sends an echo request. That can take as long as the user needs for an answer, and nothing is locked or
+//! sent before it is there. The program's own patience begins after it. A call that
 //! waits ends early, with [`Error::Interrupted`], when its program is
 //! being ended or its user wants it to stop (see [`stopped`]). What a
 //! program has open when it ends is closed by [`closed`], which the end of
 //! every program passes through.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_abi::{Endpoint, Error, NeighbourRecord, NetInfo, PingReply, SocketRecord, net as abi};
+use duffos_abi::{
+    ConnectionRecord, DateTime, Endpoint, Error, KeptOutRecord, NeighbourRecord, NetInfo, PingReply, Plain, SocketRecord,
+    TrafficRecord, firewall as abi_firewall, net as abi,
+};
 use duffos_guard::asks::Word;
-use duffos_net::Ipv4;
+use duffos_guard::reach::{Host, Protocol};
+use duffos_kcore::rtc;
+use duffos_net::{IpAddress, Ipv4};
 
 use super::Process;
 use super::access::{check, copy_out, records_out, text_in};
+use crate::net::firewall::{self, KeptOut};
 use crate::net::{self, ClockNow, address, names, sockets};
-use crate::{rights, room};
+use crate::rights::reach::{self, To};
+use crate::room::{self, NoMemory};
+use crate::rights;
 
 /// The most bytes one call hands to a connection or takes from one. A
 /// program that has more calls again.
@@ -33,6 +45,10 @@ fn system_only(process: &Process) -> Result<(), Error> {
 /// request among its events afterwards.
 pub(super) fn stopped(process: &Process) -> bool {
     process.is_killed() || process.windows.main().is_some_and(|window| window.wants_interrupt())
+}
+
+fn no_memory(_: NoMemory) -> Error {
+    Error::NoMemory
 }
 
 fn socket_id(value: u64) -> Result<u32, Error> {
@@ -108,6 +124,9 @@ pub(super) fn info(process: &Process, buffer: u64) -> Result<u64, Error> {
     if now.wifi_unused {
         info.flags |= abi::WIFI_UNUSED;
     }
+    if now.blocked {
+        info.state = abi::STATE_BLOCKED;
+    }
     if let Some(why) = now.unused {
         info.state = abi::STATE_ADAPTER_UNUSED;
         info.speed = why.number();
@@ -140,11 +159,10 @@ pub(super) fn resolve(
     holds: u64,
     milliseconds: u64,
 ) -> Result<u64, Error> {
-    rights::permission(process, Word::Network)?;
     let name = text_in(process, name, name_len)?;
     let holds = usize::try_from(holds).unwrap_or(usize::MAX).min(abi::MAX_ADDRESSES);
     check(process, buffer, holds * 4, true)?;
-    let addresses = names::resolve(&name, milliseconds, &|| stopped(process))?;
+    let addresses = lookup(process, &name, None, milliseconds)?;
     let mut bytes = Vec::new();
     for address in addresses.iter().take(holds) {
         bytes.extend_from_slice(&address.0);
@@ -153,12 +171,59 @@ pub(super) fn resolve(
     Ok((bytes.len() / 4) as u64)
 }
 
+/// The addresses of a name, sixteen bytes each. `on` is the port that the program wants to connect to there, or zero.
+pub(super) fn resolve_all(
+    process: &Process,
+    name: u64,
+    name_len: u64,
+    buffer: u64,
+    holds: u64,
+    milliseconds: u64,
+    on: u64,
+) -> Result<u64, Error> {
+    let name = text_in(process, name, name_len)?;
+    let on = Some(port(on)?).filter(|port| *port != 0);
+    let holds = usize::try_from(holds).unwrap_or(usize::MAX).min(abi::MAX_ADDRESSES);
+    check(process, buffer, holds * 16, true)?;
+    let addresses = lookup(process, &name, on, milliseconds)?;
+    let bytes: Vec<[u8; 16]> = addresses.iter().take(holds).map(|address| IpAddress::V4(*address).to_mapped()).collect();
+    copy_out(process, buffer, bytes.as_flattened())?;
+    Ok(bytes.len() as u64)
+}
+
+/// The addresses of a name, if the program may go to that computer: whoever asks for a name tells it to somebody.
+fn lookup(process: &Process, name: &str, port: Option<u16>, milliseconds: u64) -> Result<Vec<Ipv4>, Error> {
+    let name = match Host::read(name).ok_or(Error::BadArgument)? {
+        Host::Name(name) => name,
+        // Nobody is asked for it, and it is judged when the program goes there.
+        Host::Address(address) => {
+            rights::socket(process)?;
+            let IpAddress::V4(address) = address.plain() else {
+                return Err(Error::NameNotKnown);
+            };
+            return Ok(Vec::from([address]));
+        }
+    };
+    reach::go(process, To::Name(&name), port, None)?;
+    let addresses = names::resolve(name.as_str(), milliseconds, &|| stopped(process))?;
+    let known = room::gather(addresses.iter().map(|address| IpAddress::V4(*address))).map_err(no_memory)?;
+    reach::has_learned(process, &name, &known)?;
+    Ok(addresses)
+}
+
 /// One echo request, and its answer.
 pub(super) fn ping(process: &Process, address: u64, number: u64, milliseconds: u64, buffer: u64) -> Result<u64, Error> {
-    rights::permission(process, Word::Network)?;
     let address = address_of(address)?;
     check(process, buffer, size_of::<PingReply>(), true)?;
+    if address.is_loopback() || Some(address) == net::info().address {
+        // Nothing goes over the cable. The system answers itself.
+        rights::permission(process, Word::Network)?;
+    } else {
+        reach::go(process, To::Address(IpAddress::V4(address)), None, None)?;
+        process.standing().way().own().program().uses(abi::PING_BYTES, 0);
+    }
     let pong = sockets::ping(process.id(), &process.name, address, number as u16, milliseconds, &|| stopped(process))?;
+    process.standing().way().own().program().uses(0, pong.bytes as usize);
     let reply = PingReply {
         micros: pong.micros,
         ttl: pong.ttl as u32,
@@ -185,27 +250,30 @@ pub(super) fn all_sockets(process: &Process, buffer: u64, buffer_len: u64) -> Re
 
 pub(super) fn open(process: &Process, kind: u64) -> Result<u64, Error> {
     rights::socket(process)?;
-    sockets::open(process.id(), &process.name, kind).map(u64::from)
+    sockets::open(process.id(), &process.name, kind, process.standing().way().clone()).map(u64::from)
 }
 
 /// With a port of its own a program can be found by others. With any that is free, port 0, it gets
 /// its answers there, as whoever connects does.
 pub(super) fn bind(process: &Process, socket: u64, to: u64) -> Result<u64, Error> {
     let to = port(to)?;
-    rights::permission(process, if to == 0 { Word::Network } else { Word::NetworkListen })?;
+    match to {
+        // Nothing goes out by that, and what comes in is another call.
+        0 => rights::socket(process)?,
+        _ => rights::permission(process, Word::NetworkListen)?,
+    }
     sockets::bind(process.id(), socket_id(socket)?, to).map(u64::from)
 }
 
 pub(super) fn connect(process: &Process, socket: u64, address: u64, to: u64, milliseconds: u64) -> Result<u64, Error> {
-    rights::permission(process, Word::Network)?;
-    sockets::connect(
-        process.id(),
-        socket_id(socket)?,
-        address_of(address)?,
-        port(to)?,
-        milliseconds,
-        &|| stopped(process),
-    )?;
+    let (socket, address, to) = (socket_id(socket)?, address_of(address)?, port(to)?);
+    if to == 0 || !address.is_host() {
+        return Err(Error::BadArgument);
+    }
+    sockets::can_connect(process.id(), socket)?;
+    let pass = reach::go(process, To::Address(IpAddress::V4(address)), Some(to), Some(Protocol::Tcp))?;
+    process.standing().way().own().program().uses(0, 0);
+    sockets::connect(process.id(), socket, address, to, pass, milliseconds, &|| stopped(process))?;
     Ok(0)
 }
 
@@ -238,21 +306,25 @@ pub(super) fn send(
     to: u64,
 ) -> Result<u64, Error> {
     let socket = socket_id(socket)?;
-    // Whoever answers on a connection that he may have may answer. To say who is to get it is another
-    // matter.
-    if (address, to) != (0, 0) {
-        rights::permission(process, Word::Network)?;
-    }
+    let to = match (address, to) {
+        // Whoever answers on a connection that he may have may answer. To say who is to get it is another matter.
+        (0, 0) => None,
+        (address, to) => Some((address_of(address)?, port(to)?)),
+    };
     // A connection takes a part and says how much; a datagram that is
     // longer than this is too long anyway.
     let length = usize::try_from(bytes_len).map_err(|_| Error::BadAddress)?.min(MAX_BYTES);
     let mut data = room::zeros(length).map_err(|_| Error::NoMemory)?;
     process.with_memory(|memory| if memory.space.read(bytes, &mut data) { Ok(()) } else { Err(Error::BadAddress) })?;
-    let to = match (address, to) {
-        (0, 0) => None,
-        (address, to) => Some((address_of(address)?, port(to)?)),
-    };
-    sockets::send(process.id(), socket, &data, milliseconds, to, &|| stopped(process)).map(|sent| sent as u64)
+    if let Some((address, on)) = to {
+        while !sockets::is_passed(process.id(), socket, (address, on), data.len())? {
+            let pass = reach::go(process, To::Address(IpAddress::V4(address)), Some(on), Some(Protocol::Udp))?;
+            sockets::passes(process.id(), socket, (address, on), pass)?;
+        }
+    }
+    let sent = sockets::send(process.id(), socket, &data, milliseconds, to, &|| stopped(process))?;
+    process.standing().way().own().program().uses(sent, 0);
+    Ok(sent as u64)
 }
 
 pub(super) fn receive(
@@ -264,6 +336,8 @@ pub(super) fn receive(
     from: u64,
 ) -> Result<u64, Error> {
     let socket = socket_id(socket)?;
+    // It may have a port without anybody having been asked, but not what comes in there.
+    rights::receive(process)?;
     let length = usize::try_from(buffer_len).map_err(|_| Error::BadAddress)?.min(MAX_BYTES);
     // Checked before anything is taken off the socket: bytes that cannot
     // be handed over would be lost.
@@ -273,6 +347,7 @@ pub(super) fn receive(
     }
     let mut data = room::zeros(length).map_err(|_| Error::NoMemory)?;
     let (taken, sender) = sockets::receive(process.id(), socket, &mut data, milliseconds, &|| stopped(process))?;
+    process.standing().way().own().program().uses(0, taken);
     copy_out(process, buffer, &data[..taken])?;
     if from != 0 {
         let (address, port) = sender.unwrap_or_default();
@@ -293,6 +368,118 @@ pub(super) fn flush(process: &Process, socket: u64, milliseconds: u64) -> Result
 
 pub(super) fn close(process: &Process, socket: u64) -> Result<u64, Error> {
     sockets::close(process.id(), socket_id(socket)?)?;
+    Ok(0)
+}
+
+/// One of the lists of the firewall. Each record is whole; those there is no room for are left out.
+pub(super) fn firewall_list(process: &Process, which: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    // They say where the user goes.
+    system_only(process)?;
+    let mut list = List { bytes: Vec::new(), room: buffer_len, fits: 0 };
+    match which {
+        abi_firewall::PROGRAMS => list.programs().map_err(no_memory)?,
+        abi_firewall::CONNECTIONS => {
+            sockets::connections(|record, texts| {
+                let [name, host, place] = lengths(texts);
+                list.push(&ConnectionRecord { name_len: name, host_len: host, place_len: place, ..record }, &texts)
+            })
+            .map_err(no_memory)?;
+        }
+        abi_firewall::KEPT_OUT => list.kept_out().map_err(no_memory)?,
+        _ => return Err(Error::BadArgument),
+    }
+    copy_out(process, buffer, &list.bytes[..list.fits])?;
+    Ok(list.bytes.len() as u64)
+}
+
+/// The records of a list, one behind the other.
+struct List {
+    bytes: Vec<u8>,
+    /// So many bytes the program has room for, and so many of these it gets: whole records.
+    room: u64,
+    fits: usize,
+}
+
+/// How many bytes each of these texts has, as a record says it. None of them is longer than a path can be.
+fn lengths(texts: [&str; 3]) -> [u16; 3] {
+    texts.map(|text| text.len() as u16)
+}
+
+impl List {
+    /// Adds a record with the texts behind it, up to the next multiple of eight.
+    fn push<T: Plain>(&mut self, record: &T, texts: &[&str]) -> Result<(), NoMemory> {
+        let length: usize = size_of::<T>() + texts.iter().map(|text| text.len()).sum::<usize>();
+        let end = self.bytes.len() + length.next_multiple_of(8);
+        self.bytes.try_reserve(end - self.bytes.len())?;
+        self.bytes.extend_from_slice(duffos_abi::bytes_of(record));
+        texts.iter().for_each(|text| self.bytes.extend_from_slice(text.as_bytes()));
+        self.bytes.resize(end, 0);
+        if end as u64 <= self.room {
+            self.fits = end;
+        }
+        Ok(())
+    }
+
+    fn programs(&mut self) -> Result<(), NoMemory> {
+        let mut open = Vec::new();
+        sockets::connections(|_, [_, _, place]| room::push(&mut open, String::from(place)))?;
+        for program in firewall::programs() {
+            let flags = [
+                (program.runs(), abi_firewall::RUNS),
+                (program.comes_with_the_system(), abi_firewall::OF_THE_SYSTEM),
+                (program.is_ruled_for_now(), abi_firewall::FOR_NOW),
+            ];
+            let record = TrafficRecord {
+                sent: program.sent(),
+                received: program.received(),
+                flags: flags.iter().filter(|(is_so, _)| *is_so).fold(0, |flags, (_, flag)| flags | flag),
+                connections: open.iter().filter(|place| *place == program.place()).count() as u32,
+                name_len: program.name().len() as u16,
+                place_len: program.place().len() as u16,
+                reserved: 0,
+            };
+            self.push(&record, &[program.name(), program.place()])?;
+        }
+        Ok(())
+    }
+
+    fn kept_out(&mut self) -> Result<(), NoMemory> {
+        for KeptOut { program, attempt, times, last } in firewall::all_kept_out() {
+            let texts = [program.name(), attempt.host.as_deref().unwrap_or(""), program.place()];
+            let [name_len, host_len, place_len] = lengths(texts);
+            let came_in = if attempt.has_come_in { abi_firewall::CAME_IN } else { 0 };
+            let record = KeptOutRecord {
+                last: last.map(as_told).unwrap_or_default(),
+                address: attempt.address.map_or([0; 16], IpAddress::to_mapped),
+                times,
+                port: attempt.port,
+                kind: attempt.kind,
+                flags: came_in | if attempt.is_local { abi_firewall::LOCAL } else { 0 },
+                name_len,
+                host_len,
+                place_len,
+                reserved: 0,
+            };
+            self.push(&record, &texts)?;
+        }
+        Ok(())
+    }
+}
+
+/// A date as the calls tell it.
+fn as_told(date: rtc::DateTime) -> DateTime {
+    let rtc::DateTime { year, month, day, hour, minute, second } = date;
+    DateTime { year, month, day, hour, minute, second, valid: 1 }
+}
+
+/// Ends a connection, or forgets what was kept out.
+pub(super) fn firewall_control(process: &Process, what: u64, value: u64) -> Result<u64, Error> {
+    system_only(process)?;
+    match (what, value) {
+        (abi_firewall::END, number) => sockets::end(number)?,
+        (abi_firewall::FORGET, 0) => firewall::forget_kept_out(),
+        _ => return Err(Error::BadArgument),
+    }
     Ok(0)
 }
 

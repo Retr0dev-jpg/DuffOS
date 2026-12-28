@@ -48,8 +48,8 @@ impl Network for &mut Lab {
         (self.state != State::Connected).then(|| self.state.sentence())
     }
 
-    fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError> {
-        self.log.push(format!("resolve {name} {ms}"));
+    fn resolve(&mut self, name: &str, port: u16, ms: u64) -> Result<Vec<Ipv4>, WireError> {
+        self.log.push(format!("resolve {name}:{port} {ms}"));
         if self.addresses.is_err() {
             self.now_ms += ms;
         }
@@ -127,7 +127,7 @@ fn the_first_server_that_answers() {
     let (result, log) = open(&mut lab, false, "files.lab");
     assert_eq!(result, Ok(()));
     // The connection ends with the wire.
-    assert_eq!(log, ["resolve files.lab 12000", "connect 10.0.0.1:80 5000", "close 1"]);
+    assert_eq!(log, ["resolve files.lab:80 12000", "connect 10.0.0.1:80 5000", "close 1"]);
     // Two that say nothing leave time for the third.
     lab.answers = 3;
     let (result, log) = open(&mut lab, false, "files.lab");
@@ -181,7 +181,7 @@ fn all_of_the_request_is_sent() {
     assert_eq!(
         lab.log[2..],
         [
-            "send 100 30000", "send 60 29900", "send 20 29800", "close 1", "resolve files.lab 12000",
+            "send 100 30000", "send 60 29900", "send 20 29800", "close 1", "resolve files.lab:81 12000",
             "connect 10.0.0.1:81 5000", "close 1",
         ]
     );

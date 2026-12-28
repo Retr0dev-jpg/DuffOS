@@ -27,7 +27,7 @@ use crate::gui::desktop::{self, guard};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::start::storage::prepare_folders;
 use crate::task::{self, TaskId};
-use crate::{clipboard, disklock, first_start, installer, lang, power, registry, settings, time, user, volumes};
+use crate::{clipboard, disklock, first_start, installer, lang, net, power, registry, settings, time, user, volumes};
 
 /// The user is to be signed out. Taken back when that is done, or when he goes on working.
 static SIGN_OUT: AtomicBool = AtomicBool::new(false);
@@ -228,6 +228,7 @@ fn sign_out(number: u16, user: &User) {
     settings::keep_sound(true);
     desktop::keep_answer();
     desktop::forget_the_user();
+    net::firewall::forget_the_user();
     registry::unload_user();
     set_session(Session::SignedOut, View::of_nobody());
     lang::refresh();

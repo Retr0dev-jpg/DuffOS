@@ -49,6 +49,7 @@
 mod basic;
 mod desktop;
 mod files;
+mod firewall;
 mod general;
 mod handles;
 mod network;
@@ -169,7 +170,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 240: power, batteries.
         15 => power::call(process, number, a),
         // 256: the network with addresses of both kinds, the firewall.
-        16 => not_built(),
+        16 => firewall::call(process, number, a),
         // 272: sound.
         17 => sound::call(process, number, a),
         // 288: devices on the USB, Bluetooth.
@@ -191,7 +192,7 @@ fn is_about_a_window(number: u64) -> bool {
     )
 }
 
-/// The answer of a group whose numbers are given out and of which nothing is
+/// The answer to a number that is given out and of which nothing is
 /// built yet: to the program, there is no such call.
 fn not_built() -> Outcome {
     Err(Error::BadCall).into()

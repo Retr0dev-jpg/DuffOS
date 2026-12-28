@@ -54,6 +54,10 @@
 "{name} is damaged" = "{name} è danneggiato"
 "Nothing can be saved until DuffOS has repaired it. Restart the computer." = "Non si può salvare niente finché DuffOS non lo ha riparato. Riavvia il computer."
 "Your files can be read, but nothing can be saved on it." = "I tuoi file si possono leggere, ma sul disco non si può salvare niente."
+# What the user has said to the firewall and the registry has no room for.
+"No room for another rule" = "Non c'è posto per un'altra regola"
+"The firewall cannot keep more rules about {program}. What you say about it holds until it ends." = "Il firewall non può ricordare altre regole per {program}. Quello che rispondi vale finché resta aperto."
+
 # There is no volume to start from.
 "The disk with DuffOS cannot be used" = "Il disco con DuffOS non si può usare"
 "Start the computer from the medium you installed it from, and choose Repair in Install DuffOS." = "Avvia il computer dal supporto da cui lo hai installato e scegli Ripara in Installa DuffOS."

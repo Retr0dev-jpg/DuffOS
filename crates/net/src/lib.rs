@@ -12,6 +12,7 @@
 //! * [`firewall`]: which frames of the cable get in and out,
 //! * [`status`]: the state of the network as a program sees it,
 //! * [`peers`]: an answer to an echo request, a neighbour, a socket,
+//! * [`traffic`]: who has gone where, and what the firewall has kept from it,
 //! * [`clock`]: what the clock shows, by that of the computer or by the network,
 //! * [`time`]: dates and seconds, and the zone that the clock of the
 //!   computer stands for,
@@ -39,6 +40,7 @@ pub mod sntp;
 pub mod status;
 pub mod summer;
 pub mod time;
+pub mod traffic;
 pub mod words;
 
 pub use addr::{Ipv4, Mac};

@@ -258,38 +258,17 @@ pub fn parse(mut bytes: &[u8]) -> Vec<Volume> {
     volumes
 }
 
-/// Makes a call that writes to a buffer, with one that grows until all of it fits. `ahead`
-/// is what the call takes before the buffer.
-fn with_buffer(number: u64, ahead: &[u64]) -> Result<Vec<u8>, Error> {
-    let mut buffer = alloc::vec![0u8; 1024];
-    loop {
-        let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
-        let mut arguments = [0; 6];
-        arguments[..ahead.len()].copy_from_slice(ahead);
-        arguments[ahead.len()..ahead.len() + 2].copy_from_slice(&[buffer_at, buffer_len]);
-        // SAFETY: the kernel writes at most `buffer_len` bytes to the buffer, which is this
-        // function's, and reads what `ahead` names, which the caller has lent.
-        let needed = unsafe { sys::ask(number, arguments) }? as usize;
-        if needed <= buffer.len() {
-            buffer.truncate(needed);
-            return Ok(buffer);
-        }
-        // There may be more by the next call: ask again as often as it takes.
-        buffer.resize(needed, 0);
-    }
-}
-
 /// The volumes there are, that of the system first and the others by their disks. If that of
 /// the system could not be opened, there are only the others. The first time anybody asks, the
 /// system looks at all disks, which can take a while.
 pub fn list() -> Result<Vec<Volume>, Error> {
-    with_buffer(call::VOLUME_LIST, &[]).map(|bytes| parse(&bytes))
+    sys::with_buffer(call::VOLUME_LIST, &[]).map(|bytes| parse(&bytes))
 }
 
 /// The volume that `path` is on, whether something is there or not.
 pub fn of(path: &str) -> Result<Volume, Error> {
     let (path_at, path_len) = sys::span(path.as_bytes());
-    parse(&with_buffer(call::FS_VOLUME, &[path_at, path_len])?).pop().ok_or(Error::NotFound)
+    parse(&sys::with_buffer(call::FS_VOLUME, &[path_at, path_len])?).pop().ok_or(Error::NotFound)
 }
 
 fn control(what: u64, id: u32) -> Result<(), Error> {
@@ -360,7 +339,7 @@ pub fn look_again() -> Result<(), Error> {
 /// What the last check of a volume has found, a line for each thing, in the language of the
 /// user. [`Error::NotFound`] if there was none since it was opened.
 pub fn report(id: u32) -> Result<String, Error> {
-    String::from_utf8(with_buffer(call::VOLUME_REPORT, &[id.into()])?).map_err(|_| Error::BadText)
+    String::from_utf8(sys::with_buffer(call::VOLUME_REPORT, &[id.into()])?).map_err(|_| Error::BadText)
 }
 
 #[cfg(test)]

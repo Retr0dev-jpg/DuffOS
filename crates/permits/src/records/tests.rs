@@ -367,8 +367,11 @@ fn a_program_of_the_system_has_its_rules_elsewhere() {
     let Changes { values, gone } = change_rules_of_the_system(Whose::User, "curl.app", &Rules::default());
     assert_eq!((values.len(), &gone[..]), (0, &["user/firewall/system/curl.app"].map(String::from)[..]));
     assert_eq!(change_rules_of_the_system(Whose::User, "a/", &said), Changes::default());
-    // What is there and is no list, or none with a rule in it, is nothing.
-    let nothing = [(String::from("user/firewall/system/x.app"), Value::from("allow internet")), (String::from("user/firewall/system/y.app"), list(&["x"]))];
+    // A rule that somebody has typed by hand is a text, and counts as a list of one.
+    let typed = [(String::from("user/firewall/system/x.app"), Value::from("block internet"))];
+    assert_eq!(of_the_system(&typed)[0].own_rules, rules(&["block internet"]));
+    // What is there and is neither, or none with a rule in it, is nothing.
+    let nothing = [(String::from("user/firewall/system/x.app"), Value::YesNo(true)), (String::from("user/firewall/system/y.app"), list(&["x"]))];
     assert!(of_the_system(&nothing).is_empty());
 }
 

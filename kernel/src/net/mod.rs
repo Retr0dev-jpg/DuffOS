@@ -9,6 +9,7 @@
 //!   follows the cable,
 //! * `names` asks the name servers,
 //! * [`clock`] sets the clock from a time server,
+//! * [`firewall`] keeps what comes of the rules about who may go where,
 //! * [`zone`] knows the zone it stands in, and when the clocks change there,
 //! * [`sockets`] is the network of the programs.
 //!
@@ -34,6 +35,7 @@
 pub mod adapter;
 pub mod address;
 pub mod clock;
+pub mod firewall;
 pub mod interrupt;
 pub mod names;
 mod port;
@@ -45,6 +47,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 
+use duffos_guard::firewall::Mode;
 use duffos_net::status::Clock as ClockStatus;
 use duffos_net::time::Zone;
 use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status, Unused};
@@ -57,10 +60,10 @@ use smoltcp::wire::{EthernetAddress, HardwareAddress};
 use self::adapter::{ADAPTER_BYTES, NotUsed, Peek, Place};
 use self::port::Port;
 use crate::boot;
-use crate::irq::Mode;
+use crate::irq;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::random;
-use crate::room;
+use crate::room::{self, NoMemory};
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{self, Level, TaskId};
 use crate::time;
@@ -140,6 +143,9 @@ struct Net {
     told_unusable: String,
     /// The computer has an adapter for Wi-Fi as well, which nobody drives.
     wifi_unused: bool,
+    /// The firewall blocks everything: it is as if the cable was out. And it was so when the cable was last found out.
+    is_blocked: bool,
+    was_blocked: bool,
     time: clock::Sync,
     table: sockets::Table,
 }
@@ -188,6 +194,8 @@ pub struct Snapshot {
     pub unused: Option<Unused>,
     /// Nobody has looked for an adapter, because the system is in safe mode.
     pub safe_mode: bool,
+    /// The firewall blocks everything.
+    pub blocked: bool,
 }
 
 impl Snapshot {
@@ -224,6 +232,7 @@ impl Snapshot {
         wifi_unused: false,
         unused: None,
         safe_mode: false,
+        blocked: false,
     };
 
     /// Of a computer that has an adapter which is not used.
@@ -264,6 +273,7 @@ impl Snapshot {
             wifi_unused: self.wifi_unused,
             unused: self.unused,
             safe_mode: self.safe_mode,
+            blocked: self.blocked,
             counters: self.counters,
             clock: match self.clock {
                 ClockNow::Off => ClockStatus::Off,
@@ -440,6 +450,8 @@ impl Net {
             grants: 0,
             told_unusable: String::new(),
             wifi_unused,
+            is_blocked: firewall::mode() == Mode::Blocked,
+            was_blocked: false,
             time: clock::Sync::new(),
             table: sockets::Table::new(),
         }
@@ -511,6 +523,7 @@ impl Net {
             automatic: !matches!(self.settings.address, Address::Manual(_)),
             released: self.released,
             wifi_unused: self.wifi_unused,
+            blocked: self.is_blocked,
             ..Snapshot::NONE
         };
         if let Some(lease) = &self.lease {
@@ -528,6 +541,7 @@ impl Net {
             let mut current = SNAPSHOT.lock();
             // What the sign in the taskbar shows and says.
             let changed = current.state != snapshot.state
+                || current.blocked != snapshot.blocked
                 || current.address != snapshot.address
                 || current.automatic != snapshot.automatic
                 || current.released != snapshot.released;
@@ -540,6 +554,29 @@ impl Net {
     }
 }
 
+/// Judges again what the programs have open, because something has changed that the rules depend on. What is not allowed
+/// any more ends.
+fn look_again() {
+    let is_blocked = firewall::mode() == Mode::Blocked;
+    let judged = with(|net| {
+        if net.is_blocked != is_blocked {
+            net.is_blocked = is_blocked;
+            net.check_link(millis());
+        }
+        net.judged()
+    });
+    match judged {
+        None => {}
+        Some(Err(NoMemory)) => firewall::look_later(),
+        // Without the lock: whoever judges reads the registry, and that can be slow.
+        Some(Ok(judged)) => {
+            for line in judged.iter().filter(|line| !line.may_stay()) {
+                with(|net| net.cut(line.number));
+            }
+        }
+    }
+}
+
 /// The task of the network.
 fn run() {
     while !ANNOUNCED.load(Ordering::Acquire) && !STOPPING.load(Ordering::Relaxed) {
@@ -547,6 +584,9 @@ fn run() {
     }
     let mut awake_until_us = 0;
     while !STOPPING.load(Ordering::Relaxed) {
+        if firewall::is_to_look() {
+            look_again();
+        }
         let Some(turn) = with(Net::turn) else {
             break;
         };
@@ -612,7 +652,7 @@ pub fn start() {
     net.publish();
     *NET.lock() = Some(net);
     let woken = match mode {
-        Mode::Polled => alloc::format!("polled {} times a second; no interrupt line", time::TICK_HZ),
+        irq::Mode::Polled => alloc::format!("polled {} times a second; no interrupt line", time::TICK_HZ),
         mode => alloc::format!("interrupts by {mode}"),
     };
     log_ok!("Started network adapter ({receive} receive and {transmit} transmit descriptors, {woken})");
@@ -636,8 +676,12 @@ pub fn start() {
         "Started network ({STACK}; computer name {name}; address {})",
         if by_hand { "set by hand" } else { "from DHCP" }
     );
+    firewall::log_start();
     ANNOUNCED.store(true, Ordering::Release);
 
+    if info().blocked {
+        return;
+    }
     // The rest comes by itself. The start waits a little for it, so that
     // the log on the screen says how it went. Where there were several
     // adapters it has waited for a cable before, to choose one of them.
@@ -694,6 +738,7 @@ pub fn stop() {
     } else {
         log_warn!("Network — its task did not end in {STOP_WAIT_MS} ms; the adapter is stopped under it ({sockets})");
     }
+    firewall::log_stop();
     if stopped {
         log_ok!("Stopped network adapter at {place}");
     } else {

@@ -259,13 +259,17 @@ impl Net {
     /// Looks at the cable, and acts when it went in or out.
     pub(super) fn check_link(&mut self, now_ms: u64) {
         self.link_checked_ms = now_ms;
-        let link = self.port.adapter.link();
+        let mut link = self.port.adapter.link();
+        // For the firewall that blocks everything there is no cable.
+        link.up &= !self.is_blocked;
         self.counters = self.port.adapter.counters();
         let (was_up, is_up) = (self.link.up, link.up);
         self.link = link;
         self.port.link_up = is_up;
         if is_up && !was_up {
-            if self.link_seen {
+            if core::mem::take(&mut self.was_blocked) {
+                log_info!("Network is not blocked by the firewall any more ({link})");
+            } else if self.link_seen {
                 log_info!("Network cable is in ({link})");
             } else {
                 log_info!("Network link is up ({link})");
@@ -281,12 +285,14 @@ impl Net {
                 0 => String::from("no connection was open"),
                 count => format!("{} ended", words::count(count as u64, "connection", "connections")),
             };
+            self.was_blocked = self.is_blocked;
+            let what = if self.is_blocked { "is blocked by the firewall" } else { "cable is out" };
             match self.lease.clone() {
                 Some(lease) if lease.source == Source::Dhcp => {
                     self.drop_address();
-                    log_info!("Network cable is out (gave up {}; {connections})", lease.address);
+                    log_info!("Network {what} (gave up {}; {connections})", lease.address);
                 }
-                _ => log_info!("Network cable is out ({connections})"),
+                _ => log_info!("Network {what} ({connections})"),
             }
             self.port.seen.forget();
             self.asking_since_ms = None;
