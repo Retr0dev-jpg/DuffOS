@@ -201,7 +201,7 @@ impl Knocks {
     /// A frame of a flood: to one of the ports from 5000 to 5002, where the programs of the scenarios wait, or to any.
     fn nonsense(&mut self, number: u32, ends: Ends) -> Vec<u8> {
         let random = self.random();
-        let port = if number / 4 % 2 == 0 { 5000 + number as u16 % 4 } else { (random >> 32) as u16 };
+        let port = if (number / 4).is_multiple_of(2) { 5000 + number as u16 % 4 } else { (random >> 32) as u16 };
         let from = match random % 3 {
             0 => Ipv4Addr::new(10, 77, 0, 2 + (random >> 8) as u8 % 40),
             1 => Ipv4Addr::from(0x0800_0000 | (random >> 16) as u32 & 0x00FF_FFFF),

@@ -147,7 +147,7 @@ fn kept_out_in(bytes: &[u8]) -> Vec<KeptOut> {
 }
 
 fn networks_in(bytes: &[u8]) -> Vec<Here> {
-    let records = bytes.chunks_exact(size_of::<NetworkRecord>()).filter_map(duffos_abi::from_bytes::<NetworkRecord>);
+    let (records, _) = bytes.as_chunks::<{ size_of::<NetworkRecord>() }>();
     let read = |record: NetworkRecord| {
         let address = IpAddress::from_mapped(record.address);
         let place = match address {
@@ -157,7 +157,7 @@ fn networks_in(bytes: &[u8]) -> Vec<Here> {
         let (is_home, is_said) = (record.flags & abi::HOME != 0, record.flags & abi::SAID != 0);
         Here { address, prefix: record.prefix, place, is_home, is_said }
     };
-    records.map(read).collect()
+    records.iter().filter_map(|record| duffos_abi::from_bytes(record)).map(read).collect()
 }
 
 #[cfg(test)]
