@@ -7,7 +7,7 @@
 use alloc::vec::Vec;
 
 use duffos_abi::{ConnectionRecord, Error, KeptOutRecord, NetworkRecord, Plain, TrafficRecord, call, firewall as abi};
-pub use duffos_net::firewall::Open;
+pub use duffos_net::firewall::{Network, Open};
 pub use duffos_net::network::network_name;
 pub use duffos_net::traffic::{Connection, Here, KeptOut, Place, Traffic};
 use duffos_net::network::Place as Whereabouts;

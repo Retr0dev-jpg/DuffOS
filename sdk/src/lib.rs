@@ -76,8 +76,6 @@ pub mod notify;
 pub mod packages;
 #[cfg(feature = "permissions")]
 pub mod permissions;
-#[cfg(feature = "permissions")]
-pub mod servers;
 pub mod pick;
 pub mod poll;
 pub mod power;
@@ -90,6 +88,8 @@ pub mod registry;
 pub mod rights;
 #[cfg(any(target_os = "none", all(feature = "float", target_env = "musl")))]
 pub mod rt;
+#[cfg(feature = "permissions")]
+pub mod servers;
 pub mod sound;
 pub mod stream;
 #[cfg(any(test, all(feature = "float", target_env = "musl")))]

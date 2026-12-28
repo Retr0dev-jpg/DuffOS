@@ -824,20 +824,24 @@ fn what_was_kept_out_can_be_allowed_afterwards() {
 #[test]
 fn a_switch_goes_back_to_the_question_where_that_is_enough() {
     let about = rule("allow internet").about;
-    let flipped = |own: &[&str], common: &[&str], comes_with_the_system| {
+    let turned = |own: &[&str], common: &[&str], on, unsaid| {
         let (mut own, common) = (rules(own), rules(common));
-        own.flip(&common, &about, comes_with_the_system).unwrap();
+        own.turn(&common, &about, on, unsaid).unwrap();
         (own.lines().join(", "), stand_of(&own, &common, &about))
     };
     let is = |text: &str, stand| (String::from(text), stand);
-    assert_eq!(flipped(&[], &[], false), is("allow internet", Stand::Yes));
-    assert_eq!(flipped(&["allow internet"], &[], false), is("", Stand::Open));
-    assert_eq!(flipped(&["block internet"], &[], false), is("allow internet", Stand::Yes));
+    let asked = Some(false);
+    assert_eq!(turned(&[], &[], true, asked), is("allow internet", Stand::Yes));
+    assert_eq!(turned(&["allow internet"], &[], false, asked), is("", Stand::Open));
+    assert_eq!(turned(&["block internet"], &[], true, asked), is("allow internet", Stand::Yes));
     // An administrator has allowed it, and so the user has to say no.
-    assert_eq!(flipped(&[], &["allow internet"], false), is("block internet", Stand::No));
-    assert_eq!(flipped(&["block internet"], &["allow internet"], false), is("", Stand::Yes));
+    assert_eq!(turned(&[], &["allow internet"], false, asked), is("block internet", Stand::No));
+    assert_eq!(turned(&["block internet"], &["allow internet"], true, asked), is("", Stand::Yes));
     // One that comes with the system may as long as nobody says no.
-    assert_eq!(flipped(&["allow a.example"], &[], true), is("allow a.example, block internet", Stand::No));
-    assert_eq!(flipped(&["block internet"], &[], true), is("", Stand::Open));
+    assert_eq!(turned(&["allow a.example"], &[], false, Some(true)), is("allow a.example, block internet", Stand::No));
+    assert_eq!(turned(&["block internet"], &[], true, Some(true)), is("", Stand::Open));
+    // A rule in a list stays there, on or off.
+    assert_eq!(turned(&["allow internet"], &[], false, None), is("block internet", Stand::No));
+    assert_eq!(turned(&["block internet"], &[], true, None), is("allow internet", Stand::Yes));
     assert_eq!(stand_of(&rules(&["allow internet"]), &rules(&["block internet"]), &about), Stand::NoForAll);
 }

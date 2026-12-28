@@ -518,17 +518,16 @@ impl Rules {
         Ok(())
     }
 
-    /// Turns the switch round that is about just this, beside what the administrators say (`common`). Taking back what
-    /// was said is enough where that comes to the other side: the user is asked again then. Whoever
-    /// `comes_with_the_system` is allowed what nobody has said anything about.
-    pub fn flip(&mut self, common: &Rules, about: &About, comes_with_the_system: bool) -> Result<(), NoRoom> {
-        let is_on = |own: &Rules| match stand_of(own, common, about) {
-            Stand::Open => comes_with_the_system,
-            stand => stand == Stand::Yes,
-        };
-        let was_on = is_on(self);
+    /// Turns the switch `on` or off that is about just this, beside what somebody else says (`besides`). Taking back
+    /// what was said is enough where that comes to the same. `unsaid` is what the switch shows as long as nobody has said
+    /// anything, if that is enough: a program is asked about again then, and one that comes with the system may.
+    pub fn turn(&mut self, besides: &Rules, about: &About, on: bool, unsaid: Option<bool>) -> Result<(), NoRoom> {
         self.forget(about);
-        if is_on(self) == was_on { self.say(Rule { allows: !was_on, about: about.clone() }) } else { Ok(()) }
+        let is_right = match stand_of(self, besides, about) {
+            Stand::Open => unsaid == Some(on),
+            stand => (stand == Stand::Yes) == on,
+        };
+        if is_right { Ok(()) } else { self.say(Rule { allows: on, about: about.clone() }) }
     }
 
     /// Takes back what was said about this.

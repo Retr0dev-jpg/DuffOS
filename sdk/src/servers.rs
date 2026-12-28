@@ -10,11 +10,12 @@ use alloc::vec::Vec;
 use duffos_abi::Error;
 use duffos_net::traffic::Traffic;
 use duffos_permits::asks::Word;
-pub use duffos_permits::firewall::{ANSWER_PINGS, MODE, Mode};
 use duffos_permits::firewall::below_the_system;
+pub use duffos_permits::firewall::{ANSWER_PINGS, Decision, MODE, Mode};
 use duffos_permits::identity::Whose;
 pub use duffos_permits::reach::{
-    About, Asked, Choice, Host, NoRoom, Ports, Protocol, Rule, Rules, Scope, Server, port_shown, stand_of,
+    About, Asked, Choice, Goal, Host, NoRoom, Ports, Protocol, Reach, Rule, Rules, Scope, Server, Subnet, Wish, judge,
+    judge_entrance, port_shown, stand_of,
 };
 use duffos_permits::records::{self, Changes, OfTheSystem, Record, Stand};
 
@@ -61,18 +62,12 @@ impl Program {
         }
     }
 
-    /// Whether it may use the network at all. The programs of the system have no permissions.
-    pub fn network(&self) -> Stand {
+    /// Whether it has a permission that it needs for the network. The programs of the system have no permissions.
+    pub fn stand(&self, word: Word) -> Stand {
         match &self.who {
-            Who::Known(_) if self.comes_with_the_system => Stand::Yes,
-            Who::Known(record) => record.stand(Word::Network),
-            Who::OfTheSystem(_) => Stand::Yes,
+            Who::Known(record) if !self.comes_with_the_system => record.stand(word),
+            _ => Stand::Yes,
         }
-    }
-
-    /// Where its file was, if that is known.
-    pub fn file(&self) -> Option<&str> {
-        if let Who::Known(record) = &self.who { record.from.as_deref() } else { None }
     }
 }
 
@@ -194,29 +189,25 @@ fn of_place(place: &str, name: &str, comes_with_the_system: bool) -> Program {
     Program { name: String::from(name), place: String::from(place), version: None, traffic: None, comes_with_the_system, who }
 }
 
-/// Why something that the user has said about a program does not hold.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotSaid {
-    NoRoom,
-    Error(Error),
-}
-
-/// Changes the rules of one of the two about a program. `how` gets them as they are now, and those of the administrators:
-/// the user can have answered the system since the programs were read. If it allows something, `needs` is the permission
-/// that the program needs for that.
+/// Changes the rules of one of the two about a program. `how` gets them as they are now, for the user can have answered
+/// the system since the programs were read, and those that hold besides: for the user what the administrators say. If it
+/// allows something, `needs` is the permission that the program needs for that. If there is no room for it nothing is
+/// written.
 pub fn change(
     whose: Whose,
     program: &Program,
     needs: Option<Word>,
     how: impl FnOnce(&mut Rules, &Rules) -> Result<(), NoRoom>,
-) -> Result<(), NotSaid> {
+) -> Result<Result<(), NoRoom>, Error> {
     let is_it = |place: &str| place.eq_ignore_ascii_case(&program.place);
     let changes = match &program.who {
         Who::OfTheSystem(program) => {
             let now = records::of_the_system(&held_of_the_system()).into_iter().find(|now| now.file.eq_ignore_ascii_case(&program.file));
             let (own, common) = now.map(|now| (now.own_rules, now.common_rules)).unwrap_or_default();
-            let mut rules = if whose == Whose::User { own } else { common.clone() };
-            how(&mut rules, &common).map_err(|NoRoom| NotSaid::NoRoom)?;
+            let (mut rules, besides) = if whose == Whose::User { (own, common) } else { (common, Rules::default()) };
+            if let Err(NoRoom) = how(&mut rules, &besides) {
+                return Ok(Err(NoRoom));
+            }
             records::change_rules_of_the_system(whose, &program.file, &rules)
         }
         Who::Known(record) => {
@@ -225,13 +216,17 @@ pub fn change(
             let now = now.unwrap_or_else(|| Record::of(&record.place));
             let now = Record { name, from: from.or(now.from), id: id.or(now.id), ..now };
             let mut rules = now.rules_of(whose).clone();
-            how(&mut rules, &now.common_rules).map_err(|NoRoom| NotSaid::NoRoom)?;
+            let besides = if whose == Whose::User { now.common_rules.clone() } else { Rules::default() };
+            if let Err(NoRoom) = how(&mut rules, &besides) {
+                return Ok(Err(NoRoom));
+            }
             records::change_rules(whose, &now, &rules, needs.filter(|_| !program.comes_with_the_system))
         }
     };
     let Changes { values, gone } = changes;
-    write(&values).map_err(NotSaid::Error)?;
-    gone.iter().try_for_each(|key| registry::remove(key).map(drop)).map_err(NotSaid::Error)
+    write(&values)?;
+    gone.iter().try_for_each(|key| registry::remove(key).map(drop))?;
+    Ok(Ok(()))
 }
 
 /// What the registry says that is done where no rule says anything.
