@@ -7,7 +7,7 @@
 //! was read, which is not done while the lock on the network is held ([`super::look_again`]).
 
 use duffos_guard::firewall::{ANSWER_PINGS, Network, Place, read_network};
-use duffos_guard::reach::{IpAddress, Subnet, scope_of};
+use duffos_guard::reach::{IpAddress, Subnet, scope_of_guest};
 use duffos_registry::Value;
 
 use super::{Net, firewall, millis, with};
@@ -81,7 +81,7 @@ impl Whereabouts {
 
     /// Whether somebody who is there may come to a port that is open to these.
     pub fn lets_in(&self, open: firewall::Open, from: IpAddress) -> bool {
-        self.kind == Network::Home && open.to(scope_of(from, self.subnets()))
+        self.kind == Network::Home && open.to(scope_of_guest(from, self.subnets()))
     }
 
     /// The cable is out: whoever puts it back in may read again where he is.

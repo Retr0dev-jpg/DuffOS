@@ -130,7 +130,9 @@ Who gets in
 
   Nobody, before you say so. When a program wants to let others connect
   to it, you are asked: "Only from my home network", "From anywhere" or
-  "No". What you say can be taken back, and holds at once.
+  "No". What you say can be taken back, and holds at once. The home
+  network is the one this computer is in, and those behind the same
+  router; the other customers of your provider are not in it.
 
   A network is one at home, or a public one, such as that of a hotel. In
   a public one nobody can connect to this computer, whatever you have

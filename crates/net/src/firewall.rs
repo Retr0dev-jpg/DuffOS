@@ -23,7 +23,7 @@
 use alloc::vec::Vec;
 
 use crate::addr6::IpAddress;
-use crate::scope::{Scope, Subnet, scope_of};
+use crate::scope::{Scope, Subnet, scope_of_guest};
 
 mod frame;
 
@@ -229,7 +229,7 @@ impl Doors<'_> {
     /// Whether the other side of this line could send something there without having been sent anything.
     fn are_open_to(&self, flow: &Flow) -> bool {
         let is_it = |port: &&Port| port.protocol == Protocol::Udp && port.number == flow.port;
-        let is_open = |open: Open| flow.to.map_or(open != Open::default(), |to| open.to(scope_of(to, self.own)));
+        let is_open = |open: Open| flow.to.map_or(open != Open::default(), |to| open.to(scope_of_guest(to, self.own)));
         flow.kind == Kind::Udp && self.network == Network::Home && self.ports.iter().filter(is_it).filter_map(|port| port.open).any(is_open)
     }
 }
@@ -334,7 +334,7 @@ impl Firewall {
                 if is_at_home { Judged::PASSES } else { Judged::no(Why::Unasked) }
             }
             Content::Echo { is_answer: false, .. } => {
-                let is_answered = is_at_home && self.answers_pings && scope_of(packet.from, &self.own) == Scope::Local;
+                let is_answered = is_at_home && self.answers_pings && scope_of_guest(packet.from, &self.own) == Scope::Local;
                 if is_answered { Judged::PASSES } else { Judged::no(Why::Ping) }
             }
             Content::Echo { number, is_answer: true } => self.answer(Kind::Echo, number, packet.from, 0, now_ms),
@@ -408,7 +408,7 @@ impl Firewall {
         let Some((owner, open)) = waits else {
             return answered;
         };
-        if self.network == Network::Home && open.to(scope_of(packet.from, &self.own)) {
+        if self.network == Network::Home && open.to(scope_of_guest(packet.from, &self.own)) {
             return Judged::PASSES;
         }
         let knock = Knock { protocol: Protocol::Udp, from: packet.from, from_port: from, port: to, owner };
@@ -417,7 +417,7 @@ impl Firewall {
 
     /// Judges a wish to be connected with a port here, of somebody who has no connection with it.
     fn connection(&self, packet: &Packet, from: u16, to: u16) -> Judged {
-        let scope = scope_of(packet.from, &self.own);
+        let scope = scope_of_guest(packet.from, &self.own);
         let is_at_home = self.network == Network::Home;
         // Several sockets can wait at one port. The stack has those that somebody may come to.
         let mut waiting = self.port(Protocol::Tcp, to).filter_map(|port| Some((port.owner, port.open?)));

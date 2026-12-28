@@ -36,7 +36,7 @@ use core::fmt;
 use duffos_lang::t;
 use duffos_net::addr::name_ok;
 pub use duffos_net::firewall::{Open, Protocol};
-pub use duffos_net::scope::{Scope, Subnet, scope_of};
+pub use duffos_net::scope::{Scope, Subnet, scope_of, scope_of_guest};
 pub use duffos_net::{IpAddress, Ipv4, Ipv6};
 use duffos_registry::value::{MAX_ITEM_BYTES, MAX_ITEMS};
 

@@ -6,6 +6,9 @@
 //! whatever they look like, those for many machines at once, this computer itself, and what is given out to nobody.
 //! So there is no address that a program reaches without a word about it, and about what looks odd the user is
 //! asked as about a device at home.
+//!
+//! For somebody who comes in it is the other way round ([`scope_of_guest`]): at home is who is known to be there, and
+//! everybody else comes from the Internet.
 
 use crate::addr::Ipv4;
 use crate::addr6::{IpAddress, Ipv6};
@@ -81,8 +84,12 @@ const LOCAL_V4: [(Ipv4, u8); 12] = [
     (Ipv4::BROADCAST, 32),
 ];
 
+fn is_in(address: Ipv4, networks: &[(Ipv4, u8)]) -> bool {
+    networks.iter().any(|(network, prefix)| begins_alike(network.to_bits() as u128, address.to_bits() as u128, *prefix, 32))
+}
+
 fn is_public_v4(address: Ipv4) -> bool {
-    !LOCAL_V4.iter().any(|(network, prefix)| begins_alike(network.to_bits() as u128, address.to_bits() as u128, *prefix, 32))
+    !is_in(address, &LOCAL_V4)
 }
 
 /// All public addresses of sixteen bytes begin with the bits 001. In two kinds of them there is one of four bytes,
@@ -107,6 +114,22 @@ pub fn scope_of(address: IpAddress, own: &[Subnet]) -> Scope {
     if is_public && !own.iter().any(|subnet| subnet.has(address)) { Scope::Internet } else { Scope::Local }
 }
 
+/// The networks that people have at home and at work, of which nothing comes over the Internet: those of RFC 1918, and
+/// what computers call themselves where nobody gives out addresses.
+const HOMES_V4: [(Ipv4, u8); 4] =
+    [(Ipv4::new(10, 0, 0, 0), 8), (Ipv4::new(169, 254, 0, 0), 16), (Ipv4::new(172, 16, 0, 0), 12), (Ipv4::new(192, 168, 0, 0), 16)];
+
+/// Where somebody is who wants to come in. The other customers of a provider can have an address of `100.64.0.0/10`:
+/// that is no public one, and they are not at home all the same.
+pub fn scope_of_guest(address: IpAddress, own: &[Subnet]) -> Scope {
+    let is_of_a_home = match address.plain() {
+        IpAddress::V4(address) => is_in(address, &HOMES_V4),
+        // fc00::/7 and fe80::/10.
+        IpAddress::V6(address) => address.groups()[0] >> 9 == 0xfc00 >> 9 || address.groups()[0] >> 6 == 0xfe80 >> 6,
+    };
+    if is_of_a_home || own.iter().any(|subnet| subnet.has(address)) { Scope::Local } else { Scope::Internet }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +140,45 @@ mod tests {
 
     fn subnet(text: &str, prefix: u8) -> Subnet {
         Subnet { address: at(text), prefix }
+    }
+
+    #[test]
+    fn a_guest_is_at_home_if_that_is_known() {
+        let own = [subnet("192.168.1.10", 24), subnet("203.0.113.130", 25), subnet("2001:db8:77::5", 64)];
+        for (text, expected) in [
+            ("192.168.1.1", Scope::Local),
+            ("192.168.77.1", Scope::Local),
+            ("10.255.0.1", Scope::Local),
+            ("172.31.255.255", Scope::Local),
+            ("172.32.0.0", Scope::Internet),
+            ("169.254.7.7", Scope::Local),
+            ("::ffff:192.168.1.1", Scope::Local),
+            // Of the own network, whatever they look like.
+            ("203.0.113.200", Scope::Local),
+            ("2001:db8:77::1", Scope::Local),
+            ("fe80::1", Scope::Local),
+            ("febf::1", Scope::Local),
+            ("fd00::1", Scope::Local),
+            ("fec0::1", Scope::Internet),
+            ("203.0.113.7", Scope::Internet),
+            ("8.8.8.8", Scope::Internet),
+            ("::ffff:8.8.8.8", Scope::Internet),
+            ("2606:4700::1111", Scope::Internet),
+            // Neither public nor at home: somebody else's customer, a test of a provider, a home by another name.
+            ("100.64.0.1", Scope::Internet),
+            ("100.127.255.255", Scope::Internet),
+            ("198.18.0.1", Scope::Internet),
+            ("192.0.0.8", Scope::Internet),
+            ("0.1.2.3", Scope::Internet),
+            ("240.0.0.1", Scope::Internet),
+            ("2002:c0a8:101::1", Scope::Internet),
+            ("64:ff9b::192.168.1.1", Scope::Internet),
+        ] {
+            assert_eq!(scope_of_guest(at(text), &own), expected, "{text}");
+        }
+        // Whose provider has put the computer itself there has the others of that network beside it.
+        assert_eq!(scope_of_guest(at("100.64.3.9"), &[subnet("100.64.3.7", 24)]), Scope::Local);
+        assert_eq!(scope_of_guest(at("100.64.4.9"), &[subnet("100.64.3.7", 24)]), Scope::Internet);
     }
 
     #[test]

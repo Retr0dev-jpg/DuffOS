@@ -8,6 +8,8 @@ const ROUTER: [u8; 4] = [192, 168, 1, 1];
 const NEIGHBOUR: [u8; 4] = [192, 168, 1, 20];
 const SERVER: [u8; 4] = [203, 0, 113, 7];
 const STRANGER: [u8; 4] = [198, 51, 100, 66];
+/// Another customer of the same provider.
+const CUSTOMER: [u8; 4] = [100, 64, 3, 9];
 const EVERYBODY: [u8; 4] = [255, 255, 255, 255];
 
 /// A frame for one machine, with what is behind the header of its packet.
@@ -113,7 +115,9 @@ fn whoever_knocks_at_a_program_is_told_of() {
     for (is_home, open, from, passes, is_knock) in [
         (true, HOME, NEIGHBOUR, true, false),
         (true, HOME, STRANGER, false, true),
+        (true, HOME, CUSTOMER, false, true),
         (true, ANYBODY, STRANGER, true, false),
+        (true, ANYBODY, CUSTOMER, true, false),
         (false, HOME, NEIGHBOUR, false, true),
         (false, ANYBODY, STRANGER, false, true),
         (false, NOBODY, NEIGHBOUR, false, true),

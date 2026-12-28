@@ -34,7 +34,7 @@ use core::net::Ipv4Addr;
 
 use duffos_abi::firewall::{CAME_IN, LOCAL, OPEN_TO_INTERNET, OPEN_TO_LOCAL, WAITS};
 use duffos_abi::{ConnectionRecord, Error, NeighbourRecord, SocketRecord, net as abi, poll};
-use duffos_guard::reach::{Name, Open, Protocol, Scope, scope_of};
+use duffos_guard::reach::{Name, Open, Protocol, Scope, scope_of, scope_of_guest};
 use duffos_net::Ipv4;
 use duffos_net::firewall::{Knock, Port};
 use duffos_net::heard::Heard;
@@ -1339,7 +1339,7 @@ impl Net {
                 address: Some(from),
                 port,
                 kind: if protocol == Protocol::Tcp { abi::TCP } else { abi::UDP } as u8,
-                is_local: scope_of(from, self.whereabouts.subnets()) == Scope::Local,
+                is_local: scope_of_guest(from, self.whereabouts.subnets()) == Scope::Local,
                 has_come_in: true,
             };
             let _ = room::push(&mut list, (entry.way.own().program().clone(), attempt, times));
@@ -1448,6 +1448,7 @@ pub fn connections(mut tell: impl FnMut(ConnectionRecord, [&str; 3]) -> Result<(
             }
             let line = &entry.line;
             let to = line.to.map(|(address, port)| (duffos_net::IpAddress::V4(address), port));
+            let scope_of = if line.has_come_in { scope_of_guest } else { scope_of };
             let is_local = to.is_some_and(|(address, _)| scope_of(address, net.whereabouts.subnets()) == Scope::Local);
             let door = entry.door.map_or(0, |Door { open, .. }| {
                 WAITS | if open.local { OPEN_TO_LOCAL } else { 0 } | if open.internet { OPEN_TO_INTERNET } else { 0 }
