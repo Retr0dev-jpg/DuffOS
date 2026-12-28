@@ -19,6 +19,9 @@ the sources.)
         and the SDK of v0.6.0 (this repository's commit 415695b), by "cargo
         xtask build": it leaves them, without the ending, in
         target/x86_64-unknown-none/release of the programs' folder.
+        knock.app, which goes to the network, came here later than the
+        others: made from the same two commits with the same Rust when the
+        firewall was written, and tried by n-fw-old.
 
 A later release adds a folder of its own when it adds calls that are worth
 being tried this way: a few small programs that make them, as they were
