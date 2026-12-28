@@ -33,10 +33,11 @@ const SECRET_WORDS: [&str; 13] = [
 /// now: put back, they would say something that is not so.
 ///
 /// What the user has allowed the programs is among them. A backup is on a disk that others can write
-/// to, and nobody should be able to allow a program something there. The programs ask again. For the
+/// to, and nobody should be able to allow a program something there. The programs ask again. The same goes for the
+/// firewall: which network is at home, what it does without a rule, and where the programs of the system may go. For the
 /// same reason the date of the newest catalogue that was seen is one of them: with an older date, a
 /// catalogue from before could be taken for a new one.
-const OF_THE_MOMENT: [&str; 15] = [
+const OF_THE_MOMENT: [&str; 17] = [
     INSTALLED,
     programs::BRANCH,
     LAST_USER,
@@ -45,6 +46,8 @@ const OF_THE_MOMENT: [&str; 15] = [
     clock::AHEAD,
     "system/permissions",
     "user/permissions",
+    "system/firewall",
+    "user/firewall",
     "system/backup/last",
     "system/backup/told",
     "user/backup/last",
@@ -180,6 +183,10 @@ mod tests {
             first_start::KEY,
             clock::AHEAD,
             "user/Permissions/files/1/may",
+            "system/permissions/files/1/reaches",
+            "system/firewall/mode",
+            "system/firewall/networks/52-55-0a-00-02-02 10.0.2.0-24",
+            "user/firewall/system/curl.app",
             "apps/update/Last Catalogue",
             updates::TOLD,
         ] {

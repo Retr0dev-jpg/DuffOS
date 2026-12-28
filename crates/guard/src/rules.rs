@@ -125,6 +125,9 @@ const PRINT: &str = "/System/Apps/print.app";
 /// be gone through.
 const WELCOME: &str = "/System/Apps/welcome.app";
 const FIRST_START: &str = "system/first start";
+/// What the registry has about the firewall for the whole computer. Among it are the routers of all networks that
+/// it was in, and from those one can tell where it was.
+const FIREWALL: &str = "system/firewall";
 /// What the registry has about the printers.
 const PRINTERS: &str = "system/printers";
 /// What that program is told to have it find out which printer is at an address.
@@ -596,6 +599,9 @@ pub fn start(asker: &Asker<'_>, program: &str, handed: Handed<'_>) -> Verdict {
 /// it, belongs into `user/`: `system/` is for the whole computer, and to change
 /// it takes an administrator.
 ///
+/// What is in `system/` everybody may read, but for what is about the firewall: to know where the computer was, and who
+/// may go where, is for the programs of the system.
+///
 /// The keys of paired devices are nobody's, not even an administrator's: what pairs a device
 /// and forgets it is a call of its own.
 pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdict {
@@ -610,7 +616,7 @@ pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdic
         return if is_everybodys { administrator(asker) } else { Verdict::Yes };
     }
     let is_own = is_branch("apps") && names.next().zip(id).is_some_and(|(name, id)| name.eq_ignore_ascii_case(id.trim()));
-    let may_read = is_branch("system") || is_branch("types");
+    let may_read = is_branch("system") && !is_key_below(key, FIREWALL) || is_branch("types");
     if is_own || (may_read && matches!(need, Need::See | Need::Read)) { Verdict::Yes } else { Verdict::No(NOT_ITS_KEY) }
 }
 
