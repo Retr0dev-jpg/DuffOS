@@ -13,6 +13,15 @@ wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
+# In the mode in which nothing is asked that holds for the permissions as well.
+line "firewall mode allowed"
+wait-serial "shell? /> " 20
+line "old/knock.app tcp server.example 7 not yet"
+wait-serial "shell| knock: server.example: " 30
+wait-serial "shell? /> " 20
+reject-serial "guard| "
+line "firewall mode ask"
+wait-serial "shell? /> " 20
 line "old/knock.app tcp server.example 7 from before"
 wait-serial "guard| permission: Knock (files, network, network-listen, programs)\n" 30
 sleep 1500

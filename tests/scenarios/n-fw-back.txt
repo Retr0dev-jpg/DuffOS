@@ -1,8 +1,9 @@
 # Phase 7, step 7.10: the firewall while connections stand. A rule that is taken back holds at once: the connection that
-# it had allowed ends, and that of somebody else does not. `firewall end` ends one connection and leaves the rule. *Block
-# everything* is as if the cable was out, and called by its name: connections end, nothing goes out, not even what the
-# system wants, and when it is over the computer gets its address again. In the mode in which nobody is asked, only
-# what was allowed gets out. The programs of the system go where they always went.
+# it had allowed ends, and that of somebody else does not. `firewall end` ends one connection and leaves the rule, and it
+# ends a socket that only waits for somebody. *Block everything* is as if the cable was out, and called by its name:
+# connections end, nothing goes out, not even what the system wants, and when it is over the computer gets its address
+# again. In the mode in which nobody is asked, only what was allowed gets out. The programs of the system go where they
+# always went.
 option features test-mirror,start-windows
 option network lab
 option lab name server.example 203.0.113.7
@@ -44,6 +45,14 @@ wait-serial "shell| No program has a connection." 20
 wait-serial "shell? /> " 20
 line "firewall end 4711"
 wait-serial "shell| firewall: 4711: there is no connection with this number" 20
+wait-serial "shell? /> " 20
+# What only waits for somebody ends as well.
+line "samples/knock.app listen 4000 &"
+wait-serial "knock: listening on port 4000" 20
+line "last=$(firewall connections | grep 'port 4000'); firewall end ${last%% *}"
+wait-serial "knock: port 4000: the connection is closed" 20
+line "firewall connections"
+wait-serial "shell| No program has a connection." 20
 wait-serial "shell? /> " 20
 
 # As if the cable was out.
