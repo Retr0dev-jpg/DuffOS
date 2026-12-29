@@ -384,11 +384,14 @@ The network:
                                the time its answer took
   ping -n 10 files.lab         ten of them, to a machine named by name
   ping -t files.lab            until Ctrl+C; the sums come all the same
+  ping 2001:db8::7             the same with an address of IPv6
   nslookup files.lab           the addresses the name servers give
   arp                          the machines on the cable that were heard:
                                address, MAC address, how long ago
   netstat                      every socket a program has open: TCP or
-                               UDP, both ends, its state, whose it is
+                               UDP, both ends, its state, whose it is.
+                               [::] is every address of this computer, of
+                               both kinds
   firewall                     what the firewall does, and how much there
                                is in each of the lists below
   firewall programs            who has sent and received how much

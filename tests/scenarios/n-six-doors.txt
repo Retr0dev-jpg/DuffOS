@@ -1,0 +1,129 @@
+# Phase 7, step 7.13: programs that let others in at both kinds of addresses. Knock says that it knows both, and is asked about once,
+# as ever: what the user says about devices at home holds for them whatever their addresses are, and one from the
+# Internet gets in nowhere, over IPv6 no more than over IPv4, until the user has allowed that. Knock from DuffOS 0.6.0
+# (tests/frozen) waits as it always did, and nobody comes to it over IPv6. When the network is a public one whoever is inside
+# goes, and nobody hears anything any more. A rule that is taken back ends a connection over IPv6 as well.
+option features test-mirror,start-windows
+option network lab
+option adapter e1000e
+option add-file tests/frozen/0.6.0/knock.app /old/knock.app
+option lab router6 on
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 20
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+line "firewall network home; cp samples/knock.app Home/mine.app; echo . >> Home/mine.app"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+line "Home/mine.app guests 5000 both > /tmp/guests.txt &"
+wait-serial "guard| way in: Knock at 5000/TCP\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): connections from the own network\n" 20
+line "netstat; firewall connections"
+wait-serial "shell| TCP   [::]:5000              -                      listening   Knock (" 20
+wait-serial "waits on port 5000 (open to the own network)" 20
+wait-serial "shell? /> " 20
+lab connect 5000 "over the old kind" last
+wait-lab "connect 5000: the guest" 20
+sleep 500
+lab connect 5000 "over the new kind" last from 2001:db8:77::1
+wait-lab "connect 5000: the guest" 20
+sleep 500
+lab connect 5000 "with an address of the cable" last from fe80::1
+wait-lab "connect 5000: the guest" 20
+sleep 500
+lab connect 5000 "from the Internet" from 2001:db8:99::7
+wait-lab "connect 5000: no answer" 20
+line "clear; cat /tmp/guests.txt"
+wait-serial "said: over the old kind" 20
+wait-serial "knock: [2001:db8:77::1]:{n} connected" 20
+wait-serial "said: over the new kind" 20
+wait-serial "knock: [fe80::1]:{n} said: with an address of the cable" 20
+wait-serial "shell? /> " 20
+reject-serial "said: from the Internet"
+line "firewall kept"
+wait-serial "Knock                 from 2001:db8:99::7 to port 5000" 20
+wait-serial "shell? /> " 20
+
+# Datagrams, for which it is asked again, and allows all.
+line "Home/mine.app letters 5001 both > /tmp/letters.txt &"
+wait-serial "guard| way in: Knock at 5001/UDP\n" 30
+sleep 1500
+key tab
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): connections from anywhere\n" 20
+lab knock udp 5001
+wait-lab "knock udp 5001 from 10.77.0.1: answered \"knock heard: anybody there?\"" 20
+lab knock udp 5001 from 2001:db8:77::1
+wait-lab "knock udp 5001 from 2001:db8:77::1: answered \"knock heard: anybody there?\"" 20
+lab knock udp 5001 from fe80::1
+wait-lab "knock udp 5001 from fe80::1: answered \"knock heard: anybody there?\"" 20
+lab knock udp 5001 from 2001:db8:99::7
+wait-lab "knock udp 5001 from 2001:db8:99::7: answered \"knock heard: anybody there?\"" 20
+lab knock tcp 5000 from 2001:db8:99::7
+wait-lab "knock tcp 5000 from 2001:db8:99::7: no answer" 20
+
+# The program from before, and the port of nobody.
+line "old/knock.app listen 5002 &"
+wait-serial "guard| permission: Knock (files, network, network-listen, programs)\n" 30
+sleep 1500
+key tab
+key ret
+wait-serial "guard| way in: Knock at 5002/TCP\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "knock: listening on port 5002" 20
+lab knock tcp 5002 from 2001:db8:77::1
+wait-lab "knock tcp 5002 from 2001:db8:77::1: no answer" 20
+lab knock tcp 4999 from 2001:db8:77::1
+wait-lab "knock tcp 4999 from 2001:db8:77::1: closed" 20
+lab connect 5002 "it is still there"
+wait-lab "connect 5002: the guest answered \"knock heard: it is still there\"" 20
+line "wait %3"
+wait-serial "shell? /> " 20
+
+# What holds no longer ends what it had allowed.
+lab connect 5000 "" stay from 2001:db8:77::1
+wait-lab "connect 5000: connected" 20
+line "clear; firewall connections"
+wait-serial "from [2001:db8:77::1]:{n}" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot n-six-doors-1-connections
+line "firewall network public"
+wait-serial "[ INFO ] Network is a public one (nobody can connect to this computer)" 20
+wait-aside "[ INFO ] Ended a connection of Knock (program {n}): the firewall does not allow it any more" 20
+wait-lab "connect 5000: the guest ended the connection" 20
+wait-serial "shell? /> " 20
+sleep 1000
+lab knock tcp 5000 from 2001:db8:77::1
+wait-lab "knock tcp 5000 from 2001:db8:77::1: no answer" 20
+lab knock udp 5001 from fe80::1
+wait-lab "knock udp 5001 from fe80::1: no answer" 20
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+lab connect 5000 "" stay from fe80::1
+wait-lab "connect 5000: connected" 20
+line "last=$(firewall connections | grep fe80::1); firewall end ${last%% *}"
+wait-lab "connect 5000: the guest ended the connection" 20
+wait-serial "shell? /> " 20
+lab connect 5000 "" stay from fe80::1
+wait-lab "connect 5000: connected" 20
+# The programs end, and the ports are closed.
+line "kill %1; kill %2"
+wait-lab "connect 5000: the guest ended the connection" 20
+wait-serial "shell? /> " 20
+lab knock tcp 5000 from 2001:db8:77::1
+wait-lab "knock tcp 5000 from 2001:db8:77::1: closed" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

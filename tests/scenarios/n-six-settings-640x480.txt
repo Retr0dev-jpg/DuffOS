@@ -1,0 +1,133 @@
+# Phase 7, step 7.13: the pages Network and Firewall with addresses of IPv6, in English and in Italian on the smallest screen.
+# The address of the computer is a line on the page Network as long as there is one. In the lists of the page Firewall an
+# address of sixteen bytes has the first line for itself, over the button, and no digit of it is left out: two of
+# them can differ in any. The question about one shows all of it, too. The pictures are there to be looked at.
+option features test-mirror,start-windows,small-screen
+option add-file tests/files/registry-six.txt /System/Registry/user.txt
+option network lab
+option lab router6 on
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+line "firewall network public; cp samples/knock.app Home/mine.app; echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+line "Home/mine.app tcp 2001:db8:2250:a400:1d:d7f6:39d4:e1c1 65535 hello"
+wait-serial "guard| server: Knock to 2001:db8:2250:a400:1d:d7f6:39d4:e1c1 = 2001:db8:2250:a400:1d:d7f6:39d4:e1c1, port 65535\n" 30
+wait-idle
+shot n-six-settings-01-question
+sleep 1500
+key esc
+wait-serial "the firewall does not let this program connect there" 30
+wait-serial "shell? /> " 20
+line "Home/mine.app tcp fe80::5054:ffff:fe12:3456 7 hello"
+wait-serial "guard| server: Knock to fe80::5054:ffff:fe12:3456 = fe80::5054:ffff:fe12:3456, port 7, at home\n" 30
+wait-idle
+shot n-six-settings-02-question-home
+sleep 1500
+key esc
+wait-serial "the firewall does not let this program connect there" 30
+wait-serial "shell? /> " 20
+line "samples/knock.app udp 2001:db8:77:0:5054:ff:fe12:3456 65535 hello; samples/knock.app letters 5000 both > /tmp/letters.txt &"
+wait-serial "shell? /> " 30
+line "samples/knock.app hold 2001:db8:77::1 7 > /tmp/held.txt &"
+wait-lab "echo: 2001:db8:77:0:" 20
+wait-serial "shell? /> " 20
+lab knock udp 5000 from 2001:db8:77::1
+wait-lab "knock udp 5000 from 2001:db8:77::1: no answer" 20
+line "clear; netstat; arp; ipconfig"
+wait-serial "shell| IPv6 DNS          2001:db8:77::1" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot n-six-settings-03-prompt
+line "/System/Apps/settings.app network &"
+wait-serial "; IPv6 2001:db8:77:0:" 30
+wait-idle
+shot n-six-settings-04-network
+key tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Network(Rules)" 10
+wait-idle
+shot n-six-settings-05-network-end
+key ret
+wait-serial "settings| Firewall: " 10
+key tab
+key home
+wait-serial "marked Chat, keyboard on List" 10
+key ret
+wait-serial "settings| Firewall: Chat: " 10
+wait-idle
+shot n-six-settings-06-rules
+key end
+wait-idle
+shot n-six-settings-07-rules-end
+key esc
+key tab
+key right
+wait-serial "; connections: " 10
+wait-idle
+shot n-six-settings-08-connections
+key right
+wait-serial "; kept out: " 10
+wait-idle
+shot n-six-settings-09-kept
+key shift-tab
+key end
+wait-idle
+shot n-six-settings-10-kept-end
+# A smaller list has its rows as they were.
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "clear; reg set system/language = it"
+wait-serial "[  OK  ] Changed the language of the desktop (Italiano, " 20
+wait-idle
+line "Home/mine.app tcp 2001:db8:2250:2c00:1d:d7f6:39d4:e1c1 65535 hello"
+wait-serial "guard| server: Knock to 2001:db8:2250:2c00:1d:d7f6:39d4:e1c1 = 2001:db8:2250:2c00:1d:d7f6:39d4:e1c1, port 65535\n" 30
+wait-idle
+shot n-six-settings-11-it-question
+sleep 1500
+key esc
+wait-serial "shell? /> " 20
+line "clear; ipconfig; ping -n 1 2001:db8:77::1; netstat"
+wait-serial "connected   Knock (" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot n-six-settings-12-it-prompt
+key alt-tab
+wait-aside "desktop| focus {n:settings} " 10
+wait-idle
+shot n-six-settings-13-it-kept
+key tab
+key left
+wait-serial "; connections: " 10
+wait-idle
+shot n-six-settings-14-it-connections
+key left
+key shift-tab
+wait-serial "keyboard on List" 10
+key home
+key ret
+wait-serial "settings| Firewall: Chat: " 10
+wait-idle
+shot n-six-settings-15-it-rules
+key esc
+key tab
+key shift-tab
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "clear; /System/Apps/settings.app network"
+wait-serial "settings| Network: " 30
+wait-idle
+shot n-six-settings-16-it-network
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "reg set system/network/ipv6 = no"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "settings| Network: " 10
+wait-idle
+shot n-six-settings-17-it-without
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

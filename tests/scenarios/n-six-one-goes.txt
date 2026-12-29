@@ -1,0 +1,97 @@
+# Phase 7, step 7.13: the two kinds of addresses do not hang together. A connection over IPv6 goes on when the computer gets another
+# address of four bytes or gives it back, and one over IPv4 goes on when the router offers no IPv6
+# any more, or the user wants none. The other one ends then, for its address is gone. When the provider gives another network, what has begun with an
+# address of the old one goes on. In a network with IPv6 alone programs, pages and commands work, and the time
+# and the address of four bytes come later. The way in is open over each of them without the other.
+option features test-mirror,start-windows
+option network lab
+option adapter igb
+option lab dhcp off
+option lab router6 on
+option lab name both.example 203.0.113.7
+option lab name both.example 2001:db8:99::7
+option lab bytes /six 100
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 60
+# As long as a DHCP server may still answer nobody can say what this network is.
+wait-log "[ WARN ] DHCP — no answer from a server for 10 s; the network goes on asking" 60
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+line "ipconfig"
+wait-serial "shell| State             connected, over IPv6 only" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app tcp both.example 7 without the other kind"
+wait-serial "knock: both.example is 2001:db8:99::7" 20
+wait-serial "answered over TCP: without the other kind" 20
+wait-serial "shell? /> " 20
+line "curl http://[2001:db8:77::1]/six; ping -n 1 both.example; ping -n 1 10.77.0.1"
+wait-serial "shell| 00000000 DuffOS lab: the quick brown fox" 20
+wait-serial "shell| Reply from 2001:db8:99::7: bytes=32 time=" 20
+wait-serial "shell| ping: this network has no way to an address of that kind" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app tcp 203.0.113.7 7 nobody"
+wait-serial "knock: 203.0.113.7:7: " 20
+wait-serial "shell? /> " 20
+line "samples/knock.app listen 5000 both &"
+wait-serial "knock: listening on port 5000" 20
+lab connect 5000 "before the address" from 2001:db8:77::1
+wait-lab "connect 5000: the guest answered \"knock heard: before the address\"" 20
+line "wait %1; samples/knock.app hold 2001:db8:99::7 7 > /tmp/six.txt &"
+wait-lab "echo: 2001:db8:77:0:" 20
+
+# The address of four bytes comes, changes and goes.
+lab dhcp on
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 40
+line "clear; samples/knock.app hold 203.0.113.7 7 > /tmp/four.txt &"
+wait-lab "echo: 10.77.0.50 connected" 20
+line "netstat"
+wait-serial "[2001:db8:99::7]:7                            connected   Knock (" 20
+wait-serial "shell| TCP   10.77.0.50:{n}" 20
+wait-serial "shell? /> " 20
+line "ipconfig /release"
+wait-serial "The address was given back." 20
+wait-serial "shell? /> " 20
+line "clear; netstat; cat /tmp/six.txt; cat /tmp/four.txt"
+wait-serial "[2001:db8:99::7]:7                            connected   Knock (" 20
+wait-serial "knock: holding the connection (Ctrl+C ends it)" 20
+wait-serial "knock: connected to 203.0.113.7:7" 20
+wait-serial "knock: 203.0.113.7:7: the connection is closed" 20
+wait-serial "shell? /> " 20
+# The other side gives up who has not answered for twenty seconds, and with every address the computer asks anew who its neighbours
+# are: each connection sees two changes at most.
+line "kill %2; for name in dns gateway; do reg set system/network/$name = 10.77.0.1; done; reg set system/network/address = 10.77.0.60"
+wait-serial "[  OK  ] Set the address by hand (10.77.0.60/24, mask 255.255.255.0; gateway 10.77.0.1; DNS 10.77.0.1)" 20
+wait-idle
+line "samples/knock.app hold 2001:db8:99::7 7 > /tmp/six.txt &"
+wait-lab "echo: 2001:db8:77:0:" 20
+
+# Another network, then no router, and then no IPv6.
+lab router6 on 2001:db8:78::
+wait-serial "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:78:0:" 20
+line "clear; samples/knock.app tcp 2001:db8:99::7 7 with the new one; netstat"
+wait-lab "echo: 2001:db8:78:0:" 20
+wait-serial "answered over TCP: with the new one" 20
+wait-serial "shell| TCP   [2001:db8:77:0:" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app hold 10.77.0.1 7 > /tmp/four.txt &"
+wait-lab "echo: 10.77.0.60 connected" 20
+lab router6 off
+wait-serial "[ INFO ] The router fe80::1 does not offer IPv6 any more; IPv4 is used" 20
+line "samples/knock.app tcp both.example 7 without a router"
+wait-serial "knock: both.example is 203.0.113.7" 20
+wait-serial "answered over TCP: without a router" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app tcp 2001:db8:99::7 7 nobody"
+wait-serial "knock: [2001:db8:99::7]:7: the network is not connected" 20
+wait-serial "shell? /> " 20
+line "clear; reg set system/network/ipv6 = no; wait %1; cat /tmp/six.txt; cat /tmp/four.txt; netstat"
+wait-serial "knock: [2001:db8:99::7]:7: the connection is closed" 20
+wait-serial "knock: holding the connection (Ctrl+C ends it)" 20
+wait-serial "shell| TCP   10.77.0.60:{n}" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

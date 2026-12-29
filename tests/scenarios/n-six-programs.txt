@@ -1,0 +1,135 @@
+# Phase 7, step 7.13: programs reach machines over IPv6. By a name they take the address of sixteen bytes first, if there is a way
+# there, and one that does not answer costs two seconds when another one stands behind it. An address can be typed as
+# it is, and in brackets in the address of a page. Knock from DuffOS 0.6.0 (tests/frozen), which knows IPv4 only and
+# which nobody has built since, goes on as ever: it is told the addresses of four bytes, and sees no others. The
+# commands show both kinds. With the switch off in the registry everything goes over IPv4 again.
+option features test-mirror,start-windows
+option network lab
+option add-file tests/frozen/0.6.0/knock.app /old/knock.app
+option lab router6 on
+option lab name both.example 203.0.113.7
+option lab name both.example 2001:db8:99::7
+option lab name six.example 2001:db8:99::7
+option lab name silent.example 2001:db8:99::99
+option lab name silent.example 203.0.113.8
+option lab name home.example 2001:db8:77::1
+option lab bytes /six 100
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 20
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+line "firewall network public"
+wait-serial "shell? /> " 20
+
+line "samples/knock.app tcp both.example 7 by name"
+wait-serial "knock: both.example is 2001:db8:99::7, then 203.0.113.7" 30
+wait-serial "knock: connected to [2001:db8:99::7]:7" 20
+wait-serial "knock: [2001:db8:99::7]:7 answered over TCP: by name" 20
+wait-lab "echo: 2001:db8:77:0:" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app tcp 2001:db8:99::7 7 by address"
+wait-serial "knock: [2001:db8:99::7]:7 answered over TCP: by address" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app udp six.example 7 a letter"
+wait-serial "knock: [2001:db8:99::7]:7 answered over UDP: a letter" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app udp fe80::1 7 on the cable"
+wait-serial "knock: [fe80::1]:7 answered over UDP: on the cable" 20
+wait-serial "shell? /> " 20
+# An address of four bytes that is written as one of sixteen is that one.
+line "samples/knock.app tcp ::ffff:203.0.113.7 7 the same machine"
+wait-serial "knock: 203.0.113.7:7 answered over TCP: the same machine" 20
+wait-serial "shell? /> " 20
+
+# Nobody has the first address of this one.
+line "clear; date; samples/knock.app tcp silent.example 7 after a while; date"
+wait-serial "knock: silent.example is 2001:db8:99::99, then 203.0.113.8" 20
+wait-serial "knock: connected to 203.0.113.8:7" 4
+wait-serial "knock: 203.0.113.8:7 answered over TCP: after a while" 20
+wait-serial "shell? /> " 20
+
+# The program from before.
+line "old/knock.app tcp both.example 7 from before"
+wait-serial "guard| permission: Knock (files, network, network-listen, programs)\n" 30
+sleep 1500
+key tab
+key ret
+wait-serial "guard| server: Knock to both.example, any port\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "knock: both.example is 203.0.113.7" 20
+wait-serial "answered over TCP: from before" 30
+wait-lab "echo: 10.77.0.50 connected" 20
+wait-serial "shell? /> " 20
+line "old/knock.app udp six.example 7 from before"
+wait-serial "guard| server: Knock to six.example, any port\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "shell| knock: six.example: no computer of that name is known" 20
+wait-serial "shell? /> " 20
+line "old/knock.app tcp 2001:db8:99::7 7 from before"
+wait-serial "shell| knock: 2001:db8:99::7: " 30
+wait-serial "shell? /> " 20
+
+# Pages.
+line "curl http://home.example/six"
+wait-serial "shell| 00000000 DuffOS lab: the quick brown fox" 20
+wait-lab "web: 2001:db8:77:0:" 20
+wait-serial "shell? /> " 20
+line "curl http://[2001:db8:77::1]/six"
+wait-serial "shell| 00000000 DuffOS lab: the quick brown fox" 20
+wait-serial "shell? /> " 20
+line "curl http://10.77.0.1/six"
+wait-serial "shell| 00000000 DuffOS lab: the quick brown fox" 20
+wait-lab "web: 10.77.0.50 asked for /six" 20
+wait-serial "shell? /> " 20
+
+# The commands.
+line "clear; ping -n 1 both.example"
+wait-serial "shell| Pinging both.example [2001:db8:99::7] with 32 bytes:" 20
+wait-serial "shell| Reply from 2001:db8:99::7: bytes=32 time=" 20
+wait-serial "shell? /> " 20
+line "ping -n 1 fe80::1; ping -n 1 ::1; ping -n 1 10.77.0.1"
+wait-serial "shell| Reply from fe80::1: bytes=32 time=" 20
+wait-serial "shell| Reply from ::1: bytes=32 time=" 20
+wait-serial "shell| Reply from 10.77.0.1: bytes=32 time=" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app hold both.example 7 > /tmp/held.txt &"
+wait-lab "echo: 2001:db8:77:0:" 20
+wait-serial "shell? /> " 20
+line "clear; nslookup both.example; arp; netstat"
+wait-serial "shell| Server    10.77.0.1, 2001:db8:77::1" 20
+wait-serial "shell| Address   2001:db8:99::7" 20
+wait-serial "shell| Address   203.0.113.7" 20
+wait-serial "shell| Address          MAC address        Heard" 20
+wait-serial "shell| TCP   [2001:db8:77:0:" 20
+wait-serial "[2001:db8:99::7]:7                            connected   Knock (" 20
+wait-serial "shell? /> " 20
+expect-serial "shell| fe80::1          02:4c:41:42:00:01  "
+expect-serial "shell| 10.77.0.1        02:4c:41:42:00:01  "
+wait-idle
+shot n-six-programs-1-commands
+
+# The switch off: what has begun over IPv6 ends, and nothing new goes there.
+line "clear; reg set system/network/ipv6 = no; wait %1; cat /tmp/held.txt"
+wait-serial "knock: [2001:db8:99::7]:7: the connection is closed" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app tcp both.example 7 over the old kind"
+wait-serial "knock: connected to 203.0.113.7:7" 30
+wait-serial "answered over TCP: over the old kind" 20
+wait-serial "shell? /> " 20
+line "samples/knock.app tcp 2001:db8:99::7 7 nobody"
+wait-serial "knock: [2001:db8:99::7]:7: " 20
+wait-serial "shell? /> " 20
+line "ping -n 1 2001:db8:99::7; curl http://[2001:db8:77::1]/six"
+wait-serial "shell| ping: this network has no way to an address of that kind" 20
+wait-serial "shell| curl: " 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
