@@ -490,15 +490,16 @@ impl Window {
         }
     }
 
-    /// The first of what [`Window::ask_again`] has kept and the program has not
-    /// taken yet.
-    pub fn asked(&self) -> Option<String> {
-        self.asked.lock().first().cloned()
-    }
-
-    /// The program has the first of what was kept for it.
-    pub fn asked_taken(&self) {
-        self.asked.lock().taken();
+    /// The first of what [`Window::ask_again`] has kept and the program has not taken yet. It is
+    /// taken if it has no more than `room` bytes. That is one step: of two threads that ask at the
+    /// same time each gets another one.
+    pub fn take_asked(&self, room: u64) -> Option<String> {
+        let mut asked = self.asked.lock();
+        let first = asked.first()?.clone();
+        if first.len() as u64 <= room {
+            asked.taken();
+        }
+        Some(first)
     }
 
     /// Tells the program that things are to look otherwise, unless it was
