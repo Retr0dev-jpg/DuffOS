@@ -8973,7 +8973,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 4371 tests of the hardware-independent crates, of the SDK and
+* `cargo test`: 4404 tests of the hardware-independent crates, of the SDK and
   of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
   among them the FAT32 driver against an independent implementation, with power
   loss and disk failures at every single write (renaming included); the text
@@ -9095,7 +9095,7 @@ In short:
   step and up to no good; and an encrypted disk whose key lies in two places,
   each cut, damaged and unreadable in turn; the ciphers with the examples of
   their standards; and whatever reads a file or an answer from outside fed with
-  damaged data. (`cargo test` counts 4411, because 40 of them, for the ciphers, run
+  damaged data. (`cargo test` counts 4444, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
 * `cargo xtask test`: 978 scripted sessions that boot the real images in QEMU

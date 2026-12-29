@@ -10281,7 +10281,9 @@ from the live medium or are about memory: 113 scenarios, each with one processor
 ## Final checks (phase 7, wave 13, first part)
 
 The six new scenarios and 107 older ones of the network with one processor and with four, the tests of the build machine, Clippy and the Italian
-texts. The complete suite runs on GitHub after this was published.
+texts. **The complete suite ran on GitHub** on 29 December 2026 (DuffOS `6e08c6d`, DuffOS Apps `7bfb3c0`), in 55 minutes: 4,706 tests of the
+build machine pass, 4,404 in DuffOS, 40 of them once more, and 262 in DuffOS Apps; of the 978 scenarios 974 pass with one processor and
+974 with four, 4 are left out each time, and none failed.
 
 ## Missing / open (phase 7, wave 13, first part)
 

@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-4371 tests. (Who adds up what `cargo test` prints
+4404 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
@@ -1668,6 +1668,10 @@ The firewall ran on 29 December (`69bde63`, the programs at `72de8c6`): 971 scen
 
 All three were corrected and passed here, with one processor and with four. A second run (`4370c41`) had them and
 all that start from the live medium or are about memory: 113 scenarios, with one processor and with four, and all passed, as the job **Linux** did.
+
+The first part of IPv6 ran on 29 December too (`6e08c6d`, the programs at `7bfb3c0`): 978 scenarios and 4,706 tests of the build
+machine, in 55 minutes. 974 scenarios passed with one processor and 974 with four, 4 were left out each time, and
+none failed.
 
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138
