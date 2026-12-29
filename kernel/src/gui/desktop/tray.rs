@@ -581,9 +581,9 @@ impl Desktop {
 
     /// Where the sign of the camera has to be painted again, because a menu lies over it: one that was
     /// open before the camera went on, or one of a program that is higher than the screen. No program
-    /// may hide the sign that way.
+    /// may hide the sign that way. Without a taskbar the sign is elsewhere, and above all menus.
     pub(super) fn camera_below_menu(&self) -> Option<Rect> {
-        let area = self.sign_rect(self.camera_sign()?);
+        let area = self.sign_rect(self.camera_sign().filter(|_| self.has_taskbar())?);
         // The shadow of a menu may fall on it: it is seen in there.
         let hides = |menu: &Menu| !menu.rect.intersect(&area).is_empty();
         let (_, menu) = self.menu.as_ref()?;

@@ -23,7 +23,8 @@ wait-serial "camera| shows Lab Camera, 320 x 240" 60
 key alt-tab
 wait-serial "desktop| focus 2" 10
 line "/System/Apps/pictures.app /Home/Trip/Alder.jpg"
-wait-serial "desktop| window 4 opened: Pictures at 102 74 902 674" 20
+# (Its title may have the name of the picture already when the desktop first sees it.)
+wait-aside " Pictures at 102 74 902 674" 20
 wait-serial "pictures| /Home/Trip/Alder.jpg, 1200x900, Jpeg, fitted at " 60
 key f11
 wait-aside "desktop| taskbar gives way to the window in front" 10
