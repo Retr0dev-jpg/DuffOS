@@ -128,11 +128,21 @@ pub struct Survey {
     pub next: u32,
     /// The most blocks that a repair writes with one record.
     pub most_images: usize,
-    /// Whether there was no block for one of them, or no node for `/Recovered`.
-    pub has_no_room: bool,
+    /// Files that are not on the volume any more after the repair, so that there is room for it
+    /// ([`Duff::find_room`]). Whatever else is found is found as if they were gone already.
+    pub given_up: BTreeSet<u32>,
+    /// How many blocks more it takes than there are.
+    pub missing: u32,
+    /// Whether there was no node for `/Recovered`. The names are not settled then.
+    pub has_no_node: bool,
 }
 
 impl Survey {
+    /// Whether there is not enough room for the repair.
+    pub fn has_no_room(&self) -> bool {
+        self.has_no_node || self.missing > 0
+    }
+
     pub fn note(&mut self, damage: &'static str) {
         self.damage.get_or_insert(damage);
     }
@@ -172,7 +182,9 @@ impl Survey {
         self.used.insert(layout.blocks - 1, 1)
     }
 
-    /// A free block, for something that is made again.
+    /// A free block, for something that is made again. If there is none left it is one behind
+    /// the end of the volume, and [`Self::missing`] says so: whoever only looks wants to know
+    /// how many it takes, and nothing is ever written with that.
     pub fn allocate(&mut self, layout: &Layout) -> Result<u32, FsError> {
         let end = layout.data_blocks().end;
         let mut at = self.next.max(layout.data);
@@ -183,7 +195,9 @@ impl Survey {
             at = start + blocks;
         }
         if at >= end {
-            return Err(FsError::NoSpace);
+            let block = layout.blocks.checked_add(self.missing).ok_or(FsError::NoSpace)?;
+            self.missing += 1;
+            return Ok(block);
         }
         memory::push(&mut self.allocated, at)?;
         self.used.insert(at, 1)?;
@@ -305,6 +319,7 @@ impl<D: BlockDevice> Duff<D> {
             for number in first.max(ROOT)..nodes.end {
                 let is_marked = marked.is_some_and(|marked| marked >> (number - first) & 1 != 0);
                 match self.find_node(&none, number)? {
+                    Found::Node(..) if survey.given_up.contains(&number) => {}
                     Found::Node(node, wrong) => self.take_in(survey, &node, wrong)?,
                     Found::Free => {}
                     Found::Nonsense => {
@@ -693,7 +708,7 @@ impl<D: BlockDevice> Duff<D> {
         // nothing else is known of that. The nodes at the end are used last.
         let is_free = |number: &u32| survey.position(*number).is_none() && !again.contains(number);
         let mut free = (FIRST_FREE_NODE..self.store.layout.nodes).rev().filter(is_free);
-        let last = free.next().ok_or(FsError::NoSpace)?;
+        let last = free.next().ok_or(FsError::TooManyFiles)?;
         let was_used = |number: &u32| survey.lost.contains_key(number) || survey.nonsense.binary_search(number).is_ok();
         let number = core::iter::once(last).chain(free).find(|number| !was_used(number)).unwrap_or(last);
         let hash = hash(&name);
@@ -709,6 +724,43 @@ impl<D: BlockDevice> Duff<D> {
             is_new: true,
         })
     }
+
+    // --- Room for the repair ------------------------------------------------
+
+    /// What was removed and only waits in the attic for its blocks to be set free. That is
+    /// done after a repair, so there is nothing to lose if it is done with it.
+    pub(super) fn removed(&mut self, survey: &Survey) -> Result<BTreeSet<u32>, FsError> {
+        let entered = self.entered_in(ATTIC)?;
+        let is_removed = |thing: &&Thing| {
+            thing.number >= FIRST_FREE_NODE && thing.parent == ATTIC && is_entered(&entered, thing.number)
+        };
+        let removed = survey.things.iter().filter(is_removed).map(|thing| thing.number);
+        // It is kept twice for a moment.
+        memory::check_room(entered.len() * 2 * MOST_NOTED_BYTES)?;
+        Ok(removed.collect())
+    }
+
+    /// Of the files that have lost their end, or all that was in them, the one that costs
+    /// least: the smallest one that makes enough room, or else the largest. It depends on
+    /// nothing but what was found, for a repair that was cut off has to come to the same.
+    pub(super) fn least_of_the_damaged(&mut self, survey: &Survey) -> Result<Option<u32>, FsError> {
+        let mut best = None;
+        for thing in survey.things.iter().filter(|thing| thing.is_wrong && !thing.is_folder) {
+            let node = self.known_node(&Change::default(), thing.number)?;
+            let contents = self.contents_kept(survey, &Change::default(), &node)?;
+            let is_whole = contents.blocks() as u64 * BLOCK_BYTES as u64 >= node.size;
+            let blocks = contents.blocks() + contents.extent_blocks.len() as u32;
+            if is_whole || blocks == 0 && !survey.has_no_node {
+                continue;
+            }
+            let is_enough = blocks >= survey.missing;
+            let rank = (!is_enough, if is_enough { blocks } else { u32::MAX - blocks }, thing.number);
+            best = Some(best.map_or(rank, |best: (bool, u32, u32)| best.min(rank)));
+        }
+        Ok(best.map(|(.., number)| number))
+    }
+
+    // --- Names --------------------------------------------------------------
 
     pub(super) fn name_of(&mut self, survey: &Survey, number: u32) -> Result<String, FsError> {
         match survey.names.get(&number) {

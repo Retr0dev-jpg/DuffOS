@@ -17,7 +17,7 @@ use alloc::sync::Arc;
 
 use duffos_crypt::{Encrypted, Xts};
 use duffos_fs::block::{BlockDevice, BlockError, Partition};
-use duffos_fs::duff::{Duff, Paths};
+use duffos_fs::duff::{self, Duff, DuffReport, Paths};
 use duffos_fs::fat32::{CheckReport, Fat32, Repair, Rescue};
 use duffos_fs::findings::Findings;
 use duffos_fs::shelter::Sheltered;
@@ -109,6 +109,7 @@ const SHORTENED: &str = "was damaged and has lost its end";
 const LOST: &str = "has lost something that was in it";
 const RECOVERED: &str = "has lost its folder";
 const RENAMED: &str = "has another name now";
+const LEFT_OUT: &str = "was damaged and is deleted: there was no room for the repair without that";
 
 /// Says in the log what is so on a disk that is write-protected, before anything on it is opened.
 pub fn log_write_protection(called: Called<'_>) {
@@ -150,12 +151,14 @@ pub struct Opened {
 }
 
 /// Opens a FAT32 volume, and checks it if it was not unmounted, if `look` comes across
-/// damage in what it reads, or if that says that somebody wants a check in any case. If the
-/// check finds damage, `mend` says what came of a repair, or that there was none.
+/// damage in what it reads, or if that says that somebody wants a check in any case; `say` is
+/// told how far that is, in thousandths. If the check finds damage, `mend` says what came of a
+/// repair, or that there was none.
 pub fn open_fat32(
     device: Device,
     called: Called<'_>,
     look: impl FnOnce(&mut Fat32<Device>) -> bool,
+    say: &mut dyn FnMut(u32),
     mend: impl FnOnce(&mut Fat32<Device>, &'static str) -> Option<Result<Repair, FsError>>,
 ) -> Result<Opened, FsError> {
     let (mut volume, rescue) = Fat32::open(device, super::clock)?;
@@ -176,7 +179,7 @@ pub fn open_fat32(
         } else if rescue.is_none() {
             log_warn!("{} — it was not unmounted cleanly; checking it", called.first);
         }
-        match volume.check() {
+        match volume.check_and_say(say) {
             Ok(report) => {
                 if let Some(rescue) = &report.rescue {
                     was_damaged = true;
@@ -267,6 +270,18 @@ pub fn report_of_repair(volume: &mut AnyVolume, repair: &Repair) -> Option<Strin
     volume.metadata(&path).is_ok().then_some(path)
 }
 
+/// Leaves a report on a DuffFS volume that was just repaired, in the language of `tr`, and
+/// returns where. `None` if nobody has lost anything, or if there was no room for one.
+pub fn leave_report<'a>(
+    volume: &mut AnyVolume,
+    report: &DuffReport,
+    was_cut_off: bool,
+    when: &str,
+    tr: &dyn Fn(&'static str) -> &'a str,
+) -> Option<String> {
+    duff::leave_report(volume, report, &duff::report_text(report, was_cut_off, when, tr))
+}
+
 /// Says in the log what was damaged on a FAT32 volume and taken from its second
 /// copy. The result is whether everything is in order again.
 fn report_rescue(rescue: &Rescue, called: Called<'_>) -> bool {
@@ -350,6 +365,15 @@ pub fn log_findings(findings: &Findings, called: Called<'_>, has_users: bool) {
         return log_ok!("Checked {} ({files} files, {folders} folders; nothing is wrong with it)", called.inside);
     };
     if findings.is_damaged() {
+        if report.has_no_room {
+            log_warn!("{} check — there is no room for a repair", called.first);
+        } else if report.left_out.count > 0 {
+            log_warn!(
+                "{} check — there is only room for a repair if {} damaged files are deleted",
+                called.first,
+                report.left_out.count
+            );
+        }
         return log_warn!(
             "{} check — it is damaged ({damage}); a repair would shorten {} files, lose something in {} folders, move {} things to /Recovered and rename {}",
             called.first,
@@ -369,6 +393,7 @@ pub fn log_findings(findings: &Findings, called: Called<'_>, has_users: bool) {
     );
     log_paths(&report.shortened, SHORTENED, has_users);
     log_paths(&report.lost, LOST, has_users);
+    log_paths(&report.left_out, LEFT_OUT, has_users);
     log_paths(&report.recovered, RECOVERED, has_users);
     log_paths(&report.renamed, RENAMED, has_users);
 }

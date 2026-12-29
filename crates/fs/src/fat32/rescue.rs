@@ -42,7 +42,7 @@ use super::check::Walk;
 use super::table::FatTable;
 use super::{Clock, Fat32};
 use crate::FsError;
-use crate::block::{BlockDevice, SECTOR_SIZE};
+use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use crate::probe;
 use crate::progress::Progress;
 
@@ -95,6 +95,14 @@ impl<D: BlockDevice> Fat32<D> {
                 let error = match volume.read_label() {
                     Ok(()) => None,
                     Err(error @ FsError::Corrupt(_)) => Some(error),
+                    // What the disk can read of it can be saved if the rest is as it should be.
+                    // Nothing is put right on a disk that fails.
+                    Err(error @ FsError::Disk(BlockError::DeviceError)) => {
+                        return match volume.find_fats(&sector) {
+                            Fats::Elsewhere | Fats::Different { begins: false } => Err(error),
+                            _ => volume.read_label_left().map(|()| (volume, None)),
+                        };
+                    }
                     Err(error) => return Err(error),
                 };
                 // Any place on a disk can be taken for a root folder, so that

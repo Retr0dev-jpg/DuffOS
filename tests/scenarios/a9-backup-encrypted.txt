@@ -45,9 +45,10 @@ wait-serial "desktop| focus 2" 10
 
 # One is due, and the disk is locked. It is made when somebody has opened it.
 line "eject SAFE; /System/Apps/backup.app --due; echo $?"
+# The window says that by itself, and may do so before the other program or after it.
+wait-aside "backup| backups: 0 [(Check...) | (Restore...) | (Back up now)] The disk SAFE is locked. F5 asks for its password, and so does choosing it anew." 60
 wait-serial "backup| notice: The disk for the backup is locked / A backup is due. It is made as soon as the disk SAFE is opened with its password." 60
 wait-serial "shell| 1" 10
-wait-serial "backup| backups: 0 [(Check...) | (Restore...) | (Back up now)] The disk SAFE is locked. F5 asks for its password, and so does choosing it anew." 30
 line "disks -o SAFE"
 wait-serial "guard| volume: SAFE, field empty" 20
 type "Quark-7-Zebra"

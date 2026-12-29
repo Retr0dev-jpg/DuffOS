@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, call};
 use duffos_fs::access::Want;
 use duffos_fs::block::BlockError;
-use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path, words};
+use duffos_fs::{FsError, Listing, Metadata, Timestamp, WriteMode, path, words};
 use duffos_guard::rules::Need;
 use duffos_guard::view::HOME;
 
@@ -64,6 +64,7 @@ pub(in crate::user) fn file_error(error: FsError) -> (Error, &'static str) {
         FsError::RootFolder => (Error::RootFolder, ""),
         FsError::IntoItself => (Error::IntoItself, ""),
         FsError::NoSpace => (Error::NoSpace, ""),
+        FsError::TooManyFiles => (Error::TooManyFiles, ""),
         FsError::FileTooLarge => (Error::FileTooLarge, ""),
         FsError::BeyondEnd => (Error::BadArgument, ""),
         FsError::NotAllowed(why) => (Error::NotAllowed, why),
@@ -158,13 +159,27 @@ fn records_out(process: &Process, entries: &[Metadata], buffer: u64, buffer_len:
 }
 
 fn fs_list(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
-    let path = path_in(process, path, path_len)?;
-    let entries = rights::with_files(process, |judge| {
-        let mut entries = judge.files().list(&judge.file(&path, Need::Read)?)?;
-        judge.view.show_in(path.shown(), &mut entries);
-        Ok(entries)
-    })?;
+    let found = listing(process, path, path_len)?;
+    let entries = found.all().map_err(|error| failed(process, error))?;
     records_out(process, &entries, buffer, buffer_len)
+}
+
+/// The same for a program that says it to somebody when there may be more in the folder.
+pub(super) fn fs_list_readable(process: &Process, a: [u64; 5]) -> Result<u64, Error> {
+    let [path, path_len, buffer, buffer_len, why] = a;
+    let Listing { entries, missing } = listing(process, path, path_len)?;
+    let missing = missing.map_or(0, |missing| failed(process, missing) as u64);
+    copy_out(process, why, &missing.to_ne_bytes())?;
+    records_out(process, &entries, buffer, buffer_len)
+}
+
+fn listing(process: &Process, path: u64, path_len: u64) -> Result<Listing, Error> {
+    let path = path_in(process, path, path_len)?;
+    rights::with_files(process, |judge| {
+        let mut listing = judge.files().list_readable(&judge.file(&path, Need::Read)?)?;
+        judge.view.show_in(path.shown(), &mut listing.entries);
+        Ok(listing)
+    })
 }
 
 fn fs_metadata(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {

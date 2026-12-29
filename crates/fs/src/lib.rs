@@ -49,6 +49,7 @@ pub mod path;
 pub mod probe;
 mod progress;
 pub mod report;
+mod repaired;
 pub mod shelter;
 pub mod swap;
 pub mod upkeep;
@@ -122,6 +123,8 @@ pub enum FsError {
     IntoItself,
     /// The volume or the folder is full.
     NoSpace,
+    /// There is room on the volume, but it has as many files and folders as it can have.
+    TooManyFiles,
     /// The file would exceed the 4 GiB limit of FAT32.
     FileTooLarge,
     /// The file ends before the place that was asked for, in an operation
@@ -150,6 +153,19 @@ pub enum FsError {
     Locked,
 }
 
+impl FsError {
+    /// Whether this says that one place on the disk is damaged or cannot be read, and
+    /// nothing about all others: whoever saves what is left goes on with those.
+    pub fn is_of_one_place(&self) -> bool {
+        matches!(self, FsError::Corrupt(_) | FsError::Disk(BlockError::DeviceError))
+    }
+
+    /// Whether nothing new fits on the volume, and it helps to delete something.
+    pub fn is_full(&self) -> bool {
+        matches!(self, FsError::NoSpace | FsError::TooManyFiles)
+    }
+}
+
 impl Say for FsError {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match *self {
@@ -163,6 +179,7 @@ impl Say for FsError {
             FsError::RootFolder => say!(to, "not possible for the root folder"),
             FsError::IntoItself => say!(to, "a folder cannot be moved into itself"),
             FsError::NoSpace => say!(to, "no space left"),
+            FsError::TooManyFiles => say!(to, "the volume has as many files as it can have"),
             FsError::FileTooLarge => say!(to, "file would be larger than 4 GiB"),
             FsError::BeyondEnd => say!(to, "beyond the end of the file"),
             FsError::NotAllowed(why) => say!(to, "not allowed ({why})", why = Word(why)),
@@ -208,6 +225,36 @@ pub struct Metadata {
     pub modified: Option<Timestamp>,
 }
 
+/// What can be read of a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    pub entries: Vec<Metadata>,
+    /// Why there may be more in the folder than `entries` has; `None` if that is all of
+    /// it. Whoever shows or copies what there is has to say it.
+    pub missing: Option<FsError>,
+}
+
+impl Listing {
+    /// Everything that is in a folder.
+    pub fn whole(entries: Vec<Metadata>) -> Self {
+        Self { entries, missing: None }
+    }
+
+    /// The entries, for whoever has no use for a part of them.
+    pub fn all(self) -> Result<Vec<Metadata>, FsError> {
+        self.missing.map_or(Ok(self.entries), Err)
+    }
+
+    /// The same, unless nothing at all could be read: that is no folder without anything in
+    /// it, but an error.
+    fn unless_empty(self) -> Result<Self, FsError> {
+        match self.missing {
+            Some(why) if self.entries.is_empty() => Err(why),
+            _ => Ok(self),
+        }
+    }
+}
+
 /// How [`FileSystem::write`] treats existing contents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteMode {
@@ -224,6 +271,15 @@ pub struct VolumeInfo {
     pub total_bytes: u64,
     pub free_bytes: u64,
     pub cluster_bytes: u32,
+    /// `None` if there can be as many as there is room for, or nobody knows.
+    pub files: Option<FileCount>,
+}
+
+/// How many files and folders there are on a volume, and how many there can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileCount {
+    pub there: u32,
+    pub most: u32,
 }
 
 /// The file systems there are.
@@ -297,8 +353,17 @@ const NOT_OFFERED: FsError = FsError::Unsupported("its file system does not do t
 /// [`FsError::Unsupported`], so that a file system says itself what it does
 /// not do; the comment of each says which step of `PLAN-PHASE-7.md` fills it.
 pub trait FileSystem {
-    /// Lists a folder. The entries `.` and `..` are not included.
-    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError>;
+    /// Lists a folder, or says why something in it may be missing from the list: whoever
+    /// calls this has all of it. The entries `.` and `..` are not included.
+    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        self.list_readable(path)?.all()
+    }
+
+    /// Lists what can be read of a folder where a part of it is damaged, or where the disk
+    /// cannot read a part of it, and says that this is not all. For whoever shows a folder,
+    /// or saves what is left. An error if nothing of it can be read, or if the disk does
+    /// not answer at all.
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError>;
 
     /// Describes one file or folder.
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError>;
@@ -397,9 +462,10 @@ pub trait FileSystem {
     /// Looks whether everything on the volume is in order. With `repair` damage is
     /// repaired as far as the file system knows how, and without it nothing can be changed
     /// on a damaged volume from then on. FAT32 leaves a report on the volume that `repair`
-    /// writes; on DuffFS nobody does. `say` is told how far it is, in thousandths, by those
-    /// that know. It takes as long as it takes to read all folders of the volume and what
-    /// says which of its parts are free, and if something is wrong a few times as long.
+    /// writes; on DuffFS whoever has asked for the repair does ([`duff::leave_report`]).
+    /// `say` is told how far it is, in thousandths, by those that know. It takes as long as
+    /// it takes to read all folders of the volume and what says which of its parts are free,
+    /// and if something is wrong a few times as long.
     fn inspect(
         &mut self,
         repair: Option<fat32::WriteReport<'_>>,
@@ -407,6 +473,18 @@ pub trait FileSystem {
     ) -> Result<Findings, FsError> {
         let _ = (repair, say);
         Err(NOT_OFFERED)
+    }
+
+    /// The next repair ([`Self::inspect`]) may leave out files that are damaged anyway, if the
+    /// volume is so full that there is no room for it otherwise. A look at the volume says
+    /// which ones that are ([`DuffReport::left_out`](duff::DuffReport::left_out)), and whoever
+    /// calls this has asked the person. FAT32 needs no such thing.
+    fn may_leave_out(&mut self) {}
+
+    /// Whether a repair was begun at some time and did not come to its end. The next one does
+    /// not say what that one has found.
+    fn was_repair_cut_off(&self) -> bool {
+        false
     }
 
     /// The path of something that is there, as it is spelled on the volume:

@@ -7,12 +7,12 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_fs::{FsError, Metadata, path};
+use duffos_fs::{FsError, Listing, Metadata, path};
 use duffos_lang::{Word, t};
 
 use crate::Shell;
 use crate::commands::stored_path;
-use crate::output::Output;
+use crate::output::{NotAll, Output};
 
 /// Folders nested deeper than this are not gone into. Sound volumes never get
 /// there; a damaged one whose folders form a circle has no end otherwise.
@@ -132,13 +132,16 @@ impl Walk {
             output.error(&folder.shown, &TOO_DEEP);
             return;
         }
-        let mut entries = match output.env().list(&folder.path) {
-            Ok(entries) => entries,
+        let Listing { mut entries, missing } = match output.env().list_readable(&folder.path) {
+            Ok(listing) => listing,
             Err(error) => {
                 output.error(&folder.shown, &error);
                 return;
             }
         };
+        if let Some(why) = missing {
+            output.error(&folder.shown, &NotAll(why));
+        }
         let small = |name: &str| name.chars().flat_map(char::to_lowercase).collect::<String>();
         entries.sort_by_cached_key(|entry| (small(&entry.name), entry.name.clone()));
         self.pending.extend(entries.into_iter().rev().map(|entry| {

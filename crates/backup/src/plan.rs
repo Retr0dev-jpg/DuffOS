@@ -3,7 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_fs::{FileSystem, FsError, Metadata, path};
+use duffos_fs::{FileSystem, FsError, Listing, Metadata, path};
 
 use crate::error::{BackupError, is_the_end};
 use crate::restore::ON_ITS_WAY;
@@ -43,6 +43,8 @@ pub(crate) struct Found {
     pub path: String,
     /// What is known of it, or why it is not.
     pub is: Result<Metadata, FsError>,
+    /// Why there may be more in this folder than was found.
+    pub missing: Option<FsError>,
 }
 
 /// Whether a volume takes the two names for the same.
@@ -91,7 +93,7 @@ pub(crate) fn plan_within(source: &mut dyn FileSystem, what: &What<'_>, mut memo
         };
         let is_twice = waiting.iter().any(|found| is_same_name(&found.path, &path));
         if !is_twice && !what.paths.iter().any(is_in) && !is_left_out(&path, what.without) {
-            waiting.push(Found { path, is: Ok(is) });
+            waiting.push(Found { path, is: Ok(is), missing: None });
         }
     }
     waiting.sort_unstable_by(|one, other| other.path.cmp(&one.path));
@@ -101,10 +103,12 @@ pub(crate) fn plan_within(source: &mut dyn FileSystem, what: &What<'_>, mut memo
             found.is = Err(FsError::NameTooLong);
         }
         if found.is.as_ref().is_ok_and(|is| is.is_dir) {
-            match source.list(&found.path) {
-                Ok(mut inside) => {
+            // What can be read of a folder is saved, and the rest is told.
+            match source.list_readable(&found.path) {
+                Ok(Listing { entries: mut inside, missing }) => {
+                    found.missing = missing;
                     inside.sort_unstable_by(|one, other| other.name.cmp(&one.name));
-                    let inside = inside.into_iter().map(|is| Found { path: path::join(&found.path, &is.name), is: Ok(is) });
+                    let inside = inside.into_iter().map(|is| Found { path: path::join(&found.path, &is.name), is: Ok(is), missing: None });
                     // Half a file that restoring has left behind is nobody's.
                     let is_wanted = |inside: &Found| {
                         !is_left_out(&inside.path, what.without) && path::file_name(&inside.path) != Some(ON_ITS_WAY)
@@ -114,12 +118,15 @@ pub(crate) fn plan_within(source: &mut dyn FileSystem, what: &What<'_>, mut memo
                 // Somebody has removed it meanwhile.
                 Err(FsError::NotFound) => continue,
                 Err(error) if is_the_end(error) => return Err(BackupError::Source(found.path, error)),
+                // The folder is there, and nobody knows how much was in it.
+                Err(error) if error.is_of_one_place() => found.missing = Some(error),
                 Err(error) => found.is = Err(error),
             }
         }
         match &found.is {
             // The top of the volume is there on every volume.
-            Ok(_) if found.path == path::ROOT => continue,
+            Ok(_) if found.path == path::ROOT && found.missing.is_none() => continue,
+            Ok(_) if found.path == path::ROOT => {}
             Ok(is) if is.is_dir => plan.folders += 1,
             Ok(is) => {
                 plan.files += 1;

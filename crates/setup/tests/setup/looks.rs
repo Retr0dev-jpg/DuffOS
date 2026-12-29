@@ -242,12 +242,21 @@ fn an_efi_partition_with_the_least_thing_wrong_is_not_used() {
     open.put_sector(first + reserved, &fat);
     assert_eq!(unusable(&open), Some(Unusable::LeftOpen));
 
-    // Two files with the same clusters, and a boot sector that is gone.
+    // A folder whose clusters lead in a circle, and a boot sector that is gone. As long as only
+    // one copy of the table has the circle the other one says how it is.
     let mut damaged = whole.clone();
-    let mut fat = damaged.sector(first + reserved);
-    fat[12..16].copy_from_slice(&3u32.to_le_bytes());
-    damaged.put_sector(first + reserved, &fat);
-    assert!(matches!(unusable(&damaged), Some(Unusable::Damaged(_))), "{:?}", unusable(&damaged));
+    let sectors = u32::from_le_bytes(whole.sector(first)[36..40].try_into().unwrap()) as u64;
+    for copy in [0, 1] {
+        let mut fat = damaged.sector(first + reserved + copy * sectors);
+        fat[12..16].copy_from_slice(&3u32.to_le_bytes());
+        damaged.put_sector(first + reserved + copy * sectors, &fat);
+        let is_told = match unusable(&damaged) {
+            Some(Unusable::NotInOrder) => copy == 0,
+            Some(Unusable::Damaged(_)) => copy == 1,
+            _ => false,
+        };
+        assert!(is_told, "{copy}: {:?}", unusable(&damaged));
+    }
     let mut headless = whole.clone();
     headless.put_sector(first, &[0; 512]);
     assert!(unusable(&headless).is_some());

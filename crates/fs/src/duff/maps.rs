@@ -32,6 +32,14 @@ const ALL: u64 = u64::MAX;
 /// How many free runs are looked at before the longest of them is taken.
 const CANDIDATES: usize = 64;
 
+/// So many blocks are kept aside: whoever writes files gets none of them. A repair can have to
+/// make a folder again, and with it `/Recovered` and more places in the folders these are in;
+/// without a free block a full volume could not be repaired. And something can still be
+/// removed when nothing fits on the volume any more.
+pub const BLOCKS_ASIDE: u32 = 8;
+/// The same of the nodes, for `/Recovered`.
+pub const NODES_ASIDE: u32 = 1;
+
 /// The bits of a block of a map, 64 at a time: the lowest one comes first.
 fn word(block: &Block, index: u32) -> u64 {
     u64_at(block, MAP_HEAD + index as usize * 8)
@@ -101,8 +109,14 @@ pub struct Space {
 }
 
 impl Space {
+    /// How many blocks are free for whoever writes files.
     pub fn free_blocks(&self) -> u32 {
-        self.total[BLOCKS]
+        self.total[BLOCKS].saturating_sub(BLOCKS_ASIDE)
+    }
+
+    /// How many more files and folders there can be.
+    pub fn free_nodes(&self) -> u32 {
+        self.total[NODES].saturating_sub(NODES_ASIDE)
     }
 
     pub fn is_any_waiting(&self) -> bool {
@@ -293,7 +307,8 @@ impl<D: BlockDevice> Duff<D> {
     fn make_available(&mut self, change: &Change, want: u32) -> Result<(), FsError> {
         let taken: i64 = change.more_free[BLOCKS].values().map(|more| *more as i64).sum();
         // What this change sets free is not for this change.
-        let free = self.space.total[BLOCKS] as i64 + taken - change.freed_blocks as i64;
+        let aside = if change.takes_all { 0 } else { BLOCKS_ASIDE as i64 };
+        let free = self.space.total[BLOCKS] as i64 + taken - change.freed_blocks as i64 - aside;
         if free < want as i64 {
             return Err(FsError::NoSpace);
         }
@@ -362,10 +377,14 @@ impl<D: BlockDevice> Duff<D> {
     /// close together. Its place holds nothing but zeros afterwards.
     pub(super) fn take_node(&mut self, change: &mut Change) -> Result<u32, FsError> {
         let layout = self.store.layout;
+        let taken: i64 = change.more_free[NODES].values().map(|more| *more as i64).sum();
+        if self.space.total[NODES] as i64 + taken <= NODES_ASIDE as i64 {
+            return Err(FsError::TooManyFiles);
+        }
         let more = |index: u32| change.more_free[NODES].get(&index).copied().unwrap_or(0);
         let index = (0..layout.node_map_blocks)
             .find(|index| self.space.free[NODES][*index as usize] as i32 + more(*index) > 0)
-            .ok_or(FsError::NoSpace)?;
+            .ok_or(FsError::TooManyFiles)?;
         let map = self.store.image(change, layout.node_map + index, Part::Map(NODES))?;
         let at = (0..WORDS)
             .find_map(|at| Some(word(map, at)).filter(|used| *used != ALL).map(|used| at * 64 + used.trailing_ones()))
@@ -486,7 +505,7 @@ mod tests {
         let (mut full, mut waited) = (0, 0);
         for _ in 0..4000 {
             let epoch = volume.journal.moment() >> 12;
-            let mut change = Change::default();
+            let mut change = Change { takes_all: true, ..Change::default() };
             let mut now = Vec::new();
             // Something is set free, and something is taken in the same change.
             for _ in 0..dice.below(3).min(taken.len()) {
@@ -534,7 +553,7 @@ mod tests {
                 model.iter_mut().filter(|is| **is == Is::Waiting).for_each(|is| *is = Is::Free);
             }
             let free = model.iter().filter(|is| **is != Is::Used).count();
-            assert_eq!(volume.space.free_blocks() as usize, free);
+            assert_eq!(volume.space.total[super::BLOCKS] as usize, free);
         }
         assert!(full > 100 && waited > 20, "{full} times full, {waited} times emptied for room");
         // The counts are those of the map.

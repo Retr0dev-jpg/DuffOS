@@ -235,6 +235,11 @@ impl Run<'_> {
         Leave::Failed
     }
 
+    /// Shows something that is wrong, and no reason to end anything.
+    pub fn tell(&mut self, io: &Io, reason: &dyn Say) {
+        self.output(io, None).failure(reason);
+    }
+
     fn output(&mut self, io: &Io, command: Option<&'static Command>) -> Output<'_> {
         Output::new(self.env, self.state, io.clone(), command)
     }

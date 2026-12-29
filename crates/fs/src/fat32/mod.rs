@@ -61,6 +61,7 @@ mod check;
 mod dir;
 mod format;
 pub(crate) mod name;
+mod readable;
 mod repair;
 mod report;
 mod rescue;
@@ -83,13 +84,14 @@ use core::ops::Range;
 use bpb::Geometry;
 use dir::{DirEntry, SLOT_SIZE};
 use duffos_kcore::speculation::barrier;
+use readable::Damaged;
 use table::{FatTable, Link};
 
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use crate::findings::Findings;
 use crate::memory::{push, zeros};
 use crate::path;
-use crate::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode};
+use crate::{FileSystem, FsError, Health, Listing, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode};
 
 /// Bytes written with one request where many zeros have to be written.
 const ZERO_BYTES: usize = 64 * 1024;
@@ -276,6 +278,11 @@ pub struct Fat32<D: BlockDevice> {
     /// those names away. Until then, what is done to one of them must not take
     /// the contents from the others.
     in_doubt: BTreeMap<u32, u32>,
+    /// The last folder of which only a part could be read.
+    damaged: Option<Damaged>,
+    /// The folders with entries behind their end of which it is known that nothing is missing in
+    /// them ([`Self::is_elsewhere`]).
+    ended: Vec<u32>,
 }
 
 impl<D: BlockDevice> Fat32<D> {
@@ -337,6 +344,8 @@ impl<D: BlockDevice> Fat32<D> {
             info_stale: false,
             chains: Vec::new(),
             in_doubt: BTreeMap::new(),
+            damaged: None,
+            ended: Vec::new(),
         })
     }
 
@@ -346,9 +355,21 @@ impl<D: BlockDevice> Fat32<D> {
         // The label entry in the root folder takes precedence over the copy
         // in the boot sector, which many tools never update.
         let root = self.load_dir(self.geometry.root_cluster)?;
+        self.take_label(&root);
+        Ok(())
+    }
+
+    /// The same if the disk cannot read a part of that folder: whatever else is on the volume
+    /// can still be saved.
+    fn read_label_left(&mut self) -> Result<(), FsError> {
+        let root = self.load_readable(self.geometry.root_cluster)?.0;
+        self.take_label(&root);
+        Ok(())
+    }
+
+    fn take_label(&mut self, root: &Directory) {
         let label = root.volume_label.unwrap_or(self.geometry.label);
         self.label = String::from_utf8_lossy(&label).trim_end().into();
-        Ok(())
     }
 
     /// The name of the volume; empty if it has none.
@@ -475,7 +496,13 @@ impl<D: BlockDevice> Fat32<D> {
     }
 
     fn collect_chain(&mut self, first: u32, most: usize) -> Result<Vec<u32>, FsError> {
-        let mut clusters: Vec<u32> = Vec::new();
+        let mut clusters = Vec::new();
+        self.follow_chain(first, most, &mut clusters)?;
+        Ok(clusters)
+    }
+
+    /// The same. With an error `clusters` has those in front of what is wrong.
+    fn follow_chain(&mut self, first: u32, most: usize, clusters: &mut Vec<u32>) -> Result<(), FsError> {
         let mut cluster = first;
         // A chain that runs in a circle comes back to one of these, which are
         // further and further apart, soon after it was all around.
@@ -487,7 +514,7 @@ impl<D: BlockDevice> Fat32<D> {
                 Link::Free => return Err(FsError::Corrupt("cluster chain runs into free space")),
                 Link::Bad | Link::Invalid => return Err(FsError::Corrupt("invalid cluster chain")),
             }
-            push(&mut clusters, cluster)?;
+            push(clusters, cluster)?;
             let Link::Next(next) = link else {
                 break;
             };
@@ -499,7 +526,7 @@ impl<D: BlockDevice> Fat32<D> {
             }
             cluster = next;
         }
-        Ok(clusters)
+        Ok(())
     }
 
     /// Like [`Self::chain`], but remembers the result for the next access to
@@ -691,9 +718,14 @@ impl<D: BlockDevice> Fat32<D> {
 
     // --- Folders ----------------------------------------------------------
 
+    /// How many clusters a folder can have.
+    fn most_folder_clusters(&self) -> usize {
+        dir::MAX_SLOTS * SLOT_SIZE / self.geometry.cluster_bytes()
+    }
+
     /// Reads a whole folder into memory.
     fn load_dir(&mut self, first_cluster: u32) -> Result<Directory, FsError> {
-        let most = dir::MAX_SLOTS * SLOT_SIZE / self.geometry.cluster_bytes();
+        let most = self.most_folder_clusters();
         let clusters = self.chain_up_to(first_cluster, most + 1)?;
         if clusters.len() > most {
             return self.noted(Err(FsError::Corrupt("folder is too large")));
@@ -746,13 +778,19 @@ impl<D: BlockDevice> Fat32<D> {
         Ok(entry.first_cluster)
     }
 
-    /// Follows a normalized absolute path.
-    fn resolve(&mut self, normalized: &str) -> Result<Node, FsError> {
-        self.follow(normalized, |_| {})
+    /// Follows a normalized absolute path. For whoever only reads (`to_read`) that leads
+    /// through folders of which a part is gone as well.
+    fn resolve(&mut self, normalized: &str, to_read: bool) -> Result<Node, FsError> {
+        self.follow(normalized, to_read, |_| {})
     }
 
     /// The same, and shows `on_the_way` each entry that the path goes through.
-    fn follow(&mut self, normalized: &str, mut on_the_way: impl FnMut(&DirEntry)) -> Result<Node, FsError> {
+    fn follow(
+        &mut self,
+        normalized: &str,
+        to_read: bool,
+        mut on_the_way: impl FnMut(&DirEntry),
+    ) -> Result<Node, FsError> {
         let mut node = Node::Root;
         let mut passed = Vec::new();
         for component in path::components(normalized) {
@@ -766,17 +804,20 @@ impl<D: BlockDevice> Fat32<D> {
                 return self.noted(Err(FsError::Corrupt("a folder is inside itself")));
             }
             passed.push(cluster);
-            let directory = self.load_dir(cluster)?;
-            let entry = directory.find(component).ok_or(FsError::NotFound)?;
-            on_the_way(entry);
-            node = Node::Entry(entry.clone());
+            let entry = if to_read {
+                self.find_readable(cluster, component)?
+            } else {
+                self.load_whole(cluster)?.find(component).cloned().ok_or(FsError::NotFound)?
+            };
+            on_the_way(&entry);
+            node = Node::Entry(entry);
         }
         Ok(node)
     }
 
     /// The entry of the file at a path.
-    fn resolve_file(&mut self, path: &str) -> Result<DirEntry, FsError> {
-        match self.resolve(&path::normalize(path::ROOT, path))? {
+    fn resolve_file(&mut self, path: &str, to_read: bool) -> Result<DirEntry, FsError> {
+        match self.resolve(&path::normalize(path::ROOT, path), to_read)? {
             Node::Entry(entry) if !entry.is_dir() => Ok(entry),
             _ => Err(FsError::IsAFolder),
         }
@@ -794,8 +835,8 @@ impl<D: BlockDevice> Fat32<D> {
     }
 
     /// The first cluster of the folder at a normalized absolute path.
-    fn resolve_folder(&mut self, normalized: &str) -> Result<u32, FsError> {
-        match self.resolve(normalized)? {
+    fn resolve_folder(&mut self, normalized: &str, to_read: bool) -> Result<u32, FsError> {
+        match self.resolve(normalized, to_read)? {
             Node::Root => Ok(self.geometry.root_cluster),
             Node::Entry(entry) => self.folder_cluster(&entry),
         }
@@ -805,8 +846,8 @@ impl<D: BlockDevice> Fat32<D> {
     /// looks that component up in it.
     fn locate<'p>(&mut self, normalized: &'p str) -> Result<(Directory, &'p str, Option<DirEntry>), FsError> {
         let name = path::file_name(normalized).ok_or(FsError::RootFolder)?;
-        let cluster = self.resolve_folder(path::parent(normalized))?;
-        let directory = self.load_dir(cluster)?;
+        let cluster = self.resolve_folder(path::parent(normalized), false)?;
+        let directory = self.load_whole(cluster)?;
         let entry = directory.find(name).cloned();
         Ok((directory, name, entry))
     }
@@ -1013,6 +1054,7 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Sets the volume's dirty flag before the first change.
     fn mark_dirty(&mut self) -> Result<(), FsError> {
+        self.damaged = None;
         match self.read_only {
             Some(why) => Err(FsError::Corrupt(why)),
             None => self.raise_mark(),
@@ -1228,10 +1270,12 @@ impl<D: BlockDevice> Fat32<D> {
 }
 
 impl<D: BlockDevice> FileSystem for Fat32<D> {
-    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        // Whoever asks again wants to know whether the disk can read more by now.
+        self.damaged = None;
         let normalized = path::normalize(path::ROOT, path);
-        let cluster = self.resolve_folder(&normalized)?;
-        let directory = self.load_dir(cluster)?;
+        let cluster = self.resolve_folder(&normalized, true)?;
+        let (directory, missing) = self.load_readable(cluster)?;
         let mut list = Vec::new();
         list.try_reserve_exact(directory.entries.len())?;
         list.extend(directory.entries.iter().filter(|entry| !entry.is_dot()).map(|entry| Metadata {
@@ -1240,12 +1284,12 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             size: if entry.is_dir() { 0 } else { entry.size as u64 },
             modified: entry.modified,
         }));
-        Ok(list)
+        Listing { entries: list, missing }.unless_empty()
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
         let normalized = path::normalize(path::ROOT, path);
-        Ok(match self.resolve(&normalized)? {
+        Ok(match self.resolve(&normalized, true)? {
             Node::Root => Metadata {
                 name: path::ROOT.into(),
                 is_dir: true,
@@ -1262,7 +1306,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
     }
 
     fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
-        let entry = self.resolve_file(path)?;
+        let entry = self.resolve_file(path, true)?;
         let size = entry.size as u64;
         if offset >= size || buffer.is_empty() {
             return Ok(0);
@@ -1372,10 +1416,17 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         let entry = existing.ok_or(FsError::NotFound)?;
         if entry.is_dir() {
             let cluster = self.folder_cluster(&entry)?;
-            let contents = self.load_dir(cluster)?;
+            // One that has lost something can look as if it were empty. What was in it would
+            // be gone for good then.
+            let (contents, missing) = self.load_readable(cluster)?;
             if contents.entries.iter().any(|child| !child.is_dot()) {
                 return Err(FsError::FolderNotEmpty);
             }
+            if let Some(why) = missing {
+                return Err(why);
+            }
+            // Another folder can begin there later.
+            self.ended.retain(|&folder| folder != cluster);
         }
         self.mark_dirty()?;
 
@@ -1556,6 +1607,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             total_bytes: self.geometry.cluster_count as u64 * cluster_bytes,
             free_bytes: free as u64 * cluster_bytes,
             cluster_bytes: cluster_bytes as u32,
+            files: None,
         })
     }
 
@@ -1603,7 +1655,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         if let Some(why) = self.read_only {
             return Err(FsError::Corrupt(why));
         }
-        let entry = self.resolve_file(path)?;
+        let entry = self.resolve_file(path, false)?;
         let end = offset.checked_add(data.len() as u64);
         if end.is_none_or(|end| end > entry.size as u64) {
             return Err(FsError::BeyondEnd);
@@ -1686,7 +1738,8 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
 
     fn real_name(&mut self, path: &str) -> Result<String, FsError> {
         let mut real = String::new();
-        self.follow(&path::normalize(path::ROOT, path), |entry| {
+        // Whoever may only read has to get at what is left of a folder as well.
+        self.follow(&path::normalize(path::ROOT, path), true, |entry| {
             real.push(path::SEPARATOR);
             real.push_str(&entry.name);
         })?;
@@ -1735,7 +1788,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
     }
 
     fn runs(&mut self, path: &str) -> Result<Vec<(u64, u32)>, FsError> {
-        let entry = self.resolve_file(path)?;
+        let entry = self.resolve_file(path, false)?;
         if entry.size == 0 {
             return Ok(Vec::new());
         }

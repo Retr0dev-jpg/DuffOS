@@ -230,7 +230,11 @@ fn a_folder_that_has_lost_its_end_is_missed() {
     let sound = Volume::new(unmount(volume));
     let first = (2..).find(|&cluster| sound.link(cluster) & 0x0FFF_FFFF != 0x0FFF_FFFF).unwrap();
     let cut = sound.marked().with_link(first, 0x0FFF_FFFF);
-    assert!(mount(cut.image.clone()).list("/crowd").unwrap().len() < 40);
+    let mut damaged = mount(cut.image.clone());
+    let end = FsError::Corrupt("a folder does not end where its chain does");
+    assert_eq!(damaged.list("/crowd"), Err(end));
+    let left = damaged.list_readable("/crowd").unwrap();
+    assert!(left.entries.len() < 40 && left.missing == Some(end));
     let (opening, checking, image) = put_right(cut.image.clone());
     assert_eq!((opening, checking), (None, Some(FAT)));
     check(&image, Strictness::Clean);

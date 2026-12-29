@@ -36,7 +36,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use duffos_desk::notices::Kind;
 use duffos_fs::followed::Followed;
 use duffos_fs::upkeep::Upkeep;
-use duffos_fs::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode, path, words};
+use duffos_fs::{FileSystem, FsError, Health, Listing, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode, path, words};
 use duffos_lang::{locale, tf, tr};
 
 pub use files::Files;
@@ -335,9 +335,14 @@ fn tell_that_it_is_full(free_bytes: u64) {
     }
 }
 
-/// Lists a folder, as the system.
+/// Lists a folder, as the system: all of it.
 pub fn list(path: &str) -> Result<Vec<Metadata>, FsError> {
     Files::OF_THE_SYSTEM.list(path)
+}
+
+/// Lists what can be read of a folder, as the system.
+pub fn list_readable(path: &str) -> Result<Listing, FsError> {
+    Files::OF_THE_SYSTEM.list_readable(path)
 }
 
 /// Describes one file or folder, as the system.

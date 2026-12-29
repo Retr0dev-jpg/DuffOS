@@ -7,7 +7,7 @@ use std::rc::Rc;
 use duffos_duff_reader::{Allowed, Kind, Person, Source, Volume, name};
 use duffos_fs::access::{Want, Who, ask, ask_to_take};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Whole};
-use duffos_fs::duff::{Duff, Format, format};
+use duffos_fs::duff::{BLOCKS_ASIDE, Duff, Format, NODES_ASIDE, format};
 use duffos_fs::{Access, FileSystem, FsError, Timestamp, WriteMode};
 
 use crate::by_hand::{ByHand, Shape};
@@ -83,7 +83,7 @@ impl Session {
         if let Some(difference) = difference(&tree, &seen_by_driver(&mut self.volume)) {
             panic!("the reader and the driver differ: {difference}");
         }
-        assert_eq!(self.volume.info().unwrap().free_bytes, u64::from(volume.free_blocks) * 4096);
+        assert_eq!(self.volume.info().unwrap().free_bytes, u64::from(volume.free_blocks.saturating_sub(BLOCKS_ASIDE)) * 4096);
         self.records += volume.journal.records.len();
         self.extents = self.extents.max(volume.nodes.values().map(|node| node.extents.len()).max().unwrap());
         volume
@@ -202,7 +202,7 @@ impl Session {
             match self.volume.write(&format!("/small/{index}"), &data, WriteMode::Replace) {
                 Ok(()) => written += 1,
                 Err(error) => {
-                    assert_eq!(error, FsError::NoSpace);
+                    assert!(error.is_full(), "{error}");
                     break;
                 }
             }
@@ -235,7 +235,7 @@ impl Session {
                 let data = self.dice.bytes(size);
                 match self.volume.write(&name, &data, WriteMode::Append) {
                     Ok(()) => {}
-                    Err(FsError::NoSpace) => size /= 4,
+                    Err(error) if error.is_full() => size /= 4,
                     Err(error) => panic!("{name}: {error}"),
                 }
                 if self.dice.chance(3) {
@@ -254,12 +254,13 @@ impl Session {
         for index in 0.. {
             match self.volume.create_dir(&format!("/many/{index}")) {
                 Ok(()) => {}
-                Err(FsError::NoSpace) => break,
+                Err(error) if error.is_full() => break,
                 Err(error) => panic!("{error}"),
             }
         }
         let volume = self.look();
-        assert!(volume.nodes.len() as u32 >= volume.superblock.nodes - 1 || volume.free_blocks < 8, "room is left");
+        let is_full = volume.nodes.len() as u32 >= volume.superblock.nodes - 1 - NODES_ASIDE;
+        assert!(is_full || volume.free_blocks < BLOCKS_ASIDE + 8, "room is left");
         for index in (0..500).step_by(3) {
             self.volume.remove(&format!("/many/{index}")).unwrap();
         }
@@ -473,7 +474,7 @@ fn large(bytes: u64) {
     let found = read_whole(&mut disk);
     assert_tidy(&found);
     assert_eq!(difference(&seen_by_reader(&mut disk, &found), &tree), None);
-    assert_eq!(u64::from(found.free_blocks) * 4096, free);
+    assert_eq!(u64::from(found.free_blocks - BLOCKS_ASIDE) * 4096, free);
     assert_eq!(u64::from(found.superblock.blocks), bytes / 4096);
     assert!(found.superblock.block_map_blocks > 1 && found.superblock.node_map_blocks > 1);
 }

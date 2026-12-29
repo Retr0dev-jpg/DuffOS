@@ -287,6 +287,12 @@ impl FatTable {
         Ok(self.classify(u32_at(&sector, (cluster % ENTRIES_PER_SECTOR) as usize * 4)))
     }
 
+    /// Whether the disk may not have yet what is known of a cluster.
+    pub fn is_changed(&self, cluster: u32) -> bool {
+        let index = (cluster / ENTRIES_PER_SECTOR) as u64;
+        self.cache.iter().any(|sector| sector.index == index && sector.dirty)
+    }
+
     fn set_raw<D: BlockDevice>(&mut self, device: &mut D, cluster: u32, value: u32) -> Result<(), FsError> {
         self.check(cluster)?;
         let slot = self.slot(device, (cluster / ENTRIES_PER_SECTOR) as u64)?;

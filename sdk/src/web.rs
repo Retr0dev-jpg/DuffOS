@@ -277,8 +277,9 @@ impl Computer for ThisComputer {
     }
 
     fn certificates(&mut self) -> Vec<(String, Vec<u8>)> {
-        // Without the folder there are none.
-        let entries = fs::list(CERTIFICATES).unwrap_or_default().into_iter();
+        // Without the folder there are none. If a part of it cannot be read, those that are left
+        // count.
+        let entries = fs::list_readable(CERTIFICATES).map(|listing| listing.entries).unwrap_or_default().into_iter();
         let files = entries.filter(|entry| !entry.is_folder && entry.name.to_ascii_lowercase().ends_with(".der"));
         let read = |entry: fs::Entry| {
             let path = format!("{CERTIFICATES}/{}", entry.name);

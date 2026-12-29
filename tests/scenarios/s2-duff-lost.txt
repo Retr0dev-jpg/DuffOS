@@ -1,20 +1,43 @@
-# A DuffFS volume that has lost something for good: the first block of the map of
-# its blocks (sector 86040 of the disk), which can be made again, and the entry of
-# /Home/Desktop/Computer.link (sector 86061), which nobody has a second one of. The
-# start repairs the volume and says in the log what is gone. The user is told in
-# their own language, which stands on the volume that was damaged.
+# A DuffFS volume that has lost something for good: the first block of the map of its blocks
+# (sector 86040 of the disk), which can be made again, what it knows of /Home/Desktop/Computer.link,
+# which nobody has a second one of, and the ends of twelve files. The start repairs the volume, and
+# leaves a report on it that names all of them: the log has ten at most. The user is told in their
+# own language, which stands on the volume that was damaged, and is led to the report. That one is
+# in the language of the settings on the EFI partition.
 option file-system duff
 option features test-mirror,start-windows
+option add-files tests/files/letter.txt /Home/Post 12
 option zero-sector 86040
-option zero-sector 86061
+option damage lost /Home/Desktop/Computer.link
+option damage size /Home/Post/001.txt
+option damage size /Home/Post/002.txt
+option damage size /Home/Post/003.txt
+option damage size /Home/Post/004.txt
+option damage size /Home/Post/005.txt
+option damage size /Home/Post/006.txt
+option damage size /Home/Post/007.txt
+option damage size /Home/Post/008.txt
+option damage size /Home/Post/009.txt
+option damage size /Home/Post/010.txt
+option damage size /Home/Post/011.txt
+option damage size /Home/Post/012.txt
+option start-settings "language = it"
 option add-file tests/files/registry-it.txt /System/Registry/system.txt
 wait-serial "[ WARN ] Root file system — it is damaged (block map); repairing it" 120
-wait-serial "[  OK  ] Repaired root file system (" 20
-wait-serial "[ WARN ] Repaired: " 10
+wait-serial "[  OK  ] Wrote a report of the repair (/Recovered/report.txt)" 20
+wait-serial "[  OK  ] Repaired root file system ({n} files, {n} folders; 12 shortened, 1 lost, 0 moved to /Recovered, 0 renamed)" 20
+wait-serial "[ WARN ] Repaired: /Home/Post/010.txt was damaged and has lost its end" 10
+wait-serial "[ WARN ] Repaired: 2 that are not named here (was damaged and has lost its end)" 5
 wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
 wait-serial "shell? /> " 120
-wait-log "notice: Il disco era danneggiato ed è stato riparato. Alcuni file sono danneggiati o persi. Il file /System/Logs/log.txt dice quali." 20
+wait-log "notice: Il disco era danneggiato ed è stato riparato. Alcuni file sono danneggiati o persi. Il file /Recovered/report.txt dice quali." 20
 wait-log "icons| /Home/Desktop: 6 icons" 20
+line "cat /Recovered/report.txt"
+wait-serial "shell| Questi file hanno perso la parte finale o tutto il contenuto:" 20
+wait-serial "shell|     /Home/Post/012.txt" 5
+wait-serial "shell| Da queste cartelle manca qualcosa che c'era:" 5
+wait-serial "shell|     /Home/Desktop" 5
+wait-serial "shell? /> " 20
 wait-idle
 shot s2-duff-lost
 line "shutdown"
@@ -24,4 +47,5 @@ reject-serial "not unmounted cleanly"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 host-missing "/Home/Desktop/Computer.link"
-host-missing "/Recovered"
+host-file "/Home/Post/012.txt" "Dear Bruno"
+host-file "/Recovered/report.txt" "/Home/Post/012.txt"

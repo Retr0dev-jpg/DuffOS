@@ -20,7 +20,7 @@ use duffos_lang::{Word, locale, shown, tf, tr};
 
 use super::{PULLED_OUT, Volume, by_id};
 use crate::fs;
-use crate::fs::open::{Called, has_users, log_findings, report_of_repair};
+use crate::fs::open::{Called, has_users, leave_report, log_findings, report_of_repair};
 use crate::klog::{log_fail, log_info, log_ok};
 use crate::lang;
 use crate::sync::Mutex;
@@ -40,6 +40,16 @@ pub struct Report {
     result: Result<Findings, FsError>,
     /// The report that a repair has left on the volume, if it has.
     left: Option<String>,
+    /// Whether it was to repair the volume.
+    repairs: bool,
+}
+
+impl Report {
+    /// Whether it names damaged files that a repair would delete to have room. Whoever has a
+    /// volume repaired after he was told that has agreed to it.
+    fn names_what_has_to_go(&self) -> bool {
+        matches!(&self.result, Ok(Findings::Duff { report, is_repaired: false }) if report.left_out.count > 0)
+    }
 }
 
 /// The task that makes a check, or has made the last one.
@@ -63,6 +73,7 @@ pub fn check(id: u32, repair: bool) -> Result<(), FsError> {
         return Err(FsError::InUse);
     }
     *checker = None;
+    let may_leave_out = repair && volume.report.lock().as_ref().is_some_and(Report::names_what_has_to_go);
     volume.progress.store(0, Ordering::Relaxed);
     // From here on nobody waits for the volume any more. Whoever does already has it first.
     volume.is_busy.store(true, Ordering::Release);
@@ -72,7 +83,7 @@ pub fn check(id: u32, repair: bool) -> Result<(), FsError> {
         return Err(FsError::InUse);
     }
     let own = volume.clone();
-    match task::spawn("check", move || look_for_damage(&own, repair)) {
+    match task::spawn("check", move || look_for_damage(&own, repair, may_leave_out)) {
         Ok(task) => {
             *checker = Some(task);
             // Whoever shows the volume is to show that, and nothing of what is on it.
@@ -88,7 +99,7 @@ pub fn check(id: u32, repair: bool) -> Result<(), FsError> {
 }
 
 /// The task that checks a volume.
-fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
+fn look_for_damage(volume: &Arc<Volume>, repair: bool, may_leave_out: bool) {
     let path = volume.path();
     log_info!("{} {path}", if repair { "Repairing" } else { "Checking" });
     let result = {
@@ -103,10 +114,17 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
                 let when = lang::date_and_time(locale());
                 let write_report = |repair: &Repair| report_text(repair, &when, &|text| tr(text));
                 let (result, _) = mounted.look_into(|volume| {
+                    if may_leave_out {
+                        volume.may_leave_out();
+                    }
+                    let was_cut_off = volume.was_repair_cut_off();
                     let result = volume.inspect(if repair { Some(&write_report) } else { None }, &mut say);
                     let left = match &result {
                         Ok(Findings::DamagedFat32 { repair: Ok(repair), is_repaired: true, .. }) => {
                             report_of_repair(volume, repair)
+                        }
+                        Ok(Findings::Duff { report, is_repaired: true }) if report.damage.is_some() => {
+                            leave_report(volume, report, was_cut_off, &when, &|text| tr(text))
                         }
                         _ => None,
                     };
@@ -132,8 +150,8 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
         None => log_info!("{path} was closed before the check of it has begun"),
     }
     *volume.report.lock() = result.map(|result| match result {
-        Ok((findings, left, _)) => Report { result: Ok(findings), left },
-        Err(error) => Report { result: Err(error), left: None },
+        Ok((findings, left, _)) => Report { result: Ok(findings), left, repairs: repair },
+        Err(error) => Report { result: Err(error), left: None, repairs: repair },
     });
     volume.is_checked();
     fs::note_change();
@@ -147,7 +165,13 @@ pub fn report(id: u32) -> Result<String, FsError> {
     let report = volume.report.lock();
     let report = report.as_ref().ok_or(FsError::NotFound)?;
     let mut lines = Lines::new();
-    tell(&mut lines, &report.result);
+    match report.result {
+        Err(FsError::NoSpace) if report.repairs => {
+            lines.add(tr("There is not enough room on the volume for the repair, and nothing was changed."));
+            lines.add(tr("A check says whether damaged files can be deleted to make room. Another repair does it then."));
+        }
+        _ => tell(&mut lines, &report.result),
+    }
     if let Some(left) = &report.left {
         lines.add(&tf!("A report of the repair is in the file {path}.", path = format!("{}{left}", volume.path())));
     }
@@ -159,7 +183,13 @@ pub fn report(id: u32) -> Result<String, FsError> {
 /// called is his own affair.
 pub fn in_words(result: &Result<Findings, FsError>) -> String {
     let mut lines = Lines { hides_users: true, ..Lines::new() };
-    tell(&mut lines, result);
+    match result {
+        Err(FsError::NoSpace) => {
+            lines.add(tr("There is not enough room on the volume for the repair, and nothing was changed."));
+            lines.add(tr("Copy the files that can still be read to another disk."));
+        }
+        _ => tell(&mut lines, result),
+    }
     lines.finish()
 }
 
@@ -176,6 +206,7 @@ fn tell(lines: &mut Lines, result: &Result<Findings, FsError>) {
             tell_what_is_done(lines, damage, *is_repaired, &Changes {
                 shortened: &repair.shortened,
                 lost: &repair.lost,
+                left_out: &Paths::default(),
                 copied: &repair.copied,
                 recovered: &repair.recovered,
                 folder: repair.folder.as_deref().unwrap_or(RECOVERED),
@@ -184,12 +215,18 @@ fn tell(lines: &mut Lines, result: &Result<Findings, FsError>) {
         }
         Ok(Findings::Duff { report: found, is_repaired }) => match found.damage {
             None => tell_that_it_is_sound(lines, found.files, found.folders),
+            Some(damage) if found.has_no_room => {
+                tell_that_it_is_damaged(lines, damage);
+                lines.add(tr("There is not enough room on it for a repair."));
+                lines.add(tr("Copy the files that can still be read to another disk."));
+            }
             Some(damage) => tell_what_is_done(lines, damage, *is_repaired, &Changes {
                 shortened: &found.shortened,
                 lost: &found.lost,
+                left_out: &found.left_out,
                 copied: &Paths::default(),
                 recovered: &found.recovered,
-                folder: RECOVERED,
+                folder: found.folder.as_deref().unwrap_or(RECOVERED),
                 renamed: &found.renamed,
             }),
         },
@@ -284,6 +321,8 @@ fn tell_what_was_cleaned_up(lines: &mut Lines, found: &CheckReport) {
 struct Changes<'a> {
     shortened: &'a Paths,
     lost: &'a Paths,
+    /// What has to go to make room for the rest.
+    left_out: &'a Paths,
     copied: &'a Paths,
     recovered: &'a Paths,
     /// Where that is.
@@ -299,13 +338,18 @@ fn tell_what_is_done(lines: &mut Lines, damage: &'static str, is_repaired: bool,
         tell_that_it_is_damaged(lines, damage);
         lines.add(tr("Nothing can be saved on it until it was repaired. A repair would do this:"));
     }
-    let Changes { shortened, lost, copied, recovered, folder, renamed } = *changes;
+    let Changes { shortened, lost, left_out, copied, recovered, folder, renamed } = *changes;
     lines.add_paths(shortened, |path| tf!("{path}: the end is lost.", path = path), |count| {
         tf!("The end is also lost of files without a name here: {count}.", count = count)
     });
     lines.add_paths(lost, |path| tf!("{path}: something that was in it is lost.", path = path), |count| {
         tf!("Also lost, and nobody knows from where: {count}.", count = count)
     });
+    let is_deleted: fn(&str) -> String = match is_repaired {
+        true => |path| tf!("{path}: was damaged and is deleted, for the repair needed its room.", path = path),
+        false => |path| tf!("{path}: is damaged and would be deleted, for the repair needs its room.", path = path),
+    };
+    lines.add_paths(left_out, is_deleted, |count| tf!("More damaged files that have to go for the repair: {count}.", count = count));
     lines.add_paths(copied, |path| tf!("{path}: another file had the same part. In one of the two it is wrong.", path = path), |count| {
         tf!("More files that had a part in common with another one: {count}.", count = count)
     });
@@ -315,7 +359,7 @@ fn tell_what_is_done(lines: &mut Lines, damage: &'static str, is_repaired: bool,
     lines.add_paths(renamed, |path| tf!("{path}: has this name now.", path = path), |count| {
         tf!("More things with another name: {count}.", count = count)
     });
-    if [shortened, lost, copied, recovered, renamed].iter().all(|paths| paths.count == 0) {
+    if [shortened, lost, left_out, copied, recovered, renamed].iter().all(|paths| paths.count == 0) {
         lines.add(tr("No file is concerned."));
     }
 }

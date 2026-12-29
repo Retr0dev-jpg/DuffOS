@@ -42,7 +42,8 @@ impl BackupError {
 /// Whether an error of a volume is one of all of it. After any other, the next file
 /// may well be in order.
 pub(crate) fn is_the_end(error: FsError) -> bool {
-    matches!(error, FsError::NotMounted | FsError::Disk(BlockError::Removed))
+    // One that has as many files as it can have takes no other one either.
+    matches!(error, FsError::NotMounted | FsError::Disk(BlockError::Removed) | FsError::TooManyFiles)
 }
 
 /// Whether an error of a volume is about the place that was read: what stands beside it

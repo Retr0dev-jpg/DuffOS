@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use duffos_boot::next::NextStart;
 use duffos_fs::block::{BlockError, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
-use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, WriteMode};
+use duffos_fs::{Access, FileSystem, FsError, Listing, Metadata, Timestamp, WriteMode};
 use duffos_net::time::Date;
 use duffos_pack::install::Installed;
 use duffos_registry::{Registry, Value};
@@ -112,6 +112,9 @@ pub struct TestEnv {
     /// does not keep it.
     pub rights: Option<BTreeMap<String, Access>>,
     pub users: Vec<(u32, String)>,
+    /// Files and folders with a place in them that the disk cannot read. In a folder it is
+    /// the last thing that is not seen.
+    pub worn: Vec<&'static str>,
 }
 
 /// The seconds from 1970 to this time.
@@ -158,6 +161,7 @@ impl TestEnv {
             no_next_start: None,
             rights: None,
             users: Vec::new(),
+            worn: Vec::new(),
         }
     }
 
@@ -254,7 +258,16 @@ impl Env for TestEnv {
     }
 
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
-        self.volume.list(path)
+        Env::list_readable(self, path)?.all()
+    }
+
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        let mut listing = self.volume.list_readable(path)?;
+        if self.worn.contains(&path) {
+            listing.entries.pop();
+            listing.missing = Some(FsError::Disk(BlockError::DeviceError));
+        }
+        Ok(listing)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
@@ -262,6 +275,9 @@ impl Env for TestEnv {
     }
 
     fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        if self.worn.contains(&path) {
+            return Err(FsError::Disk(BlockError::DeviceError));
+        }
         self.volume.read_at(path, offset, buffer)
     }
 

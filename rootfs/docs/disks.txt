@@ -47,6 +47,35 @@ is done once more.
                                     where everything is, and nothing is
                                     lost
 
+A disk that is wearing out
+
+  A disk that is full of errors can be saved as an image as long as most
+  of it can still be read. What can be read is read first, in large
+  pieces; then the bad places are tried once more, one by one. In the
+  image there are zeros where nothing could be read, and beside it is a
+  file that says which places these are, called like the image with
+  ".missing.txt" behind it. Whoever stops it can keep what there is by
+  then. Make the image before you try anything else with such a disk:
+  each attempt can be its last.
+
+  When something is copied from a damaged disk, DuffOS says each time
+  what could not be read. Do not format the disk before you have seen
+  that.
+
+A disk that is damaged and full
+
+  A repair needs a little room. If there is none, the check says which
+  files that are damaged anyway would have to go for it, and "Repair"
+  deletes them. After a repair a file in the folder /Recovered of that
+  disk, report.txt, names everything that was damaged.
+
+A disk that has as many files as it can have
+
+  How many that are is settled when a volume with DuffFS is made: one for
+  each 16 KB of its first GB, which are 65,000, and one for each 256 KB
+  behind that. "Properties" of the disk in the File Explorer says how
+  many there are and how many there can be.
+
 What stays as it is
 
   * The disk DuffOS runs from, and the one the computer was started from.

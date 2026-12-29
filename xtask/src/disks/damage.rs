@@ -39,6 +39,12 @@ pub enum Damage {
     Mark,
     /// On DuffFS: there are zeros where it says what this file or folder is.
     Lost(String),
+    /// There are zeros in the middle of the names of this folder. The volume does not say that
+    /// it was in use: whoever looks into the folder finds it.
+    Names(String),
+    /// On DuffFS: this folder is lost, and there is not one free block for making it again. This
+    /// file has them all, and says that it has one more.
+    Crowded(String, String),
 }
 
 impl Damage {
@@ -51,13 +57,19 @@ impl Damage {
             ["crossed", file, other] => Self::Crossed(file.into(), other.into()),
             ["mark"] => Self::Mark,
             ["lost", path] => Self::Lost(path.into()),
+            ["names", folder] => Self::Names(folder.into()),
+            ["crowded", folder, file] => Self::Crowded(folder.into(), file.into()),
             _ => return None,
         })
     }
 
-    /// The file system that it is about.
-    pub fn file_system(&self) -> VolumeKind {
-        if matches!(self, Self::Lost(_)) { VolumeKind::Duff } else { VolumeKind::Fat32 }
+    /// Whether it is one that this file system can have.
+    pub fn is_one_of(&self, kind: VolumeKind) -> bool {
+        match self {
+            Self::Names(_) | Self::Size(_) => true,
+            Self::Lost(_) | Self::Crowded(..) => kind == VolumeKind::Duff,
+            _ => kind == VolumeKind::Fat32,
+        }
     }
 
     /// Does it to the volume of the system on a disk. Returns which bytes of the disk are
@@ -65,11 +77,24 @@ impl Damage {
     pub fn apply(&self, image: &Path) -> Result<Vec<Range<u64>>> {
         let partition = partition_named(image, SYSTEM_PARTITION)?;
         let mut disk = ImageFile::open_to_change(image)?;
-        if let Self::Lost(path) = self {
-            let sector = node_sector(disk.contents(&partition)?, path)?;
+        let sector = match self {
+            Self::Lost(path) => Some(node_sector(disk.contents(&partition)?, path)?),
+            Self::Names(folder) => Some(names_sector(disk.contents(&partition)?, folder)?),
+            _ => None,
+        };
+        if let Some(sector) = sector {
             return Ok(vec![zero_sector(image, partition.first_lba + sector)?]);
         }
-        let mut volume = Volume::new(disk.contents(&partition)?)?;
+        let mut bytes = disk.contents(&partition)?;
+        let is_changed = match self {
+            Self::Crowded(folder, file) => fill_up(&mut bytes, folder, file).map(|()| true)?,
+            Self::Size(file) if !is_fat32(&bytes) => enlarge(&mut bytes, file).map(|()| true)?,
+            _ => false,
+        };
+        if is_changed {
+            return disk.write_changes(partition.first_lba, &bytes);
+        }
+        let mut volume = Volume::new(bytes)?;
         self.change(&mut volume)?;
         disk.write_changes(partition.first_lba, &volume.bytes)
     }
@@ -94,7 +119,7 @@ impl Damage {
                 let (chain, into) = (volume.chain(volume.first(file)?), volume.chain(volume.first(other)?));
                 volume.set_link(chain[chain.len() / 2], into[into.len() / 2]);
             }
-            Self::Mark | Self::Lost(_) => {}
+            Self::Mark | Self::Lost(_) | Self::Names(_) | Self::Crowded(..) => {}
         }
         // It was in use when this happened. Nobody would look otherwise.
         volume.bytes[0x41] |= 1;
@@ -102,13 +127,110 @@ impl Damage {
     }
 }
 
+fn is_fat32(volume: &[u8]) -> bool {
+    volume[82..].starts_with(b"FAT32")
+}
+
+/// What is on a DuffFS volume.
+fn read_duff(volume: Vec<u8>) -> Result<reader::Volume> {
+    let bytes = volume.len() as u64;
+    Ok(reader::read(&mut reader::Part::new(Cursor::new(volume), 0, bytes))?)
+}
+
+/// The sector in the middle of the names of a folder.
+fn names_sector(volume: Vec<u8>, folder: &str) -> Result<u64> {
+    let too_few = || format!("{folder} has too few names for a hole in the middle of them");
+    if is_fat32(&volume) {
+        let volume = Volume::new(volume)?;
+        let chain = volume.chain(volume.first(folder)?);
+        let cluster_sectors = volume.cluster_bytes / SECTOR_SIZE;
+        let place = chain.len() * cluster_sectors / 2;
+        let begin = volume.data + (chain[place / cluster_sectors] as usize - 2) * volume.cluster_bytes;
+        let sector = begin / SECTOR_SIZE + place % cluster_sectors;
+        let is_used = |sector: usize| volume.bytes[sector * SECTOR_SIZE] != 0;
+        // Zeros behind the last name would be no damage.
+        return if place > 0 && is_used(sector) && is_used(sector + 1) { Ok(sector as u64) } else { Err(too_few().into()) };
+    }
+    let found = read_duff(volume)?;
+    let node = found.find(folder).ok_or_else(|| format!("there is no {folder} on the volume"))?;
+    let blocks: Vec<u32> = node.extents.iter().flat_map(|&(start, count)| start..start + count).collect();
+    let middle = blocks.get(blocks.len() / 2).filter(|_| blocks.len() > 1).ok_or_else(too_few)?;
+    Ok(u64::from(*middle) * (reader::BLOCK / SECTOR_SIZE) as u64)
+}
+
 /// The sector of a DuffFS volume that says what the file or folder with this path is.
 fn node_sector(volume: Vec<u8>, path: &str) -> Result<u64> {
-    let bytes = volume.len() as u64;
-    let found = reader::read(&mut reader::Part::new(Cursor::new(volume), 0, bytes))?;
+    let found = read_duff(volume)?;
     let node = found.find(path).ok_or_else(|| format!("there is no {path} on the volume"))?.number;
     // A node is as large as a sector.
     Ok(u64::from(found.superblock.node_table) * (reader::BLOCK / SECTOR_SIZE) as u64 + u64::from(node))
+}
+
+/// Where the size of a file is in its node.
+const SIZE: usize = 24;
+
+/// Has a file of a DuffFS volume say that it is larger than it is.
+fn enlarge(bytes: &mut [u8], file: &str) -> Result<()> {
+    let sector = node_sector(bytes.to_vec(), file)? as usize;
+    let volume = read_duff(bytes.to_vec())?;
+    let node = &mut bytes[sector * SECTOR_SIZE..][..SECTOR_SIZE];
+    node[SIZE + 2] = 1;
+    seal(&volume, node, sector as u32 - volume.superblock.node_table * (reader::BLOCK / SECTOR_SIZE) as u32);
+    Ok(())
+}
+
+/// Gives a file of a DuffFS volume every block that is free, and one that is not there, and
+/// loses the folder. No writer of today leaves a volume like that: they keep some blocks aside.
+fn fill_up(bytes: &mut [u8], folder: &str, file: &str) -> Result<()> {
+    /// Where the extents are in a node, and how many one has.
+    const COUNT: usize = 52;
+    const COUNT_HERE: usize = 56;
+    const EXTENTS: usize = 64;
+    const MOST: usize = 14;
+
+    let volume = read_duff(bytes.to_vec())?;
+    let node_of = |path: &str| volume.find(path).ok_or_else(|| format!("there is no {path} on the volume"));
+    let node_at = |number: u32| volume.superblock.node_table as usize * reader::BLOCK + number as usize * SECTOR_SIZE;
+    let (lost, file) = (node_of(folder)?.number, node_of(file)?);
+    let mut extents = file.extents.clone();
+    for index in 0..volume.superblock.block_map_blocks {
+        let block = volume.superblock.block_map + index;
+        let map = &mut bytes[block as usize * reader::BLOCK..][..reader::BLOCK];
+        for bit in 0..reader::BITS {
+            let byte = &mut map[16 + bit as usize / 8];
+            if *byte >> (bit % 8) & 1 != 0 {
+                continue;
+            }
+            *byte |= 1 << (bit % 8);
+            let number = index * reader::BITS + bit;
+            match extents.last_mut() {
+                Some((start, count)) if *start + *count == number => *count += 1,
+                _ => extents.push((number, 1)),
+            }
+        }
+        seal(&volume, map, block);
+    }
+    if extents.len() > MOST {
+        return Err("what is free on the volume is in too many pieces".into());
+    }
+    let blocks: u32 = extents.iter().map(|(_, count)| count).sum();
+    let node = &mut bytes[node_at(file.number)..][..SECTOR_SIZE];
+    node[SIZE..SIZE + 8].copy_from_slice(&((u64::from(blocks) + 1) * reader::BLOCK as u64).to_le_bytes());
+    node[COUNT..COUNT + 4].copy_from_slice(&(extents.len() as u32).to_le_bytes());
+    node[COUNT_HERE] = extents.len() as u8;
+    for (place, (start, count)) in node[EXTENTS..].as_chunks_mut::<8>().0.iter_mut().zip(&extents) {
+        place[..4].copy_from_slice(&start.to_le_bytes());
+        place[4..].copy_from_slice(&count.to_le_bytes());
+    }
+    seal(&volume, node, file.number);
+    bytes[node_at(lost)..][..SECTOR_SIZE].fill(0);
+    Ok(())
+}
+
+/// Puts the sum in front of a block or a node that was changed.
+fn seal(volume: &reader::Volume, structure: &mut [u8], number: u32) {
+    let sum = reader::sum::sum(&volume.superblock.id, number, structure);
+    structure[..4].copy_from_slice(&sum.to_le_bytes());
 }
 
 /// Begins to repair the volume of the system on a disk, and lets the power go when half of
@@ -279,6 +401,59 @@ mod tests {
         assert_eq!(Damage::parse(&["crossed", "/one"]), None);
         assert!(begin_repair(sound.clone(), 9).is_err());
         assert!(Volume::new(sound).unwrap().entry("/Home/three.txt").is_err());
+    }
+
+    #[test]
+    fn a_hole_in_the_names_of_a_folder_is_met_by_whoever_lists_it() {
+        for kind in [VolumeKind::Fat32, VolumeKind::Duff] {
+            let mut volume = new_volume(kind, 80 * 2048, 512, "TEST").unwrap();
+            change(&mut volume, |files| {
+                files.put("/Few/one.txt", b"one")?;
+                (1..=600).try_for_each(|number| files.put(&format!("/Many/{number:03}.txt"), b"one"))
+            })
+            .unwrap();
+            assert!(names_sector(volume.clone(), "/Few").is_err());
+            let sector = names_sector(volume.clone(), "/Many").unwrap() as usize;
+            volume[sector * SECTOR_SIZE..][..SECTOR_SIZE].fill(0);
+            let listing = match kind {
+                VolumeKind::Fat32 => {
+                    Fat32::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap().list_readable("/Many")
+                }
+                VolumeKind::Duff => {
+                    Duff::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap().list_readable("/Many")
+                }
+            };
+            let listing = listing.unwrap();
+            assert!(matches!(listing.missing, Some(FsError::Corrupt(_))));
+            assert!((300..600).contains(&listing.entries.len()), "{}", listing.entries.len());
+        }
+    }
+
+    #[test]
+    fn a_file_can_be_shorter_than_it_says_on_duff() {
+        let mut volume = new_volume(VolumeKind::Duff, 80 * 2048, 512, "TEST").unwrap();
+        change(&mut volume, |files| files.put("/Post/one.txt", b"one")).unwrap();
+        enlarge(&mut volume, "/Post/one.txt").unwrap();
+        let mut volume = Duff::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap();
+        assert_eq!(volume.check(false, &mut |_| {}).unwrap().shortened.first, ["/Post/one.txt"]);
+    }
+
+    #[test]
+    fn a_crowded_volume_can_only_be_repaired_without_the_file() {
+        let mut volume = new_volume(VolumeKind::Duff, 80 * 2048, 512, "TEST").unwrap();
+        change(&mut volume, |files| {
+            files.put("/Post/one.txt", b"one")?;
+            files.put("/film.avi", b"much")
+        })
+        .unwrap();
+        fill_up(&mut volume, "/Post", "/film.avi").unwrap();
+        let mut volume = Duff::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap();
+        assert_eq!(volume.info().unwrap().free_bytes, 0);
+        let report = volume.check(false, &mut |_| {}).unwrap();
+        assert_eq!((report.left_out.first, report.has_no_room), (vec!["/film.avi".into()], false));
+        assert_eq!(volume.check(true, &mut |_| {}), Err(FsError::NoSpace));
+        volume.may_leave_out();
+        assert_eq!(volume.check(true, &mut |_| {}).unwrap().recovered.count, 1);
     }
 
     #[test]

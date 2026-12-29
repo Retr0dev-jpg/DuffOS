@@ -33,7 +33,8 @@ line "cat /Volumes/TRAP/endless.bin | wc -c"
 wait-serial "shell| cat: /Volumes/TRAP/endless.bin: file system is damaged (cluster chain loops)" 60
 wait-serial "shell? /> " 20
 line "cp -r /Volumes/TRAP/Round /tmp; cp /Volumes/TRAP/endless.bin /tmp; ls /tmp"
-wait-serial "shell| cp: /Volumes/TRAP/Round: file system is damaged (a folder is inside itself)" 60
+# What can be read of the folder is copied, and the one that cannot is named.
+wait-serial "shell| cp: /Volumes/TRAP/Round/Again/Again: not everything in it can be read: file system is damaged (a folder is inside itself)" 60
 wait-serial "shell| cp: /Volumes/TRAP/endless.bin: file system is damaged (cluster chain loops)" 60
 wait-serial "shell? /> " 20
 line "rm -rf /Volumes/TRAP/Round"

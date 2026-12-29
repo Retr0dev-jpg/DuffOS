@@ -36,24 +36,28 @@ mod journal;
 mod layout;
 mod maps;
 mod node;
+mod report;
 mod store;
 #[cfg(test)]
 mod tests;
 
 pub use check::{DuffReport, Paths};
+pub use report::{leave_report, report_text};
 pub use format::{Format, FormatError, can_format, format, sectors_for};
 pub use node::MAX_NAME_BYTES;
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use folder::{Child, Place};
 use journal::{Journal, MOST_CONTENTS};
 use layout::{
-    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Block, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK, Superblock,
-    VolumeId, empty_block,
+    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Block, FIRST_FREE_NODE, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK,
+    Superblock, VolumeId, empty_block,
 };
+pub use maps::{BLOCKS_ASIDE, NODES_ASIDE};
 use maps::Space;
 use node::{ALL_RIGHTS, Contents, Kind, Node};
 use store::{Change, Piece, REQUEST_BYTES, Store};
@@ -68,7 +72,8 @@ use crate::path;
 use crate::probe::{self, Content};
 use crate::access::{GoingDown, Who};
 use crate::{
-    Access, FileSystem, FsError, Health, Metadata, Reach, Rights, Timestamp, VolumeInfo, VolumeKind, WriteMode,
+    Access, FileCount, FileSystem, FsError, Health, Listing, Metadata, Reach, Rights, Timestamp, VolumeInfo, VolumeKind,
+    WriteMode,
 };
 
 /// The most bytes one piece of a record is about.
@@ -132,6 +137,10 @@ pub struct Duff<D: BlockDevice> {
     last_file: Option<(u32, Contents)>,
     /// Whose new things are, if not those of the owner of their folder.
     maker: Option<u32>,
+    /// The blocks of folders that the disk could not read when they were last asked for.
+    unread: BTreeSet<u32>,
+    /// Whether the next repair may leave out files if there is no room without that.
+    may_leave_out: bool,
 }
 
 impl<D: BlockDevice> Duff<D> {
@@ -163,6 +172,8 @@ impl<D: BlockDevice> Duff<D> {
             attic_waits: true,
             last_file: None,
             maker: None,
+            unread: BTreeSet::new(),
+            may_leave_out: false,
         };
         if superblock.only_to_read {
             volume.freeze(FsError::Unsupported("made by a newer version of DuffOS, it can only be read"));
@@ -269,19 +280,26 @@ impl<D: BlockDevice> Duff<D> {
     /// Passes a result on. If it says that something is damaged, the volume can
     /// only be read from now on, and says on the disk that it needs a check.
     fn noted<T>(&mut self, result: Result<T, FsError>) -> Result<T, FsError> {
-        match result {
-            Err(damage @ FsError::Corrupt(_)) => {
-                self.read_only.get_or_insert(damage);
+        if let Err(why) = &result {
+            self.note(*why);
+        }
+        result
+    }
+
+    /// The same for something that was wrong while the rest could be done.
+    fn note(&mut self, why: FsError) {
+        match why {
+            FsError::Corrupt(_) => {
+                self.read_only.get_or_insert(why);
                 if !self.needs_check() && !self.frozen {
                     self.journal.mark_damaged();
                     // If the disk refuses, `settle` tries again.
                     while self.journal.has_work() && self.empty_log().is_ok() {}
                 }
             }
-            Err(FsError::NoMemory) => self.give_memory_back(),
+            FsError::NoMemory => self.give_memory_back(),
             _ => {}
         }
-        result
     }
 
     /// There was no memory for something. What is only in memory to save time goes,
@@ -636,7 +654,7 @@ impl<D: BlockDevice> Duff<D> {
         }
         self.begin()?;
 
-        let mut change = Change::default();
+        let mut change = Change { takes_all: true, ..Change::default() };
         self.leave(&mut change, place)?;
         self.release(&mut change, &node)?;
         self.commit(change, None)?;
@@ -820,7 +838,7 @@ impl<D: BlockDevice> Duff<D> {
         }
         self.begin()?;
         let is_cut = size < node.size && !size.is_multiple_of(BLOCK_BYTES as u64);
-        let mut change = Change::default();
+        let mut change = Change { takes_all: size < node.size, ..Change::default() };
         let mut contents = self.take_contents(&node)?;
         node.changed = self.now();
         if size < node.size {
@@ -993,7 +1011,7 @@ impl<D: BlockDevice> Duff<D> {
         while let Some((number, way)) = pending.pop() {
             let folder = self.node(&none, number)?;
             let mut closed = None;
-            self.each_child(&folder, 0, |child| {
+            let missing = self.each_child(&folder, 0, |child| {
                 let way = way.step(&child.name);
                 let rights = way.may(child.access);
                 if !rights.read {
@@ -1005,6 +1023,12 @@ impl<D: BlockDevice> Duff<D> {
             })?;
             if closed.is_some() {
                 return Ok(closed);
+            }
+            match missing {
+                // On a volume with damage nothing is moved, and what is lost is not copied.
+                Some(FsError::Corrupt(_)) if self.needs_check() => {}
+                Some(why) => return Err(why),
+                None => {}
             }
         }
         Ok(None)
@@ -1088,12 +1112,15 @@ fn describe(node: &Node) -> Metadata {
 }
 
 impl<D: BlockDevice> FileSystem for Duff<D> {
-    /// If something in the folder is damaged, the error says so the first time.
-    /// Once it is known that the volume needs a check, the rest is listed.
-    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
         let folder = self.resolve_folder(&path::normalize(path::ROOT, path));
+        // Whoever asks again wants to know whether the disk can read more by now.
+        self.unread.clear();
         let children = folder.and_then(|folder| self.children(&folder));
-        self.noted(children)
+        if let Ok(Listing { missing: Some(why), .. }) = &children {
+            self.note(*why);
+        }
+        self.noted(children.and_then(Listing::unless_empty))
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
@@ -1163,11 +1190,13 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
 
     fn info(&mut self) -> Result<VolumeInfo, FsError> {
         let data = self.store.layout.data_blocks();
+        let most = self.store.layout.nodes - FIRST_FREE_NODE - NODES_ASIDE;
         Ok(VolumeInfo {
             label: self.label.clone(),
             total_bytes: data.len() as u64 * BLOCK_BYTES as u64,
             free_bytes: self.space.free_blocks() as u64 * BLOCK_BYTES as u64,
             cluster_bytes: BLOCK_BYTES as u32,
+            files: Some(FileCount { there: most.saturating_sub(self.space.free_nodes()), most }),
         })
     }
 
@@ -1198,6 +1227,14 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
     ) -> Result<Findings, FsError> {
         let is_repaired = repair.is_some();
         self.check(is_repaired, say).map(|report| Findings::Duff { report, is_repaired })
+    }
+
+    fn may_leave_out(&mut self) {
+        self.may_leave_out = true;
+    }
+
+    fn was_repair_cut_off(&self) -> bool {
+        self.is_in_repair()
     }
 
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {

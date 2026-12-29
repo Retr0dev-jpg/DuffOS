@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use duffos_fs::{Access, FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode, path};
+use duffos_fs::{Access, FileSystem, FsError, Health, Listing, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode, path};
 
 use super::moment;
 
@@ -95,6 +95,8 @@ pub struct Memory {
     pub clock: i64,
     /// Files that cannot be read, and folders that cannot be listed.
     pub unreadable: Vec<(String, FsError)>,
+    /// Things that a folder has lost, and why: it is listed without them.
+    pub lost: Vec<(String, FsError)>,
     /// Places in files that the disk does not give out: whatever touches one fails.
     pub holes: Vec<(String, Range<u64>, FsError)>,
     pub meddler: Option<Meddler>,
@@ -122,6 +124,7 @@ impl Memory {
             room: u64::MAX,
             clock: 1_800_000_000,
             unreadable: Vec::new(),
+            lost: Vec::new(),
             holes: Vec::new(),
             meddler: None,
             read: BTreeMap::new(),
@@ -280,7 +283,7 @@ impl State {
 }
 
 impl FileSystem for Memory {
-    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
         self.look()?;
         let folder = key(path);
         if !self.state.is_folder(&folder) {
@@ -288,11 +291,17 @@ impl FileSystem for Memory {
         }
         self.is_readable(path)?;
         let skip = if folder == "/" { 1 } else { folder.len() + 1 };
-        let mut entries: Vec<Metadata> =
-            self.state.inside(&folder).filter(|(key, _)| !key[skip..].contains('/')).map(|(_, node)| node.metadata()).collect();
+        let lost: Vec<_> = self.lost.iter().map(|(path, why)| (key(path), *why)).collect();
+        let mut listing = Listing::whole(Vec::new());
+        for (key, node) in self.state.inside(&folder).filter(|(key, _)| !key[skip..].contains('/')) {
+            match lost.iter().find(|(lost, _)| lost == key) {
+                Some((_, why)) => listing.missing = Some(*why),
+                None => listing.entries.push(node.metadata()),
+            }
+        }
         // A folder does not have them in any order.
-        entries.reverse();
-        Ok(entries)
+        listing.entries.reverse();
+        Ok(listing)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
@@ -425,7 +434,7 @@ impl FileSystem for Memory {
 
     fn info(&mut self) -> Result<VolumeInfo, FsError> {
         let free_bytes = self.room.saturating_sub(self.state.bytes());
-        Ok(VolumeInfo { label: "MEMORY".into(), total_bytes: self.room, free_bytes, cluster_bytes: 1 })
+        Ok(VolumeInfo { label: "MEMORY".into(), total_bytes: self.room, free_bytes, cluster_bytes: 1, files: None })
     }
 
     fn kind(&self) -> VolumeKind {

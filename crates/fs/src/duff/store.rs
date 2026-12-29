@@ -97,6 +97,9 @@ pub struct Change {
     pub freed_blocks: u32,
     /// How many more are free in the blocks of the two maps, or fewer.
     pub more_free: [BTreeMap<u32, i32>; 2],
+    /// It may take what is kept aside as well ([`BLOCKS_ASIDE`](super::maps::BLOCKS_ASIDE)):
+    /// a removal, after which there is more room than before.
+    pub takes_all: bool,
 }
 
 struct Kept {

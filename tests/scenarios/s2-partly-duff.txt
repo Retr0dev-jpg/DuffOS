@@ -1,0 +1,80 @@
+# A folder of a DuffFS volume that has a hole: one of the two blocks with the names of 600
+# files is gone. Whoever looks into it or saves what is left sees what can be read, and hears
+# each time that this is not all: ls, find, cp -r, the File Explorer, its properties and its
+# message after copying. What would remove the folder, or move it to another disk, leaves it
+# alone: what cannot be seen would be gone with the rest.
+option file-system duff
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK
+option add-files tests/files/letter.txt /Home/Post 600
+option damage names /Home/Post
+wait-serial "shell? /> " 180
+wait-log "explorer| /Home: 4 items" 20
+line "disks -o STICK"
+wait-serial "shell? /> " 30
+line "ls /Home/Post > /Volumes/STICK/list.txt"
+wait-serial "shell| ls: /Home/Post: not everything in it can be read: file system is damaged (" 20
+wait-serial "shell? /> " 20
+line "find /Home/Post -name '6*.txt' > /Volumes/STICK/found.txt"
+wait-serial "shell| find: /Home/Post: not everything in it can be read: file system is damaged (" 20
+wait-serial "shell? /> " 20
+line "cp -r /Home/Post /Volumes/STICK/Saved; echo code $?"
+wait-serial "shell| cp: /Home/Post: not everything in it can be read: file system is damaged (" 60
+wait-serial "shell| code 1" 20
+wait-serial "shell? /> " 20
+line "mv /Home/Post /Volumes/STICK"
+wait-serial "shell| mv: /Home/Post: not everything in it can be read: file system is damaged (" 60
+wait-serial "shell| mv: /Home/Post: stays where it is, because not all of it can be read (cp -r copies the rest)" 60
+wait-serial "shell? /> " 20
+line "rm -rf /Home/Post"
+wait-serial "shell| rm: /Home/Post: file system is damaged (" 20
+wait-serial "shell? /> " 20
+
+# The File Explorer shows what there is, and says above it that this is not all.
+line "/System/Apps/explorer.app /Home/Post"
+wait-serial "explorer| /Home/Post is not shown whole (" 30
+wait-idle
+shot s2-partly-duff-1-folder
+key backspace
+wait-serial "explorer| /Home: 4 items, selected Post" 10
+key alt-ret
+wait-serial "dialog| Properties: Name: Post Kind: Folder " 30
+wait-serial " files, and what cannot be read " 5
+wait-idle
+shot s2-partly-duff-2-properties
+key esc
+key ctrl-c
+wait-serial "clipboard| copied /Home/Post" 10
+key alt-f4
+wait-serial "shell? /> " 20
+line "/System/Apps/explorer.app /Volumes/STICK"
+wait-serial "explorer| /Volumes/STICK: 5 items" 20
+key ctrl-v
+wait-serial "dialog| Not everything was copied: This could not be read, and there is no copy of it: a part of the folder Post. " 120
+wait-idle
+shot s2-partly-duff-3-copied
+key ret
+key alt-f4
+wait-serial "shell? /> " 20
+
+# So does the panel in which a file is chosen.
+line "/System/Apps/notepad.app /Home/Post/001.txt"
+wait-serial "notepad| opened /Home/Post/001.txt (" 20
+wait-idle
+key ctrl-o
+wait-serial "picker| Open in /Home/Post: " 10
+wait-idle
+shot s2-partly-duff-4-panel
+key esc
+wait-serial "picker| chose nothing" 10
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 90
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/Saved/001.txt" "Dear Bruno"
+host-file "/Post/001.txt" "Dear Bruno"

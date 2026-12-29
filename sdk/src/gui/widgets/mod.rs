@@ -74,6 +74,7 @@ fn plain_words(error: FsError) -> &'static str {
         FsError::RootFolder => t!("That cannot be done with the disk as a whole."),
         FsError::IntoItself => t!("A folder cannot be put into itself."),
         FsError::NoSpace => t!("There is no room left on the disk."),
+        FsError::TooManyFiles => t!("The disk has as many files as it can have. Delete some that are not needed any more."),
         FsError::FileTooLarge => t!("The file would be larger than this disk can store."),
         FsError::BeyondEnd => t!("The file is shorter than that."),
         FsError::NotAllowed(user::NEEDS_ADMINISTRATOR) => t!("Only an administrator may do this."),
@@ -84,6 +85,7 @@ fn plain_words(error: FsError) -> &'static str {
         FsError::NoMemory => t!("There is not enough memory."),
         FsError::Corrupt(_) => t!("The disk holds something that makes no sense. It may be damaged."),
         FsError::Unsupported(_) => t!("The disk is of a kind that cannot be used."),
+        FsError::Disk(BlockError::DeviceError) => t!("The disk reports an error where this is. It may be wearing out."),
         FsError::ReadOnly(_) | FsError::Disk(BlockError::WriteProtected) => {
             t!("The disk is write-protected: nothing can be saved on it or changed.")
         }

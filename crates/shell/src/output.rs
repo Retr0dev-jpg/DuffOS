@@ -17,7 +17,8 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::fmt;
 
-use duffos_lang::{Plain, Say, Speaker, Word, said, shown, t, tf, tr};
+use duffos_fs::FsError;
+use duffos_lang::{Plain, Say, Speaker, Word, said, say, shown, t, tf, tr};
 
 use crate::commands::{Command, all_about};
 use crate::io::{Filled, Io, Lost, Source, Target};
@@ -95,6 +96,15 @@ impl Say for About<'_> {
         Plain(self.0).say(to)?;
         Plain(": ").say(to)?;
         self.1.say(to)
+    }
+}
+
+/// A folder was gone through as far as it can be read.
+pub(crate) struct NotAll(pub FsError);
+
+impl Say for NotAll {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        say!(to, "not everything in it can be read: {why}", why = self.0)
     }
 }
 

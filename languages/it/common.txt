@@ -139,6 +139,8 @@
 "{count} folders" = "{count} cartelle"
 "Nothing" = "Nulla"
 "nothing" = "nulla"
+"{contents}, and what cannot be read" = "{contents}, e quello che non si può leggere"
+"what cannot be read" = "quello che non si può leggere"
 "1 byte" = "1 byte"
 "{count} bytes" = "{count} byte"
 # When a file was changed.
@@ -182,6 +184,16 @@
 "Copied {name} to {folder}." = "Copiato {name} in {folder}."
 "Moved {count} things to {folder}." = "Spostati {count} elementi in {folder}."
 "Copied {count} things to {folder}." = "Copiati {count} elementi in {folder}."
+
+# What of a damaged disk cannot be read: names, or "una parte della cartella Foto".
+"a part of the folder {name}" = "una parte della cartella {name}"
+"a part of the disk" = "una parte del disco"
+"Not everything was copied" = "Non tutto è stato copiato"
+"Nothing was copied" = "Non è stato copiato nulla"
+"This could not be read, and there is no copy of it: {things}. {why}" = "Questo non si è potuto leggere, e non ce n'è una copia: {things}. {why}"
+"{name} stays where it is, because this cannot be read: {things}. Copy it instead to save the rest. {why}" = "{name} resta dov'è, perché questo non si può leggere: {things}. Copialo, invece di spostarlo, per salvare il resto. {why}"
+"Something in this folder cannot be read and is missing here." = "In questa cartella c'è qualcosa che non si può leggere, e qui manca."
+"Something in this folder cannot be read and is missing here. {why}" = "In questa cartella c'è qualcosa che non si può leggere, e qui manca. {why}"
 
 # --- Deleting, and the Recycle Bin ------------------------------------------------
 
@@ -234,6 +246,7 @@
 "That cannot be done with the disk as a whole." = "Non si può fare con il disco intero."
 "A folder cannot be put into itself." = "Una cartella non può essere messa dentro se stessa."
 "There is no room left on the disk." = "Sul disco non c'è più spazio."
+"The disk has as many files as it can have. Delete some that are not needed any more." = "Il disco ha tutti i file che può avere. Elimina quelli che non servono più."
 "The file would be larger than this disk can store." = "Il file sarebbe più grande di quanto questo disco può contenere."
 "The file is shorter than that." = "Il file è più corto."
 "Only an administrator may do this." = "Può farlo solo un amministratore."
@@ -242,6 +255,7 @@
 "There is not enough memory." = "Non c'è abbastanza memoria."
 "The disk holds something that makes no sense. It may be damaged." = "Sul disco c'è qualcosa che non ha senso. Forse è danneggiato."
 "The disk is of a kind that cannot be used." = "Il disco è di un tipo che non si può usare."
+"The disk reports an error where this is. It may be wearing out." = "Il disco segnala un errore nel punto in cui si trova. Forse si sta guastando."
 "The disk did not answer. It may have been taken out." = "Il disco non ha risposto. Forse è stato rimosso."
 "The disk is write-protected: nothing can be saved on it or changed." = "Il disco è protetto da scrittura: non vi si può salvare né modificare niente."
 "There is no disk to keep files on." = "Non c'è un disco su cui tenere i file."
@@ -270,6 +284,7 @@
 "not possible for the root folder" = "non è possibile per la cartella principale"
 "a folder cannot be moved into itself" = "una cartella non può essere spostata dentro se stessa"
 "no space left" = "non c'è più spazio"
+"the volume has as many files as it can have" = "il volume ha tutti i file che può avere"
 "file would be larger than 4 GiB" = "il file supererebbe i 4 GiB"
 "beyond the end of the file" = "oltre la fine del file"
 "not allowed" = "non è permesso"
@@ -463,13 +478,16 @@
 "a JPEG with an unusual grid" = "un JPEG con una griglia di campioni insolita"
 "a PNG of a later kind" = "un PNG di un tipo più recente"
 
-# --- The report of a repair of a FAT32 volume --------------------------------------
+# --- The report of a repair of a volume -------------------------------------------
 
 "The disk was damaged, and DuffOS has repaired it." = "Il disco era danneggiato e DuffOS l'ha riparato."
 "What was found first: {damage}." = "La prima cosa trovata: {damage}."
 "An earlier repair was interrupted. If that one has found something, it is written in a report of its own." = "Una riparazione precedente è stata interrotta. Se aveva trovato qualcosa, è scritto in un rapporto a parte."
 "These files have lost their end, or everything that was in them:" = "Questi file hanno perso la parte finale o tutto il contenuto:"
 "Something that was in these folders is not in them any more:" = "Da queste cartelle manca qualcosa che c'era:"
+"These files were damaged and are deleted, for the repair needed their room:" = "Questi file erano danneggiati e sono stati eliminati, perché la riparazione aveva bisogno del loro spazio:"
+"The folder of these is gone. They are here now:" = "La cartella di questi elementi non c'è più. Ora sono qui:"
+"What you still need of that can go back to its place; the rest can be deleted." = "Quello che ti serve ancora può tornare al suo posto; il resto si può eliminare."
 "Each of these files had a part in common with another one. Both have it now, and in one of them it is wrong:" = "Ognuno di questi file aveva una parte in comune con un altro. Ora ce l'hanno tutti e due, e in uno dei due è sbagliata:"
 "This has lost its name and its folder. It is here now:" = "Questi elementi hanno perso il nome e la cartella. Ora sono qui:"
 "These had a name that cannot be used, or that something else has. This is the new one:" = "Questi elementi avevano un nome non valido o già usato. Ecco quello nuovo:"

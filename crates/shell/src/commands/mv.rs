@@ -6,11 +6,11 @@ use alloc::format;
 use alloc::string::String;
 use core::cell::RefCell;
 
-use duffos_explorer::ops;
+use duffos_explorer::ops::{self, LeftOut};
 use duffos_fs::{FsError, path};
 use duffos_lang::{Word, t};
 
-use super::cp::{Through, Wish, may_replace, read_wish, tell};
+use super::cp::{Through, Wish, may_replace, read_wish, tell, tell_of_unread};
 use super::rm::{RemoveError, has_no_name, must_stay};
 use super::{Command, More, ended};
 use crate::Shell;
@@ -78,7 +78,13 @@ fn move_one(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output
         Err(FsError::OtherVolume) => {
             let shared = RefCell::new(&mut *output);
             let go_on = &mut || !shared.borrow_mut().stopped();
-            let moved = ops::move_across(&mut Through(&shared), &way.from, &way.to, go_on);
+            let mut left_out = LeftOut::default();
+            let moved = ops::move_across(&mut Through(&shared), &way.from, &way.to, &mut left_out, go_on);
+            if !left_out.is_empty() {
+                // What cannot be read would be gone with the rest.
+                tell_of_unread(&left_out, &way.from, shown, output);
+                return Err(failed(output, shown, &Word(t!("stays where it is, because not all of it can be read (cp -r copies the rest)"))));
+            }
             moved.map_err(|halt| tell(shown, &way.to_shown, halt, output))?;
         }
         moved => moved.map_err(|error| {

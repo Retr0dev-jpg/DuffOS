@@ -18,7 +18,9 @@ use alloc::vec::Vec;
 use duffos_fs::Timestamp;
 use duffos_lang::{Plain, Said, said, t, tf, tr};
 
-use crate::ops::Measure;
+use duffos_fs::path;
+
+use crate::ops::{LeftOut, Measure};
 use crate::words;
 
 /// The names a sentence spells out before it says "and so many more".
@@ -41,6 +43,7 @@ impl Words {
 }
 
 /// How many files and folders there are, in words; `None` for none.
+/// Where a part of a folder cannot be read, that there may be more is said with them.
 fn counted(measure: Measure) -> Option<String> {
     let files = match measure.files {
         0 => None,
@@ -52,9 +55,14 @@ fn counted(measure: Measure) -> Option<String> {
         1 => Some(String::from(tr("1 folder"))),
         folders => Some(tf!("{count} folders", count = folders)),
     };
-    match (files, folders) {
+    let counted = match (files, folders) {
         (Some(files), Some(folders)) => Some(format!("{files}, {folders}")),
         (files, folders) => files.or(folders),
+    };
+    match (counted, measure.missing) {
+        (counted, None) => counted,
+        (Some(counted), Some(_)) => Some(tf!("{contents}, and what cannot be read", contents = counted)),
+        (None, Some(_)) => Some(String::from(tr("what cannot be read"))),
     }
 }
 
@@ -85,13 +93,21 @@ pub fn called(names: &[&str]) -> Said {
 /// The names of several things in a sentence: "a", "a and b", "a, b and
 /// c", and from five on "a, b, c and 2 more".
 pub fn listed(names: &[&str]) -> String {
+    listed_of(names, names.len())
+}
+
+/// The same where there are `count` things and `names` has the first of them.
+fn listed_of(names: &[&str], count: usize) -> String {
     match names {
         [] => String::from(tr("nothing")),
-        [one] => String::from(*one),
-        [first @ .., last] if names.len() <= LISTED + 1 => {
+        [one] if count == 1 => String::from(*one),
+        [first @ .., last] if count == names.len() && count <= LISTED + 1 => {
             tf!("{names} and {last}", names = first.join(", "), last = last)
         }
-        many => tf!("{names} and {count} more", names = many[..LISTED].join(", "), count = many.len() - LISTED),
+        many => {
+            let named = many.len().min(LISTED);
+            tf!("{names} and {count} more", names = many[..named].join(", "), count = count - named)
+        }
     }
 }
 
@@ -200,6 +216,48 @@ pub fn dropped(names: &[&str], moved: bool, folder: Option<&str>) -> Said {
         (_, Some(folder), true) => said!("Moved {count} things to {folder}.", count = count, folder = Plain(folder)),
         (_, Some(folder), false) => said!("Copied {count} things to {folder}.", count = count, folder = Plain(folder)),
     }
+}
+
+// --- What cannot be read -----------------------------------------------------------
+
+/// The names of what was left out, in a sentence.
+fn unread(left_out: &LeftOut) -> String {
+    let names: Vec<String> = left_out
+        .first()
+        .iter()
+        .map(|thing| match path::file_name(&thing.path) {
+            Some(name) if thing.is_folder => tf!("a part of the folder {name}", name = name),
+            Some(name) => String::from(name),
+            None => String::from(tr("a part of the disk")),
+        })
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    listed_of(&names, left_out.count())
+}
+
+/// What is said when a part of what was to be copied could not be read: `is_any` says that
+/// there is a copy of the rest, and `why` are the words for what the disk said.
+pub fn not_all_copied(left_out: &LeftOut, is_any: bool, why: &str) -> Words {
+    Words::new(
+        if is_any { tr("Not everything was copied") } else { tr("Nothing was copied") },
+        tf!("This could not be read, and there is no copy of it: {things}. {why}", things = unread(left_out), why = why),
+    )
+}
+
+/// Why something stays where it is that was to be moved to another disk: what cannot be read
+/// of it would be gone.
+pub fn stays(name: &str, left_out: &LeftOut, why: &str) -> String {
+    tf!(
+        "{name} stays where it is, because this cannot be read: {things}. Copy it instead to save the rest. {why}",
+        name = name,
+        things = unread(left_out),
+        why = why
+    )
+}
+
+/// What stands above the list of a folder that cannot be read whole.
+pub fn not_whole(why: &str) -> String {
+    tf!("Something in this folder cannot be read and is missing here. {why}", why = why)
 }
 
 // What stands in these constants is English, and is handed to `tr` by whoever

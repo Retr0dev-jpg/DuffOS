@@ -7,7 +7,7 @@ use duffos_fs::block::{MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FsError, Timestamp, WriteMode};
 
-use super::ops::{self, Halt, Measure, Unpasted};
+use super::ops::{self, Halt, LeftOut, Measure, Unpasted};
 use super::words;
 use super::*;
 
@@ -589,13 +589,13 @@ fn files_and_folders_are_copied() {
         pieces += 1;
         true
     };
-    ops::copy(&mut disk, "/Home/big.bin", "/big copy.bin", &mut counted).unwrap();
+    ops::copy(&mut disk, "/Home/big.bin", "/big copy.bin", &mut LeftOut::default(), &mut counted).unwrap();
     assert_eq!(pieces, 3);
     assert_eq!(read(&mut disk, "/big copy.bin"), big);
-    ops::copy(&mut disk, "/Home/empty", "/Home/Documents/empty too", &mut always()).unwrap();
+    ops::copy(&mut disk, "/Home/empty", "/Home/Documents/empty too", &mut LeftOut::default(), &mut always()).unwrap();
     assert_eq!(read(&mut disk, "/Home/Documents/empty too"), b"");
 
-    ops::copy(&mut disk, "/Home", "/Home again", &mut always()).unwrap();
+    ops::copy(&mut disk, "/Home", "/Home again", &mut LeftOut::default(), &mut always()).unwrap();
     assert_eq!(read(&mut disk, "/Home again/big.bin"), big);
     assert_eq!(read(&mut disk, "/Home again/Documents/letter.txt"), vec![b'x'; 2000]);
     assert_eq!(read(&mut disk, "/Home again/Pictures/sun.bmp").len(), 70_000);
@@ -605,10 +605,11 @@ fn files_and_folders_are_copied() {
         Measure {
             bytes: 300 + 5000 + 10 + 2000 + 70_000 + BIG as u64,
             files: 8,
-            folders: 2
+            folders: 2,
+            ..Measure::default()
         }
     );
-    assert_eq!(ops::measure(&mut disk, "/readme.txt").unwrap(), Measure { bytes: 40, files: 1, folders: 0 });
+    assert_eq!(ops::measure(&mut disk, "/readme.txt").unwrap(), Measure { bytes: 40, files: 1, ..Measure::default() });
     let mut folders = 0;
     let mut once = || {
         folders += 1;
@@ -618,14 +619,14 @@ fn files_and_folders_are_copied() {
 
     // Not into itself, not over something, not from nowhere.
     assert_eq!(
-        ops::copy(&mut disk, "/Home", "/home/Documents/Home", &mut always()),
+        ops::copy(&mut disk, "/Home", "/home/Documents/Home", &mut LeftOut::default(), &mut always()),
         Err(Halt::Error(FsError::IntoItself))
     );
     assert_eq!(
-        ops::copy(&mut disk, "/Home", "/Home again", &mut always()),
+        ops::copy(&mut disk, "/Home", "/Home again", &mut LeftOut::default(), &mut always()),
         Err(Halt::Error(FsError::AlreadyExists))
     );
-    assert_eq!(ops::copy(&mut disk, "/missing", "/x", &mut always()), Err(Halt::Error(FsError::NotFound)));
+    assert_eq!(ops::copy(&mut disk, "/missing", "/x", &mut LeftOut::default(), &mut always()), Err(Halt::Error(FsError::NotFound)));
 }
 
 #[test]
@@ -665,33 +666,33 @@ fn pasting_copies_or_moves() {
     let letter = [String::from("/Home/Documents/letter.txt")];
 
     // A copy into another folder keeps its name.
-    assert_eq!(ops::paste(&mut disk, &letter, false, "/Home", &mut always()).unwrap(), ["letter.txt"]);
+    assert_eq!(ops::paste(&mut disk, &letter, false, "/Home", &mut LeftOut::default(), &mut always()).unwrap(), ["letter.txt"]);
     assert_eq!(read(&mut disk, "/Home/letter.txt").len(), 2000);
     assert!(ops::exists(&mut disk, "/Home/Documents/letter.txt"));
     // A copy next to the thing itself, and another one, get names of their own.
-    assert_eq!(ops::paste(&mut disk, &letter, false, "/Home/Documents", &mut always()).unwrap(), ["letter - copy.txt"]);
+    assert_eq!(ops::paste(&mut disk, &letter, false, "/Home/Documents", &mut LeftOut::default(), &mut always()).unwrap(), ["letter - copy.txt"]);
     assert_eq!(
-        ops::paste(&mut disk, &letter, false, "/Home/Documents", &mut always()).unwrap(),
+        ops::paste(&mut disk, &letter, false, "/Home/Documents", &mut LeftOut::default(), &mut always()).unwrap(),
         ["letter - copy 2.txt"]
     );
     // A folder, with what is in it; several things at once.
     let two = [String::from("/Home/Documents"), String::from("/readme.txt")];
     assert_eq!(
-        ops::paste(&mut disk, &two, false, "/Home/Pictures", &mut always()).unwrap(),
+        ops::paste(&mut disk, &two, false, "/Home/Pictures", &mut LeftOut::default(), &mut always()).unwrap(),
         ["Documents", "readme.txt"]
     );
     assert_eq!(FileSystem::list(&mut disk, "/Home/Pictures/Documents").unwrap().len(), 3);
 
     // Moving takes the thing away from where it was.
-    assert_eq!(ops::paste(&mut disk, &letter, true, "/", &mut always()).unwrap(), ["letter.txt"]);
+    assert_eq!(ops::paste(&mut disk, &letter, true, "/", &mut LeftOut::default(), &mut always()).unwrap(), ["letter.txt"]);
     assert!(!ops::exists(&mut disk, "/Home/Documents/letter.txt"));
     assert_eq!(read(&mut disk, "/letter.txt").len(), 2000);
     // To where it is already: nothing happens.
     let moved = [String::from("/letter.txt")];
-    assert_eq!(ops::paste(&mut disk, &moved, true, "/", &mut always()).unwrap(), ["letter.txt"]);
+    assert_eq!(ops::paste(&mut disk, &moved, true, "/", &mut LeftOut::default(), &mut always()).unwrap(), ["letter.txt"]);
     // Not over something else.
     assert_eq!(
-        ops::paste(&mut disk, &moved, true, "/Home", &mut always()),
+        ops::paste(&mut disk, &moved, true, "/Home", &mut LeftOut::default(), &mut always()),
         Err(unpasted("/letter.txt", Halt::Error(FsError::AlreadyExists)))
     );
     assert!(ops::exists(&mut disk, "/letter.txt"));
@@ -699,17 +700,17 @@ fn pasting_copies_or_moves() {
     let home = [String::from("/Home")];
     for cut in [false, true] {
         assert_eq!(
-            ops::paste(&mut disk, &home, cut, "/Home/Pictures", &mut always()),
+            ops::paste(&mut disk, &home, cut, "/Home/Pictures", &mut LeftOut::default(), &mut always()),
             Err(unpasted("/Home", Halt::Error(FsError::IntoItself)))
         );
     }
     let pictures = [String::from("/Home/Pictures")];
-    assert_eq!(ops::paste(&mut disk, &pictures, true, "/", &mut always()).unwrap(), ["Pictures"]);
+    assert_eq!(ops::paste(&mut disk, &pictures, true, "/", &mut LeftOut::default(), &mut always()).unwrap(), ["Pictures"]);
     assert_eq!(read(&mut disk, "/Pictures/sun.bmp").len(), 70_000);
     assert_eq!(read(&mut disk, "/Pictures/Documents/letter - copy.txt").len(), 2000);
     // What is gone cannot be pasted.
     assert_eq!(
-        ops::paste(&mut disk, &pictures, false, "/", &mut always()),
+        ops::paste(&mut disk, &pictures, false, "/", &mut LeftOut::default(), &mut always()),
         Err(unpasted("/Home/Pictures", Halt::Error(FsError::NotFound)))
     );
 }
@@ -734,7 +735,7 @@ fn half_a_copy_is_taken_away_again() {
     };
     let home = [String::from("/Home")];
     assert_eq!(
-        ops::paste(&mut disk, &home, false, "/", &mut three_times),
+        ops::paste(&mut disk, &home, false, "/", &mut LeftOut::default(), &mut three_times),
         Err(unpasted("/Home", Halt::Stopped))
     );
     // The copy would have been "/Home - copy".
@@ -761,6 +762,7 @@ fn things_are_called_by_name_or_by_number() {
         bytes: 0,
         files,
         folders,
+        ..Measure::default()
     };
     assert_eq!(contents(measure(0, 0)), "Nothing");
     assert_eq!(contents(measure(1, 0)), "1 file");
@@ -775,6 +777,7 @@ fn the_question_before_deleting_names_what_goes() {
         bytes: 0,
         files,
         folders,
+        ..Measure::default()
     };
     // One thing: the words there were before several could be chosen.
     assert_eq!(
@@ -991,17 +994,17 @@ fn a_move_that_a_drop_would_make_is_one_that_pasting_makes() {
     write(&mut disk, "/loose.txt", b"loose");
     let loose = vec![String::from("/loose.txt")];
     assert_eq!(into_folder(&loose, "/", Wish::None), Dropping::Nothing);
-    assert_eq!(ops::paste(&mut disk, &loose, true, "/", &mut always()), Ok(vec![String::from("loose.txt")]));
+    assert_eq!(ops::paste(&mut disk, &loose, true, "/", &mut LeftOut::default(), &mut always()), Ok(vec![String::from("loose.txt")]));
     assert_eq!(read(&mut disk, "/loose.txt"), b"loose");
     assert_eq!(into_folder(&loose, "/Target", Wish::None), Dropping::Move);
-    assert_eq!(ops::paste(&mut disk, &loose, true, "/Target", &mut always()), Ok(vec![String::from("loose.txt")]));
+    assert_eq!(ops::paste(&mut disk, &loose, true, "/Target", &mut LeftOut::default(), &mut always()), Ok(vec![String::from("loose.txt")]));
     assert_eq!(read(&mut disk, "/Target/loose.txt"), b"loose");
     assert_eq!(FileSystem::metadata(&mut disk, "/loose.txt"), Err(FsError::NotFound));
     // A folder into itself is nothing by the rule, and refused by the work.
     let target = vec![String::from("/Target")];
     assert_eq!(into_folder(&target, "/Target", Wish::Copy), Dropping::Nothing);
     assert_eq!(
-        ops::paste(&mut disk, &target, false, "/Target", &mut always()),
+        ops::paste(&mut disk, &target, false, "/Target", &mut LeftOut::default(), &mut always()),
         Err(unpasted("/Target", Halt::Error(FsError::IntoItself)))
     );
 }
@@ -1157,6 +1160,7 @@ fn the_words_about_the_recycle_bin() {
         bytes: 5000,
         files: 4,
         folders: 1,
+        ..Measure::default()
     };
     let question = several::empty_question(3, inside);
     assert_eq!(question.title, "Empty the Recycle Bin?");
@@ -1169,6 +1173,7 @@ fn the_words_about_the_recycle_bin() {
         bytes: 10,
         files: 1,
         folders: 0,
+        ..Measure::default()
     };
     assert_eq!(
         several::empty_question(1, one).text,

@@ -46,12 +46,18 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-use duffos_fs::{Access, FileSystem, FsError, Metadata, WriteMode, path};
+use duffos_fs::{Access, FileSystem, FsError, Listing, Metadata, WriteMode, path};
 use duffos_lang::{Plain, Said, said, t, tr};
 
 /// What the explorer needs from the disk.
 pub trait Files {
+    /// All that is in a folder, or an error.
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError>;
+    /// What can be read of a folder of which a part is damaged, and why there may be more in
+    /// it. Where that cannot be it is [`Self::list`].
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        self.list(path).map(Listing::whole)
+    }
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError>;
     fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError>;
     fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError>;
@@ -93,6 +99,10 @@ pub trait Files {
 impl<T: FileSystem> Files for T {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
         FileSystem::list(self, path)
+    }
+
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        FileSystem::list_readable(self, path)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
@@ -292,6 +302,8 @@ pub struct Explorer {
     is_in_order: bool,
     /// Why the folder cannot be shown.
     error: Option<FsError>,
+    /// Why there may be more in it than is shown: a part of it cannot be read.
+    missing: Option<FsError>,
     /// The entries that match the search: what the list shows.
     shown: Vec<Metadata>,
     search: String,
@@ -317,6 +329,7 @@ impl Explorer {
             all: Vec::new(),
             is_in_order: false,
             error: None,
+            missing: None,
             shown: Vec::new(),
             search: String::new(),
             sorting: Sorting {
@@ -357,6 +370,11 @@ impl Explorer {
     /// Why the folder cannot be shown, if it cannot.
     pub fn error(&self) -> Option<FsError> {
         self.error
+    }
+
+    /// Why there may be more in the folder than the list has. Whoever shows the list says it.
+    pub fn missing(&self) -> Option<FsError> {
+        self.missing
     }
 
     /// What is chosen, by the numbers the entries have in the list.
@@ -516,9 +534,10 @@ impl Explorer {
     fn load(&mut self, files: &mut dyn Files) {
         loop {
             self.is_in_order = files.is_in_order(&self.folder);
-            match files.list(&self.folder) {
-                Ok(entries) => {
-                    self.all = entries;
+            match files.list_readable(&self.folder) {
+                Ok(listing) => {
+                    self.all = listing.entries;
+                    self.missing = listing.missing;
                     self.error = None;
                     return;
                 }
@@ -528,6 +547,7 @@ impl Explorer {
                 }
                 Err(error) => {
                     self.all = Vec::new();
+                    self.missing = None;
                     self.error = Some(error);
                     return;
                 }

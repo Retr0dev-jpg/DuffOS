@@ -465,7 +465,8 @@ fn next_number(files: &mut dyn Files) -> Result<u32, FsError> {
 /// the number: of two programs that delete at one moment, one finds the
 /// folder there and takes the next number. If the thing cannot be moved
 /// in, what was made for it is taken away again; a volume that has no room
-/// for the folder and the record says so with [`FsError::NoSpace`].
+/// for the folder and the record says so, with an error that is
+/// [`FsError::is_full`].
 pub fn put(files: &mut dyn Files, target: &str, now: Timestamp) -> Result<Thing, Trouble> {
     let target = path::normalize(path::ROOT, target);
     if !takes(&target) {

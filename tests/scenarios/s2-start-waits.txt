@@ -1,0 +1,30 @@
+# A disk that is slow, or large, is checked for minutes, and that before there is a desktop. The
+# screen says so meanwhile, with how far it is, and that the computer must not be switched off:
+# somebody has asked for a check of a DuffFS volume with a few thousand files, the disk gives half a
+# megabyte a second, and the language is that of the settings on the EFI partition.
+option file-system duff
+option features test-mirror,start-windows
+option start-settings "language = it"
+option add-files tests/files/letter.txt /Home/Post 4000
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+wait-serial "shell? /> " 120
+line "reboot check"
+wait-serial "[  OK  ] This start was asked for a check of the volume, and only this one (\\DUFFOS\\NEXT.TXT)" 60
+monitor "block_set_io_throttle disk0 500000 0 0 0 0 0"
+wait-serial "[ INFO ] Root file system — somebody has asked for a check of it" 120
+wait-serial "start| Controllo il disco. Può richiedere qualche minuto." 60
+wait-serial "start| Non spegnere il computer." 5
+wait-serial "start| {n} %" 10
+wait-serial "start| {n} %" 60
+shot s2-start-waits
+monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
+wait-serial "[  OK  ] Checked root file system (" 120
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
+wait-serial "shell? /> " 120
+wait-log "notice: Il disco è stato controllato ed è a posto. Il rapporto è nel file /System/Logs/check.txt." 20
+line "shutdown"
+wait-exit 60
+reject-serial "è danneggiato"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -176,7 +176,9 @@ pub const CALLS: &[Call] = calls! {
     ],
     2 => [REGISTRY_RESET],
     // Disks and file systems.
-    2 => [FS_SYNC, FS_REPLACE, FS_VOLUME, FS_ACCESS, FS_CHANGES, VOLUME_LIST, VOLUME_CONTROL, VOLUME_REPORT],
+    2 => [
+        FS_SYNC, FS_REPLACE, FS_VOLUME, FS_ACCESS, FS_LIST_READABLE, FS_CHANGES, VOLUME_LIST, VOLUME_CONTROL, VOLUME_REPORT,
+    ],
     // Buses and devices.
     2 => [
         USB_LIST, USB_OPEN, USB_CLOSE, USB_DESCRIPTORS, USB_SETTING, USB_CONTROL, USB_TRANSFER, USB_STREAM,
@@ -249,7 +251,7 @@ pub const FAILURES: &[Failure] = failures! {
     // file that is open and an interface that is taken.
     2 => [InUse, NotOffered, FirmwareError],
     // Disks and file systems.
-    2 => [OtherVolume, ReadOnlyVolume, VolumeLocked],
+    2 => [OtherVolume, ReadOnlyVolume, VolumeLocked, TooManyFiles],
     // The core of the kernel.
     2 => [TooManyThreads, WrongVersion],
     // Security and users.
@@ -535,7 +537,7 @@ pub const RECORDS: &[Record] = records! {
     // Disks and file systems.
     2 => VolumeRecord {
         id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,
-        first_sector: u64, sectors: u64, cluster_bytes: u32, name_len: u16, path_len: u16,
+        first_sector: u64, sectors: u64, files: u32, most_files: u32, cluster_bytes: u32, name_len: u16, path_len: u16,
     },
     // The network.
     2 => Address6 { address: [u8; 16], valid_left: u32, prefix: u8, state: u8, reserved: [u8; 2] },

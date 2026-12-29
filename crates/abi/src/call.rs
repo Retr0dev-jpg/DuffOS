@@ -479,6 +479,11 @@ pub const FS_ACCESS: u64 = 163;
 /// the years from 1980 on, and every second one of the seconds.
 /// [`super::Error::BadArgument`] if there is no such time.
 pub const FS_SET_TIME: u64 = 164;
+/// `(text path, bytes buffer, *mut u64 why)`: like [`FS_LIST`], but where a part of the
+/// folder is damaged, or the disk cannot read a part of it, the rest is listed. `why` is
+/// zero if that is everything, or else the number of the error that says why there may be
+/// more ([`ERROR_DETAIL`] has its words). [`FS_LIST`] answers that error and nothing else.
+pub const FS_LIST_READABLE: u64 = 165;
 /// `(text path)`: a number that changes whenever what is at this path may
 /// have changed: the contents of a file, what is right in a folder, or that
 /// something is there at all. What happens further down in a folder does not

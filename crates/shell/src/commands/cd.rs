@@ -40,7 +40,7 @@ fn cd(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outco
     let mut found = shell.resolve(target).and_then(|path| stored_path(output.env(), &path));
     if let Ok((stored, true)) = &found {
         // Nobody stands in a folder that is closed to him.
-        if let Err(error) = output.env().list(stored) {
+        if let Err(error) = output.env().list_readable(stored) {
             found = Err(error);
         }
     }

@@ -14,7 +14,7 @@ use duffos_guard::rules::Need;
 use duffos_net::time::Date;
 
 use super::Outcome;
-use super::files::{failed, path_for, take_to};
+use super::files::{failed, fs_list_readable, path_for, take_to};
 use crate::boot::origin;
 use crate::drivers::disk;
 use crate::room::NoMemory;
@@ -30,6 +30,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::FS_VOLUME => unused(&a[4..]).and_then(|()| fs_volume(process, a[0], a[1], a[2], a[3])),
         call::FS_SET_TIME => unused(&a[3..]).and_then(|()| fs_set_time(process, a[0], a[1], a[2])),
         call::FS_ACCESS => unused(&a[4..]).and_then(|()| fs_access(process, a[0], a[1], a[2], a[3])),
+        call::FS_LIST_READABLE => unused(&a[5..]).and_then(|()| fs_list_readable(process, [a[0], a[1], a[2], a[3], a[4]])),
         call::FS_CHANGES => unused(&a[2..]).and_then(|()| fs_changes(process, a[0], a[1])),
         call::VOLUME_LIST => unused(&a[2..]).and_then(|()| volume_list(process, a[0], a[1])),
         call::VOLUME_CONTROL => unused(&a[2..]).and_then(|()| volume_control(process, a[0], a[1])),
@@ -156,6 +157,8 @@ fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) -> Result<(), No
         free_bytes: info.free_bytes,
         first_sector: info.first,
         sectors: info.sectors,
+        files: info.files.map_or(0, |files| files.there),
+        most_files: info.files.map_or(0, |files| files.most),
         cluster_bytes: info.cluster_bytes,
         name_len: info.name.len() as u16,
         path_len: path.len() as u16,
@@ -196,6 +199,7 @@ fn root() -> Result<Info, FsError> {
         first: origin.map_or(0, |root| root.first),
         sectors: origin.map_or(0, |root| root.sectors),
         cluster_bytes: info.cluster_bytes,
+        files: info.files,
     })
 }
 

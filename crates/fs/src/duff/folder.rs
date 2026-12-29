@@ -11,7 +11,7 @@ use crate::block::BlockDevice;
 use crate::bytes::{put_u32, u32_at};
 use crate::memory;
 use crate::name::names_equal;
-use crate::{FsError, Metadata};
+use crate::{FsError, Listing, Metadata};
 
 /// How many names one block of a folder has room for.
 pub const PLACES: usize = 510;
@@ -66,26 +66,32 @@ pub fn most_blocks(nodes: u32) -> u32 {
 }
 
 impl<D: BlockDevice> Duff<D> {
-    /// The blocks of a folder.
+    /// The blocks of a folder, for whoever needs all of them.
     fn folder_blocks(&mut self, change: &Change, folder: &Node) -> Result<Vec<u32>, FsError> {
+        match self.readable_blocks(change, folder)? {
+            (blocks, None) => Ok(blocks),
+            (_, Some(missing)) => Err(missing),
+        }
+    }
+
+    /// Those that can be found, and why there may be more.
+    fn readable_blocks(&mut self, change: &Change, folder: &Node) -> Result<(Vec<u32>, Option<FsError>), FsError> {
         let most = most_blocks(self.store.layout.nodes) as u64;
         if !folder.size.is_multiple_of(BLOCK_BYTES as u64) || folder.size / BLOCK_BYTES as u64 > most {
             return Err(FsError::Corrupt("size of a folder"));
         }
-        let contents = self.contents(change, folder)?;
+        let (contents, mut missing) = self.contents_until_unread(change, folder)?;
         let mut blocks = memory::list(contents.each_block())?;
         let mut sorted = memory::list(contents.each_block())?;
         sorted.sort_unstable();
         // Nobody writes a folder with a block that is in it twice, unless it is to look
         // as if there were more in it than there is.
         if sorted.windows(2).any(|pair| pair[0] == pair[1]) {
-            if !self.needs_check() {
-                return Err(FsError::Corrupt("a folder has a block twice"));
-            }
+            missing.get_or_insert(FsError::Corrupt("a folder has a block twice"));
             let mut once = BTreeSet::new();
             blocks.retain(|block| once.insert(*block));
         }
-        Ok(blocks)
+        Ok((blocks, missing))
     }
 
     /// One of them. It has to belong to this folder.
@@ -111,79 +117,98 @@ impl<D: BlockDevice> Duff<D> {
         Ok(node)
     }
 
-    // On a volume of which it is known that something is damaged, what is right
-    // is found and listed all the same. Nothing can be changed there, and
-    // whoever wants to save it needs to get at it.
+    // Where a part of a folder is damaged, or the disk cannot read it, the rest is found
+    // and listed all the same, and whoever asked is told that it is not all. Nothing can be
+    // changed on a volume that is damaged, and whoever wants to save it needs to get at it.
 
-    /// Looks a name up.
+    /// Looks a name up. An error if there is no such name in what can be read, and there
+    /// may be more.
     pub(super) fn find(&mut self, change: &Change, folder: &Node, name: &str) -> Result<Option<Child>, FsError> {
         let wanted = hash(name);
-        let is_known = self.needs_check();
-        let mut unread = None;
-        for block in self.folder_blocks(change, folder)? {
-            let view = match self.folder_block(change, folder.number, block) {
-                Ok(view) => view,
-                Err(error @ FsError::Corrupt(_)) if is_known => {
-                    unread = Some(error);
+        let (mut blocks, mut missing) = self.readable_blocks(change, folder)?;
+        // A disk takes seconds to say that it cannot read something. So what it could not
+        // read the last time comes last: most names are found before.
+        blocks.sort_by_key(|block| self.unread.contains(block));
+        let mut found = None;
+        'blocks: for block in blocks {
+            let with_hash = match self.folder_block(change, folder.number, block) {
+                Ok(view) => memory::list(entries(view).filter(|(_, (hash, _))| *hash == wanted))?,
+                Err(why) if why.is_of_one_place() => {
+                    if matches!(why, FsError::Disk(_)) {
+                        self.unread.insert(block);
+                    }
+                    missing.get_or_insert(why);
                     continue;
                 }
                 Err(error) => return Err(error),
             };
-            let with_hash = entries(view).filter(|(_, (hash, _))| *hash == wanted);
-            for (index, (_, number)) in memory::list(with_hash)? {
-                let node = self.child(change, folder.number, number)?;
-                if names_equal(&node.name, name) {
-                    return Ok(Some((Place { block, index }, node)));
+            for (index, (_, number)) in with_hash {
+                match self.child(change, folder.number, number) {
+                    Ok(node) if names_equal(&node.name, name) => {
+                        found = Some((Place { block, index }, node));
+                        break 'blocks;
+                    }
+                    Ok(_) => {}
+                    Err(why) if why.is_of_one_place() => drop(missing.get_or_insert(why)),
+                    Err(error) => return Err(error),
                 }
             }
         }
-        // It may be in the part that is damaged.
-        unread.map_or(Ok(None), Err)
+        match missing {
+            Some(why) if found.is_none() => Err(why),
+            Some(why) => {
+                self.note(why);
+                Ok(found)
+            }
+            None => Ok(found),
+        }
     }
 
-    /// Everything in a folder. There can be very much of it, so the nodes
+    /// Everything in a folder that can be read. There can be very much of it, so the nodes
     /// themselves, which are several times as large, are not kept.
-    pub(super) fn children(&mut self, folder: &Node) -> Result<Vec<Metadata>, FsError> {
-        let mut children = Vec::new();
+    pub(super) fn children(&mut self, folder: &Node) -> Result<Listing, FsError> {
+        let mut entries = Vec::new();
         let room = MAX_NAME_BYTES + 2 * size_of::<Metadata>();
-        self.each_child(folder, room, |child| memory::push(&mut children, describe(child)))?;
-        Ok(children)
+        let missing = self.each_child(folder, room, |child| memory::push(&mut entries, describe(child)))?;
+        Ok(Listing { entries, missing })
     }
 
-    /// Hands `work` everything in a folder, one after the other. `room` is how much memory it
-    /// takes for each at most: where there is not as much this is an error.
+    /// Hands `work` everything in a folder that can be read, one after the other, and says
+    /// why there may be more. `room` is how much memory it takes for each at most: where
+    /// there is not as much this is an error.
     pub(super) fn each_child(
         &mut self,
         folder: &Node,
         room: usize,
         mut work: impl FnMut(&Node) -> Result<(), FsError>,
-    ) -> Result<(), FsError> {
+    ) -> Result<Option<FsError>, FsError> {
         let none = Change::default();
-        let is_known = self.needs_check();
         let mut seen = BTreeSet::new();
-        for block in self.folder_blocks(&none, folder)? {
+        let (blocks, mut missing) = self.readable_blocks(&none, folder)?;
+        for block in blocks {
             let numbers = match self.folder_block(&none, folder.number, block) {
                 Ok(view) => memory::list(entries(view).map(|(_, (_, node))| node))?,
-                Err(FsError::Corrupt(_)) if is_known => continue,
+                Err(why) if why.is_of_one_place() => {
+                    missing.get_or_insert(why);
+                    continue;
+                }
                 Err(error) => return Err(error),
             };
             memory::check_room(numbers.len() * room)?;
             for number in numbers {
                 // As with the blocks.
                 if !seen.insert(number) {
-                    if is_known {
-                        continue;
-                    }
-                    return Err(FsError::Corrupt("a folder leads to something twice"));
+                    missing.get_or_insert(FsError::Corrupt("a folder leads to something twice"));
+                    continue;
                 }
                 match self.child(&none, folder.number, number) {
                     Ok(child) => work(&child)?,
-                    Err(FsError::Corrupt(_)) if is_known => {}
+                    Err(why) if why.is_of_one_place() => drop(missing.get_or_insert(why)),
                     Err(error) => return Err(error),
                 }
             }
         }
-        Ok(())
+        Ok(missing)
     }
 
     /// The first thing that is entered in a folder; `None` if it is empty.

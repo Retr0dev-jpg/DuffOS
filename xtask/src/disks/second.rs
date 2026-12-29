@@ -4,6 +4,7 @@
 
 use duffos_duff_reader::{self as reader, Kind, Source, Volume};
 use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
+use duffos_fs::duff::BLOCKS_ASIDE;
 
 use crate::Result;
 
@@ -34,6 +35,7 @@ pub struct Opinion {
     pub in_attic: u32,
     /// The changes that a power cut has left in the journal, and that count.
     pub changes: u32,
+    /// The room for files: without the blocks that are kept aside.
     pub free_bytes: u64,
     /// What is wrong, and what does no harm, a line each.
     pub faults: Vec<String>,
@@ -52,7 +54,7 @@ impl Opinion {
             folders,
             in_attic: volume.attic().len() as u32,
             changes: volume.journal.records.len() as u32,
-            free_bytes: u64::from(volume.free_blocks) * reader::BLOCK as u64,
+            free_bytes: u64::from(volume.free_blocks.saturating_sub(BLOCKS_ASIDE)) * reader::BLOCK as u64,
             faults: lines(&volume.faults),
             remarks: lines(&volume.remarks),
             is_damaged: volume.faults.must_be_found(),

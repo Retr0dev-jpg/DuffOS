@@ -71,15 +71,27 @@ pub fn parse_entries(mut bytes: &[u8]) -> Vec<Entry> {
     entries
 }
 
-/// Asks for records with a buffer that grows until they fit.
-fn records(number: u64, path: &str) -> Result<Vec<Entry>, Error> {
+/// What can be read of a folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listing {
+    pub entries: Vec<Entry>,
+    /// Why there may be more in the folder: a part of it is damaged, or the disk cannot read
+    /// it. `None` if that is everything. Whoever shows or copies what there is says it.
+    pub missing: Option<Error>,
+}
+
+/// Asks for records with a buffer that grows until they fit. `why` is where the kernel
+/// answers, with [`call::FS_LIST_READABLE`], why there may be more.
+fn records(number: u64, path: &str, why: Option<&mut u64>) -> Result<Vec<Entry>, Error> {
+    let why = why.map_or(0, |why| (&raw mut *why) as u64);
     let (path_at, path_len) = sys::span(path.as_bytes());
     let mut buffer = alloc::vec![0u8; 1024];
     loop {
         let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
         // SAFETY: the kernel writes at most `buffer_len` bytes to the
-        // buffer, which is this function's.
-        let needed = unsafe { sys::ask(number, [path_at, path_len, buffer_at, buffer_len, 0, 0]) }? as usize;
+        // buffer, which is this function's, and one number to `why`, which is
+        // the caller's.
+        let needed = unsafe { sys::ask(number, [path_at, path_len, buffer_at, buffer_len, why, 0]) }? as usize;
         if needed <= buffer.len() {
             return Ok(parse_entries(&buffer[..needed]));
         }
@@ -89,14 +101,22 @@ fn records(number: u64, path: &str) -> Result<Vec<Entry>, Error> {
     }
 }
 
-/// Lists a folder, in the order the entries are stored.
+/// Lists a folder, in the order the entries are stored: all of it, or an error.
 pub fn list(path: &str) -> Result<Vec<Entry>, Error> {
-    records(call::FS_LIST, path)
+    records(call::FS_LIST, path, None)
+}
+
+/// Lists what can be read of a folder where a part of it is damaged, and says that there may
+/// be more ([`Listing::missing`]): for whoever shows a folder, or saves what is left.
+pub fn list_readable(path: &str) -> Result<Listing, Error> {
+    let mut why = 0;
+    let entries = records(call::FS_LIST_READABLE, path, Some(&mut why))?;
+    Ok(Listing { entries, missing: (why != 0).then(|| Error::from_code(why as u32)) })
 }
 
 /// Describes one file or folder.
 pub fn metadata(path: &str) -> Result<Entry, Error> {
-    records(call::FS_METADATA, path)?.pop().ok_or(Error::NotFound)
+    records(call::FS_METADATA, path, None)?.pop().ok_or(Error::NotFound)
 }
 
 /// Whether there is a file or a folder with this path.

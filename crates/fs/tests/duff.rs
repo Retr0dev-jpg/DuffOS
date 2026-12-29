@@ -32,10 +32,10 @@ use std::rc::Rc;
 
 use duffos_fs::access::{Want, Who, ask, ask_to_take};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole};
-use duffos_fs::duff::{Duff, Format, FormatError, format, sectors_for};
+use duffos_fs::duff::{BLOCKS_ASIDE, Duff, Format, FormatError, format, sectors_for};
 use duffos_fs::fat32::{self, Fat32};
 use duffos_fs::probe::{self, Content};
-use duffos_fs::{Access, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode, words};
+use duffos_fs::{Access, FileCount, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode, words};
 
 use anywhere::{a_gap_that_is_too_large, places_and_lengths, what_does_not_fit};
 use common::{GlitchDisk, bytes_at, driver_operation, refused_operations};
@@ -87,7 +87,7 @@ fn unmount(mut volume: Duff<MemoryDisk>) -> (Vec<u8>, Checked) {
     volume.unmount().unwrap();
     let image = volume.into_device().into_vec();
     let checked = check_image(&image).unwrap();
-    assert_eq!(checked.free_blocks as u64 * BLOCK as u64, free);
+    assert_eq!((checked.free_blocks - BLOCKS_ASIDE) as u64 * BLOCK as u64, free);
     (image, checked)
 }
 
@@ -109,7 +109,7 @@ fn a_new_volume_is_empty_and_in_order() {
         let info = volume.info().unwrap();
         assert_eq!((info.label.as_str(), info.cluster_bytes), ("Test volume", 4096));
         // The attic has a block.
-        assert_eq!(info.total_bytes - info.free_bytes, 4096);
+        assert_eq!(info.total_bytes - info.free_bytes, (1 + u64::from(BLOCKS_ASIDE)) * 4096);
         assert_eq!(volume.health(), Health { read_only: None, marked: false, unsynced: false });
         assert_eq!(volume.access("/"), Ok(Access { owner: 1, mode: 15 }));
         volume.write("/first", b"file", WriteMode::Replace).unwrap();
@@ -197,7 +197,7 @@ fn random_session<D: BlockDevice>(
 }
 
 fn check_memory(disk: &MemoryDisk, free: u64) {
-    assert_eq!(check_image(disk.as_slice()).unwrap().free_blocks as u64 * BLOCK as u64, free);
+    assert_eq!((check_image(disk.as_slice()).unwrap().free_blocks - BLOCKS_ASIDE) as u64 * BLOCK as u64, free);
 }
 
 #[test]
@@ -737,7 +737,8 @@ fn somebody_who_knows_where_a_file_is_can_write_to_it() {
 #[test]
 fn a_file_can_be_made_in_one_piece() {
     let mut volume = mount(new_image(8 * MIB));
-    // Every second one of the free blocks is taken but for 40 at the end.
+    // Every second one of the free blocks is taken but for 48 at the end, and nobody gets eight
+    // of these.
     let free = |volume: &mut Duff<MemoryDisk>| volume.info().unwrap().free_bytes as usize / BLOCK;
     while free(&mut volume) > 41 {
         volume.write("/a", &[1; BLOCK], WriteMode::Append).unwrap();
@@ -766,7 +767,7 @@ fn a_full_volume_says_so_and_goes_on() {
     let mut model = Tree::new();
     volume.create_dir("/folder").unwrap();
     model.insert("/folder".into(), ("folder".into(), Node::Folder));
-    let mut full = 0;
+    let (mut full, mut filled) = (0, 0);
     for round in 0..3000 {
         let name = format!("{}", rng.below(60));
         let (path, key) = (format!("/folder/{name}"), format!("/folder/{name}"));
@@ -796,8 +797,12 @@ fn a_full_volume_says_so_and_goes_on() {
                     volume.write("/empty", b"", WriteMode::Replace).unwrap();
                     volume.rename("/empty", "/folder/empty").unwrap();
                     volume.remove("/folder/empty").unwrap();
-                    assert!(read_all(&mut volume, "/last") == contents);
-                    volume.remove("/last").unwrap();
+                    // There may have been no block left at all.
+                    if !contents.is_empty() {
+                        filled += 1;
+                        assert!(read_all(&mut volume, "/last") == contents);
+                        volume.remove("/last").unwrap();
+                    }
                     assert!(driver_tree(&mut volume) == model, "round {round}");
                 }
                 // Room for more.
@@ -809,28 +814,34 @@ fn a_full_volume_says_so_and_goes_on() {
             Err(error) => panic!("round {round}: {error}"),
         }
     }
-    assert!(full > 300, "only {full} times full");
+    assert!(full > 300 && filled > 12, "only {full} times full, {filled} to the last block");
     assert!(driver_tree(&mut volume) == model);
     unmount(volume);
 }
 
 #[test]
 fn every_node_can_be_used() {
+    let files = |volume: &mut Duff<MemoryDisk>| volume.info().unwrap().files;
     let mut volume = mount(new_image(8 * MIB));
-    assert_eq!(sectors_for(509) * SECTOR_SIZE as u64, 8 * MIB);
-    assert_eq!(sectors_for(510) * SECTOR_SIZE as u64, 8 * MIB + 4 * BLOCK as u64);
-    for index in 0..509 {
+    assert_eq!(files(&mut volume), Some(FileCount { there: 0, most: 508 }));
+    assert_eq!(sectors_for(508) * SECTOR_SIZE as u64, 8 * MIB);
+    assert_eq!(sectors_for(509) * SECTOR_SIZE as u64, 8 * MIB + 4 * BLOCK as u64);
+    for index in 0..508 {
         volume.write(&format!("/{index}"), b"", WriteMode::Replace).unwrap();
     }
-    assert_eq!(volume.write("/one more", b"x", WriteMode::Replace), Err(FsError::NoSpace));
-    assert_eq!(volume.create_dir("/one more"), Err(FsError::NoSpace));
+    assert_eq!(volume.write("/one more", b"x", WriteMode::Replace), Err(FsError::TooManyFiles));
+    assert_eq!(volume.create_dir("/one more"), Err(FsError::TooManyFiles));
+    assert_eq!(files(&mut volume), Some(FileCount { there: 508, most: 508 }));
+    // There is much room left, which is why it has an error of its own.
+    assert!(volume.info().unwrap().free_bytes > 6 * MIB);
     volume.write("/17", b"longer", WriteMode::Append).unwrap();
     volume.remove("/400").unwrap();
+    assert_eq!(files(&mut volume), Some(FileCount { there: 507, most: 508 }));
     volume.create_dir("/one more").unwrap();
-    assert_eq!(volume.create_dir("/and another"), Err(FsError::NoSpace));
+    assert_eq!(volume.create_dir("/and another"), Err(FsError::TooManyFiles));
     let (image, checked) = unmount(volume);
-    assert_eq!((checked.files, checked.folders), (508, 1));
-    assert_eq!(mount(image).list("/").unwrap().len(), 509);
+    assert_eq!((checked.files, checked.folders), (507, 1));
+    assert_eq!(mount(image).list("/").unwrap().len(), 508);
 }
 
 #[test]
@@ -922,7 +933,7 @@ fn very_many_files_in_one_folder() {
     })
     .unwrap();
     assert_eq!((checked.files, checked.folders), (FILES + 1, 201));
-    assert_eq!(checked.free_blocks as u64, free);
+    assert_eq!((checked.free_blocks - BLOCKS_ASIDE) as u64, free);
 }
 
 // --- Disks that fail ----------------------------------------------------------------
@@ -1145,7 +1156,7 @@ fn damage_is_noticed_and_nothing_is_changed_any_more() {
         assert!(if index < 3 { left == files } else { left > 0 && left < files }, "block {block}: {left} of {files}");
         // Everything that is entered somewhere is listed, but for what is
         // damaged itself.
-        assert!(!volume.list("/").unwrap().is_empty(), "block {block}");
+        assert!(!volume.list_readable("/").unwrap().entries.is_empty(), "block {block}");
         for _ in 0..2 {
             let refusal = volume.write("/new", b"x", WriteMode::Replace);
             assert!(matches!(refusal, Err(FsError::Corrupt(_))), "{refusal:?}");
@@ -1188,14 +1199,14 @@ fn a_folder_that_is_longer_than_any_can_be_is_damaged() {
         disk.put(place, &node);
         let mut volume = Duff::mount(disk.clone(), clock).unwrap();
         let first = volume.list("/").err();
-        // It is known to be damaged now, and what is right is listed.
-        (first, volume.list("/").map(|entries| entries.len()))
+        // It is known to be damaged now, and nothing in it is right.
+        (first, volume.list_readable("/").map(|listing| listing.entries.len()))
     };
     let most = nodes / 510 + 1;
     let (longer, folder) = (FsError::Corrupt("size of a folder"), FsError::Corrupt("folder"));
     assert_eq!(with_blocks(blocks - data - 2), (Some(longer), Err(longer)));
     assert_eq!(with_blocks(most + 1), (Some(longer), Err(longer)));
-    assert_eq!(with_blocks(most), (Some(folder), Ok(0)));
+    assert_eq!(with_blocks(most), (Some(folder), Err(folder)));
 }
 
 /// A disk with a sector that it cannot read until it is written again.
@@ -1503,11 +1514,21 @@ fn damaged_volumes(count: usize, seed: u64) {
             }
             disk.put(place, &bytes);
         }
+        // A volume that says that it has come to its last epoch is never changed: nothing is
+        // written down there, and nothing repaired (section 7.1 of docs/DUFFFS.md).
+        let is_at_its_end = [1, 2].iter().any(|header| {
+            let mut epoch = [0; 8];
+            disk.get(header * BLOCK as u64 + 8, &mut epoch);
+            epoch == [0xFF; 8]
+        });
         match Duff::mount(disk, clock) {
             Err(FsError::Corrupt(_) | FsError::Unsupported(_)) => refused += 1,
             Err(error) => panic!("{error}"),
             Ok(mut volume) => {
                 let is_noticed = exercise(&mut volume, &mut rng);
+                if is_at_its_end {
+                    continue;
+                }
                 let mut volume = Duff::mount(volume.into_device(), clock).unwrap();
                 assert!(!is_noticed || volume.needs_check(), "it is forgotten that the volume is damaged");
                 noticed += usize::from(is_noticed);

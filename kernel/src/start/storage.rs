@@ -11,7 +11,7 @@ use duffos_fs::block::{BlockDevice, BlockError, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::probe::{self, Content};
-use duffos_fs::{FsError, VolumeKind, upkeep};
+use duffos_fs::{FsError, Listing, VolumeKind, upkeep};
 use duffos_guard::view::View;
 use duffos_kcore::nvme::MOST_NAMESPACES;
 use duffos_kcore::settings::Language;
@@ -530,9 +530,12 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         first: partition.first_lba,
         sectors: partition.sectors(),
     });
-    match fs::list("/") {
-        Ok(entries) => {
+    match fs::list_readable("/") {
+        Ok(Listing { entries, missing }) => {
             log_ok!("Started file system service (/ has {} entries)", entries.len());
+            if let Some(why) = missing {
+                log_warn!("File system service — there may be more in / ({why})");
+            }
             log_ok!(
                 "Started background sync of / ({} s after a change; marked clean after {} s without one)",
                 upkeep::SYNC_AFTER_MS / 1000,

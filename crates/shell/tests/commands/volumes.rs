@@ -3,7 +3,7 @@
 use super::common::{ TestEnv, writes};
 use duffos_fs::block::BlockError;
 use duffos_fs::probe::Content;
-use duffos_fs::{FileSystem, FsError, Metadata, WriteMode, words};
+use duffos_fs::{FileSystem, FsError, Listing, Metadata, WriteMode, words};
 use duffos_shell::{Awaited, Env, ProgramEnd, Shell, Start, Started, Volume, Woken};
 
 const STICK: &str = "/Volumes/STICK";
@@ -102,6 +102,13 @@ impl Env for Two {
             entries.push(folder("Volumes"));
         }
         Ok(entries)
+    }
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        if matches!(path, "/" | "/Volumes") {
+            return self.list(path).map(Listing::whole);
+        }
+        let (volume, path) = self.at(path)?;
+        Env::list_readable(volume, path)
     }
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
         match path.to_ascii_uppercase().as_str() {
@@ -413,4 +420,26 @@ fn a_program_runs_from_another_volume() {
     (two.is_open, two.is_gone) = (false, true);
     assert!(two.run(&mut shell, "./hello.elf").contains("./hello.elf"));
     two.quiet(&mut shell, "cd /");
+}
+
+/// What cannot be read would be gone with the rest.
+#[test]
+fn what_is_not_whole_is_not_moved_to_another_volume() {
+    let (mut two, mut shell) = (Two::new(), Shell::new());
+    two.is_open = true;
+    two.quiet(&mut shell, "mkdir trip trip/deep");
+    two.quiet(&mut shell, "echo a > trip/a.txt; echo b > trip/b.txt; echo c > trip/deep/c.txt");
+    let stays = "mv: trip: stays where it is, because not all of it can be read (cp -r copies the rest)\n";
+    for (worn, told) in [
+        ("/trip/b.txt", "mv: trip/b.txt: disk error (device reported an error)\n"),
+        ("/trip/deep", "mv: trip/deep: not everything in it can be read: disk error (device reported an error)\n"),
+    ] {
+        two.root.worn = vec![worn];
+        assert_eq!(two.run(&mut shell, "mv trip /Volumes/STICK"), format!("{told}{stays}"));
+        two.root.worn.clear();
+        assert_eq!(two.run(&mut shell, "find trip"), "trip\ntrip/a.txt\ntrip/b.txt\ntrip/deep\ntrip/deep/c.txt\n");
+        assert_eq!(two.run(&mut shell, "ls /Volumes/STICK"), "", "nothing is left of the copy");
+    }
+    two.quiet(&mut shell, "mv trip /Volumes/STICK");
+    assert_eq!(two.run(&mut shell, "cat /Volumes/STICK/trip/deep/c.txt"), "c\n");
 }

@@ -79,12 +79,12 @@ impl Follower {
     /// What it has just looked at could not be read. A reason that lies in the place is there until
     /// something is done to that. Any other one, such as no memory or a disk that does not answer, can
     /// be over at any time, and nothing says so: then every change is news, until the program has
-    /// looked again.
+    /// looked again. A place that is damaged, or that the disk cannot read, does not get better by being
+    /// asked about: a disk that is wearing out would only die faster.
     pub fn was_refused(&mut self, error: FsError) {
-        self.follows_everything |= !matches!(
-            error,
-            FsError::NotFound | FsError::NotAFolder | FsError::NotAllowed(_) | FsError::Disk(BlockError::Removed)
-        );
+        let is_of_the_place =
+            matches!(error, FsError::NotFound | FsError::NotAFolder | FsError::NotAllowed(_) | FsError::Disk(BlockError::Removed));
+        self.follows_everything |= !is_of_the_place && !error.is_of_one_place();
     }
 
     /// It is about to look at so many places, or at such, that every change is news: at how much
@@ -173,7 +173,13 @@ mod tests {
             follower.was_refused(error);
             follower.follows_everything
         };
-        for lasting in [FsError::NotFound, FsError::NotAllowed(NO_PROGRAM), FsError::Disk(BlockError::Removed)] {
+        for lasting in [
+            FsError::NotFound,
+            FsError::NotAllowed(NO_PROGRAM),
+            FsError::Disk(BlockError::Removed),
+            FsError::Disk(BlockError::DeviceError),
+            FsError::Corrupt("a folder has a hole"),
+        ] {
             assert!(!follows_everything(lasting), "{lasting:?}");
         }
         for passing in [FsError::NoMemory, FsError::Disk(BlockError::Timeout), FsError::NotMounted] {

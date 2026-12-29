@@ -4,7 +4,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
+use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode, path};
 use duffos_lang::t;
 use duffos_pack::{Sha256, Sum};
 
@@ -46,6 +46,9 @@ pub struct Done {
     pub torn: Vec<String>,
     /// What could not be read, and why.
     pub unread: Vec<(String, FsError)>,
+    /// Folders of which a part is damaged or cannot be read. What there is is in the backup,
+    /// and nobody knows what is missing.
+    pub cut: Vec<(String, FsError)>,
     /// The backup is whole, but what is not needed any more could not be taken away. The
     /// next one tries that again.
     pub untidy: Option<BackupError>,
@@ -111,7 +114,7 @@ impl Store<'_> {
         let result = run.everything(source, plan, extras, say);
         // Whatever goes wrong here is less important than why it is done.
         let _ = match result {
-            Err(BackupError::NoRoom) => run.give_up(),
+            Err(BackupError::NoRoom | BackupError::Store(_, FsError::TooManyFiles)) => run.give_up(),
             Err(BackupError::Stopped | BackupError::Source(..)) => run.pause(),
             _ => Ok(()),
         };
@@ -143,7 +146,7 @@ impl<'s, 'a> Run<'s, 'a> {
             name.number += 1;
         }
         let done =
-            Done { name, files: 0, bytes: 0, unchanged: 0, written: 0, torn: Vec::new(), unread: Vec::new(), untidy: None };
+            Done { name, files: 0, bytes: 0, unchanged: 0, written: 0, torn: Vec::new(), unread: Vec::new(), cut: Vec::new(), untidy: None };
         Ok(Self {
             lines: Lines::new(made, store.piece_bytes),
             store,
@@ -191,6 +194,13 @@ impl<'s, 'a> Run<'s, 'a> {
                     continue;
                 }
             };
+            if let Some(why) = found.missing {
+                self.done.cut.push((path.into(), why));
+            }
+            if path == path::ROOT {
+                // It is there on every volume, and has no line in the list.
+                continue;
+            }
             let bytes = if is.is_dir { 0 } else { is.size };
             let read = if is.is_dir {
                 Read::File(Thing {
@@ -214,6 +224,9 @@ impl<'s, 'a> Run<'s, 'a> {
                 Read::File(mut thing) => {
                     thing.access = source.access(path).ok();
                     self.enter(&thing)?;
+                    if found.missing.is_some() {
+                        self.lines.thing(&Thing { kind: Kind::Unread, pieces: Vec::new(), ..thing });
+                    }
                 }
                 Read::Gone => {}
                 Read::Unread(error) if is_the_end(error) => return Err(BackupError::Source(path.into(), error)),
@@ -224,7 +237,7 @@ impl<'s, 'a> Run<'s, 'a> {
         say(Progress { step: Step::Copy, done, total: plan.bytes, path: "" });
         // A backup without a single file would look as if everything was in order.
         if self.done.files == 0
-            && let Some((path, error)) = self.done.unread.first()
+            && let Some((path, error)) = self.done.unread.iter().chain(&self.done.cut).next()
         {
             return Err(BackupError::Source(path.clone(), *error));
         }
@@ -387,7 +400,7 @@ impl<'s, 'a> Run<'s, 'a> {
         // One that is there and cannot be what it should be.
         self.pieces.set_aside(self.store.volume, &sum).map_err(|(path, error)| BackupError::store(&path, error))?;
         let mut result = self.pieces.put(self.store.volume, sum, &self.piece[..bytes], &mut self.packed);
-        if result == Err(FsError::NoSpace) && self.make_room()? {
+        if result.is_err_and(|error| error.is_full()) && self.make_room()? {
             result = self.pieces.put(self.store.volume, sum, &self.piece[..bytes], &mut self.packed);
         }
         let room = result.map_err(|error| BackupError::store(&self.store.folder, error))?;

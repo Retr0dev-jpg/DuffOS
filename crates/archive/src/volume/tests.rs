@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use duffos_fs::block::{MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
-use duffos_fs::{Timestamp, VolumeInfo};
+use duffos_fs::{Listing, Timestamp, VolumeInfo};
 use duffos_net::time::Zone;
 
 use super::*;
@@ -763,6 +763,15 @@ impl<F: FnMut(&str, &str) -> Option<FsError>> Files for Failing<F> {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
         self.ask("list", path, |disk| disk.list(path))
     }
+    /// With an error for "a part" the last thing in the folder is not seen.
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        let mut listing = Files::list(self, path).map(Listing::whole)?;
+        listing.missing = self.1("a part", path);
+        if listing.missing.is_some() {
+            listing.entries.pop();
+        }
+        Ok(listing)
+    }
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
         self.ask("metadata", path, |disk| disk.metadata(path))
     }
@@ -852,6 +861,23 @@ fn a_volume_that_does_not_answer_lets_nothing_through() {
     let things = [String::from("/Home/a.txt")];
     let (_, end) = pack(&mut disk, "/SYSTEM~1/a.zip", "", &things, Zone::UTC, &mut watching(&[]));
     assert_eq!(end, Err(Failure::Disk(broken)));
+}
+
+/// Somebody who packs what is left on a damaged disk hears what is not in the archive.
+#[test]
+fn a_folder_that_is_not_whole_is_packed_and_named() {
+    let worn = FsError::Disk(duffos_fs::block::BlockError::DeviceError);
+    let mut disk = Failing(disk(), |what: &str, path: &str| {
+        (what == "a part" && path == "/Home/trip" || what == "read" && path == "/Home/trip/b.txt").then_some(worn)
+    });
+    for name in ["a.txt", "b.txt", "z.txt"] {
+        put(&mut disk.0, &format!("/Home/trip/{name}"), b"x");
+    }
+    let things = [String::from("/Home/trip")];
+    let (done, end) = pack(&mut disk, "/Home/a.zip", "", &things, Zone::UTC, &mut watching(&[]));
+    assert_eq!((end, done.files), (Ok(()), 1));
+    let why = "disk error (device reported an error)";
+    assert_eq!(done.told(9), [format!("/Home/trip: {why}"), format!("/Home/trip/b.txt: {why}")]);
 }
 
 /// What was not read is not taken for a piece of zeros the next time.

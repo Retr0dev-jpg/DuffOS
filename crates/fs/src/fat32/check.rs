@@ -167,6 +167,12 @@ impl Walk {
     pub(super) fn is_beyond_doubt(&self) -> bool {
         self.wants().is_none() && self.leftovers.overlong_chains.is_empty()
     }
+
+    /// The first clusters of the folders where something is behind the end. If there is no
+    /// damage nothing is missing in them.
+    pub(super) fn ended(self) -> Vec<u32> {
+        self.leftovers.used_behind
+    }
 }
 
 /// Where a folder entry is.
@@ -213,7 +219,7 @@ impl<D: BlockDevice> Fat32<D> {
     /// thousandths. The folders are most of it, or the FAT is: which of them
     /// nobody knows before it is over. If it finds damage it is not at the end:
     /// what is done about that is still to come.
-    pub(super) fn check_and_say(&mut self, say: &mut dyn FnMut(u32)) -> Result<CheckReport, FsError> {
+    pub fn check_and_say(&mut self, say: &mut dyn FnMut(u32)) -> Result<CheckReport, FsError> {
         let before = self.read_only.take();
         let result = self.check_after_repair(!self.in_repair, say);
         self.fat.forget_ahead();
@@ -349,6 +355,7 @@ impl<D: BlockDevice> Fat32<D> {
 
         self.chains.clear();
         self.in_doubt.clear();
+        self.ended = leftovers.used_behind;
         self.free_clusters = Some(free + report.reclaimed_clusters);
         self.next_free = 2;
         self.info_stale = true;
@@ -363,6 +370,8 @@ impl<D: BlockDevice> Fat32<D> {
     /// Walks through all folders, and then through the FAT. Damage is a part of
     /// the result.
     pub(super) fn walk(&mut self, progress: &mut Progress<'_>) -> Result<Walk, FsError> {
+        // The disk may be able to read more of it by now, and a repair follows.
+        self.damaged = None;
         let mut walk = Walk {
             report: CheckReport::default(),
             owned: ClusterSet::new(self.geometry.cluster_limit())?,

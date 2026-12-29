@@ -4,15 +4,18 @@
 use std::cell::{Cell, RefCell};
 
 use duffos_explorer::Files;
-use duffos_explorer::ops::{self, Halt, Measure, Unpasted};
+use duffos_explorer::ops::{self, Halt, LeftOut, Measure, Unpasted};
 use duffos_explorer::progress::{By, Counted, Kind, Progress, Task};
 use duffos_fs::block::{BlockError, MemoryDisk};
 use duffos_fs::duff::{self, Duff, Format};
-use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode, path, words};
+use duffos_fs::{FileSystem, FsError, Listing, Metadata, Timestamp, WriteMode, path, words};
 
 type Volume = Duff<MemoryDisk>;
 
 const STICK: &str = "/Volumes/STICK";
+
+/// What a disk says about a place that it cannot read.
+const WORN: FsError = FsError::Disk(BlockError::DeviceError);
 
 fn volume(mib: u64) -> Volume {
     let mut disk = MemoryDisk::new(mib * 2048);
@@ -32,11 +35,15 @@ struct Two {
     in_place: Option<u32>,
     /// How many calls came for the stick after that.
     in_vain: u32,
+    /// Files with a place in them that the disk cannot read.
+    bad_files: Vec<&'static str>,
+    /// Folders with such a place: the last thing in each of them is not seen.
+    bad_folders: Vec<&'static str>,
 }
 
 impl Two {
     fn new(stick_mib: u64) -> Self {
-        Self { root: volume(16), stick: volume(stick_mib), left: None, in_place: None, in_vain: 0 }
+        Self { root: volume(16), stick: volume(stick_mib), left: None, in_place: None, in_vain: 0, bad_files: vec![], bad_folders: vec![] }
     }
 
     /// Whether what is at `path` can be asked for something. Whoever goes on asking for
@@ -86,9 +93,19 @@ impl Two {
 
 impl Files for Two {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        Files::list_readable(self, path)?.all()
+    }
+
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
         self.reach(path)?;
+        let is_bad = self.bad_folders.contains(&path);
         let (volume, path) = self.at(path);
-        FileSystem::list(volume, path)
+        let mut listing = FileSystem::list_readable(volume, path)?;
+        if is_bad {
+            listing.entries.pop();
+            listing.missing = Some(WORN);
+        }
+        Ok(listing)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
@@ -99,6 +116,10 @@ impl Files for Two {
 
     fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
         self.reach(path)?;
+        // The place is not at the beginning, if the file is large.
+        if self.bad_files.contains(&path) && offset + buffer.len() as u64 > 9 {
+            return Err(WORN);
+        }
         let (volume, path) = self.at(path);
         FileSystem::read_at(volume, path, offset, buffer)
     }
@@ -177,10 +198,10 @@ fn a_folder_goes_to_another_volume_and_back() {
     let mut two = Two::new(16);
     fill(&mut two, "/Trip");
     let there = format!("{STICK}/Trip");
-    assert_eq!(ops::paste(&mut two, &["/Trip".into()], true, STICK, &mut always()).unwrap(), ["Trip"]);
+    assert_eq!(ops::paste(&mut two, &["/Trip".into()], true, STICK, &mut LeftOut::default(), &mut always()).unwrap(), ["Trip"]);
     assert!(is_whole(&mut two, &there));
     assert!(!ops::exists(&mut two, "/Trip"));
-    assert_eq!(ops::paste(&mut two, std::slice::from_ref(&there), true, "/", &mut always()).unwrap(), ["Trip"]);
+    assert_eq!(ops::paste(&mut two, std::slice::from_ref(&there), true, "/", &mut LeftOut::default(), &mut always()).unwrap(), ["Trip"]);
     assert!(is_whole(&mut two, "/Trip"));
     assert_eq!(Files::list(&mut two, STICK).unwrap(), []);
 }
@@ -191,7 +212,7 @@ fn a_file_takes_the_place_of_another_one() {
     let there = format!("{STICK}/a.txt");
     Files::write(&mut two, "/a.txt", b"new", WriteMode::Replace).unwrap();
     Files::write(&mut two, &there, b"old one", WriteMode::Replace).unwrap();
-    ops::move_across(&mut two, "/a.txt", &there, &mut always()).unwrap();
+    ops::move_across(&mut two, "/a.txt", &there, &mut LeftOut::default(), &mut always()).unwrap();
     assert_eq!(two.contents(&there).unwrap(), b"new");
     assert!(!ops::exists(&mut two, "/a.txt"));
     assert_eq!(Files::list(&mut two, STICK).unwrap().len(), 1);
@@ -208,7 +229,7 @@ fn nothing_is_lost_when_it_is_cut_off() {
         let mut two = Two::new(16);
         fill(&mut two, "/Trip");
         two.left = Some(cuts);
-        done = ops::move_across(&mut two, "/Trip", &there, &mut always()).is_ok();
+        done = ops::move_across(&mut two, "/Trip", &there, &mut LeftOut::default(), &mut always()).is_ok();
         two.left = None;
         let (before, after) = (is_whole(&mut two, "/Trip"), is_whole(&mut two, &there));
         assert!(before || after, "cut off after {cuts} changes");
@@ -225,7 +246,7 @@ fn a_volume_that_is_full_or_a_stop_leaves_everything_where_it_was() {
     let mut two = Two::new(8);
     fill(&mut two, "/Trip");
     Files::write(&mut two, "/Trip/film.bin", &vec![1; 6_000_000], WriteMode::Replace).unwrap();
-    let moved = ops::move_across(&mut two, "/Trip", &there, &mut always());
+    let moved = ops::move_across(&mut two, "/Trip", &there, &mut LeftOut::default(), &mut always());
     assert_eq!(moved, Err(Halt::Error(FsError::NoSpace)));
     assert!(is_whole(&mut two, "/Trip"));
     assert_eq!(Files::list(&mut two, STICK).unwrap(), [], "nothing is left of the copy");
@@ -237,7 +258,7 @@ fn a_volume_that_is_full_or_a_stop_leaves_everything_where_it_was() {
         asked += 1;
         asked <= 2
     };
-    assert_eq!(ops::move_across(&mut two, "/Trip", &there, &mut twice), Err(Halt::Stopped));
+    assert_eq!(ops::move_across(&mut two, "/Trip", &there, &mut LeftOut::default(), &mut twice), Err(Halt::Stopped));
     assert!(is_whole(&mut two, "/Trip"));
     assert_eq!(Files::list(&mut two, STICK).unwrap(), []);
 }
@@ -259,7 +280,7 @@ fn a_stick_that_is_pulled_out_ends_what_is_under_way() {
                 Files::remove(&mut two, &format!("{STICK}/a.txt")).unwrap();
             }
             two.in_place = Some(calls);
-            let pasted = ops::paste(&mut two, &sources, cut, STICK, &mut always());
+            let pasted = ops::paste(&mut two, &sources, cut, STICK, &mut LeftOut::default(), &mut always());
             let is_over = two.in_place != Some(0);
             if is_over {
                 assert_eq!(pasted.unwrap(), [if cut { "a.txt" } else { "a - copy.txt" }, "b.txt", "Trip"]);
@@ -285,7 +306,7 @@ fn only_what_is_there_is_said_to_have_arrived() {
         let mut two = Two::new(16);
         fill(&mut two, &trip[0]);
         two.in_place = Some(calls);
-        let pasted = ops::paste(&mut two, &trip, true, "/", &mut always());
+        let pasted = ops::paste(&mut two, &trip, true, "/", &mut LeftOut::default(), &mut always());
         let Err(unpasted) = pasted else {
             assert!(calls > 20, "{calls}");
             break;
@@ -300,7 +321,7 @@ fn only_what_is_there_is_said_to_have_arrived() {
     fill(&mut two, &trip[0]);
     Files::create_dir(&mut two, "/Trip").unwrap();
     two.in_place = Some(0);
-    let pasted = ops::paste(&mut two, &trip, true, "/", &mut always());
+    let pasted = ops::paste(&mut two, &trip, true, "/", &mut LeftOut::default(), &mut always());
     assert!(pasted.is_err_and(|unpasted| !unpasted.has_arrived));
 }
 
@@ -344,7 +365,7 @@ fn it_is_known_how_far_a_folder_is_on_its_way() {
         let trip = ["/Trip".into()];
         let task = Task::bringing(&trip, cut, STICK);
         assert_eq!(task.kind, if cut { Kind::Move } else { Kind::Copy });
-        let (pasted, told) = heard(&mut two, &task, None, |files, go_on| ops::paste(files, &trip, cut, STICK, go_on));
+        let (pasted, told) = heard(&mut two, &task, None, |files, go_on| ops::paste(files, &trip, cut, STICK, &mut LeftOut::default(), go_on));
         assert_eq!(pasted.unwrap(), ["Trip"]);
         assert_eq!(told[0], Progress { by: By::Bytes, all, ..Progress::new() });
         assert!(told.iter().is_sorted_by_key(|progress| progress.done));
@@ -363,7 +384,7 @@ fn what_was_stopped_is_not_ending() {
     fill(&mut two, "/Trip");
     let trip = ["/Trip".into()];
     let task = Task::bringing(&trip, true, STICK);
-    let (pasted, told) = heard(&mut two, &task, Some(4), |files, go_on| ops::paste(files, &trip, true, STICK, go_on));
+    let (pasted, told) = heard(&mut two, &task, Some(4), |files, go_on| ops::paste(files, &trip, true, STICK, &mut LeftOut::default(), go_on));
     assert_eq!(pasted, Err(stopped_at("/Trip")));
     assert!(told.iter().all(|progress| !progress.is_ending));
     assert!(is_whole(&mut two, "/Trip"));
@@ -380,7 +401,7 @@ fn between_two_things_it_can_be_stopped() {
     Files::create_dir(&mut two, "/Trip").unwrap();
     let task = Task::bringing(&names, true, "/Trip");
     // It hears how much there is, and of each thing that is there.
-    let (pasted, told) = heard(&mut two, &task, Some(3), |files, go_on| ops::paste(files, &names, true, "/Trip", go_on));
+    let (pasted, told) = heard(&mut two, &task, Some(3), |files, go_on| ops::paste(files, &names, true, "/Trip", &mut LeftOut::default(), go_on));
     assert_eq!(pasted, Err(stopped_at("/c.txt")));
     assert_eq!(told.iter().map(|progress| (progress.by, progress.done, progress.all)).collect::<Vec<_>>(), [
         (By::Things, 0, 3),
@@ -399,7 +420,7 @@ fn only_what_comes_from_elsewhere_is_copied() {
     Files::create_dir(&mut two, "/Trip").unwrap();
     let both = ["/a.txt".into(), format!("{STICK}/b.txt")];
     let task = Task::bringing(&both, true, "/Trip");
-    let (pasted, told) = heard(&mut two, &task, None, |files, go_on| ops::paste(files, &both, true, "/Trip", go_on));
+    let (pasted, told) = heard(&mut two, &task, None, |files, go_on| ops::paste(files, &both, true, "/Trip", &mut LeftOut::default(), go_on));
     assert_eq!(pasted.unwrap(), ["a.txt", "b.txt"]);
     assert_eq!((told[0].by, told[0].all), (By::Bytes, both[1].len() as u64));
     assert_eq!(told.last().unwrap().done, told[0].all);
@@ -425,7 +446,74 @@ fn who_only_counts_finds_nothing_once_nobody_waits_for_it() {
     let waits = Cell::new(true);
     let go_on = || waits.get();
     let mut counted = Counted::new(&mut two, &task, &go_on, &|_| {});
-    assert_eq!(ops::measure(&mut counted, "/Trip"), Ok(Measure { bytes: 3_005_010, files: 4, folders: 2 }));
+    assert_eq!(ops::measure(&mut counted, "/Trip"), Ok(Measure { bytes: 3_005_010, files: 4, folders: 2, missing: None }));
     waits.set(false);
     assert!(ops::measure(&mut counted, "/Trip").is_err());
+}
+
+/// Somebody who saves his files from a disk that is wearing out gets all that can be read,
+/// and hears of every thing that is missing.
+#[test]
+fn what_cannot_be_read_is_left_out_and_named() {
+    let mut two = Two::new(16);
+    fill(&mut two, "/Trip");
+    Files::write(&mut two, "/x.txt", b"a longer text", WriteMode::Replace).unwrap();
+    Files::write(&mut two, "/y.txt", b"text", WriteMode::Replace).unwrap();
+    two.bad_files = vec!["/Trip/b.bin", "/x.txt"];
+    two.bad_folders = vec!["/Trip/Deep/Deeper"];
+
+    let sources = ["/x.txt", "/Trip", "/y.txt"].map(String::from);
+    let mut left_out = LeftOut::default();
+    let pasted = ops::paste(&mut two, &sources, false, STICK, &mut left_out, &mut always());
+    assert_eq!(pasted.unwrap(), ["Trip", "y.txt"]);
+    let mut named: Vec<_> = left_out.first().iter().map(|thing| (thing.path.as_str(), thing.is_folder)).collect();
+    named.sort_unstable();
+    assert_eq!(named, [("/Trip/Deep/Deeper", true), ("/Trip/b.bin", false), ("/x.txt", false)]);
+    assert_eq!(left_out.count(), 3);
+    assert!(left_out.first().iter().all(|thing| thing.why == WORN));
+
+    // What there is of the copy is whole, and there is no half of a file.
+    let there = |name: &str| format!("{STICK}/Trip/{name}");
+    assert_eq!(two.contents(&there("a.txt")).unwrap(), bytes("a.txt", 10));
+    assert_eq!(two.contents(&there("Deep/c.txt")).unwrap(), bytes("Deep/c.txt", 5_000));
+    assert!(!ops::exists(&mut two, &there("b.bin")));
+    assert_eq!(Files::list(&mut two, &there("Deep/Deeper")).unwrap(), []);
+    assert!(!ops::exists(&mut two, &format!("{STICK}/x.txt")));
+}
+
+/// What cannot be read would be gone with the rest.
+#[test]
+fn what_is_not_whole_is_not_moved() {
+    for (bad_files, bad_folders) in [(vec!["/Trip/b.bin"], vec![]), (vec![], vec!["/Trip/Deep"])] {
+        let mut two = Two::new(16);
+        fill(&mut two, "/Trip");
+        (two.bad_files, two.bad_folders) = (bad_files, bad_folders);
+        let mut left_out = LeftOut::default();
+        let moved = ops::paste(&mut two, &["/Trip".into()], true, STICK, &mut left_out, &mut always());
+        assert_eq!(moved, Err(Unpasted { source: "/Trip".into(), halt: Halt::Error(WORN), has_arrived: false }));
+        assert_eq!(left_out.count(), 1);
+        assert_eq!(Files::list(&mut two, STICK).unwrap(), [], "nothing is left of the copy");
+        let is_folder_bad = !two.bad_folders.is_empty();
+        (two.bad_files, two.bad_folders) = (vec![], vec![]);
+        assert!(is_whole(&mut two, "/Trip"));
+
+        // As long as nobody knows what is in a folder it is not deleted either.
+        if is_folder_bad {
+            two.bad_folders = vec!["/Trip/Deep"];
+            assert_eq!(ops::remove(&mut two, "/Trip", &mut always()), Err(Halt::Error(WORN)));
+            assert!(ops::exists(&mut two, "/Trip/Deep/c.txt"));
+        }
+    }
+}
+
+/// A folder is measured as far as it can be read.
+#[test]
+fn a_measure_says_that_there_may_be_more() {
+    let mut two = Two::new(16);
+    fill(&mut two, "/Trip");
+    let whole = ops::measure(&mut two, "/Trip").unwrap();
+    assert_eq!((whole.files, whole.folders, whole.missing), (4, 2, None));
+    two.bad_folders = vec!["/Trip/Deep/Deeper"];
+    let rest = ops::measure(&mut two, "/Trip").unwrap();
+    assert_eq!((rest.files, rest.folders, rest.missing), (3, 2, Some(WORN)));
 }

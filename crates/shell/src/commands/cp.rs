@@ -12,16 +12,16 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use duffos_explorer::ops::{self, Halt, UNFINISHED};
+use duffos_explorer::ops::{self, Halt, LeftOut, UNFINISHED};
 use duffos_explorer::Files;
-use duffos_fs::{Access, FsError, Metadata, WriteMode, path};
+use duffos_fs::{Access, FsError, Listing, Metadata, WriteMode, path};
 use duffos_lang::{Plain, Word, said, t, tf};
 
 use super::rm::has_no_name;
 use super::{Command, More, ended, stored_path};
 use crate::Shell;
 use crate::options::{Options, Told, failed, wrong};
-use crate::output::Output;
+use crate::output::{NotAll, Output};
 
 pub(super) const CP: Command = Command {
     name: "cp",
@@ -220,6 +220,10 @@ impl Files for Through<'_, '_, '_> {
         self.0.borrow_mut().env().list(path)
     }
 
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        self.0.borrow_mut().env().list_readable(path)
+    }
+
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
         self.0.borrow_mut().env().metadata(path)
     }
@@ -261,24 +265,50 @@ impl Files for Through<'_, '_, '_> {
     }
 }
 
-/// Copies a thing to a place where there is nothing. What is not whole in the
-/// end is taken away again.
-fn copy_new(from: &str, to: &str, output: &mut Output<'_>) -> Result<(), Halt> {
-    let output = RefCell::new(output);
-    let files = &mut Through(&output);
-    ops::copy(files, from, to, &mut || !output.borrow_mut().stopped()).inspect_err(|_| {
-        // A folder that cannot be copied into itself has not begun.
-        if ops::exists(files, to) {
-            let _ = ops::remove(files, to, &mut || true);
+/// Says of each thing that could not be read what it is and why. `shown` is what was typed for
+/// the thing at `from` that they are in.
+pub(super) fn tell_of_unread(left_out: &LeftOut, from: &str, shown: &str, output: &mut Output<'_>) {
+    for thing in left_out.first() {
+        let inside = thing.path.strip_prefix(from).unwrap_or_default().trim_start_matches(path::SEPARATOR);
+        let subject = if inside.is_empty() { shown.into() } else { path::join(shown, inside) };
+        if thing.is_folder {
+            output.error(&subject, &NotAll(thing.why));
+        } else {
+            output.error(&subject, &thing.why);
         }
-    })
+    }
+    match left_out.count() - left_out.first().len() {
+        0 => {}
+        more => output.error(shown, &said!("{count} more things in it cannot be read", count = Plain(more))),
+    }
 }
 
-/// Copies a file over another one.
-fn copy_over(from: &str, to: &str, output: &mut Output<'_>) -> Result<(), Halt> {
+/// Copies a thing to a place where there is nothing. What is not whole in the
+/// end is taken away again. What cannot be read is told, and left out: returns
+/// whether there is a copy.
+fn copy_new(from: &str, to: &str, shown: &str, output: &mut Output<'_>) -> Result<bool, Halt> {
+    let mut left_out = LeftOut::default();
+    let copied = {
+        let output = RefCell::new(&mut *output);
+        let files = &mut Through(&output);
+        ops::copy(files, from, to, &mut left_out, &mut || !output.borrow_mut().stopped()).inspect_err(|_| {
+            // A folder that cannot be copied into itself has not begun.
+            if ops::exists(files, to) {
+                let _ = ops::remove(files, to, &mut || true);
+            }
+        })
+    };
+    tell_of_unread(&left_out, from, shown, output);
+    copied
+}
+
+/// Copies a file over another one. If it cannot be read the other one stays.
+fn copy_over(from: &str, to: &str, shown: &str, output: &mut Output<'_>) -> Result<bool, Halt> {
     let beside = ops::free_path(&mut Through(&RefCell::new(&mut *output)), &path::join(path::parent(to), UNFINISHED))?;
-    copy_new(from, &beside, output)?;
-    output.env().replace(&beside, to).map_err(|error| {
+    if !copy_new(from, &beside, shown, output)? {
+        return Ok(false);
+    }
+    output.env().replace(&beside, to).map(|()| true).map_err(|error| {
         let _ = output.env().remove(&beside);
         Halt::Error(error)
     })
@@ -334,16 +364,16 @@ fn copy_one(
     shown: &str,
 ) -> Result<bool, Told> {
     let copied = match there {
-        None => copy_new(from, to, output),
+        None => copy_new(from, to, shown, output),
         Some(entry) if entry.is_dir => return Err(failed(output, to_shown, &FsError::IsAFolder)),
         Some(_) if !may_replace(wish.replace, to_shown, output) => return Ok(false),
-        Some(_) => copy_over(from, to, output),
+        Some(_) => copy_over(from, to, shown, output),
     };
-    copied.map_err(|halt| tell(shown, to_shown, halt, output))?;
-    if wish.verbose {
+    let is_copied = copied.map_err(|halt| tell(shown, to_shown, halt, output))?;
+    if is_copied && wish.verbose {
         output.text(&format!("{shown} -> {to_shown}\n"));
     }
-    Ok(true)
+    Ok(is_copied)
 }
 
 /// Copies what is in a folder into one that is there already, and what is in
@@ -360,13 +390,16 @@ fn add_to_folder(way: &Way, shown: &str, wish: &Wish<'_>, output: &mut Output<'_
     while let Some(inside) = pending.pop() {
         let at = |folder: &str, name: &str| if name.is_empty() { String::from(folder) } else { path::join(folder, name) };
         let shown_folder = at(shown, &inside);
-        let entries = match output.env().list(&at(&way.from, &inside)) {
-            Ok(entries) => entries,
+        let Listing { entries, missing } = match output.env().list_readable(&at(&way.from, &inside)) {
+            Ok(listing) => listing,
             Err(error) => {
                 output.error(&shown_folder, &error);
                 continue;
             }
         };
+        if let Some(why) = missing {
+            output.error(&shown_folder, &NotAll(why));
+        }
         for entry in entries {
             if output.stopped() {
                 return Ok(());

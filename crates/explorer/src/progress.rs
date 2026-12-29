@@ -6,7 +6,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_fs::{Access, FsError, Metadata, WriteMode, path};
+use duffos_fs::{Access, FsError, Listing, Metadata, WriteMode, path};
 
 use crate::Files;
 use crate::ops::{self, Measure};
@@ -189,6 +189,11 @@ impl Files for Counted<'_> {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
         self.may_look()?;
         self.files.list(path)
+    }
+
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        self.may_look()?;
+        self.files.list_readable(path)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {

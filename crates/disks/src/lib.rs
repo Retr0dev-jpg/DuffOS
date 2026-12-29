@@ -33,10 +33,12 @@ mod change;
 mod failed;
 mod image;
 mod pieces;
+mod rescue;
 mod work;
 
 pub use change::{Change, NewVolume, Obstacle, Plan, Wish, can, is_not_ours, is_the_word, least_sectors, word};
 pub use failed::{Failed, Left, Why};
-pub use image::{Contents, Image, NoImage, Target, Writing, make_image, write_image};
+pub use image::{Contents, Image, NoImage, Writing, write_image};
 pub use pieces::{Known, Name, Piece, pieces};
+pub use rescue::{Made, Missing, Target, make_image};
 pub use work::{Step, Tools, carry_out};

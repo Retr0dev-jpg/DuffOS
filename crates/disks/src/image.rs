@@ -1,4 +1,5 @@
-//! Images: what is on a whole disk, as a file.
+//! Images that go to a disk: what is on a whole disk, as a file. How one is made is in
+//! [`crate::rescue`].
 //!
 //! An image goes to a disk in three parts. First goes what lies in the middle of the disk,
 //! and is read back and compared. The first mebibyte and the last one of the disk are zeros
@@ -252,51 +253,11 @@ impl Carry<'_> {
 }
 
 /// Makes a buffer as large as so many sectors.
-fn room(buffer: &mut Vec<u8>, sectors: u64) -> Result<(), Why> {
+pub(crate) fn room(buffer: &mut Vec<u8>, sectors: u64) -> Result<(), Why> {
     let bytes = sectors as usize * SECTOR_SIZE;
     if buffer.len() < bytes {
         buffer.try_reserve_exact(bytes - buffer.len()).map_err(|_| Why::NoMemory)?;
     }
     buffer.resize(bytes, 0);
-    Ok(())
-}
-
-/// Where the image of a disk goes.
-pub trait Target {
-    /// Puts something behind what is there.
-    fn write(&mut self, data: &[u8]) -> Result<(), FsError>;
-
-    /// All of it is there: it gets its name.
-    fn finish(&mut self) -> Result<(), FsError>;
-
-    /// Nothing comes of it, and nothing of it is left behind.
-    fn give_up(&mut self);
-}
-
-/// Makes an image of a disk, every byte of it. Nothing is written to the disk. Whoever calls
-/// this has seen to it that nobody else writes there meanwhile, or the image is of a disk
-/// that never was.
-pub fn make_image(disk: &mut dyn BlockDevice, target: &mut dyn Target, tools: &mut Tools<'_>) -> Result<(), Failed> {
-    let result = read_disk(disk, target, tools).and_then(|()| target.finish().map_err(Why::To));
-    if result.is_err() {
-        target.give_up();
-    }
-    result.map_err(|why| Failed { why, left: Left::Untouched })
-}
-
-fn read_disk(disk: &mut dyn BlockDevice, target: &mut dyn Target, tools: &mut Tools<'_>) -> Result<(), Why> {
-    let (sectors, mut piece) = (disk.sector_count(), Vec::new());
-    let mut at = 0;
-    while at < sectors {
-        (tools.say)(Step::Read, at, sectors);
-        if (tools.stop)() {
-            return Err(Why::Stopped);
-        }
-        let count = (sectors - at).min(PIECE);
-        room(&mut piece, count)?;
-        disk.read(at, &mut piece).map_err(|error| Why::Disk { sector: at, error })?;
-        target.write(&piece).map_err(Why::To)?;
-        at += count;
-    }
     Ok(())
 }

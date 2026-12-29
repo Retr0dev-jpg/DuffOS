@@ -40,6 +40,8 @@ pub enum Step {
     /// The last part of an image, with which the disk becomes what the image is.
     Finish,
     Read,
+    /// What could not be read is read once more, in smaller pieces.
+    Again,
 }
 
 impl Say for Step {
@@ -52,6 +54,7 @@ impl Say for Step {
             Step::Compare => say!(to, "Comparing the disk with the image"),
             Step::Finish => say!(to, "Finishing the disk"),
             Step::Read => say!(to, "Reading the disk"),
+            Step::Again => say!(to, "Reading once more what could not be read"),
         }
     }
 }

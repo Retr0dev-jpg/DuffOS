@@ -303,7 +303,7 @@ impl Pieces {
                         match self.name_part(volume, sum) {
                             // The volume is full to the last byte. Then it goes, or nobody
                             // could make room any more.
-                            Err((_, FsError::NoSpace)) => {
+                            Err((_, error)) if error.is_full() => {
                                 self.remove(volume, &sum)?;
                             }
                             result => result?,

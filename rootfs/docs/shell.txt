@@ -466,9 +466,11 @@ Disks and volumes:
 
   "check STICK" reads the whole volume and says whether something on it
   is damaged. "check --repair STICK" repairs it: that is written out,
-  because what cannot be saved is lost. Where there are users it takes an
-  administrator ("admin"). What has lost its folder is then in /Recovered
-  on that volume, and until a repair it can only be read.
+  because what cannot be saved is lost; if the disk is too full for the
+  repair, "check" says first which damaged files would go for it. Where
+  there are users it takes an administrator ("admin"). What has lost its
+  folder is then in /Recovered on that volume, and until a repair it can
+  only be read.
 
 The next start:
 
@@ -484,7 +486,10 @@ The next start:
                                install.txt)
   reboot check                 look through the whole disk before anything
                                uses it, repair what can be repaired, and
-                               leave a report in /System/Logs/check.txt
+                               leave a report in /System/Logs/check.txt.
+                               If the disk is too full for the repair,
+                               files that are damaged anyway are deleted
+                               for it
   reboot choices               show what can be started, and wait half a
                                minute for you to choose
   reboot previous              the version of DuffOS before this one
