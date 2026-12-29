@@ -402,7 +402,7 @@ impl Output for Card {
         match self.used {
             Some(_) => Ok(is_elsewhere || plugged(&self.ways) != before),
             None if self.controller.is_gone() => Err(HdaError::Gone.into()),
-            None => Err(Fault { words: String::from("none of its codecs answers any more"), is_final: true }),
+            None => Err(Fault { words: String::from("none of its codecs answers any more"), is_final: true, has_no_room: false }),
         }
     }
 

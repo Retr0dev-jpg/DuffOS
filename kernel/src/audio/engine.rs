@@ -270,11 +270,20 @@ impl Engine {
             return Ok(());
         }
         let mut is_ready = false;
-        if let Some(output) = self.outputs.get_mut(wanted).filter(|_| self.is_running) {
-            is_ready = output.begin()?;
-            if !is_ready {
-                self.is_turning = true;
-                return Ok(());
+        if self.is_running && wanted < self.outputs.len() {
+            // Before it begins: what is heard first is as loud as it should be.
+            let device = device_in_use(&self.outputs, wanted);
+            self.tell_level(wanted, device.is_some_and(|device| device.is_headphones));
+            match self.outputs[wanted].begin() {
+                Ok(true) => is_ready = true,
+                Ok(false) => {
+                    self.is_turning = true;
+                    return Ok(());
+                }
+                // What plays may be in its way: it takes a part of the bus, and both can belong to the
+                // same device. Before it is given up it is tried once more while nothing else plays.
+                Err(fault) if fault.has_no_room => {}
+                Err(fault) => return Err(fault),
             }
         }
         self.end();
@@ -291,10 +300,16 @@ impl Engine {
     }
 
     fn set_level(&mut self) {
-        let (sound, has_headphones) = (settings::get().sound, self.has_headphones);
+        self.level = self.tell_level(self.used, self.has_headphones);
+    }
+
+    /// Tells the output `at` how loud it should be. Returns what the mixer has to do for that.
+    fn tell_level(&mut self, at: usize, has_headphones: bool) -> Gain {
+        let sound = settings::get().sound;
         // At the shutdown it stays quiet, whatever a device has to say.
         let is_muted = sound.muted || STOPPING.load(Ordering::Acquire);
-        self.level = self.output().set_level(sound.level(has_headphones), is_muted);
+        let output = self.outputs.get_mut(at).map_or(&mut self.nowhere as &mut dyn Output, |output| &mut **output);
+        output.set_level(sound.level(has_headphones), is_muted)
     }
 
     /// Looks whether anything was plugged in or pulled out, also where the sound does not

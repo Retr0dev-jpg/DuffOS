@@ -34,6 +34,8 @@ pub struct Fault {
     pub words: String,
     /// There is no use in beginning again.
     pub is_final: bool,
+    /// The way to it had no room for its sound. What plays elsewhere may be what takes it.
+    pub has_no_room: bool,
 }
 
 impl fmt::Display for Fault {

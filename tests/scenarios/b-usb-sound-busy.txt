@@ -17,13 +17,15 @@ wait-serial "[  OK  ] Started Beep (program " 20
 wait-serial "shell? /> " 20
 
 # Nobody can ask the headset now, and the user wants to hear with it: the line output goes on
-# until that is possible.
-type "reg rm system/sound/output; /samples/beep.app 1000 2000"
+# until that is possible. It is told how loud it should be before it plays anything.
+type "reg set \"system/sound/volume headphones\" = 50; reg rm system/sound/output; /samples/beep.app 1000 2000"
 usb-lab key caps_lock
 key ret
 wait-serial "shell| Played 2000 ms." 20
 wait-serial "shell? /> " 20
 wait-usb "headset: called off: request 21 09" 20
+wait-usb "headset: volume -25.5 dB on channel 1" 20
+wait-usb "headset: volume -25.5 dB on channel 2" 20
 wait-usb "headset: setting 1 of interface 1" 20
 wait-usb "headset: 48000 frames a second" 20
 wait-log "[ INFO ] Sound goes to Headphones of Lab Headset now" 20

@@ -27,12 +27,12 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_audio::codec::Place;
 use duffos_audio::{Frame, device};
 use duffos_audio::lap::frames_in;
-use duffos_audio::level::Told;
+use duffos_audio::level::{Follower, Told};
 use duffos_audio::mix::Gain;
 use duffos_audio::mixer::STEP;
 use duffos_audio::pace::{Line, Pace};
@@ -45,7 +45,7 @@ use crate::boot;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::settings;
 use crate::sync::{Signal, SpinLock};
-use crate::task::Level;
+use crate::task::{self, Level};
 use crate::time::{self, Deadline};
 
 use super::class::{Claim, ClassDriver, DeviceInfo, Function, Stage, StartError};
@@ -64,6 +64,10 @@ const MOST_SILENT: u8 = 3;
 const START_MS: u64 = 3_000;
 /// How long it may take to go into another setting.
 const CHANGE_MS: u64 = 1_000;
+/// How long it is waited for what another output still has of the bus, and how often that is looked
+/// at. Somebody else may be talking to that device, which takes five seconds at the most.
+const FREE_MS: u64 = 6_000;
+const FREE_LOOK_MS: u64 = 10;
 /// So long the sound stays as loud as it was if the device has not said yet that it is less loud
 /// now. Then the mixer sees to that. Mostly the device is faster, and the sound would be too
 /// quiet for a moment if both did it.
@@ -158,9 +162,7 @@ impl Function for Sound {
                 is_gone: self.is_gone.clone(),
                 talk,
                 playing: None,
-                wanted: percent,
-                patience: None,
-                is_silent: true,
+                volume: Follower::new(percent, PATIENCE_MS),
             }));
             count += 1;
         }
@@ -253,7 +255,7 @@ struct State {
     begun: Option<Result<Playing, Fault>>,
     /// What it has played with, until the task takes it down. There is one such thing at a time,
     /// either here, or in `begun`, or with the engine.
-    over: Option<Playing>,
+    over: Option<(Playing, Leaving)>,
     /// There is something in here that the engine has not seen.
     is_new: bool,
 }
@@ -268,6 +270,26 @@ enum Wish {
     Plays,
     /// Nothing any more: the engine has let go of it.
     Nothing,
+}
+
+/// How many outputs have played and are not taken down yet. Until then they have their part of the
+/// bus, and may miss it where another one begins.
+static LEAVING: AtomicUsize = AtomicUsize::new(0);
+
+/// One of [`LEAVING`].
+struct Leaving;
+
+impl Leaving {
+    fn new() -> Self {
+        LEAVING.fetch_add(1, Ordering::AcqRel);
+        Self
+    }
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        LEAVING.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Talk {
@@ -296,12 +318,8 @@ struct Speaker {
     is_gone: Arc<AtomicBool>,
     talk: Arc<Talk>,
     playing: Option<Playing>,
-    /// How loud it should be, whether it has been told that yet or not.
-    wanted: u8,
-    /// Until when the mixer leaves that to the device.
-    patience: Option<Deadline>,
-    /// Nothing of it was to be heard until now.
-    is_silent: bool,
+    /// What the mixer does for the volume until the device has done it.
+    volume: Follower,
 }
 
 /// What there is while it plays.
@@ -334,7 +352,7 @@ fn fault(error: UsbError) -> Fault {
         UsbError::Bandwidth => String::from("it needs more of the bus than is left"),
         error => error.to_string(),
     };
-    Fault { words, is_final }
+    Fault { words, is_final, has_no_room: error == UsbError::Bandwidth }
 }
 
 impl Asker {
@@ -344,9 +362,9 @@ impl Asker {
                 let mut state = self.talk.state.lock();
                 (state.over.take(), state.level.take(), state.wish)
             };
-            if over.is_some() {
+            if let Some((playing, _leaving)) = over {
                 // The controller stops with that.
-                drop(over);
+                drop(playing);
                 self.silence();
             }
             if wish == Wish::Nothing {
@@ -381,6 +399,7 @@ impl Asker {
         };
         drop(state);
         if unwanted.is_some() {
+            let _leaving = Leaving::new();
             drop(unwanted);
             self.silence();
         }
@@ -392,9 +411,15 @@ impl Asker {
     fn play(&mut self) -> Result<Playing, Fault> {
         self.parts.want_best();
         let best = self.parts.way();
+        let free_by = Deadline::after_ms(FREE_MS);
         let playing = loop {
+            let is_one_leaving = LEAVING.load(Ordering::Acquire) > 0;
             match self.prepare() {
                 Ok(playing) => break playing,
+                // What the one before this had of the bus is free in a moment.
+                Err(UsbError::Bandwidth) if is_one_leaving && self.is_wanted() && !free_by.expired() => {
+                    task::sleep_ms(FREE_LOOK_MS);
+                }
                 Err(UsbError::Bandwidth) if self.parts.need_less() => {}
                 Err(error) => {
                     self.silence();
@@ -409,6 +434,11 @@ impl Asker {
             log_info!("{}: {why}; it plays with {} Hz and {} bits", self.name, way.rate, self.parts.setting().bits);
         }
         Ok(playing)
+    }
+
+    /// Whether the engine still waits for it to begin.
+    fn is_wanted(&self) -> bool {
+        !super::is_stopping() && self.talk.state.lock().wish == Wish::Play
     }
 
     fn interface(&self) -> u8 {
@@ -509,7 +539,7 @@ impl Playing {
         let counters = self.stream.counters();
         let settled = counters.moved + counters.missed + counters.failed;
         let time = frames_in(time::stamp().saturating_sub(self.began), time::tsc_hz());
-        let played = self.line.played(settled, time).map_err(|wrong| Fault { words: wrong.to_string(), is_final: false })?;
+        let played = self.line.played(settled, time).map_err(|wrong| Fault { words: wrong.to_string(), is_final: false, has_no_room: false })?;
         self.send().map_err(fault)?;
         Ok(played)
     }
@@ -569,7 +599,7 @@ impl Output for Speaker {
     }
 
     fn end(&mut self) {
-        self.is_silent = true;
+        self.volume.is_silenced();
         let mut state = self.talk.state.lock();
         // Why it could not begin says nothing about the next time.
         let begun = state.begun.take();
@@ -583,34 +613,29 @@ impl Output for Speaker {
         // wait to be taken down.
         let unused = begun.and_then(Result::ok);
         if let Some(playing) = self.playing.take().or(unused) {
-            state.over = Some(playing);
+            state.over = Some((playing, Leaving::new()));
         }
         drop(state);
         self.talk.signal.raise();
     }
 
     fn set_level(&mut self, percent: u8, is_muted: bool) -> Gain {
-        // One that should be silent is told nothing: the mixer sees to that.
-        if percent > 0 && percent != self.wanted {
-            self.wanted = percent;
-            self.patience = Some(Deadline::after_ms(PATIENCE_MS));
-            self.talk.state.lock().level = Some(percent);
+        let mut state = self.talk.state.lock();
+        let told = state.told;
+        if self.volume.want(percent, told, time::uptime_ms()) {
+            state.level = Some(percent);
+            drop(state);
             self.talk.signal.raise();
         }
         if percent == 0 || is_muted {
-            self.is_silent = true;
+            self.volume.is_silenced();
             return Gain::SILENT;
         }
-        let told = self.talk.state.lock().told;
-        // Behind silence it is too quiet for a moment rather than too loud.
-        if core::mem::take(&mut self.is_silent) || told.percent == percent {
-            self.patience = None;
-        }
-        if self.patience.is_some() { told.unless_by_device(percent) } else { told.until_told(percent) }
+        self.volume.gain(told)
     }
 
     fn look_after(&mut self) -> Result<bool, Fault> {
-        let is_late = self.patience.take_if(|patience| patience.expired()).is_some();
+        let is_late = self.volume.is_late(time::uptime_ms());
         Ok(core::mem::take(&mut self.talk.state.lock().is_new) || is_late)
     }
 
