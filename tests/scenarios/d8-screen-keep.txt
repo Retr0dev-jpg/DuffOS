@@ -1,0 +1,189 @@
+# Another size of the screen while the system runs, on the display adapter that QEMU has by itself.
+# Three windows stand differently: the Command Prompt over all of the screen, the File Explorer in
+# the right half, and Settings loose at the lower right, where a small screen does not reach. Each has its place in the
+# new size, and the corners are where the pointer finds them. Without an answer the
+# old size is back, with "Go back" as well, and every window is where it was. A size that was
+# kept is there after a restart, from the firmware; and a panic in another size than that of the start
+# is told on all of the screen.
+option features test-mirror,start-windows,crash-test
+wait-serial "[  OK  ] Started display driver (Bochs display, PCI 00:01.0, 16.0 MiB, up to 2560x1600)" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+key meta_l-up
+wait-serial "desktop| window 2 frame 0 0 1280 756 maximized" 10
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key meta_l-right
+wait-serial "desktop| window 1 frame 640 0 640 756 right" 10
+key ctrl-esc
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 20
+wait-idle
+mouse-to 400 62
+mouse-drag-to 900 420
+wait-idle
+shot d8-screen-keep-01-before
+
+# 1920x1080, chosen while the mouse holds Settings by its title: the window is let go of, and stays
+# where it is.
+key tab
+wait-serial "keyboard on Sizes" 10
+key end
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+wait-serial "on row 1920x1080 of 31, keyboard on Sizes" 10
+mouse-down
+key ret
+wait-serial "[ INFO ] Display — the screen has 1920x1080 pixels now, 1920 on a scan line in memory" 10
+wait-serial "guard| screen size: 1920x1080" 10
+wait-idle
+resized 1920 1080
+mouse-move -200 -100
+mouse-up
+mouse-move 200 100
+wait-idle
+shot d8-screen-keep-02-asked
+sleep 1500
+key tab
+key ret
+wait-serial "guard| closed" 10
+wait-log "[  OK  ] Changed registry (system/display/screen size = 1920x1080; saved to /System/Registry/system.txt)" 10
+wait-serial "settings| Display: screen size 1920x1080, now 1920x1080, after a restart 1920x1080, on row 1920x1080 of 31, keyboard on Sizes" 10
+wait-idle
+shot d8-screen-keep-03-kept
+# The two corners.
+mouse-to 45 1059
+mouse-click
+wait-serial "desktop| menu at 8 582: Notepad | File Explorer | " 10
+key esc
+wait-serial "desktop| menu closed" 10
+key ctrl-alt-d
+wait-serial "desktop| desktop: 3 windows put away" 10
+mouse-to 1856 60
+mouse-click
+wait-serial "desktop| press Left at 1856 60: Background" 10
+wait-serial "desktop| icon Computer selected" 10
+wait-idle
+shot d8-screen-keep-04-corner
+key ctrl-alt-d
+wait-serial "desktop| focus 3" 10
+
+# 640x480, and nobody answers. What was larger than that is somewhere on the small screen, and
+# is where it was when the time is over.
+key home
+key down
+key ret
+wait-serial "[ INFO ] Display — the screen has 640x480 pixels now, 640 on a scan line in memory" 10
+wait-serial "desktop| window 2 frame 0 0 640 436 maximized" 10
+wait-serial "desktop| window 1 frame 158 0 482 436 right" 10
+wait-serial "desktop| window 3 frame 0 0 640 436" 10
+wait-serial "guard| screen size: 640x480" 10
+wait-idle
+resized 640 480
+shot d8-screen-keep-05-small
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Display — the screen has 1920x1080 pixels now, 1920 on a scan line in memory" 10
+wait-serial "desktop| window 2 frame 0 0 1920 1036 maximized" 10
+wait-serial "desktop| window 1 frame 960 0 960 1036 right" 10
+wait-serial "desktop| window 3 frame 572 406 642 474" 10
+wait-idle
+resized 1920 1080
+shot d8-screen-keep-06-back
+
+# Twenty changes, there and back ten times: no memory is gone, and the windows are where they were.
+# What is made once and kept was made by now.
+mouse-to 400 1059
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "crash usb memory"
+wait-serial "shell| Noted." 20
+wait-serial "shell? /> " 20
+mouse-to 600 1059
+mouse-click
+wait-serial "desktop| focus 3" 10
+wait-idle
+key down
+repeat 10
+  key ret
+  wait-serial "guard| screen size: 800x480" 10
+  sleep 700
+  key esc
+  wait-aside "guard| closed" 10
+  wait-serial "desktop| window 1 frame 960 0 960 1036 right" 10
+  wait-serial "desktop| window 2 frame 0 0 1920 1036 maximized" 10
+  wait-serial "desktop| window 3 frame 572 406 642 474" 10
+  wait-idle
+end
+resized 800 480
+resized 1920 1080
+mouse-to 400 1059
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "crash usb memory"
+wait-serial "shell| Since then no memory is gone (" 20
+wait-serial "shell? /> " 20
+
+# After a restart the size that was kept is there from the beginning.
+line "reboot"
+wait-serial "[  OK  ] Stopped display driver (Bochs display, PCI 00:01.0)" 60
+wait-serial "Restarting: writing" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from \\DUFFOS\\SETTINGS.TXT)" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1920x1080" 60
+wait-aside "[  OK  ] Started desktop (1920x1080, 2 windows)" 120
+wait-serial "shell? /> " 120
+screen 1920 1080
+wait-idle
+shot d8-screen-keep-07-restarted
+
+# A panic after another change: all of it is on the screen, in the size that the screen has.
+key ctrl-esc
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "settings| Display: screen size 1920x1080, now 1920x1080, after a restart 1920x1080, on row 1920x1080 of 31, keyboard on Pages" 20
+key tab
+key home
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "guard| screen size: 1024x768" 10
+sleep 700
+key tab
+key ret
+wait-serial "guard| closed" 10
+wait-log "[  OK  ] Changed registry (system/display/screen size = 1024x768; saved to /System/Registry/system.txt)" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+wait-idle
+line "crash"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "The system is halted. Power the machine off or reset it." 60
+wait-idle
+shot d8-screen-keep-08-panic
+reject-serial "while handling a panic"
+quit

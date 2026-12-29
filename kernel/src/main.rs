@@ -96,6 +96,8 @@ fn kernel_main() -> ! {
     // long.
     start::processor::start_further_processors(&handoff);
     start::processor::enumerate_pci();
+    // Before the first question that may come, that for the password of the disk.
+    start::screen::start_screen(&handoff);
     start::acpi::start_acpi();
     usb::start();
     start::storage::start_storage_driver(handoff.live_image);

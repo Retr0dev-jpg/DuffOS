@@ -7,7 +7,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use duffos_abi::{Error, SystemInfo, call};
-use duffos_kcore::display::{self as sizes, Size};
+use duffos_kcore::display::Size;
 
 use super::Outcome;
 use crate::arch::cpuinfo;
@@ -47,7 +47,7 @@ fn system_info(process: &Process, address: u64) -> Result<u64, Error> {
         info.screen_width = screen.width as u32;
         info.screen_height = screen.height as u32;
     }
-    if let Some(native) = display::get().and_then(|display| display.native) {
+    if let Some(native) = display::native() {
         info.native_width = native.width;
         info.native_height = native.height;
     }
@@ -57,9 +57,9 @@ fn system_info(process: &Process, address: u64) -> Result<u64, Error> {
     Ok(0)
 }
 
-/// The sizes the screen can be given at the next start.
+/// The sizes the screen can be given: at once, or at the next start.
 fn screen_sizes(process: &Process, buffer: u64, entries: u64) -> Result<u64, Error> {
-    let offered = display::get().map_or(&[][..], |display| display.sizes.as_slice());
+    let offered = display::sizes();
     let fit = offered.len().min(usize::try_from(entries).unwrap_or(usize::MAX));
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(fit * 8).map_err(|_| Error::NoMemory)?;
@@ -76,19 +76,11 @@ fn screen_sizes(process: &Process, buffer: u64, entries: u64) -> Result<u64, Err
 /// The size the screen would have after the next start if `width` by
 /// `height` were set, by the rule the boot follows.
 fn screen_choice(width: u64, height: u64) -> u64 {
-    let Some(found) = display::get() else {
-        return 0;
-    };
-    let packed = |size: Size| (size.width as u64) << 32 | size.height as u64;
-    // A test build for the smallest screen takes that one, whatever is set.
-    if cfg!(feature = "small-screen") {
-        return packed(found.current);
-    }
     let chosen = match (u32::try_from(width), u32::try_from(height)) {
         (Ok(width), Ok(height)) if width != 0 && height != 0 => Some(Size::new(width, height)),
         _ => None,
     };
-    sizes::choose(found.sizes.as_slice(), chosen, found.native, sizes::DEFAULT_LIMIT).map_or(0, |choice| packed(choice.size))
+    display::after_restart(chosen).map_or(0, |size| (size.width as u64) << 32 | size.height as u64)
 }
 
 /// The log of the kernel as one text, a message on each line.

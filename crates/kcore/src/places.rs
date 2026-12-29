@@ -7,7 +7,8 @@
 //! the place ([`frame_of`]) and the desktop keeps the frame it had before,
 //! which it gets back when it leaves the place.
 //!
-//! A window is also given another size by its edges ([`pulled`]).
+//! A window is also given another size by its edges ([`pulled`]), and all of them may
+//! have to move when the screen is given another size ([`carried_over`]).
 
 use crate::keyboard::Key;
 use crate::rect::Rect;
@@ -249,6 +250,21 @@ pub fn pulled(frame: Rect, edges: Edges, by: (i32, i32), min: (i32, i32), work: 
         bottom = (bottom + by.1).max(top + min.1).min(work.bottom());
     }
     Rect::new(left, top, right - left, bottom - top)
+}
+
+/// The frame a window without a place has after the part of the screen that windows can use
+/// has gone from `from` to `to`. It becomes smaller only if there is less room than it
+/// takes. A window that was all to be seen is again, and stays where it is if that is
+/// so there. One that was partly outside stays at least as far inside as it can be
+/// dragged out: `grip` is how much of its width and of its height, from the top, has to be
+/// left to take hold of.
+pub fn carried_over(frame: Rect, from: Rect, to: Rect, grip: (i32, i32)) -> Rect {
+    let (w, h) = (frame.w.min(to.w), frame.h.min(to.h));
+    let across = frame.x >= from.x && frame.right() <= from.right();
+    let (least, most) = if across { (to.x, to.right() - w) } else { (to.x + grip.0 - w, to.right() - grip.0) };
+    let x = frame.x.min(most).max(least);
+    let lowest = if frame.bottom() <= from.bottom() { to.bottom() - h } else { to.bottom() - grip.1 };
+    Rect::new(x, frame.y.min(lowest).max(to.y), w, h)
 }
 
 #[cfg(test)]
@@ -514,5 +530,53 @@ mod tests {
         assert_eq!(corner.among(LEFT), LEFT);
         assert_eq!(corner.among(corner), corner);
         assert!(corner.any() && !corner.among(BOTTOM).any());
+    }
+
+    #[test]
+    fn a_window_stays_where_it_is_if_the_screen_still_has_that_place() {
+        let (small, large) = (screen(1024, 768).1, screen(1920, 1080).1);
+        for frame in [Rect::new(0, 0, 400, 300), Rect::new(624, 424, 400, 300), Rect::new(-300, 100, 400, 300)] {
+            assert_eq!(carried_over(frame, small, large, (80, 32)), frame);
+        }
+        // Also on a smaller one.
+        assert_eq!(carried_over(Rect::new(30, 40, 400, 300), large, small, (80, 32)), Rect::new(30, 40, 400, 300));
+    }
+
+    #[test]
+    fn on_a_smaller_screen_a_window_is_pulled_in() {
+        let (_, large) = screen(1920, 1080);
+        let (_, small) = screen(800, 600);
+        let after = |frame| carried_over(frame, large, small, (80, 32));
+        // All of it was there and has room.
+        assert_eq!(after(Rect::new(1500, 700, 400, 300)), Rect::new(400, 256, 400, 300));
+        // It has no room as large as it is.
+        assert_eq!(after(Rect::new(100, 100, 1200, 700)), Rect::new(0, 0, 800, 556));
+        // It was partly outside: at the right, at the left, and below the taskbar.
+        assert_eq!(after(Rect::new(1800, 50, 400, 300)), Rect::new(720, 50, 400, 300));
+        assert_eq!(after(Rect::new(-350, 50, 400, 300)), Rect::new(-320, 50, 400, 300));
+        assert_eq!(after(Rect::new(100, 1000, 400, 300)), Rect::new(100, 524, 400, 300));
+    }
+
+    #[test]
+    fn whatever_the_sizes_a_window_can_be_taken_hold_of() {
+        let grip = (80, 32);
+        for from in SIZES {
+            for to in SIZES {
+                let (from, to) = (screen(from.0, from.1).1, screen(to.0, to.1).1);
+                for x in [-400, -320, 0, 300, from.right() - 400, from.right() - 80] {
+                    for y in [0, 200, from.bottom() - 300, from.bottom() - 32] {
+                        for (w, h) in [(400, 300), (208, 34), (from.w, from.h)] {
+                            let frame = Rect::new(x.max(80 - w), y, w, h);
+                            let after = carried_over(frame, from, to, grip);
+                            let title = Rect::new(after.x, after.y, after.w, 32).intersect(&to);
+                            assert!(title.w >= 80 && title.h == 32, "{frame:?} {from:?} {to:?}: {after:?}");
+                            assert!(after.w <= to.w && after.h <= to.h);
+                            // And again it is where it is.
+                            assert_eq!(carried_over(after, to, to, grip), after);
+                        }
+                    }
+                }
+            }
+        }
     }
 }

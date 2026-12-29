@@ -38,7 +38,7 @@ use crate::sync::{self, HardwareCell};
 use crate::task;
 use crate::time::{self, Deadline};
 use crate::util::FixedString;
-use crate::{VERSION, crash, firmware, klog, power, proof};
+use crate::{VERSION, crash, drivers, firmware, klog, power, proof};
 
 /// The number of the processor that is handling a panic, plus one; zero while
 /// none is. There is one panic screen: a second panic, on whichever processor,
@@ -230,7 +230,7 @@ impl Report {
     fn begin() -> &'static mut Self {
         klog::show_rest_in_emergency();
         serial::emergency_write("\n");
-        let screen = framebuffer::info().map(|fb| {
+        let screen = framebuffer::after_panic().map(|fb| {
             let mut pixels = Screen::pixels(&fb);
             pixels.clear(BACKGROUND.to_native());
             let title = TextStyle::new(TITLE_TEXT, TITLE_BACKGROUND);
@@ -278,6 +278,7 @@ impl Report {
         serial::emergency_write("\n");
         if let Some(screen) = self.screen.as_mut() {
             screen.put_line(self.line.as_str());
+            drivers::screen::present_after_panic();
         }
         self.shown.push_str(self.line.as_str());
         self.shown.push('\n');

@@ -48,7 +48,7 @@ impl Snapping {
 
 impl Desktop {
     /// The frame of the window at `index` in a place.
-    fn frame_in(&self, index: usize, place: Place) -> Rect {
+    pub(super) fn frame_in(&self, index: usize, place: Place) -> Rect {
         places::frame_of(place, self.work(), self.windows[index].min_frame())
     }
 

@@ -2,10 +2,12 @@
 //! firmware offers the kernel takes.
 //!
 //! The firmware can only be asked for another size while it still runs the
-//! machine, so the choice is made once, early in the boot, from three things:
+//! machine, so its choice is made once, early in the boot, from three things:
 //! the size the user chose in Settings, the size the screen names as its own
 //! (in its EDID, the description every screen carries), and the sizes the
-//! firmware offers.
+//! firmware offers. Later the size changes only on a display adapter that the
+//! system has a driver for: [`crate::dispi`] and [`crate::svga`] know the
+//! registers of two kinds, and say what came of it ([`Mode`], [`Trouble`]).
 
 use core::fmt;
 
@@ -201,6 +203,57 @@ pub fn choose(offered: &[Size], chosen: Option<Size>, native: Option<Size>, defa
             }),
         },
         None => automatic(),
+    }
+}
+
+/// A picture as an adapter has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mode {
+    pub size: Size,
+    /// Where it begins, in bytes from the beginning of the memory.
+    pub offset: u64,
+    /// How many pixels a line has in memory, seen or not.
+    pub line_pixels: u32,
+}
+
+impl Mode {
+    /// The same, if all of it is within `memory` bytes.
+    pub fn checked(self, memory: u64) -> Result<Self, Trouble> {
+        let bytes = u64::from(self.line_pixels) * u64::from(self.size.height) * 4;
+        let fits = self.line_pixels >= self.size.width
+            && self.offset.is_multiple_of(4)
+            && self.offset.checked_add(bytes).is_some_and(|end| end <= memory);
+        if fits { Ok(self) } else { Err(Trouble::OutsideMemory) }
+    }
+}
+
+/// Why an adapter does not have the size it was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// It cannot have it, and was not asked.
+    NotOffered,
+    /// It does not switch on.
+    StaysOff,
+    /// It says that it has this size.
+    OtherSize(Size),
+    /// It lays the pixels out in another way.
+    OtherPixels,
+    /// It says that the picture is where it has no memory.
+    OutsideMemory,
+    /// It does not take the queue.
+    NoQueue,
+}
+
+impl core::fmt::Display for Trouble {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Trouble::NotOffered => f.write_str("it does not offer that size"),
+            Trouble::StaysOff => f.write_str("it does not switch on"),
+            Trouble::OtherSize(size) => write!(f, "it says that it has {size}"),
+            Trouble::OtherPixels => f.write_str("its pixels are laid out in another way"),
+            Trouble::OutsideMemory => f.write_str("it says that the picture is outside of its memory"),
+            Trouble::NoQueue => f.write_str("it does not take commands"),
+        }
     }
 }
 

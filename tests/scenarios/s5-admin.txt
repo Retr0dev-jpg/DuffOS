@@ -3,6 +3,9 @@
 # refused before, in the panel of the system, and say what it is for. Left with Escape, the
 # question changes nothing, and nobody is told off for it. Anna's password allows it, for this one
 # program and until it ends: it does not ask again, and one that it starts asks for itself.
+# The display adapter is one without a driver of the system: another size waits for the next start,
+# and nothing is asked about it (d8-screen-users has the other way).
+option qemu -vga none -device virtio-vga
 option features test-mirror,crash-test
 option users Anna:Quark-7-Zebra Bruno::standard
 wait-serial "guard| sign in: Anna, field empty" 120

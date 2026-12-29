@@ -459,6 +459,16 @@ impl Panel {
                 rows.gap();
                 rows.buttons(&[Button::Ok, Button::Cancel]);
             }
+            Question::ScreenSize { size, .. } => {
+                let now = tf!("The screen has {size} pixels now.", size = size.to_string());
+                let left = match self.time_left().unwrap_or(0) {
+                    0 | 1 => String::from(tr("In 1 second it goes back to the size it had before.")),
+                    seconds => tf!("In {seconds} seconds it goes back to the size it had before.", seconds = seconds),
+                };
+                rows.heading(Icon::Monitor, tr("Keep this size?"), &[(&now, Tone::Plain), (&left, Tone::Muted)]);
+                rows.y += 2 * GAP;
+                rows.buttons(&[Button::Keep, Button::GoBack]);
+            }
             Question::Notice { heading, text } => {
                 rows.heading(Icon::Warning, heading, &[(text, Tone::Plain)]);
                 rows.y += 2 * GAP;

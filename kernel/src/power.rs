@@ -23,7 +23,7 @@ use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 use crate::acpi::{self, ec, events, interpreter, registers};
 use crate::apps::Purpose;
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
-use crate::drivers::{disk, i2c, ps2, serial, usb};
+use crate::drivers::{disk, i2c, ps2, screen, serial, usb};
 use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -377,6 +377,7 @@ fn stop_programs(desktop_task: Option<TaskId>) {
     if console::take_screen() {
         log_ok!("Returned the screen to the system console");
     }
+    screen::stop();
 }
 
 /// Stops the input subsystem and the keyboard and mouse drivers.

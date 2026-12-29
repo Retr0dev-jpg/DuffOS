@@ -49,6 +49,7 @@
 //! * `windows`: the windows, their order, their places, and their buttons on
 //!   the taskbar,
 //! * `snap`: the places a window can be put in,
+//! * `resolution`: another size for the screen, and what hangs on it,
 //! * `menus`, `notices` and `tray`: the menus, what the user is told in panels
 //!   of its own, and the right end of the taskbar,
 //! * `history`: the list of what the user was told, above the clock,
@@ -89,6 +90,7 @@ mod menus;
 mod mouse;
 mod notices;
 mod paint;
+pub mod resolution;
 mod snap;
 mod sound;
 mod tray;
@@ -248,6 +250,8 @@ pub enum Command {
     Carry(u32),
     /// The user has signed out: nothing on the screen is to say what he did.
     ForgetTheUser,
+    /// Something about the size of the screen ([`resolution::try_size`]).
+    Resolution(Arc<resolution::Order>),
 }
 
 fn desktop_task() -> Option<TaskId> {
@@ -490,6 +494,8 @@ pub struct Desktop {
     guard: Guard,
     /// The desktop is there for that panel alone: the real one has not started yet.
     is_alone: bool,
+    /// What comes back if the size of the screen that is being tried does not stay.
+    old_size: Option<resolution::Old>,
 }
 
 impl Desktop {
@@ -549,6 +555,7 @@ impl Desktop {
             hint: None,
             guard: Guard::default(),
             is_alone: false,
+            old_size: None,
         })
     }
 
@@ -589,6 +596,7 @@ impl Desktop {
                     self.make_way();
                     self.update_notices();
                 }
+                Command::Resolution(order) => self.follow_order(&order),
             }
         }
     }

@@ -15,6 +15,7 @@ use duffos_gfx::theme;
 use duffos_guard::asks::Asks;
 use duffos_guard::panel::{Asking, MOST_SERVERS, Other, Panel, PanelUser, Part, Press, Question, What, Whose};
 use duffos_guard::reach::{Asked, Host, IpAddress, Protocol, Reaches};
+use duffos_kcore::display::Size;
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use duffos_kcore::settings::{Accent, Theme};
 use duffos_lang::{Catalogue, ENGLISH, Locale};
@@ -149,6 +150,7 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
         ("entrance", ask(Question::Entrance { by: chat(None), port: 5000, protocol: Protocol::Tcp })),
         ("entrance-long", ask(Question::Entrance { by: at_most(), port: 53, protocol: Protocol::Udp })),
         ("network", ask(Question::Network { network: "192.168.178.0/24".into() })),
+        ("screen-size", ask(Question::ScreenSize { size: Size::new(1920, 1080), until_ms: 20_000 })),
         ("new-password", ask(Question::NewPassword { whose: Whose::User("Anna".into()), old: true })),
         ("new-password-first", ask(Question::NewPassword { whose: Whose::User("Bruno".into()), old: false })),
         ("new-password-disk", ask(Question::NewPassword { whose: Whose::Disk, old: false })),

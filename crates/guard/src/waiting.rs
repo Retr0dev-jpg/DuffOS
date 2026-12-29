@@ -3,7 +3,8 @@
 //! Any part of the kernel can have something to ask, and several at the same
 //! time; there is one screen. So what is asked waits here, and one of them is
 //! shown: first whatever takes the whole screen, because nobody is to see what
-//! is behind it, and then one after the other, in the order in which they came.
+//! is behind it, then the one about the size of the screen, whose time runs, and then one
+//! after the other, in the order in which they came.
 //!
 //! Whoever asks gets a number, waits for the [`Answer`], and says what came of it
 //! ([`Verdict`]). It goes by the number until it has withdrawn the question. The
@@ -42,6 +43,12 @@ struct Asked {
     until_ms: u64,
 }
 
+impl Asked {
+    fn is_about_the_screen(&self) -> bool {
+        matches!(self.question, Question::ScreenSize { .. })
+    }
+}
+
 /// Everything that somebody asks.
 #[derive(Default)]
 pub struct Waiting {
@@ -61,7 +68,15 @@ impl Waiting {
 
     /// Takes in a question. The answer is its number, which no other one has had,
     /// or `None` if as many wait as there may be.
+    ///
+    /// Nobody sees the one about the size of the screen while the whole screen is taken: it is not
+    /// taken in then, and it goes when the screen is taken.
     pub fn ask(&mut self, question: Question) -> Option<u32> {
+        if question.is_full() {
+            self.asked.retain(|asked| !asked.is_about_the_screen());
+        } else if matches!(question, Question::ScreenSize { .. }) && self.is_full() {
+            return None;
+        }
         let others = self.asked.iter().filter(|asked| !asked.question.is_full()).count();
         if !question.is_full() && others >= AT_ONCE {
             return None;
@@ -84,7 +99,8 @@ impl Waiting {
     /// answer to it is being looked at.
     pub fn shown(&self) -> Option<(u32, &Question, bool)> {
         let full = self.asked.iter().find(|asked| asked.question.is_full());
-        let asked = full.or_else(|| self.asked.first())?;
+        let screen = || self.asked.iter().find(|asked| asked.is_about_the_screen());
+        let asked = full.or_else(screen).or_else(|| self.asked.first())?;
         Some((asked.number, &asked.question, asked.answer.is_some() || asked.is_looked_at))
     }
 

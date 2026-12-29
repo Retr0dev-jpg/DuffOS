@@ -4,7 +4,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_abi::{Error, SystemInfo, SystemState, TaskList, TaskRecord, call, log as level, power, task};
+use duffos_abi::{Error, ScreenRecord, SystemInfo, SystemState, TaskList, TaskRecord, call, log as level, power, screen, task};
 pub use duffos_kcore::display::Size;
 use duffos_kcore::sched::Level;
 
@@ -48,10 +48,10 @@ fn pixels(width: u32, height: u32) -> Option<Size> {
     (width != 0 && height != 0).then_some(Size::new(width, height))
 }
 
-/// The sizes the screen can be given at the next start, the smallest
-/// first. The size of the screen is fixed while the system runs: only the
-/// firmware can change it, so a size is chosen by storing it in the
-/// registry (`duffos_registry::system::SCREEN_SIZE`) and restarting.
+/// The sizes the screen can be given, the smallest first. If [`screen_is_live`] says so, that is
+/// done at once with [`set_screen_size`]. Otherwise only the firmware can change the
+/// size, so one is chosen by storing it in the registry
+/// (`duffos_registry::system::SCREEN_SIZE`) and restarting.
 pub fn screen_sizes() -> Vec<Size> {
     let mut sizes = alloc::vec![[0u32; 2]; 48];
     loop {
@@ -76,6 +76,26 @@ pub fn screen_after_restart(chosen: Option<Size>) -> Option<Size> {
     let (width, height) = chosen.map_or((0, 0), |size| (size.width as u64, size.height as u64));
     let packed = sys::ask_plain(call::SCREEN_CHOICE, [width, height, 0, 0, 0, 0]).unwrap_or(0);
     pixels((packed >> 32) as u32, packed as u32)
+}
+
+/// Whether the size of the screen can be changed while the system runs. It can if the system has a
+/// driver for the display adapter.
+pub fn screen_is_live() -> bool {
+    let mut record = ScreenRecord::default();
+    // SAFETY: the kernel writes at most as many bytes as it is told there is
+    // room for, to a record of this function.
+    let written =
+        unsafe { sys::ask(call::SCREENS, [(&raw mut record) as u64, size_of::<ScreenRecord>() as u64, 0, 0, 0, 0]) };
+    written.is_ok() && record.flags & screen::LIVE != 0
+}
+
+/// Gives the screen another size at once; `None` for the one that the system chooses. The user
+/// is asked whether it stays, and until he has answered or the time for that is over the calling
+/// thread waits. If the size stays, the answer is `true`, and it is in the registry for the next start as
+/// well. Otherwise the screen has the size it had before.
+pub fn set_screen_size(size: Option<Size>) -> Result<bool, Error> {
+    let (width, height) = size.map_or((0, 0), |size| (size.width as u64, size.height as u64));
+    sys::ask_plain(call::SCREEN_SET, [0, width, height, 0, 0, 0]).map(|stays| stays != 0)
 }
 
 /// What the system does its work with. What it does not know how to say, because it is older than

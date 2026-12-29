@@ -1,19 +1,26 @@
 //! Calls 192 to 207: what the desktop has for programs beyond their one window:
-//! more windows, how things are to look, and telling the user something. The other
-//! calls of the group are given out in `duffos-abi` and not built.
+//! more windows, how things are to look, telling the user something, and the size of the
+//! screen.
 
+use alloc::format;
 use alloc::sync::Arc;
 
-use duffos_abi::{Error, call, notify};
+use duffos_abi::{Error, ScreenRecord, call, notify, screen};
 use duffos_desk::notices::{Kind, Words};
+use duffos_guard::rules::Need;
+use duffos_kcore::display::{Size, Trouble};
+use duffos_kcore::settings::AUTOMATIC;
+use duffos_registry::Value;
+use duffos_registry::system::SCREEN_SIZE;
 
-use super::Outcome;
 use super::window::take_event;
+use super::{Outcome, failed};
 use crate::gui::desktop;
+use crate::gui::desktop::resolution::{self, Unchanged};
 use crate::gui::window::WindowEvent;
-use crate::settings;
-use crate::user::access::{record_out, text_in, unused};
+use crate::user::access::{record_out, records_out, text_in, unused};
 use crate::user::{Process, windows};
+use crate::{display, registry, rights, settings};
 
 /// Answers a call. Where it is about one window, that is the one with the number
 /// `window`.
@@ -29,6 +36,8 @@ pub(super) fn call(process: &Arc<Process>, number: u64, window: u64, a: [u64; 6]
         }
         call::NOTIFY => tell(process, a),
         call::NOTIFY_WITHDRAW => withdraw(process, a),
+        call::SCREENS => unused(&a[2..]).and_then(|()| screens(process, a[0], a[1])),
+        call::SCREEN_SET => unused(&a[3..]).and_then(|()| screen_set(process, a[0], a[1], a[2])),
         _ => Err(Error::BadCall),
     };
     result.into()
@@ -77,4 +86,50 @@ fn withdraw(process: &Arc<Process>, a: [u64; 6]) -> Result<u64, Error> {
     unused(&a[1..])?;
     let number = u32::try_from(a[0]).map_err(|_| Error::NotFound)?;
     if desktop::withdraw(process, number) { Ok(0) } else { Err(Error::NotFound) }
+}
+
+/// The screens there are: one, or none.
+fn screens(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let flags = if display::is_live() { screen::LIVE } else { 0 };
+    let record = |size: Size| ScreenRecord { flags, width: size.width, height: size.height, ..ScreenRecord::default() };
+    records_out(process, display::current().map(record).as_slice(), buffer, buffer_len)
+}
+
+/// Gives the screen another size and has the user asked whether it stays. Only then is it written down
+/// for the next start.
+fn screen_set(process: &Process, number: u64, width: u64, height: u64) -> Result<u64, Error> {
+    if !process.is_system() {
+        return Err(Error::NotAllowed);
+    }
+    rights::key(process, SCREEN_SIZE, Need::Write)?;
+    if !display::is_live() {
+        return Err(Error::Unsupported);
+    }
+    let chosen = match (number, u32::try_from(width), u32::try_from(height)) {
+        (0, Ok(0), Ok(0)) => None,
+        (0, Ok(width), Ok(height)) => Some(Size::new(width, height)),
+        _ => return Err(Error::BadArgument),
+    };
+    let size = match chosen {
+        Some(size) => display::sizes().contains(&size).then_some(size),
+        None => display::after_restart(None),
+    }
+    .ok_or(Error::BadArgument)?;
+    // There is nothing to ask about the size that the screen has.
+    if display::current() != Some(size) {
+        let stays = resolution::try_size(size, &|| process.is_killed()).map_err(|why| match why {
+            Unchanged::NotNow => Error::Busy,
+            Unchanged::NoMemory => Error::NoMemory,
+            Unchanged::Adapter(Trouble::NotOffered) => Error::BadArgument,
+            Unchanged::Adapter(_) => Error::DeviceRefused,
+        })?;
+        if !stays {
+            return Ok(0);
+        }
+    }
+    let value = chosen.map_or(Value::from(AUTOMATIC), |size| Value::Text(format!("{size}")));
+    let written = registry::write(SCREEN_SIZE, value).map_err(|_| Error::BranchFull)?;
+    // The size is in use; what failed is the way to the disk.
+    written.stored.map_err(|error| failed(process, error))?;
+    Ok(1)
 }

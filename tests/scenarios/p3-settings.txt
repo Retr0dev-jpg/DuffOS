@@ -4,6 +4,9 @@
 # size for the screen. The system
 # restarts at 1024x768 and the pointer works there; "Automatic", chosen with
 # the keyboard, brings back the size the system picks by itself.
+# The display adapter is one that the system has no driver for, so that a size waits for
+# the next start; the others are what the scenarios d8-screen-* are about.
+option qemu -vga none -device virtio-vga
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
@@ -11,7 +14,7 @@ wait-log "Started desktop (1280x800, 2 windows)" 20
 on-fat32 expect-serial "No settings are stored yet; the size of the screen is up to the system"
 on-duff expect-serial "The firmware shows no DuffOS volume beside the one it started the kernel from; the size of the screen is up to the system"
 expect-serial "Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)"
-expect-serial "30 screen sizes can be chosen in Settings for the next start, from 640x480 to 2560x1600"
+expect-serial "23 screen sizes can be chosen in Settings for the next start, from 640x480 to 1920x1080"
 expect-serial "Started registry (nothing is stored yet; the defaults are in use)"
 
 # Settings, from the list of programs.
@@ -21,7 +24,7 @@ wait-serial "desktop| menu at 8 302: Notepad | File Explorer | Command Prompt | 
 mouse-to 90 498
 mouse-click
 wait-serial "Started settings (window 3)" 10
-wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
+wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 24, keyboard on Pages" 10
 wait-idle
 shot p3-settings-display
 
@@ -97,15 +100,15 @@ shot p3-settings-about
 # on a row chooses that size for the next start.
 mouse-to 157 106
 mouse-click
-wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
+wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 24, keyboard on Pages" 10
 mouse-to 366 179
 mouse-wheel -1
 mouse-click
-wait-serial "settings| Display: screen size 800x600, now 1280x800, after a restart 800x600, on row 800x600 of 31, keyboard on Sizes" 10
+wait-serial "settings| Display: screen size 800x600, now 1280x800, after a restart 800x600, on row 800x600 of 24, keyboard on Sizes" 10
 wait-log "[  OK  ] Changed registry (system/display/screen size = 800x600; saved to /System/Registry/system.txt)" 10
 mouse-to 366 283
 mouse-click
-wait-serial "settings| Display: screen size 1024x768, now 1280x800, after a restart 1024x768, on row 1024x768 of 31, keyboard on Sizes" 10
+wait-serial "settings| Display: screen size 1024x768, now 1280x800, after a restart 1024x768, on row 1024x768 of 24, keyboard on Sizes" 10
 wait-log "[  OK  ] Changed registry (system/display/screen size = 1024x768; saved to /System/Registry/system.txt)" 10
 wait-idle
 shot p3-settings-size-chosen
@@ -145,7 +148,7 @@ mouse-to 960 500
 mouse-double-click
 wait-serial "desktop| icon Settings opened" 10
 wait-serial "Started settings (window 3)" 10
-wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 31, keyboard on Pages" 10
+wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 24, keyboard on Pages" 10
 mouse-to 157 344
 mouse-click
 wait-serial "settings| About: DuffOS 0.6.0; screen 1024x768" 10
@@ -154,20 +157,20 @@ mouse-click
 wait-serial "settings| Taskbar: group windows yes, date no, keyboard on Pages" 10
 mouse-to 157 106
 mouse-click
-wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 31, keyboard on Pages" 10
+wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 24, keyboard on Pages" 10
 wait-idle
 shot p3-settings-1024-display
 
 # With the keyboard: the list, its first row, and the button to restart.
 key tab
-wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 31, keyboard on Sizes" 10
+wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 24, keyboard on Sizes" 10
 key home
-wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row automatic of 31, keyboard on Sizes" 10
+wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row automatic of 24, keyboard on Sizes" 10
 key ret
-wait-serial "settings| Display: screen size automatic, now 1024x768, after a restart 1280x800, on row automatic of 31, keyboard on Sizes" 10
+wait-serial "settings| Display: screen size automatic, now 1024x768, after a restart 1280x800, on row automatic of 24, keyboard on Sizes" 10
 wait-log "[  OK  ] Changed registry (system/display/screen size = automatic; saved to /System/Registry/system.txt)" 10
 key tab
-wait-serial "settings| Display: screen size automatic, now 1024x768, after a restart 1280x800, on row automatic of 31, keyboard on Restart" 10
+wait-serial "settings| Display: screen size automatic, now 1024x768, after a restart 1280x800, on row automatic of 24, keyboard on Restart" 10
 wait-idle
 shot p3-settings-1024-automatic
 key ret
