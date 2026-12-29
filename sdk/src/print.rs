@@ -43,6 +43,7 @@ use duffos_registry::printers;
 
 pub use duffos_print::address::Address;
 pub use duffos_print::page::{Colours, DPI, Page, Paper};
+pub use duffos_print::picture::Place;
 pub use duffos_print::plain::Plain;
 pub use duffos_print::Language;
 pub use duffos_print::text::{CELL_H, CELL_W, Text};
