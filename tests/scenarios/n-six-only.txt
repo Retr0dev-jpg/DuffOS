@@ -43,6 +43,18 @@ wait-serial "[ INFO ] Network is a public one (" 20
 line "firewall network"
 wait-serial "shell| 10.77.0.0/24        02:4c:41:42:00:01   public" 20
 wait-serial "shell? /> " 20
+# An address set by hand that has no router: the network is known by the one that speaks IPv6 again, and what is said about it
+# there counts.
+line "reg set system/network/address = 10.77.0.60"
+wait-serial "[  OK  ] Set the address by hand (10.77.0.60/24, " 20
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-idle
+line "firewall network"
+wait-serial "shell| IPv6                02:4c:41:42:00:01   at home" 20
+wait-serial "shell? /> " 20
+line "firewall network public"
+wait-serial "[ INFO ] Network is a public one (" 20
+wait-serial "shell? /> " 20
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

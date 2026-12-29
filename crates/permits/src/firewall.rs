@@ -124,6 +124,9 @@ pub fn below_the_system(whose: Whose) -> String {
 
 #[cfg(test)]
 mod tests {
+    use duffos_net::IpAddress;
+    use duffos_net::scope::Subnet;
+
     use super::*;
 
     #[test]
@@ -212,6 +215,11 @@ mod tests {
         assert_eq!(key::normalize(&alone.key()).as_ref(), Ok(&alone.key()));
         assert_eq!(Place::of_key(&alone.key()), Some(alone));
         assert_ne!(alone, place);
+        // Whoever is told of it makes the same of an address and the router, so it has to be an address of this kind.
+        for (own, prefix, known_by) in [("10.0.2.15", 24, place), ("2001:db8:77::5", 64, alone), ("fd00:77::5", 128, alone)] {
+            let own = Subnet { address: IpAddress::parse(own).unwrap(), prefix };
+            assert_eq!([place, alone].map(|one| one.is_known_by(&own)), [place, alone].map(|one| one == known_by), "{own:?}");
+        }
         assert_eq!(Place::of_key(&place.key()), Some(place));
         assert_eq!(Place::of_key("System/Firewall/Networks/52-55-0A-00-02-02 10.0.2.0-24"), Some(place));
         for wrong in [

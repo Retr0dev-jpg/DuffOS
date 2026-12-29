@@ -46,7 +46,7 @@ pub(super) struct Whereabouts {
 /// The network as whoever asks about it knows it.
 #[derive(Clone, Copy)]
 pub struct Here {
-    /// The first of its addresses, one of four bytes if it has one.
+    /// The first of its addresses of the kind that the network is known by.
     pub own: Subnet,
     pub place: Option<Place>,
     pub kind: Network,
@@ -100,7 +100,7 @@ impl Net {
         let router = self.port.seen.router();
         let place = match lease.filter(|_| gateway.is_some()) {
             Some(lease) => router.and_then(|router| Place::new(router, lease.address, lease.prefix)),
-            None => self.place_of_six().filter(|_| !own.is_empty()),
+            None => self.place_of_six().filter(|place| own.iter().any(|own| place.is_known_by(own))),
         };
         let here = &mut self.whereabouts;
         if let Some((gateway, address)) = gateway {
@@ -183,7 +183,9 @@ impl Net {
 pub fn here() -> Option<Here> {
     with(|net| {
         let Whereabouts { own, place, kind, is_said, .. } = net.whereabouts;
-        Some(Here { own: *own.first()?, place, kind, is_said })
+        // An address set by hand can be the first one and have no router, where IPv6 has one.
+        let own = own.iter().find(|own| place.is_none_or(|place| place.is_known_by(own)))?;
+        Some(Here { own: *own, place, kind, is_said })
     })
     .flatten()
 }

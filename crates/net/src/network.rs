@@ -4,7 +4,9 @@ use alloc::format;
 use alloc::string::String;
 
 use crate::addr::{Ipv4, Mac, network_of};
+use crate::addr6::IpAddress;
 use crate::firewall::Network;
+use crate::scope::Subnet;
 
 /// What the networks lie below in the registry that somebody has said something about.
 pub const NETWORKS: &str = "system/firewall/networks";
@@ -68,6 +70,12 @@ impl Place {
 
     pub fn router(&self) -> Mac {
         self.router
+    }
+
+    /// Whether it is known by such an address of the computer. Whoever is told of the network is told of one like that, and
+    /// makes the same key of the two.
+    pub fn is_known_by(&self, own: &Subnet) -> bool {
+        self.network.is_some() == matches!(own.address.plain(), IpAddress::V4(_))
     }
 }
 
