@@ -484,11 +484,10 @@ impl Net {
     /// Whether there is a way there: the computer has an address of that kind, and what is not on its own cable gets to a
     /// router. Without a router for addresses of four bytes it is tried, as it has always been.
     fn leads_to(&self, address: IpAddress) -> bool {
-        let IpAddress::V6(six) = address else {
-            return self.connected(false);
-        };
-        let is_near = || six.is_link_local() || six.is_multicast() || self.subnets().iter().any(|own| own.has(address));
-        self.link.up && self.has_six() && (is_near() || self.six_leads_out().0)
+        match address {
+            IpAddress::V4(_) => self.connected(false),
+            IpAddress::V6(address) => self.link.up && self.subnets().lead_to(address, self.six_leads_out().0),
+        }
     }
 
     /// Whether an echo request to this address is one to the computer itself: the system says so, and nobody else is asked.

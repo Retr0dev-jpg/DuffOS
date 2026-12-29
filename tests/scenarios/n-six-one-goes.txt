@@ -1,6 +1,7 @@
 # Phase 7, step 7.13: the two kinds of addresses do not hang together. A connection over IPv6 goes on when the computer gets another
 # address of four bytes or gives it back, and one over IPv4 goes on when the router offers no IPv6
-# any more, or the user wants none. The other one ends then, for its address is gone. When the provider gives another network, what has begun with an
+# any more, or the user wants none. The other one ends then, for its address is gone; so does one over IPv4 when another
+# address is set. When the provider gives another network, what has begun with an
 # address of the old one goes on. In a network with IPv6 alone programs, pages and commands work, and the time
 # and the address of four bytes come later. The way in is open over each of them without the other.
 option features test-mirror,start-windows
@@ -87,10 +88,19 @@ wait-serial "shell? /> " 20
 line "samples/knock.app tcp 2001:db8:99::7 7 nobody"
 wait-serial "knock: [2001:db8:99::7]:7: the network is not connected" 20
 wait-serial "shell? /> " 20
+# Nobody is asked about somebody to whom there is no way.
+line "cp samples/knock.app Home/mine.app; echo . >> Home/mine.app; Home/mine.app tcp 2001:db8:99::7 7 nobody"
+wait-serial "knock: [2001:db8:99::7]:7: the network is not connected" 20
+wait-serial "shell? /> " 20
+reject-serial "guard| server:"
 line "clear; reg set system/network/ipv6 = no; wait %1; cat /tmp/six.txt; cat /tmp/four.txt; netstat"
 wait-serial "knock: [2001:db8:99::7]:7: the connection is closed" 20
 wait-serial "knock: holding the connection (Ctrl+C ends it)" 20
 wait-serial "shell| TCP   10.77.0.60:{n}" 20
+wait-serial "shell? /> " 20
+line "clear; reg set system/network/address = 10.77.0.61; wait; cat /tmp/four.txt"
+wait-serial "[  OK  ] Set the address by hand (10.77.0.61/24" 20
+wait-serial "knock: 10.77.0.1:7: the connection is closed" 20
 wait-serial "shell? /> " 20
 reject-serial "[FAILED]"
 reject-serial "kernel panic"

@@ -11,7 +11,8 @@
 //!   bytes that are nothing.
 //!
 //! With it the lab has more addresses: `fe80::1`, the first one of the network, and `2001:db8:99::7` on its Internet. It runs
-//! the same there as at the others. The frames are made here, for the stack of the lab knows nothing of name servers in
+//! the same there as at the others, but the way to the last one goes through a tunnel, as with many a provider: a packet that is
+//! longer than what every cable has to take is lost there, and nobody but the log of the lab says so ([`lost_in_the_tunnel`]). The frames are made here, for the stack of the lab knows nothing of name servers in
 //! them, and makes none that are wrong.
 
 use std::net::Ipv6Addr;
@@ -28,6 +29,8 @@ pub const ROUTER: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
 pub const ELSEWHERE: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0x99, 0, 0, 0, 0, 7);
 /// The network it announces if a scenario names none.
 const NETWORK: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0x77, 0, 0, 0, 0, 0);
+/// The longest packet that gets there: what RFC 8200 has every cable take.
+const TUNNEL: usize = 1280;
 /// What nobody is to have an address of.
 const WRONG: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0xbad, 0, 0, 0, 0, 0);
 const EVERYBODY: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1);
@@ -43,6 +46,14 @@ const MOST_GUESTS: usize = 16;
 /// How many frames of `many` and of bytes that are nothing there are.
 const MANY: u16 = 20;
 const NOTHING: usize = 300;
+
+/// How many bytes a packet has that does not get through the tunnel, on its way to the server on the Internet or back.
+pub fn lost_in_the_tunnel(frame: &[u8]) -> Option<usize> {
+    let frame = EthernetFrame::new_checked(frame).ok().filter(|frame| frame.ethertype() == EthernetProtocol::Ipv6)?;
+    let packet = Ipv6Packet::new_checked(frame.payload()).ok()?;
+    let goes_there = [packet.src_addr(), packet.dst_addr()].contains(&ELSEWHERE);
+    Some(packet.total_len()).filter(|bytes| goes_there && *bytes > TUNNEL)
+}
 
 /// What a scenario wants of the router.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -524,6 +535,21 @@ mod tests {
         guest.passes(&mut lab, 200);
         assert!(guest.slaac.router().is_none() && !guest.slaac.leads_out() && lab.addresses().is_empty());
         assert!(matches!(guest.events[..], [Event::Got { .. }, Event::Taken { .. }, Event::Got { .. }, Event::Alone { .. }]));
+    }
+
+    #[test]
+    fn a_long_packet_is_lost_in_the_tunnel() {
+        let own = Ipv6Addr::new(0x2001, 0xdb8, 0x77, 0, 0, 0, 0, 0x50);
+        let packet = |from, to, bytes: usize| Message { own: LAB, from, to, hops: 64, body: vec![128; bytes - 40] }.frame();
+        for (from, to, bytes, lost) in [
+            (own, ELSEWHERE, 1280, None),
+            (own, ELSEWHERE, 1281, Some(1281)),
+            (ELSEWHERE, own, 1500, Some(1500)),
+            (server_of(NETWORK), own, 1500, None),
+        ] {
+            assert_eq!(lost_in_the_tunnel(&packet(from, to, bytes)), lost, "{from} {to} {bytes}");
+        }
+        assert_eq!(lost_in_the_tunnel(&[0; 1514]), None);
     }
 
     #[test]

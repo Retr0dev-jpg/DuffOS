@@ -714,6 +714,15 @@ struct Machine {
     last_port: u16,
 }
 
+/// Whether a frame is not too long for the way it goes.
+fn gets_through(shared: &Mutex<Shared>, frame: &[u8]) -> bool {
+    let lost = lab_six::lost_in_the_tunnel(frame);
+    if let Some(bytes) = lost {
+        say(shared, format!("router6: a packet of {bytes} bytes is lost in the tunnel"));
+    }
+    lost.is_none()
+}
+
 fn udp_socket(port: u16) -> udp::Socket<'static> {
     let buffer = || udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 16], vec![0u8; 16 * 1024]);
     let mut socket = udp::Socket::new(buffer(), buffer());
@@ -803,7 +812,9 @@ impl Machine {
             let done = self.six.look(&frame, self.mac());
             self.six_has_done(done);
         }
-        self.waiting.push_back(frame);
+        if gets_through(&self.shared, &frame) {
+            self.waiting.push_back(frame);
+        }
     }
 
     /// The address of its adapter.
@@ -828,7 +839,7 @@ impl Machine {
 
     /// The frames for the guest.
     fn frames_out(&mut self) -> impl Iterator<Item = Vec<u8>> + '_ {
-        self.cable.outgoing.drain(..)
+        self.cable.outgoing.drain(..).filter(|frame| gets_through(&self.shared, frame))
     }
 
     /// One look: takes what came in, serves, and leaves what goes out.

@@ -353,7 +353,13 @@ impl Network for Sockets {
     }
 
     fn connect(&mut self, address: IpAddress, port: u16, ms: u64) -> Result<Tcp, WireError> {
-        self.wait(ms, |ms| Tcp::connect_any(address, port, ms)).map_err(wire_error)
+        self.wait(ms, |ms| Tcp::connect_any(address, port, ms)).map_err(|error| match error {
+            // There is a network, and the computer has no address of that kind in it.
+            Error::NoNetwork if net::status().is_connected() => {
+                WireError::Failed(said!("this network has no way to an address of that kind"))
+            }
+            error => wire_error(error),
+        })
     }
 
     fn send(&mut self, socket: &mut Tcp, bytes: &[u8], ms: u64) -> Result<usize, WireError> {

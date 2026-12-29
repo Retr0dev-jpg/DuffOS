@@ -57,6 +57,13 @@ impl Subnets {
             self.count += 1;
         }
     }
+
+    /// Whether there is a way to this address of sixteen bytes: the computer has one of that kind too, and who is asked for is on
+    /// its own cable, or a router hands on what is sent there (`is_routed`).
+    pub fn lead_to(&self, address: Ipv6, is_routed: bool) -> bool {
+        let is_near = || address.is_link_local() || address.is_multicast() || self.iter().any(|own| own.has(address.into()));
+        self.iter().any(|own| matches!(own.address, IpAddress::V6(_))) && (is_routed || is_near())
+    }
 }
 
 impl core::ops::Deref for Subnets {

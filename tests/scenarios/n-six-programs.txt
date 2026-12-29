@@ -14,6 +14,7 @@ option lab name silent.example 2001:db8:99::99
 option lab name silent.example 203.0.113.8
 option lab name home.example 2001:db8:77::1
 option lab bytes /six 100
+option lab bytes /long 200000
 wait-serial "shell? /> " 120
 wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 20
 wait-log "explorer| /Home: 3 items" 20
@@ -89,6 +90,16 @@ wait-serial "shell| 00000000 DuffOS lab: the quick brown fox" 20
 wait-lab "web: 10.77.0.50 asked for /six" 20
 wait-serial "shell? /> " 20
 
+# A tunnel is on the way to this one, which swallows what is longer than 1280 bytes and does not say so.
+line "clear; curl -o /tmp/long http://[2001:db8:99::7]/long"
+wait-serial "shell| Wrote 195 KB to /tmp/long in " 60
+wait-lab "asked for /long: 200, 200000 bytes" 20
+wait-serial "shell? /> " 20
+line "clear; long=0123456789abcdef; for step in 1 2 3 4 5 6 7; do long=$long$long; done; samples/knock.app tcp 2001:db8:99::7 7 $long"
+wait-serial "knock: [2001:db8:99::7]:7 answered over TCP: 0123456789abcdef0123" 30
+wait-serial "shell? /> " 20
+reject-lab "is lost in the tunnel"
+
 # The commands.
 line "clear; ping -n 1 both.example"
 wait-serial "shell| Pinging both.example [2001:db8:99::7] with 32 bytes:" 20
@@ -128,7 +139,7 @@ wait-serial "knock: [2001:db8:99::7]:7: " 20
 wait-serial "shell? /> " 20
 line "ping -n 1 2001:db8:99::7; curl http://[2001:db8:77::1]/six"
 wait-serial "shell| ping: this network has no way to an address of that kind" 20
-wait-serial "shell| curl: " 20
+wait-serial "shell| curl: [2001:db8:77::1]: this network has no way to an address of that kind" 20
 wait-serial "shell? /> " 20
 reject-serial "[FAILED]"
 reject-serial "kernel panic"

@@ -200,6 +200,8 @@ pub struct Snapshot {
     pub dns_count: usize,
     pub dhcp_server: Option<Ipv4>,
     pub subnets: Subnets,
+    /// A router hands on what is sent to addresses of sixteen bytes.
+    pub six_leads_out: bool,
     pub lease: u32,
     pub lease_since_ms: u64,
     pub counters: Counters,
@@ -238,6 +240,7 @@ impl Snapshot {
         dns_count: 0,
         dhcp_server: None,
         subnets: Subnets::NONE,
+        six_leads_out: false,
         lease: 0,
         lease_since_ms: 0,
         counters: Counters {
@@ -262,15 +265,13 @@ impl Snapshot {
         Self { adapter: adapter.name, place: Some(adapter.place), unused: Some(adapter.why), ..Self::NONE }
     }
 
-    /// Whether there is a way to an address: the computer has one of the same kind. Where nobody knows the address yet, because
-    /// it is that of a name, one of either kind will do.
+    /// Whether there is a way to an address. Where nobody knows it yet, because it is that of a name, one of either kind will do.
     pub fn leads_to(&self, address: Option<IpAddress>) -> bool {
-        let has_one = match address {
-            None => true,
-            Some(IpAddress::V4(_)) => self.address.is_some(),
-            Some(IpAddress::V6(_)) => self.subnets.iter().any(|own| matches!(own.address, IpAddress::V6(_))),
-        };
-        self.state == State::Connected && has_one
+        match address {
+            None => self.state == State::Connected,
+            Some(IpAddress::V4(_)) => self.link.up && self.address.is_some(),
+            Some(IpAddress::V6(address)) => self.link.up && self.subnets.lead_to(address, self.six_leads_out),
+        }
     }
 
     /// How much of the lease is left, in seconds.
@@ -574,6 +575,7 @@ impl Net {
             wifi_unused: self.wifi_unused,
             blocked: self.is_blocked,
             subnets: self.subnets(),
+            six_leads_out: self.six_leads_out().0,
             ..Snapshot::NONE
         };
         if let Some(lease) = &self.lease {

@@ -562,7 +562,6 @@
 "No answer in {time}" = "Nessuna risposta in {time}"
 "Sent {sent}, answered {answered}, lost {lost} ({percent}%)." = "Inviati {sent}, con risposta {answered}, persi {lost} ({percent}%)."
 "Fastest {fastest}, slowest {slowest}, average {average}." = "Più veloce {fastest}, più lento {slowest}, media {average}."
-"this network has no way to an address of that kind" = "da questa rete non si raggiungono indirizzi di quel tipo"
 
 # nslookup. What stands in front has a column of 10 characters.
 "Server" = "Server"
