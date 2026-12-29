@@ -105,6 +105,10 @@ pub struct SystemState {
     pub swapped_in: u64,
     /// How many touchpads are in use as touchpads. One that plays a mouse is none.
     pub touchpads: u32,
+    /// How many threads all programs have together, and how many they can have: beyond that no
+    /// program gets another one, nor is another program started.
+    pub threads: u32,
+    pub most_threads: u32,
     /// Zero, until it says something.
     pub reserved_behind: u32,
 }

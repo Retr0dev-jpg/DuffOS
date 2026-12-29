@@ -913,6 +913,11 @@ pub fn snapshot() -> Snapshot {
     }
 }
 
+/// How many threads all programs have together. There can be [`MAX_PROGRAM_TASKS`].
+pub fn threads_of_programs() -> usize {
+    SCHEDULER.lock().of_programs
+}
+
 /// Called by the timer interrupt of the first processor: ends the waits whose time
 /// is up, and does what the others do as well ([`on_slice_over`]).
 pub fn on_tick(now: u64) {

@@ -22,8 +22,21 @@ wait-serial "shell? /> " 20
 line "curl -o /tmp/big.bin http://files.lab/big.bin"
 wait-serial "shell| Wrote 293 KB to /tmp/big.bin in " 60
 wait-serial "shell? /> " 20
+
+# A program with nine threads takes nine of the places there are for threads, and the box says so:
+# there was a number of programs where it said how many threads there can be.
+line "/samples/threads.app busy"
+wait-serial "threads: 8 threads are busy from here on" 60
 key ctrl-shift-esc
-wait-serial "Started task manager (window 3)" 20
+wait-serial "Started task manager (window 3)" 60
+wait-serial "taskmgr| threads: {n:threads} of 104 for {n:programs} programs" 60
+at-most programs threads 1 -8
+key alt-tab
+wait-serial "desktop| focus 2" 20
+key ctrl-c
+wait-serial "[  OK  ] Stopped Threads (program {n}, 9 threads; " 20
+wait-serial "shell? /> " 20
+key ctrl-shift-esc
 wait-serial "Desktop (no window), Faults (no window, low priority); system: kernel, idle, " 20
 key alt-tab
 wait-serial "desktop| focus 2" 10

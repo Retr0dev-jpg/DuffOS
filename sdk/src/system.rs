@@ -125,6 +125,14 @@ pub fn touchpads() -> usize {
     state().map_or(0, |state| state.touchpads as usize)
 }
 
+/// How many threads all programs have together, and how many they can have. Beyond that no
+/// program gets another one, nor is another program started. Both are zero on a system that is too
+/// old to say it.
+pub fn threads() -> (u32, u32) {
+    let state = state().unwrap_or_default();
+    (state.threads, state.most_threads)
+}
+
 /// How the memory of the computer is used, in bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MemoryUse {
