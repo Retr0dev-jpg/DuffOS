@@ -300,7 +300,7 @@ impl Desktop {
 
     /// Another part of what is behind the panel is to be seen than before: all of the
     /// screen is painted again.
-    fn uncover(&mut self) {
+    pub(super) fn uncover(&mut self) {
         self.add_damage(self.screen());
         // Nobody has looked for what the windows have drawn behind a full panel.
         REDRAW.store(true, Ordering::Release);
@@ -391,7 +391,10 @@ impl Desktop {
             open.panel.set_layout(settings::layouts().layout.sign),
             open.panel.set_caps_lock(input::is_caps_lock_on()),
         ];
-        if steps.contains(&Step::Redraw) {
+        // Nobody has answered in time.
+        if let Some(over) = steps.iter().find(|step| matches!(step, Step::Answered(_))) {
+            self.guard_step(over.clone());
+        } else if steps.contains(&Step::Redraw) {
             self.show_guard();
         }
     }

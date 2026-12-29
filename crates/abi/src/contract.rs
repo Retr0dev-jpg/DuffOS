@@ -37,11 +37,11 @@ use core::mem::{offset_of, size_of};
 use crate::{
     Address6, Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, ConnectionRecord, DateTime, DirEntry, DiskLockInfo,
     DiskRecord, Endpoint, Error, ExitInfo, HandleState, KeptOutRecord, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NetInfo6,
-    NetworkRecord, NewDiskLock, PickRequest, PingReply, PollRecord, PowerInfo, SocketRecord, SoundRecord, StartInfo,
+    NetworkRecord, NewDiskLock, PickRequest, PingReply, PollRecord, PowerInfo, ScreenRecord, SocketRecord, SoundRecord, StartInfo,
     StartRecord, StreamState, SystemInfo, SystemState, TaskList, TaskRecord, Text, ThreadSpec, TlsTable, TlsTrouble,
     TrafficRecord, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call,
     clipboard, disk, disk_lock, drag, ended, energy, event, firewall, handle, layout, level, library, log, net, note, notify, pick, poll, power, power_control, random,
-    session, sound, start, task, test, thread, usb, user, volume, window,
+    screen, session, sound, start, task, test, thread, usb, user, volume, window,
 };
 
 /// A system call.
@@ -366,7 +366,7 @@ pub const NUMBERS: &[Number] = numbers! {
         power_control::BRIGHTNESS, power_control::BRIGHTER, power_control::DARKER, power_control::READ_NOW,
     ],
     // The desktop.
-    2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM],
+    2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM, screen::LIVE],
     // Sound.
     2 => [event::MEDIA],
     // Files that stay open.
@@ -581,6 +581,8 @@ pub const RECORDS: &[Record] = records! {
         voltage_mv: u32, cycles: u32, name_len: u32, model_len: u32, maker_len: u32, name: [u8; 8], model: [u8; 32],
         maker: [u8; 32],
     },
+    // The desktop.
+    2 => ScreenRecord { number: u32, flags: u32, x: i32, y: i32, width: u32, height: u32 },
     // Buses and devices.
     2 => UsbRecord {
         device: u32, vendor: u16, product: u16, interface: u8, class: u8, subclass: u8, protocol: u8, speed: u8,

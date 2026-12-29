@@ -32,6 +32,7 @@ use core::{fmt, mem};
 use duffos_gfx::canvas::Rect;
 use duffos_gfx::controls::{Edited, TextField};
 use duffos_gfx::icons::{Icon, PEOPLE};
+use duffos_kcore::display::Size;
 use duffos_kcore::keyboard::{Key, KeyEvent};
 use duffos_lang::{t, tf, tr};
 use zeroize::Zeroizing;
@@ -124,6 +125,9 @@ pub enum Question {
     /// What opens the disk of the system today, before another recovery key takes the place of
     /// the one there is.
     NewRecoveryKey,
+    /// Whether the screen stays as large as it has just become. Nobody may see anything of it, so without
+    /// an answer by `until_ms` it is a no.
+    ScreenSize { size: Size, until_ms: u64 },
     /// Something that cannot be gone on from: the computer can be restarted or
     /// shut down. Full.
     Notice { heading: String, text: String },
@@ -165,6 +169,7 @@ impl Question {
                 | Question::NewPassword { .. }
                 | Question::Volume { .. }
                 | Question::NewRecoveryKey
+                | Question::ScreenSize { .. }
         )
     }
 
@@ -321,6 +326,9 @@ pub enum Button {
     /// What a network is.
     AtHome,
     Public,
+    /// The size of the screen stays, or it is what it was before.
+    Keep,
+    GoBack,
     Restart,
     ShutDown,
 }
@@ -347,6 +355,8 @@ impl Button {
             Button::No => t!("No"),
             Button::AtHome => t!("At home"),
             Button::Public => t!("Public"),
+            Button::Keep => t!("Keep"),
+            Button::GoBack => t!("Go back"),
             Button::Restart => t!("Restart"),
             Button::ShutDown => t!("Shut down"),
         })
@@ -470,6 +480,7 @@ impl Panel {
                 Question::Permission { .. } => Button::Refuse,
                 Question::Server { .. } | Question::Entrance { .. } => Button::No,
                 Question::Network { .. } => Button::Public,
+                Question::ScreenSize { .. } => Button::GoBack,
                 Question::Notice { .. } => Button::Restart,
                 Question::Unlock { .. } => Button::Unlock,
                 _ => Button::SignIn,
@@ -605,12 +616,24 @@ impl Panel {
     }
 
     /// Tells the time. To be called now and then: somebody who has to wait is
-    /// told for how long.
+    /// told for how long, and a question that has its time is answered with no when that
+    /// is over.
     pub fn tick(&mut self, now_ms: u64) -> Step {
-        let before = self.wait_left();
+        let before = (self.wait_left(), self.time_left());
         self.now_ms = now_ms;
-        let changed = self.wait_left() != before;
-        self.after(changed)
+        let now = (self.wait_left(), self.time_left());
+        if now.1 == Some(0) {
+            return Step::Answered(self.no());
+        }
+        self.after(now != before)
+    }
+
+    /// How many seconds there are left to answer, if the question has its time.
+    fn time_left(&self) -> Option<u64> {
+        match self.question {
+            Question::ScreenSize { until_ms, .. } => Some(until_ms.saturating_sub(self.now_ms).div_ceil(1000)),
+            _ => None,
+        }
     }
 
     /// How many seconds the one who is chosen still has to wait.
@@ -780,6 +803,7 @@ impl Panel {
             Question::Server { to, .. } => network::this(to),
             Question::Entrance { .. } => Button::FromHome,
             Question::Network { .. } => Button::AtHome,
+            Question::ScreenSize { .. } => Button::Keep,
             _ => Button::Unlock,
         }
     }
@@ -816,8 +840,8 @@ impl Panel {
                 Button::SignIn | Button::Unlock | Button::Allow => return self.answer_password(),
                 Button::ThisServer | Button::ThisDevice | Button::ThisAddress | Button::FromHome => self.reach(Choice::This),
                 Button::AllServers | Button::AllDevices | Button::FromAnywhere => self.reach(Choice::All),
-                Button::AtHome => Answer::Yes,
-                Button::Cancel | Button::Refuse | Button::No | Button::Public => self.no(),
+                Button::AtHome | Button::Keep => Answer::Yes,
+                Button::Cancel | Button::Refuse | Button::No | Button::Public | Button::GoBack => self.no(),
                 Button::ChangeUser => Answer::OtherUser,
                 Button::RecoveryKey => Answer::UseRecoveryKey,
                 Button::Password => Answer::UsePassword,
@@ -943,6 +967,7 @@ impl Panel {
             Question::Volume { name, by_key: false } => format!("volume: {name}"),
             Question::Volume { name, by_key: true } => format!("volume: {name}, recovery key"),
             Question::NewRecoveryKey => String::from("new recovery key"),
+            Question::ScreenSize { size, .. } => format!("screen size: {size}"),
             Question::Notice { heading, .. } => format!("notice: {heading}"),
         };
         for field in &self.fields {

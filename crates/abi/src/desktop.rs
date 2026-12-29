@@ -235,3 +235,28 @@ pub mod notify {
     /// argument, in bytes.
     pub const MAX_BYTES: usize = 600;
 }
+
+/// A screen, as [`crate::call::SCREENS`] writes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct ScreenRecord {
+    /// What [`crate::call::SCREEN_SET`] knows it by.
+    pub number: u32,
+    /// [`screen::LIVE`] or nothing.
+    pub flags: u32,
+    /// Where its upper left corner is beside the others, in pixels.
+    pub x: i32,
+    pub y: i32,
+    /// Its size now, in pixels.
+    pub width: u32,
+    pub height: u32,
+}
+
+// SAFETY: as above.
+unsafe impl Plain for ScreenRecord {}
+
+/// What a [`ScreenRecord`] says in its flags.
+pub mod screen {
+    /// The size can be changed at once.
+    pub const LIVE: u32 = 1 << 0;
+}

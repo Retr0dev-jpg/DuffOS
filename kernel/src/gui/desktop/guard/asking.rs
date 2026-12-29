@@ -27,7 +27,12 @@ struct Asking(u32);
 impl Asking {
     /// Has the question asked. `None` if too many wait already.
     fn begin(question: Question) -> Option<Self> {
+        let is_full = question.is_full();
         let number = WAITING.lock().ask(question)?;
+        if is_full {
+            // The size of the screen is asked for no more then.
+            ASKERS.wake_all();
+        }
         ASKED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         news();
         Some(Self(number))

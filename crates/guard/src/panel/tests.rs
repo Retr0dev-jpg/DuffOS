@@ -61,6 +61,13 @@ fn network() -> Question {
     Question::Network { network: "10.0.2.0/24".into() }
 }
 
+/// So long the screen has another size before it goes back.
+const TRIAL: u64 = 15_000;
+
+fn screen_size(until_ms: u64) -> Question {
+    Question::ScreenSize { size: Size::new(1920, 1080), until_ms }
+}
+
 fn reach(choice: Choice, for_now: bool) -> Step {
     Step::Answered(Answer::Reach { choice, for_now })
 }
@@ -763,7 +770,7 @@ fn a_key_that_is_held_answers_nothing() {
 #[test]
 fn whatever_happens_there_is_an_order_in_it() {
     let users = |count: usize| (0..count).map(|index| person(index as u16 + 1, "Anna", index % 3 != 1)).collect::<Vec<_>>();
-    let questions = |chance: &mut Chance| match chance.below(16) {
+    let questions = |chance: &mut Chance| match chance.below(17) {
         0 => Question::SignIn { users: users(1 + chance.below(16)), chosen: chance.below(20) },
         1 => Question::Unlock { user: users(2).remove(chance.below(2)) },
         2 => Question::Elevate {
@@ -785,6 +792,7 @@ fn whatever_happens_there_is_an_order_in_it() {
         12 => server("255.255.255.255", None),
         13 => entrance(),
         14 => network(),
+        15 => screen_size(1_000_000),
         _ => Question::users_damaged(),
     };
     const KEYS: [Key; 14] = [
@@ -839,7 +847,7 @@ fn whatever_happens_there_is_an_order_in_it() {
                     can_answer && *user == person.map_or(0, |person| person.number) && text.text().is_empty() != has_password
                 }
                 Answer::NewPassword { old, .. } => can_answer && old.is_some() == (panel.fields.len() == 3),
-                Answer::Yes => matches!(panel.question, Question::Permission { .. } | Question::Network { .. }),
+                Answer::Yes => matches!(panel.question, Question::Permission { .. } | Question::Network { .. } | Question::ScreenSize { .. }),
                 Answer::No => !panel.question.is_full() && !panel.question.is_about_reach(),
                 Answer::Reach { for_now, .. } => panel.question.is_about_reach() && *for_now == panel.for_now,
                 Answer::Restart => has(Button::Restart),
@@ -1061,4 +1069,41 @@ fn the_servers_of_a_note_are_part_of_the_question() {
     let words = self::texts(&panel).join(" ");
     let count = (0..10).filter(|number| words.contains(&format!("a{number}.example"))).count();
     assert_eq!(count, MOST_SERVERS, "{words}");
+}
+
+#[test]
+fn a_size_of_the_screen_stays_only_if_somebody_says_so() {
+    let panel = || asked(screen_size(LATER + TRIAL));
+    assert!(!panel().question().is_full());
+    assert_eq!(panel().state(), "screen size: 1920x1080");
+    // The keyboard is on the answer with which nothing has changed.
+    assert_eq!(press(&mut panel(), Key::Enter), Step::Answered(Answer::No));
+    assert_eq!(press(&mut panel(), Key::Escape), Step::Answered(Answer::No));
+    assert_eq!(click(&mut panel(), Part::Button(Button::GoBack)), Step::Answered(Answer::No));
+    assert_eq!(click(&mut panel(), Part::Button(Button::Keep)), Step::Answered(Answer::Yes));
+    let mut by_keys = panel();
+    assert_eq!(press(&mut by_keys, Key::Tab), Step::Redraw);
+    assert_eq!(press(&mut by_keys, Key::Enter), Step::Answered(Answer::Yes));
+}
+
+#[test]
+fn without_an_answer_the_old_size_comes_back() {
+    let mut panel = Panel::new(screen_size(TRIAL), SCREEN, 0);
+    let left = |panel: &Panel| texts(panel).into_iter().find(|text| text.starts_with("In ")).unwrap().to_string();
+    assert!(left(&panel).starts_with("In 15 seconds"));
+    assert_eq!(panel.tick(900), Step::Nothing);
+    assert_eq!(panel.tick(1000), Step::Redraw);
+    assert!(left(&panel).starts_with("In 14 seconds"));
+    assert_eq!(panel.tick(1500), Step::Nothing);
+    assert_eq!(panel.tick(14_000), Step::Redraw);
+    assert!(left(&panel).starts_with("In 1 second it"));
+    assert_eq!(panel.tick(14_999), Step::Nothing);
+    assert_eq!(panel.tick(15_000), Step::Answered(Answer::No));
+    // Also if nobody has asked for the time for long.
+    assert_eq!(Panel::new(screen_size(TRIAL), SCREEN, 0).tick(60_000), Step::Answered(Answer::No));
+    // What was typed when the panel came has kept no size.
+    let mut early = Panel::new(screen_size(TRIAL), SCREEN, 0);
+    for key in [Key::Tab, Key::Enter, Key::Character(' ')] {
+        assert_eq!(early.key(&event(key, false), 100), Step::Nothing);
+    }
 }

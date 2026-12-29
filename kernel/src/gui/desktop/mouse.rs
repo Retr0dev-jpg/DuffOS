@@ -28,7 +28,7 @@ use crate::gui::window::{BACKDROP_ID, Cursor, MouseButton, WindowEvent};
 use crate::time;
 
 /// How much of a window must stay on the screen when it is moved.
-const KEEP_VISIBLE: i32 = 80;
+pub(super) const KEEP_VISIBLE: i32 = 80;
 /// Two presses count as a double click if they are at most this many ticks
 /// and this many pixels apart.
 pub(super) const DOUBLE_CLICK_TICKS: u64 = 50;

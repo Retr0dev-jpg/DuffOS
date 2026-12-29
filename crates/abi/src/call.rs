@@ -232,8 +232,8 @@ pub const POWER_REQUEST: u64 = 82;
 /// The user can call that off when a program holds unsaved work.
 pub const POWER_STATE: u64 = 83;
 /// `(*mut [u32; 2] sizes, entries)`: the sizes the screen can be given
-/// at the next start, width and height of each in pixels, the smallest
-/// first. Answers how many there are; if that is more than `entries`,
+/// at the next start, or at once ([`SCREENS`] says whether), width and height of each in
+/// pixels, the smallest first. Answers how many there are; if that is more than `entries`,
 /// only the first `entries` were written.
 pub const SCREEN_SIZES: u64 = 84;
 /// `(width, height)`: the size the screen would have after the next
@@ -609,12 +609,18 @@ pub const NOTIFY: u64 = 197;
 /// then. [`super::Error::NotFound`] if there is none with this number (any
 /// more), or if another program has made it.
 pub const NOTIFY_WITHDRAW: u64 = 198;
-/// `(bytes buffer)`: the screens, a record for each: where it is, its size,
-/// and whether that can be changed at once. Answers how many there are.
+/// `(bytes buffer)`: the screens, a [`super::ScreenRecord`] for each: where it is, its size,
+/// and whether that can be changed at once. Answers how many bytes they take; if that is more
+/// than the buffer holds, nothing was written.
 pub const SCREENS: u64 = 199;
 /// `(screen, width, height)`: programs of the system only: gives a screen
-/// another size at once. [`super::Error::Unsupported`] if the system has no
-/// driver for it, [`super::Error::BadArgument`] for a size it does not have.
+/// another size at once, 0 and 0 for the one that the system chooses. Whoever may change the setting may do
+/// it. The user is asked whether the size stays, and has
+/// a few seconds to say so. Answers 1 if it does: it is the one for the next start as well then. Answers 0
+/// if the size from before is back. [`super::Error::Unsupported`] if the system has no
+/// driver for it, [`super::Error::BadArgument`] for a size it does not have,
+/// [`super::Error::Busy`] if another size is being tried or the screen is locked, and
+/// [`super::Error::DeviceRefused`] if the display adapter did not do it; the size is the one from before then.
 pub const SCREEN_SET: u64 = 200;
 
 // Disks as such, how the system is started, and the variables of the

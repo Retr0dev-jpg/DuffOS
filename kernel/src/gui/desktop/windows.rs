@@ -463,6 +463,8 @@ impl Desktop {
             return;
         }
         let frame = self.work();
+        // The screen may have been given another size since the window was made.
+        window.resize(frame.w as usize, frame.h as usize);
         window.follow_look();
         let title_version = window.title_version();
         let title = window.title();
