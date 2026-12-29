@@ -970,4 +970,10 @@ fn what_was_changed_beside_the_archive_is_not_lost_without_a_word() {
     put(&mut disk, "/tmp/opened/7/photos/film.avi", b"a film");
     assert_eq!(copies.own(&mut disk), own(&["film.avi"], &["notes.txt"]));
     assert_eq!(copies.folder_for(&mut disk, "photos", "film.avi").unwrap(), "/tmp/opened/7/photos 2");
+
+    // Whoever follows the folder hears of each one that something can come into.
+    let mut folders = Vec::new();
+    copies.own_and_follow(&mut disk, &mut |folder| folders.push(folder.to_string()));
+    folders.sort();
+    assert_eq!(folders, ["/tmp/opened/7", "/tmp/opened/7/more", "/tmp/opened/7/photos", "/tmp/opened/7/photos 2"]);
 }

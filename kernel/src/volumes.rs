@@ -221,6 +221,17 @@ impl At {
             _ => 0,
         }
     }
+
+    /// The number of the volume that `path` has led to, and where on it that is. The one that
+    /// the system runs from is number zero, which no other ever is. The folder that the others
+    /// are in is on none; it goes by the name that is kept free for it there.
+    pub fn place<'a>(&'a self, path: &'a str) -> Option<(u32, &'a str)> {
+        match self {
+            Self::Root | Self::Reserved | Self::Folder => Some((0, path)),
+            Self::Volume(volume, inside) => Some((volume.id, inside)),
+            Self::Nothing | Self::PulledOut => None,
+        }
+    }
 }
 
 /// Where the file is that somebody has open on the volume with this number, which knows it by

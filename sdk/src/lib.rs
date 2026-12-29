@@ -63,6 +63,8 @@ pub mod files;
 pub mod firewall;
 #[cfg(feature = "float")]
 pub mod float;
+#[cfg(feature = "gui")]
+pub mod follow;
 pub mod fs;
 #[cfg(feature = "gui")]
 pub mod gui;

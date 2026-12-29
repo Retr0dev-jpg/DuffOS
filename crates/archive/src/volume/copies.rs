@@ -84,12 +84,19 @@ impl Copies {
 
     /// Looks for what would be lost with the folder. What cannot be listed is passed over.
     pub fn own(&self, files: &mut dyn Files) -> Own {
+        self.own_and_follow(files, &mut |_| {})
+    }
+
+    /// The same for whoever follows the folder. `looks_into` hears of each folder before it is
+    /// looked into.
+    pub fn own_and_follow(&self, files: &mut dyn Files, looks_into: &mut dyn FnMut(&str)) -> Own {
         let mut own = Own::default();
         if self.is_empty() {
             return own;
         }
         let mut folders = vec![self.folder.clone()];
         while let Some(folder) = folders.pop() {
+            looks_into(&folder);
             for found in files.list(&folder).unwrap_or_default() {
                 let file = path::join(&folder, &found.name);
                 if found.is_dir {

@@ -1,0 +1,112 @@
+# What takes a while on the desktop gets a window that says how far it is and has "Cancel", and
+# the desktop goes on meanwhile. From a stick that gives 32 KB in a second a folder is dropped on
+# the desktop, and once more with Shift, to be moved. Both are stopped: nothing is left of them on
+# the desktop, and all of it is still on the stick. At last the computer is shut down while the
+# desktop copies: that is stopped too, and nothing half done stays behind.
+option features test-mirror
+option disk-bus sata
+option target-disk 48 fat32:STICK usb later
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+line "mkdir /Volumes/STICK/Trip; cp /samples/numbers.txt /Volumes/STICK/Trip/1.txt; cd /Volumes/STICK/Trip; for i in 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do cp 1.txt $i.txt; done; cd /; sync /Volumes/STICK; echo ready"
+wait-serial "shell| ready" 120
+# What the system has kept of it goes with it.
+usb-unplug target
+wait-serial "] Volume STICK went with disk 1" 20
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+line "/System/Apps/explorer.app /Volumes/STICK"
+wait-serial "Started file explorer (window 2, opening /Volumes/STICK)" 20
+wait-log "File Explorer at 102 78 722 504" 10
+wait-serial "explorer| shows: Letters, Trip, hello.txt" 20
+
+# Dropped on the desktop: a copy. Meanwhile an icon is chosen, and a folder made and named.
+monitor "block_set_io_throttle target 0 32768 0 0 0 0"
+mouse-to 400 222
+mouse-down
+wait-serial "selected Trip," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: Trip" 10
+mouse-to 1024 324
+wait-serial "icons| letting go here: copy onto the desktop, at 2.3" 10
+mouse-up
+wait-serial "work| shows: Copying Trip..." 30
+mouse-to 1100 740
+mouse-click
+wait-serial "desktop| focus desktop" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ctrl-shift-n
+wait-serial "icons| made /Home/Desktop/New folder" 10
+type "Anna"
+key ret
+wait-serial "icons| renamed /Home/Desktop/New folder to /Home/Desktop/Anna" 10
+shot p5-desktop-cancel-1-copy
+mouse-to 553 279
+mouse-click
+wait-serial "work| is to stop: Copying Trip..." 10
+wait-serial "icons| Stopped: Trip was not copied." 60
+wait-serial "Settings, Recycle Bin, Anna)" 10
+reject-serial "icons| tells: "
+
+# With Shift it is moved. Where it is after it was stopped is said.
+mouse-to 400 222
+mouse-down
+wait-serial "desktop| press Left at 400 222: Client(2)" 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: Trip" 10
+key-down shift
+mouse-to 1024 324
+wait-serial "icons| letting go here: move onto the desktop, at 2.3" 10
+mouse-up
+key-up shift
+wait-serial "work| shows: Moving Trip..." 60
+wait-idle
+shot p5-desktop-cancel-2-move
+key esc
+wait-serial "work| is to stop: Moving Trip..." 10
+wait-serial "icons| tells: Nothing was moved: Stopped: Trip is still where it was." 60
+wait-serial "message| Nothing was moved: Stopped: Trip is still where it was. [OK]" 10
+wait-idle
+shot p5-desktop-cancel-3-stopped
+key ret
+wait-serial "desktop| focus " 10
+# What is not whole yet has another name, and nobody needs to see that.
+reject-serial ".copy"
+
+# Once more, and in the middle of it the computer is shut down.
+mouse-to 400 222
+mouse-down
+wait-serial "desktop| press Left at 400 222: Client(2)" 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: Trip" 10
+mouse-to 1024 324
+wait-serial "icons| letting go here: copy onto the desktop, at 2.3" 10
+mouse-up
+wait-serial "work| shows: Copying Trip..." 60
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "work| is to stop: Copying Trip..." 10
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/Home/Desktop/Trip"
+host-missing "/Home/Desktop/.copy"
+host-ls "/Home/Desktop/Anna"
+host-on target
+host-ls "/Trip"

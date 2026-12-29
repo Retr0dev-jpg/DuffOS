@@ -37,6 +37,17 @@ impl From<FsError> for Halt {
     }
 }
 
+/// Why not everything was put where it was to go ([`paste`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unpasted {
+    /// The path of the thing that could not be done. What comes before it is done, and what comes
+    /// behind it was left alone.
+    pub source: String,
+    pub halt: Halt,
+    /// All of it is where it was to go, and could not be taken away where it was, or not all of it.
+    pub has_arrived: bool,
+}
+
 /// Whether there is something at a path. A disk that cannot say counts as
 /// yes, so that nothing is written over. Whoever goes on with another name
 /// after a yes asks [`is_there`] instead, or [`free_path`].
@@ -144,6 +155,12 @@ pub fn copy(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut()
 /// a power cut or a disk that is full, there is one whole in either of the two places. What
 /// is left of a copy that was not finished is taken away again, unless it was the power cut.
 pub fn move_across(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut() -> bool) -> Result<(), Halt> {
+    bring_across(files, from, to, go_on)?;
+    take_away(files, from, to)
+}
+
+/// The first half of [`move_across`]: afterwards it is in both places.
+fn bring_across(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut() -> bool) -> Result<(), Halt> {
     let is_file = !files.metadata(from)?.is_dir;
     let unfinished = free_path(files, &path::join(path::parent(to), UNFINISHED))?;
     let copied = copy(files, from, &unfinished, go_on).and_then(|()| {
@@ -155,13 +172,26 @@ pub fn move_across(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn 
         }
         Ok(())
     });
-    if let Err(halt) = copied {
+    if copied.is_err() {
         let _ = remove(files, &unfinished, &mut || true);
-        return Err(halt);
     }
+    copied
+}
+
+/// The second half: what has arrived at `to` goes where it was.
+fn take_away(files: &mut dyn Files, from: &str, to: &str) -> Result<(), Halt> {
     files.sync(to)?;
     // It is there twice now, and to stop here would leave it that way.
     remove(files, from, &mut || true)
+}
+
+/// Whether something with this name is on its way from another volume and not all there yet, as
+/// [`move_across`] calls it.
+pub fn is_unfinished(name: &str) -> bool {
+    name.strip_prefix(UNFINISHED).is_some_and(|rest| {
+        let number = rest.strip_prefix(' ').unwrap_or_default();
+        rest.is_empty() || (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+    })
 }
 
 /// Removes a file, or a folder with everything in it. A volume is no folder for this: all
@@ -257,17 +287,22 @@ pub fn measure_while(files: &mut dyn Files, target: &str, go_on: &mut dyn FnMut(
 /// ("... - copy"); a thing that is moved does not: that is refused.
 ///
 /// Returns the names the things have in `into`. If one of them cannot be
-/// done, the rest is left, and the error comes with the path it is about.
+/// done, the rest is left, and the answer says which one it is. So it is when
+/// `go_on` says that it is enough: that one is where it is as it was, and so
+/// is everything behind it.
 pub fn paste(
     files: &mut dyn Files,
     sources: &[String],
     cut: bool,
     into: &str,
     go_on: &mut dyn FnMut() -> bool,
-) -> Result<Vec<String>, (String, Halt)> {
+) -> Result<Vec<String>, Unpasted> {
     let mut pasted = Vec::new();
     for source in sources {
-        let fail = |halt: Halt| (source.clone(), halt);
+        let fail = |halt: Halt| Unpasted { source: source.clone(), halt, has_arrived: false };
+        if !go_on() {
+            return Err(fail(Halt::Stopped));
+        }
         let name = path::file_name(source).ok_or_else(|| fail(Halt::Error(FsError::RootFolder)))?;
         let found = files.metadata(source).map_err(|error| fail(error.into()))?;
         if found.is_dir && inside(into, source) {
@@ -281,7 +316,10 @@ pub fn paste(
                     return Err(fail(Halt::Error(FsError::AlreadyExists)));
                 }
                 match files.rename(source, &target) {
-                    Err(FsError::OtherVolume) => move_across(files, source, &target, go_on).map_err(fail)?,
+                    Err(FsError::OtherVolume) => {
+                        bring_across(files, source, &target, go_on).map_err(fail)?;
+                        take_away(files, source, &target).map_err(|halt| Unpasted { has_arrived: true, ..fail(halt) })?;
+                    }
                     moved => moved.map_err(|error| fail(error.into()))?,
                 }
             }

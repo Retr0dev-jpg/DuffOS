@@ -285,7 +285,9 @@ fn text_of(files: &mut dyn Files, file: &str, size: u64) -> Option<String> {
 
 /// Everything in the bin, number by number. What lies in the folder of
 /// the bin and has no number in its name is nobody's: it is passed over.
-fn survey(files: &mut dyn Files) -> Result<Vec<Slot>, FsError> {
+/// `looks_into` hears of each folder besides [`FOLDER`] before it is looked
+/// into.
+fn survey(files: &mut dyn Files, looks_into: &mut dyn FnMut(&str)) -> Result<Vec<Slot>, FsError> {
     let entries = match files.list(FOLDER) {
         Ok(entries) => entries,
         // A bin that was never needed.
@@ -313,7 +315,9 @@ fn survey(files: &mut dyn Files) -> Result<Vec<Slot>, FsError> {
         };
         if entry.is_dir {
             slots[at].has_folder = true;
-            slots[at].held = files.list(&folder_of(number))?;
+            let folder = folder_of(number);
+            looks_into(&folder);
+            slots[at].held = files.list(&folder)?;
         } else {
             slots[at].has_record = true;
             slots[at].record = text_of(files, &record_of(number), entry.size).and_then(|text| Record::read(&text));
@@ -328,8 +332,15 @@ fn survey(files: &mut dyn Files) -> Result<Vec<Slot>, FsError> {
 /// its folder shows nothing, and what lies in a folder without a record
 /// that can be read is listed without a past.
 pub fn list(files: &mut dyn Files) -> Result<Vec<Thing>, FsError> {
+    list_and_follow(files, &mut |_| {})
+}
+
+/// The same for whoever follows the bin. `looks_into` hears of each folder
+/// besides [`FOLDER`] before it is looked into: something can come into it
+/// while the bin itself stays as it is.
+pub fn list_and_follow(files: &mut dyn Files, looks_into: &mut dyn FnMut(&str)) -> Result<Vec<Thing>, FsError> {
     let mut things = Vec::new();
-    for slot in survey(files)? {
+    for slot in survey(files, looks_into)? {
         for held in slot.held {
             // A folder holds one thing, the one the record is about. What
             // somebody put beside it is listed with it, and comes back to
@@ -349,16 +360,16 @@ pub fn list(files: &mut dyn Files) -> Result<Vec<Thing>, FsError> {
 }
 
 /// Whether there is anything in the bin: for its picture. Reads no
-/// record.
-pub fn holds(files: &mut dyn Files) -> bool {
+/// record. For `looks_into` see [`list_and_follow`].
+pub fn holds(files: &mut dyn Files, looks_into: &mut dyn FnMut(&str)) -> bool {
     let Ok(entries) = files.list(FOLDER) else {
         return false;
     };
-    entries
-        .iter()
-        .filter(|entry| entry.is_dir)
-        .filter_map(|entry| number_of(&entry.name))
-        .any(|number| files.list(&folder_of(number)).is_ok_and(|held| !held.is_empty()))
+    entries.iter().filter(|entry| entry.is_dir).filter_map(|entry| number_of(&entry.name)).any(|number| {
+        let folder = folder_of(number);
+        looks_into(&folder);
+        files.list(&folder).is_ok_and(|held| !held.is_empty())
+    })
 }
 
 /// What tidying the bin found.
@@ -398,7 +409,7 @@ impl Tidied {
 /// meantime, the folder stays, and so does the record that is about it.
 pub fn tidy(files: &mut dyn Files) -> Result<Tidied, FsError> {
     let mut tidied = Tidied::default();
-    for slot in survey(files)? {
+    for slot in survey(files, &mut |_| {})? {
         if !slot.held.is_empty() {
             if slot.record.is_none() {
                 tidied.strays += slot.held.len() as u32;
@@ -597,7 +608,8 @@ pub fn empty(files: &mut dyn Files, go_on: &mut dyn FnMut() -> bool) -> Emptied 
         }
     };
     for thing in things {
-        match remove(files, &thing, go_on) {
+        let removed = if go_on() { remove(files, &thing, go_on) } else { Err(Halt::Stopped) };
+        match removed {
             Ok(()) => emptied.gone += 1,
             Err(halt) => {
                 emptied.halt = Some((thing.name, halt));
@@ -873,7 +885,7 @@ mod tests {
         // The bin was not even made for it.
         assert!(!there(&mut disk, FOLDER));
         assert_eq!(list(&mut disk), Ok(Vec::new()));
-        assert!(!holds(&mut disk));
+        assert!(!holds(&mut disk, &mut |_| {}));
         assert_eq!(tidy(&mut disk), Ok(Tidied::default()));
     }
 
@@ -902,7 +914,7 @@ mod tests {
             "DuffOS recycle 1\nfrom = /Home/Documents/letter.txt\nwhen = 2026-12-08 12:03:00\n"
         );
         assert_eq!(list(&mut disk), Ok(vec![thing]));
-        assert!(holds(&mut disk));
+        assert!(holds(&mut disk, &mut |_| {}));
         // Nothing to tidy.
         assert_eq!(tidy(&mut disk), Ok(Tidied::default()));
         assert_no_leftovers(&mut disk);
@@ -967,7 +979,7 @@ mod tests {
         assert_eq!(names_in(&mut disk, "/Home/Work"), ["old", "plan.txt"]);
         assert_eq!(read(&mut disk, "/Home/Work/old/deep/c.txt"), "ccc");
         assert_eq!(list(&mut disk), Ok(Vec::new()));
-        assert!(!holds(&mut disk));
+        assert!(!holds(&mut disk, &mut |_| {}));
         assert_eq!(names_in(&mut disk, FOLDER), Vec::<String>::new());
         // It is not there a second time.
         assert_eq!(restore(&mut disk, &thing, false), Err(Trouble::Disk(FsError::NotFound)));
@@ -1023,7 +1035,7 @@ mod tests {
         assert!(!there(&mut disk, "/Home/Work"));
         assert_eq!(empty(&mut disk, &mut || true), Emptied { gone: 2, halt: None });
         assert_eq!(names_in(&mut disk, FOLDER), Vec::<String>::new());
-        assert!(!holds(&mut disk));
+        assert!(!holds(&mut disk, &mut |_| {}));
         // An empty bin is emptied without a word.
         assert_eq!(empty(&mut disk, &mut || true), Emptied { gone: 0, halt: None });
     }

@@ -7,7 +7,7 @@ use duffos_fs::block::{MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FsError, Timestamp, WriteMode};
 
-use super::ops::{self, Halt, Measure};
+use super::ops::{self, Halt, Measure, Unpasted};
 use super::words;
 use super::*;
 
@@ -654,6 +654,11 @@ fn folders_are_removed_with_what_is_in_them() {
     assert!(ops::exists(&mut disk, "/Home"));
 }
 
+/// The answer when the first thing that could not be put anywhere is still where it was.
+fn unpasted(source: &str, halt: Halt) -> Unpasted {
+    Unpasted { source: source.into(), halt, has_arrived: false }
+}
+
 #[test]
 fn pasting_copies_or_moves() {
     let mut disk = sample();
@@ -687,7 +692,7 @@ fn pasting_copies_or_moves() {
     // Not over something else.
     assert_eq!(
         ops::paste(&mut disk, &moved, true, "/Home", &mut always()),
-        Err((String::from("/letter.txt"), Halt::Error(FsError::AlreadyExists)))
+        Err(unpasted("/letter.txt", Halt::Error(FsError::AlreadyExists)))
     );
     assert!(ops::exists(&mut disk, "/letter.txt"));
     // A folder with its contents, but not into itself, copied or moved.
@@ -695,7 +700,7 @@ fn pasting_copies_or_moves() {
     for cut in [false, true] {
         assert_eq!(
             ops::paste(&mut disk, &home, cut, "/Home/Pictures", &mut always()),
-            Err((String::from("/Home"), Halt::Error(FsError::IntoItself)))
+            Err(unpasted("/Home", Halt::Error(FsError::IntoItself)))
         );
     }
     let pictures = [String::from("/Home/Pictures")];
@@ -705,8 +710,18 @@ fn pasting_copies_or_moves() {
     // What is gone cannot be pasted.
     assert_eq!(
         ops::paste(&mut disk, &pictures, false, "/", &mut always()),
-        Err((String::from("/Home/Pictures"), Halt::Error(FsError::NotFound)))
+        Err(unpasted("/Home/Pictures", Halt::Error(FsError::NotFound)))
     );
+}
+
+#[test]
+fn what_is_not_all_there_is_known_by_its_name() {
+    for number in [1, 2, 13] {
+        assert!(ops::is_unfinished(&names::numbered(ops::UNFINISHED, number)));
+    }
+    for name in [".copyright", ".copy 2.txt", ".copy ", ".copy  2", ".copy two", "a.copy", "copy", ""] {
+        assert!(!ops::is_unfinished(name), "{name}");
+    }
 }
 
 #[test]
@@ -720,7 +735,7 @@ fn half_a_copy_is_taken_away_again() {
     let home = [String::from("/Home")];
     assert_eq!(
         ops::paste(&mut disk, &home, false, "/", &mut three_times),
-        Err((String::from("/Home"), Halt::Stopped))
+        Err(unpasted("/Home", Halt::Stopped))
     );
     // The copy would have been "/Home - copy".
     assert_eq!(FileSystem::list(&mut disk, "/").unwrap().len(), 2);
@@ -987,7 +1002,7 @@ fn a_move_that_a_drop_would_make_is_one_that_pasting_makes() {
     assert_eq!(into_folder(&target, "/Target", Wish::Copy), Dropping::Nothing);
     assert_eq!(
         ops::paste(&mut disk, &target, false, "/Target", &mut always()),
-        Err((String::from("/Target"), Halt::Error(FsError::IntoItself)))
+        Err(unpasted("/Target", Halt::Error(FsError::IntoItself)))
     );
 }
 

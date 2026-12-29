@@ -1,0 +1,73 @@
+# The window that says how far something is, in Italian: the one of the File Explorer, which
+# stands in front of it, and the one of the desktop, and what is said when they were stopped. The
+# pictures are there to be looked at: no text may be cut off.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/language = it; mkdir /Home/Trip; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do cp /samples/numbers.txt /Home/Trip/n$i.txt; done; echo pronto"
+wait-serial "shell| pronto" 60
+usb-plug target
+wait-serial "desktop| notice: STICK è stato aperto. " 30
+mouse-to 103 124
+mouse-click
+wait-serial "desktop| focus 1" 10
+type "trip"
+wait-serial "explorer| /Home: 1 of 4 items" 10
+key ret
+key ctrl-c
+wait-serial "clipboard| copied /Home/Trip" 10
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| Computer: 2 disks" 20
+key end
+wait-serial "selected STICK" 10
+key ret
+wait-serial "explorer| /Volumes/STICK: " 20
+monitor "block_set_io_throttle target 0 0 65536 0 0 0"
+key ctrl-v
+wait-serial "status \"Copia in corso...\"" 10
+wait-serial "work| shows: Copia di Trip..." 60
+sleep 1500
+shot p5-desktop-cancel-it-1-explorer
+key esc
+wait-serial "status \"Interrotto: Trip non è stato copiato.\"" 60
+wait-idle
+shot p5-desktop-cancel-it-2-stopped
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+key ctrl-v
+wait-serial "explorer| pasted Trip" 120
+
+# What the system has kept of it goes with the stick.
+wait-idle
+usb-unplug target
+wait-serial "] Volume STICK went with disk 1" 20
+usb-plug target
+wait-serial "desktop| notice: STICK è stato aperto. " 30
+wait-serial "explorer| Computer: 2 disks" 20
+key end
+wait-serial "selected STICK" 10
+key ret
+wait-serial "explorer| /Volumes/STICK: " 20
+type "trip"
+wait-serial "explorer| /Volumes/STICK: 1 of " 10
+key ret
+key ctrl-x
+wait-serial "clipboard| cut /Volumes/STICK/Trip" 10
+monitor "block_set_io_throttle target 0 65536 0 0 0 0"
+mouse-to 900 100
+mouse-click
+wait-serial "desktop| focus desktop" 10
+key ctrl-v
+wait-serial "work| shows: Spostamento di Trip..." 60
+sleep 1500
+shot p5-desktop-cancel-it-3-desktop
+key esc
+wait-serial "icons| tells: Non è stato spostato nulla: Interrotto: Trip è ancora dov'era." 60
+wait-serial "message| Non è stato spostato nulla: " 20
+wait-idle
+shot p5-desktop-cancel-it-4-told
+key ret
+wait-serial "message| answer: OK" 10
+quit

@@ -479,6 +479,13 @@ pub const FS_ACCESS: u64 = 163;
 /// the years from 1980 on, and every second one of the seconds.
 /// [`super::Error::BadArgument`] if there is no such time.
 pub const FS_SET_TIME: u64 = 164;
+/// `(text path)`: a number that changes whenever what is at this path may
+/// have changed: the contents of a file, what is right in a folder, or that
+/// something is there at all. What happens further down in a folder does not
+/// count. Whoever may read what is there may ask. A program that shows a
+/// folder asks before it reads it, and again when [`FS_GENERATION`] says that
+/// something has changed somewhere.
+pub const FS_CHANGES: u64 = 167;
 /// `(bytes buffer)`: the volumes the system knows, a record for each, its own
 /// one first. Answers how many bytes they take; if that is more than the
 /// buffer holds, nothing useful was written.

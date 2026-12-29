@@ -30,6 +30,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::FS_VOLUME => unused(&a[4..]).and_then(|()| fs_volume(process, a[0], a[1], a[2], a[3])),
         call::FS_SET_TIME => unused(&a[3..]).and_then(|()| fs_set_time(process, a[0], a[1], a[2])),
         call::FS_ACCESS => unused(&a[4..]).and_then(|()| fs_access(process, a[0], a[1], a[2], a[3])),
+        call::FS_CHANGES => unused(&a[2..]).and_then(|()| fs_changes(process, a[0], a[1])),
         call::VOLUME_LIST => unused(&a[2..]).and_then(|()| volume_list(process, a[0], a[1])),
         call::VOLUME_CONTROL => unused(&a[2..]).and_then(|()| volume_control(process, a[0], a[1])),
         call::VOLUME_REPORT => unused(&a[3..]).and_then(|()| volume_report(process, a[0], a[1], a[2])),
@@ -59,6 +60,12 @@ fn fs_set_time(process: &Process, path: u64, path_len: u64, time: u64) -> Result
     let time = Timestamp { year, month, day, hour, minute, second };
     path_for(process, &path, Need::Write, |files, path| files.set_modified(path, time))?;
     Ok(0)
+}
+
+/// Whether what is there is still what it was says no more than reading it again would.
+fn fs_changes(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
+    let path = path_in(process, path, path_len)?;
+    path_for(process, &path, Need::Read, |files, path| files.changes(path))
 }
 
 /// Whose a file or folder is and who may do what with it, and another answer to that. Only

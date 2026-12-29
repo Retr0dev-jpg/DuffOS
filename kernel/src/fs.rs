@@ -34,6 +34,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_desk::notices::Kind;
+use duffos_fs::followed::Followed;
 use duffos_fs::upkeep::Upkeep;
 use duffos_fs::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode, path, words};
 use duffos_lang::{locale, tf, tr};
@@ -60,6 +61,9 @@ static ROOT: Mutex<Option<Mounted>> = Mutex::new("root-volume", None);
 /// Counts the calls that may have changed something on a volume, and the volumes that
 /// came and went.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Where that was, for whoever wants to know whether it was where he looks. Nothing but memory
+/// is taken while somebody has this.
+static FOLLOWED: Mutex<Followed> = Mutex::new("followed-places", Followed::new());
 
 /// The time for the time stamps of files: from the network if a time
 /// server has answered, else from the real-time clock.
@@ -115,14 +119,27 @@ pub fn kind() -> Option<VolumeKind> {
 }
 
 /// A number that changes whenever the contents of a volume may have
-/// changed. Lets a view of a folder notice that it is out of date.
+/// changed. Lets a view of a folder notice that it may be out of date;
+/// [`Files::changes`] says whether it is.
 pub fn generation() -> u64 {
-    GENERATION.load(Ordering::Relaxed)
+    GENERATION.load(Ordering::Acquire)
 }
 
-/// Something may be different now from what it was for whoever has looked at a folder.
+/// Anything may be different now from what it was for whoever has looked at a folder.
 pub fn note_change() {
-    GENERATION.fetch_add(1, Ordering::Relaxed);
+    FOLLOWED.lock().everything_changed();
+    count_change();
+}
+
+/// What is at this place on a volume may be different now, and what it is in.
+fn note_change_at((volume, path): (u32, &str)) {
+    FOLLOWED.lock().changed(volume, path);
+    count_change();
+}
+
+/// Comes after it was noted what has changed: whoever sees this number finds that.
+fn count_change() {
+    GENERATION.fetch_add(1, Ordering::Release);
 }
 
 /// Which file system the root volume has, and how it is doing.
@@ -170,7 +187,7 @@ fn modifying(
     path: &str,
     f: impl FnOnce(&mut AnyVolume, &str) -> Result<(), FsError>,
 ) -> Result<(), FsError> {
-    let result = match at {
+    let result = match &at {
         At::Root | At::Reserved => {
             let (result, wake) = match ROOT.lock().as_mut() {
                 Some(root) => root.change(|root| f(root, path)),
@@ -179,14 +196,16 @@ fn modifying(
             wake_if(wake);
             result
         }
-        At::Volume(volume, inside) => volume.change(|volume| f(volume, &inside)),
+        At::Volume(volume, inside) => volume.change(|volume| f(volume, inside)),
         At::Folder => Err(IN_THE_FOLDER_OF_VOLUMES),
         At::Nothing => Err(FsError::NotFound),
         At::PulledOut => Err(PULLED_OUT),
     };
     // A failed operation counts too, here and below: it may have been carried
     // out in part.
-    note_change();
+    if let Some(place) = at.place(path) {
+        note_change_at(place);
+    }
     result
 }
 

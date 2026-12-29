@@ -1,8 +1,11 @@
 //! Moving things from one volume to another, where nothing can go by a new name: whatever
 //! comes in between, everything is whole in one of the two places.
 
+use std::cell::{Cell, RefCell};
+
 use duffos_explorer::Files;
-use duffos_explorer::ops::{self, Halt};
+use duffos_explorer::ops::{self, Halt, Measure, Unpasted};
+use duffos_explorer::progress::{By, Counted, Kind, Progress, Task};
 use duffos_fs::block::{BlockError, MemoryDisk};
 use duffos_fs::duff::{self, Duff, Format};
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode, path, words};
@@ -263,13 +266,42 @@ fn a_stick_that_is_pulled_out_ends_what_is_under_way() {
                 break;
             }
             // With the last call it may have been done.
-            if let Err((_, halt)) = pasted {
+            if let Err(Unpasted { halt, .. }) = pasted {
                 assert_eq!(halt, Halt::Error(FsError::Disk(BlockError::Removed)), "pulled out after {calls} calls, {cut}");
             }
             calls += 1;
         }
         assert!(calls > 20, "{calls}");
     }
+}
+
+/// Wherever a stick is pulled out while something is moved away from it: that all of it has arrived
+/// is said when it has, and not because something else has its name there.
+#[test]
+fn only_what_is_there_is_said_to_have_arrived() {
+    let trip = [format!("{STICK}/Trip")];
+    let mut arrived = 0;
+    for calls in 0.. {
+        let mut two = Two::new(16);
+        fill(&mut two, &trip[0]);
+        two.in_place = Some(calls);
+        let pasted = ops::paste(&mut two, &trip, true, "/", &mut always());
+        let Err(unpasted) = pasted else {
+            assert!(calls > 20, "{calls}");
+            break;
+        };
+        assert_eq!((&unpasted.source, unpasted.halt), (&trip[0], Halt::Error(FsError::Disk(BlockError::Removed))));
+        assert_eq!(unpasted.has_arrived, is_whole(&mut two, "/Trip"), "pulled out after {calls} calls");
+        arrived += u32::from(unpasted.has_arrived);
+    }
+    assert!(arrived > 3, "{arrived}");
+
+    let mut two = Two::new(16);
+    fill(&mut two, &trip[0]);
+    Files::create_dir(&mut two, "/Trip").unwrap();
+    two.in_place = Some(0);
+    let pasted = ops::paste(&mut two, &trip, true, "/", &mut always());
+    assert!(pasted.is_err_and(|unpasted| !unpasted.has_arrived));
 }
 
 /// All that is on it would be gone before it turned out that it is no folder.
@@ -282,4 +314,118 @@ fn a_volume_is_not_removed_like_a_folder() {
         assert_eq!(ops::remove(&mut two, target, &mut always()), refused, "{target}");
     }
     assert!(is_whole(&mut two, &format!("{STICK}/Trip")));
+}
+
+/// What is heard of how far some work is, from its beginning on. `work` gets the files and is
+/// told to stop after so many answers.
+fn heard<T>(
+    two: &mut Two,
+    task: &Task,
+    stop_after: Option<usize>,
+    work: impl FnOnce(&mut dyn Files, &mut dyn FnMut() -> bool) -> T,
+) -> (T, Vec<Progress>) {
+    let told = RefCell::new(Vec::new());
+    let go_on = || stop_after.is_none_or(|count| told.borrow().len() < count);
+    let tell = |progress: &Progress| told.borrow_mut().push(progress.clone());
+    let result = work(&mut Counted::new(two, task, &go_on, &tell), &mut || go_on());
+    (result, told.into_inner())
+}
+
+fn stopped_at(source: &str) -> Unpasted {
+    Unpasted { source: source.into(), halt: Halt::Stopped, has_arrived: false }
+}
+
+#[test]
+fn it_is_known_how_far_a_folder_is_on_its_way() {
+    let all: u64 = FILES.iter().map(|&(_, length)| length as u64).sum();
+    for cut in [false, true] {
+        let mut two = Two::new(16);
+        fill(&mut two, "/Trip");
+        let trip = ["/Trip".into()];
+        let task = Task::bringing(&trip, cut, STICK);
+        assert_eq!(task.kind, if cut { Kind::Move } else { Kind::Copy });
+        let (pasted, told) = heard(&mut two, &task, None, |files, go_on| ops::paste(files, &trip, cut, STICK, go_on));
+        assert_eq!(pasted.unwrap(), ["Trip"]);
+        assert_eq!(told[0], Progress { by: By::Bytes, all, ..Progress::new() });
+        assert!(told.iter().is_sorted_by_key(|progress| progress.done));
+        assert_eq!(told.last().unwrap().done, all);
+        assert!(told.iter().any(|progress| progress.name == "b.bin" && progress.done > 0 && progress.done < all));
+        // Only what is moved is taken away at the end, and then all of it is there.
+        assert_eq!(told.last().unwrap().is_ending, cut);
+        assert!(told.iter().all(|progress| !progress.is_ending || progress.done == all));
+        assert!(is_whole(&mut two, &format!("{STICK}/Trip")));
+    }
+}
+
+#[test]
+fn what_was_stopped_is_not_ending() {
+    let mut two = Two::new(16);
+    fill(&mut two, "/Trip");
+    let trip = ["/Trip".into()];
+    let task = Task::bringing(&trip, true, STICK);
+    let (pasted, told) = heard(&mut two, &task, Some(4), |files, go_on| ops::paste(files, &trip, true, STICK, go_on));
+    assert_eq!(pasted, Err(stopped_at("/Trip")));
+    assert!(told.iter().all(|progress| !progress.is_ending));
+    assert!(is_whole(&mut two, "/Trip"));
+    assert_eq!(Files::list(&mut two, STICK).unwrap(), []);
+}
+
+#[test]
+fn between_two_things_it_can_be_stopped() {
+    let mut two = Two::new(16);
+    let names = ["/a.txt", "/b.txt", "/c.txt"].map(String::from);
+    for name in &names {
+        Files::write(&mut two, name, b"text", WriteMode::Replace).unwrap();
+    }
+    Files::create_dir(&mut two, "/Trip").unwrap();
+    let task = Task::bringing(&names, true, "/Trip");
+    // It hears how much there is, and of each thing that is there.
+    let (pasted, told) = heard(&mut two, &task, Some(3), |files, go_on| ops::paste(files, &names, true, "/Trip", go_on));
+    assert_eq!(pasted, Err(stopped_at("/c.txt")));
+    assert_eq!(told.iter().map(|progress| (progress.by, progress.done, progress.all)).collect::<Vec<_>>(), [
+        (By::Things, 0, 3),
+        (By::Things, 1, 3),
+        (By::Things, 2, 3),
+    ]);
+    assert!(ops::exists(&mut two, "/Trip/b.txt") && ops::exists(&mut two, "/c.txt"));
+}
+
+#[test]
+fn only_what_comes_from_elsewhere_is_copied() {
+    let mut two = Two::new(16);
+    for name in ["/a.txt".into(), format!("{STICK}/b.txt")] {
+        Files::write(&mut two, &name, name.as_bytes(), WriteMode::Replace).unwrap();
+    }
+    Files::create_dir(&mut two, "/Trip").unwrap();
+    let both = ["/a.txt".into(), format!("{STICK}/b.txt")];
+    let task = Task::bringing(&both, true, "/Trip");
+    let (pasted, told) = heard(&mut two, &task, None, |files, go_on| ops::paste(files, &both, true, "/Trip", go_on));
+    assert_eq!(pasted.unwrap(), ["a.txt", "b.txt"]);
+    assert_eq!((told[0].by, told[0].all), (By::Bytes, both[1].len() as u64));
+    assert_eq!(told.last().unwrap().done, told[0].all);
+}
+
+#[test]
+fn what_is_deleted_is_counted_one_by_one() {
+    let mut two = Two::new(16);
+    fill(&mut two, "/Trip");
+    let task = Task::new(Kind::Delete, &["/Trip".into()]);
+    let (removed, told) = heard(&mut two, &task, None, |files, go_on| ops::remove(files, "/Trip", go_on));
+    assert_eq!(removed, Ok(()));
+    // Four files, and two folders in the one that is not counted for itself.
+    assert_eq!((told[0].by, told[0].all), (By::Things, 6));
+    assert_eq!(told.last().unwrap().done, 7);
+}
+
+#[test]
+fn who_only_counts_finds_nothing_once_nobody_waits_for_it() {
+    let mut two = Two::new(16);
+    fill(&mut two, "/Trip");
+    let task = Task::new(Kind::Count, &["/Trip".into()]);
+    let waits = Cell::new(true);
+    let go_on = || waits.get();
+    let mut counted = Counted::new(&mut two, &task, &go_on, &|_| {});
+    assert_eq!(ops::measure(&mut counted, "/Trip"), Ok(Measure { bytes: 3_005_010, files: 4, folders: 2 }));
+    waits.set(false);
+    assert!(ops::measure(&mut counted, "/Trip").is_err());
 }

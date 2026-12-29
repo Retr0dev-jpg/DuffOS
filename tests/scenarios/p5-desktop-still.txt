@@ -1,0 +1,60 @@
+# While a program writes some hundred files in another folder, copies a large file and unpacks an
+# archive, the Desktop reads nothing and draws nothing. What happens in its own folder, in the
+# Recycle Bin and to what a shortcut leads to it notices as before, and then it draws that icon
+# and no other one. What it has read and drawn it says each time it reads again.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6" 20
+wait-idle 60
+line "mkdir /Home/Many; cp /samples/numbers.txt /Home/Many/numbers.txt"
+wait-serial "shell? /> " 20
+wait-idle 60
+
+# What the numbers are measured by: a new icon. The places that the Desktop writes down for it are
+# no reason to read once more.
+line "mkdir /Home/Desktop/A"
+wait-serial "icons| read {n:before} times, {n} pixels drawn since the last time" 20
+wait-serial "Recycle Bin 0.6, A 0.7" 10
+wait-idle 60
+
+line "i=1; while [ $i -le 400 ]; do echo $i > /Home/Many/$i.txt; i=$((i + 1)); done; echo made"
+wait-serial "shell| made" 600
+line "cd /Home/Many; cat numbers.txt numbers.txt numbers.txt numbers.txt > a; cat a a a a > b; cat b b b b > c; echo copied"
+wait-serial "shell| copied" 300
+line "/System/Apps/archive.app -c /Home/some.zip /Home/Many; echo packed"
+wait-serial "shell| packed" 300
+line "/System/Apps/archive.app -x /Home/some.zip /Home/some; cd /; echo unpacked"
+wait-serial "shell| unpacked" 300
+wait-idle 60
+
+# The next icon. The Desktop has not read anything since the first one, and has drawn nothing but
+# that: a cell has some 9000 pixels, the whole background 100 times as many.
+line "mkdir /Home/Desktop/B"
+wait-serial "icons| read {n:after} times, {n:drawn} pixels drawn since the last time" 20
+at-most after before 1 2
+at-most drawn 20000
+wait-serial "A 0.7, B 1.0" 10
+wait-idle 60
+
+# Something comes into the Recycle Bin and goes out of it again: its icon follows, and is all that
+# is drawn.
+line "mkdir /System/Recycle/7; echo something > /System/Recycle/7/letter.txt"
+wait-serial "icons| the Recycle Bin holds something" 10
+wait-idle 60
+line "rm -rf /System/Recycle/7"
+wait-serial "icons| read {n} times, {n:drawn} pixels drawn since the last time" 10
+at-most drawn 20000
+wait-serial "icons| the Recycle Bin is empty" 10
+wait-idle 60
+
+# A shortcut whose folder goes and comes back, without anything being done on the desktop.
+line "mv /Home/Documents /Home/Papers"
+wait-serial "icons| shortcuts that lead nowhere: Documents" 10
+wait-idle 60
+shot p5-desktop-still-nowhere
+line "mv /Home/Papers /Home/Documents"
+wait-serial "icons| read {n} times, {n:drawn} pixels drawn since the last time" 10
+at-most drawn 20000
+wait-idle 60
+shot p5-desktop-still
+quit

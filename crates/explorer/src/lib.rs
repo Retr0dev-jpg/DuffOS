@@ -11,6 +11,7 @@
 //! * [`names`] finds names for new things and checks the ones that are typed.
 //! * [`archives`] knows an archive by its name.
 //! * [`ops`] copies, moves and removes files and whole folders.
+//! * [`progress`] counts how far that is.
 //! * [`rights`] says whose a file is, and changes who may do what with it.
 //! * [`row`] goes from a file of a folder to the next one of its kind.
 //! * [`cards`] gives cards their places, for the list of the disks.
@@ -28,6 +29,7 @@ pub mod cards;
 pub mod drop;
 pub mod names;
 pub mod ops;
+pub mod progress;
 pub mod rights;
 pub mod row;
 pub mod selection;

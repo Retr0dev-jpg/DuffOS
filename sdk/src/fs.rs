@@ -271,10 +271,20 @@ pub fn set_access(path: &str, owner: Option<u32>, mode: Option<u32>) -> Result<A
 }
 
 /// A number that changes whenever what is on the volume may have changed,
-/// whoever changed it. A program that shows a folder asks now and then,
-/// and reads the folder again when the number is another one.
+/// whoever changed it and wherever. A program that shows a folder follows
+/// that one instead ([`crate::follow`]).
 pub fn generation() -> u64 {
     sys::ask_plain(call::FS_GENERATION, [0; 6]).unwrap_or(0)
+}
+
+/// A number that changes whenever what is at `path` may have changed, whoever
+/// changed it: a file, or what is right in a folder. What happens further down
+/// does not count. A [`Follower`](crate::follow::Follower) asks for it at the
+/// right times.
+pub fn changes(path: &str) -> Result<u64, Error> {
+    let (path_at, path_len) = sys::span(path.as_bytes());
+    // SAFETY: the kernel only reads the path.
+    unsafe { sys::ask(call::FS_CHANGES, [path_at, path_len, 0, 0, 0, 0]) }
 }
 
 /// The words that go with the last error of this program, where an error

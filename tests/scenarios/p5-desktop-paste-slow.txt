@@ -1,0 +1,90 @@
+# What is pasted on the desktop is what the clipboard held when the user pressed Ctrl+V. From a stick
+# that takes its time it is a while until the first file comes, and he can copy something else
+# meanwhile. When a stick is gone before what was cut on it is pasted, that is said: something else
+# on the desktop with the same name does not mean that all of it has arrived. And an icon that was
+# cut looks as if it was on its way only as long as it is on the clipboard.
+option features test-mirror
+option disk-bus sata
+option target-disk 48 fat32:STICK usb later
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+line "cd /Volumes/STICK; for i in Trip 2 3 4 5 6 7 8 9 10 11 12; do mkdir $i; cd $i; done; cd /; sync /Volumes/STICK; echo ready"
+wait-serial "shell| ready" 60
+# What the system has kept of it goes with it.
+usb-unplug target
+wait-serial "] Volume STICK went with disk 1" 20
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+line "/System/Apps/explorer.app /Volumes/STICK"
+wait-serial "Started file explorer (window 2, opening /Volumes/STICK)" 20
+wait-log "File Explorer at 102 78 722 504" 10
+wait-serial "explorer| shows: Letters, Trip, hello.txt" 20
+
+# The stick gives a piece in a second, and first the folders are counted.
+mouse-to 400 222
+mouse-click
+wait-serial "selected Trip," 10
+key ctrl-c
+wait-serial "clipboard| copied /Volumes/STICK/Trip" 10
+monitor "block_set_io_throttle target 0 0 0 0 1 0"
+mouse-to 1100 740
+mouse-click
+wait-serial "desktop| focus desktop" 10
+key ctrl-v
+wait-serial "work| shows: Copying Trip..." 30
+mouse-click
+wait-serial "desktop| focus desktop" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ctrl-c
+wait-serial "icons| Copied Home.link. " 10
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+wait-serial "icons| pasted Trip into /Home/Desktop" 60
+wait-idle
+
+# Cut, and then the stick is pulled out. There is a Trip on the desktop.
+mouse-to 400 222
+mouse-click
+wait-serial "selected Trip," 10
+key ctrl-x
+wait-serial "clipboard| cut /Volumes/STICK/Trip" 10
+usb-unplug target
+wait-serial "] Volume STICK went with disk 1" 20
+mouse-to 1100 740
+mouse-click
+wait-serial "desktop| focus desktop" 10
+key ctrl-v
+wait-serial "icons| tells: Nothing was moved: Trip could not be moved here. " 30
+wait-serial "message| Nothing was moved: " 10
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus " 10
+
+# An icon that was cut, and then something else is copied in another window.
+mouse-to 1100 740
+mouse-click
+wait-serial "desktop| focus desktop" 10
+key t
+wait-serial "desktop| icon Trip selected" 10
+key ctrl-x
+wait-serial "icons| Trip moves to where you paste it." 10
+wait-pixel 1203 687 86929a
+mouse-to 175 210
+mouse-click
+wait-serial "explorer| /Home/Documents: " 10
+key down
+key ctrl-c
+wait-serial "clipboard| copied /Home/Documents/" 10
+wait-pixel 1203 687 1b2733
+quit
