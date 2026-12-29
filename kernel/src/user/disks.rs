@@ -78,7 +78,9 @@ impl Drop for Claim {
     fn drop(&mut self) {
         self.in_use = None;
         let disk = self.disk.clone();
-        match self.ended.lock().take() {
+        // Not in the line of the `match`: the lock would be held until the volumes are open.
+        let ended = self.ended.lock().take();
+        match ended {
             // Whoever gives it back finds the volumes open after that.
             None => volumes::open_again(&disk, None),
             // Here the end of a program would wait for the disk.
