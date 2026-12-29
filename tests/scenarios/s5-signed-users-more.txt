@@ -39,7 +39,7 @@ wait-serial "installer| says: Clock 2.2.0 is installed. It is in the Menu and on
 wait-idle
 key ret
 wait-serial "installer| asks: Replace Clock 2.2.0 with version 2.3.0? [Replace | Cancel]" 20
-wait-idle
+sleep 1000
 key ret
 wait-serial "guard| administrator: Installer (Install Clock 2.3.0), Anna, field empty" 20
 wait-idle

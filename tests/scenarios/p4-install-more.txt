@@ -35,11 +35,16 @@ wait-serial "installer| refused /Home/New/2-wrong.duff: " 20
 wait-serial "installer| says: 2-wrong.duff cannot be installed: " 10
 wait-idle
 shot p4-install-more-3-wrong
+sleep 1000
+# Whoever presses "Next" twice, as one is used to do with the mouse, has not said yes to what nobody has read.
+key ret
 key ret
 wait-serial "installer| answer: Next" 10
 wait-serial "installer| asks: Replace Clock 2.2.0 with version 2.3.0? [Replace | Cancel]" 20
 wait-idle
 shot p4-install-more-4-last
+sleep 1000
+reject-serial "installer| answer: Replace"
 key ret
 wait-serial "installer| installed clock 2.3.0 in /Apps/Clock" 30
 wait-serial "installer| says: Clock 2.3.0 is installed. It is in the Menu now. [Close]" 10
@@ -71,6 +76,7 @@ wait-idle
 shot p4-install-more-5-one-waits
 
 # "Cancel" is for this one, and the next one follows.
+sleep 1000
 key esc
 wait-serial "installer| left /Home/New/1-clock.duff alone" 10
 wait-serial "installer| asks: Install Clock 2.3.0 again? [Install again | Cancel]" 20
