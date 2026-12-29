@@ -292,8 +292,9 @@ pub fn eject(id: u32) -> Result<(), Error> {
     control(abi::CONTROL_EJECT, id)
 }
 
-/// Closes a volume once everything is written to it, and leaves its disk where it is: for a
-/// program that goes on to write to the disk itself ([`crate::disk::OpenDisk::claim`]).
+/// Closes a volume once everything is written to it, and leaves its disk where it is. It stays
+/// closed until somebody opens it. A program that only wants its place on the disk for a while has the
+/// system close it with [`crate::disk::OpenDisk::take`]: then it is open again afterwards.
 pub fn close(id: u32) -> Result<(), Error> {
     control(abi::CONTROL_CLOSE, id)
 }
