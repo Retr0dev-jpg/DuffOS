@@ -76,6 +76,7 @@ pub(in crate::user) fn file_error(error: FsError) -> (Error, &'static str) {
         FsError::Disk(BlockError::Removed) => (Error::DiskRemoved, ""),
         FsError::Disk(BlockError::Unsupported) => (Error::Unsupported, words::NOT_BY_ITS_DISK),
         FsError::Disk(BlockError::WriteProtected) => (Error::ReadOnlyVolume, words::WRITE_PROTECTED),
+        FsError::Disk(BlockError::NoMemory) => (Error::NoMemory, ""),
         FsError::ReadOnly(why) => (Error::ReadOnlyVolume, why),
         FsError::NotMounted => (Error::NotMounted, ""),
         FsError::OtherVolume => (Error::OtherVolume, ""),

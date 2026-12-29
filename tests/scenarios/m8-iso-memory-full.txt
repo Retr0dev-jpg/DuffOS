@@ -1,0 +1,29 @@
+# Milestone 8: what is saved in the live system is kept in memory, and what is empty on its disk takes
+# none. On a computer with 128 MiB more is free on the disk than there is memory for: a copy that is too large
+# is refused, and says why. No program is ended for it, what was written before is there, and small things
+# can be saved as before.
+option features test-mirror,start-windows
+option media iso
+option memory 128
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 30
+line "cat /System/Apps/pdf.app > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /System/Apps/pdf.app > /tmp/b"
+wait-serial "shell| cat: /tmp/b: not enough memory" 60
+expect-serial "[ WARN ] Disk 0 — could not write {n} sectors starting at sector {n}: not enough memory"
+wait-serial "shell? /> " 20
+line "rm /tmp/b"
+wait-serial "shell? /> " 60
+line "echo hello > /tmp/c"
+wait-serial "shell? /> " 60
+line "cat /tmp/c"
+wait-serial "shell| hello" 20
+wait-serial "shell? /> " 20
+line "cat /System/Apps/pdf.app > /tmp/b"
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped memory keeper (it had no program to end)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

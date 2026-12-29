@@ -271,6 +271,7 @@ fn device_error(error: Error) -> BlockError {
         Error::DiskRemoved => BlockError::Removed,
         Error::Unsupported => BlockError::Unsupported,
         Error::ReadOnlyVolume => BlockError::WriteProtected,
+        Error::NoMemory => BlockError::NoMemory,
         _ => BlockError::DeviceError,
     }
 }
@@ -379,6 +380,7 @@ mod tests {
             (Error::DiskDeviceError, BlockError::DeviceError),
             (Error::NotAllowed, BlockError::OutOfRange),
             (Error::ReadOnlyVolume, BlockError::WriteProtected),
+            (Error::NoMemory, BlockError::NoMemory),
             (Error::Interrupted, BlockError::DeviceError),
         ] {
             assert_eq!(device_error(error), block);

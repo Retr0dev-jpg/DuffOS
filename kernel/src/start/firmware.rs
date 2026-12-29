@@ -143,10 +143,10 @@ pub fn take_over_from_firmware() -> Handoff {
     let live_image = match boot::load_live_image() {
         Ok(Some(image)) => {
             log_ok!(
-                "Loaded live image from the boot volume ({}, {} in {} pieces of {} KiB)",
+                "Loaded live image from the boot volume ({}, {}; {} pieces of {} KiB are in memory, the rest is empty)",
                 boot::LIVE_IMAGE_NAME,
                 Mib(image.bytes),
-                image.chunks,
+                image.loaded_chunks,
                 image.chunk_bytes / 1024
             );
             Some(image)

@@ -77,6 +77,8 @@ pub enum BlockError {
     Unsupported,
     /// Its medium is write-protected: it can be read, and nothing can be written to it.
     WriteProtected,
+    /// It is one in memory, and there is none to spare for what is written.
+    NoMemory,
 }
 
 impl Say for BlockError {
@@ -88,6 +90,7 @@ impl Say for BlockError {
             BlockError::Removed => say!(to, "device is no longer connected"),
             BlockError::Unsupported => say!(to, "device cannot do this"),
             BlockError::WriteProtected => say!(to, "device is write-protected"),
+            BlockError::NoMemory => say!(to, "not enough memory"),
         }
     }
 }
