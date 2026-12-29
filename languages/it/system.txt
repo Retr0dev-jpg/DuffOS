@@ -238,7 +238,7 @@
 # In brackets behind "this computer does not offer it" or "the firmware reported an error".
 
 "the firmware does not let its variables be used while the system runs" = "il firmware non lascia usare le sue variabili mentre il sistema è in funzione"
-"the last start ended when the firmware was asked for this: {what}" = "l'ultimo avvio è finito mentre si chiedeva questo al firmware: {what}"
+"two starts ended when the firmware was asked for this: {what}" = "due avvii sono finiti mentre si chiedeva questo al firmware: {what}"
 "the memory of the firmware is almost full" = "la memoria del firmware è quasi piena"
 "the firmware has something in it that is too long" = "il firmware contiene un valore troppo lungo"
 "{service} answers {status}" = "{service} risponde {status}"

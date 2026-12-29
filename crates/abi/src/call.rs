@@ -706,6 +706,10 @@ pub const FIRMWARE_READ: u64 = 218;
 /// [`super::Error::FirmwareError`] if the firmware does not take it;
 /// [`ERROR_DETAIL`] has the reason then, in the language of the user.
 pub const FIRMWARE_WRITE: u64 = 219;
+/// `()`: has the system ask the firmware for its variables again, after it has left them
+/// alone because two starts ended with that ([`super::boot::FIRMWARE_LEFT_ALONE`]). If that
+/// was not so nothing happens. For an administrator.
+pub const FIRMWARE_AGAIN: u64 = 220;
 
 // Users, their rights, and the lock of the disk. Programs of the system only,
 // except for choosing a file. A password is typed into a panel of the system:

@@ -1,0 +1,41 @@
+# The page "Start" of Settings on a computer whose firmware is left alone, in Italian and on the
+# smallest screen. The files are those that two starts have left behind. Whoever takes the one away
+# by hand has the firmware tried again as well, as it was before there was a button. The pictures are
+# there to be looked at: no text may be cut off.
+option features test-mirror,crash-test,start-windows,small-screen
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option add-file tests/files/firmware-asked.txt /System/firmware.txt
+option add-file tests/files/firmware-asked.txt /System/firmware-once.txt
+wait-serial "[ WARN ] Variables of the firmware — two starts ended when the firmware was asked for this: SetVariable BootNext" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (640x480, 2 windows)" 20
+line "/System/Apps/settings.app start"
+wait-serial "firmware left alone; next usual, on usual, keyboard on Pages" 20
+wait-idle
+shot i1-firmware-alone-it-1-page
+key tab
+key tab
+key tab
+wait-serial "; next usual, on usual, keyboard on Again" 10
+key ret
+wait-serial "dialog| Riprova il firmware: Se il computer si blocca quando si chiede di nuovo qualcosa al firmware, spegnilo e riaccendilo. Quando succede due volte, DuffOS torna a non usarlo. [Riprova | Annulla]" 10
+wait-idle
+shot i1-firmware-alone-it-2-question
+key esc
+key alt-f4
+wait-serial "shell? /> " 20
+line "reboot firmware"
+wait-serial "due avvii sono finiti mentre si chiedeva questo al firmware: SetVariable BootNext" 20
+wait-serial "shell? /> " 20
+line "rm /System/firmware.txt"
+wait-serial "shell? /> " 20
+line "crash firmware next 0001"
+wait-serial "[ INFO ] /System/firmware.txt is gone: the firmware is asked for its variables again" 20
+wait-serial "[ INFO ] Wrote the variable BootNext of the firmware (2 bytes)" 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/System/firmware.txt"
+host-missing "/System/firmware-once.txt"

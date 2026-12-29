@@ -1,0 +1,58 @@
+# Recovery on a computer whose firmware is left alone: whoever repairs the start is asked whether it
+# is to be tried again, since the entry of DuffOS cannot be looked at without it. The files are those
+# that two starts leave behind; they are written here, because no installation takes them along.
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+line "echo SetVariable BootNext > /System/firmware.txt"
+wait-serial "shell? /> " 20
+line "cp /System/firmware.txt /System/firmware-once.txt"
+wait-serial "shell? /> " 20
+line "reboot recovery"
+wait-serial "[ WARN ] Variables of the firmware — two starts ended when the firmware was asked for this: SetVariable BootNext" 120
+wait-serial "recovery| lines: " 180
+wait-idle
+key down
+key down
+key down
+key down
+wait-serial "; keyboard on Repair the start" 10
+key ret
+wait-serial "dialog| Repair the start: What the computer starts" 10
+wait-idle
+key ret
+wait-serial "dialog| Repair the start: Two starts ended while the firmware of this computer was at work, so DuffOS leaves it alone. Is it to be tried again? Then the entry of DuffOS in the firmware is repaired as well. If the computer stands still, switch it off and on. [Leave it alone | Try again | Cancel]" 10
+wait-idle
+shot i1-firmware-alone-recovery-1-question
+# Without the firmware the rest is compared all the same, and the boot manager makes the entry.
+key ret
+wait-serial "[  OK  ] Repaired the start. The files that start DuffOS were in order. The next start sees to it that the firmware of the computer has its entry for DuffOS." 120
+wait-serial "dialog| Repair the start: " 10
+wait-idle
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-idle
+key ret
+wait-serial "dialog| Repair the start: What the computer starts" 10
+wait-idle
+key ret
+wait-serial "dialog| Repair the start: Two starts ended" 10
+wait-idle
+key right
+key ret
+wait-serial "[ INFO ] The firmware is asked for its variables again, as somebody has wished" 20
+wait-serial "[  OK  ] Repaired the start. The files that start DuffOS were in order. The firmware of the computer has its entry for DuffOS." 120
+wait-serial "dialog| Repair the start: " 10
+key ret
+wait-serial "dialog| answer: OK" 10
+key tab
+key tab
+wait-serial "; keyboard on Shut down" 10
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-missing "/System/firmware.txt"
+host-missing "/System/firmware-once.txt"

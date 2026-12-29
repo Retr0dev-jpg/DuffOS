@@ -387,6 +387,7 @@ impl Medium {
         add("/System/random seed", vec![5; 64]);
         add("/System/network secret", vec![6; 32]);
         add("/System/firmware.txt", b"asked for BootOrder".to_vec());
+        add("/System/firmware-once.txt", b"GetVariable\n".to_vec());
         add("/Home/Desktop/Notepad.link", b"DuffOS shortcut 1\n".to_vec());
         add("/Home/Desktop/Install DuffOS.link", b"DuffOS shortcut 1\n".to_vec());
         add("/Home/Pictures/cat.bmp", Rng::new(2).bytes(9_000));
@@ -404,7 +405,7 @@ impl Medium {
     /// one, or with them. Folders and what the installation writes itself are
     /// not among them.
     pub fn copied(&self, along: bool) -> Vec<&str> {
-        const NEVER: [&str; 12] = [
+        const NEVER: [&str; 13] = [
             "/System/Versions/0.1.0/",
             "/System/Apps/version.txt",
             "/System/Users/anna/Recycle/",
@@ -414,6 +415,7 @@ impl Medium {
             "/System/random seed",
             "/System/network secret",
             "/System/firmware.txt",
+            "/System/firmware-once.txt",
             "/System/Registry/secret.txt",
             "/Home/Desktop/Install DuffOS.link",
             "/tmp/",

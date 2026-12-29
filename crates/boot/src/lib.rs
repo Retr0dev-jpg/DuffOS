@@ -22,6 +22,7 @@
 //! * [`doubt`]: whether the computer will start a new kernel, with Secure Boot,
 //! * [`entry`]: the list of systems the firmware can start,
 //! * [`variables`]: which variables of the firmware a program may use for that,
+//! * [`ended`]: what a start has ended with while the firmware was asked for one,
 //! * [`runtime`]: what the memory of the firmware is used for when it is asked
 //!   while the system runs,
 //! * [`update`]: having the next start try a new version, and what a good start
@@ -39,6 +40,7 @@
 extern crate alloc;
 
 pub mod doubt;
+pub mod ended;
 pub mod entry;
 pub mod manager;
 pub mod next;

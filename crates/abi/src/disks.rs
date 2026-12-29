@@ -112,6 +112,9 @@ pub mod boot {
     pub const WENT_BACK: u32 = 1 << 4;
     /// The volume of the system is in memory: it was started from a live medium.
     pub const LIVE: u32 = 1 << 5;
+    /// The variables of the firmware are not used, because two starts ended when it was asked for
+    /// them ([`crate::call::FIRMWARE_AGAIN`]).
+    pub const FIRMWARE_LEFT_ALONE: u32 = 1 << 6;
 
     /// Whether the firmware only starts what is signed: it knows no such thing, it
     /// starts anything, it does not, or it has no keys yet.
