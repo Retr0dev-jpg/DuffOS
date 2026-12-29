@@ -147,6 +147,21 @@ pub struct Notices<T> {
     looked: u64,
 }
 
+/// A list one of whose notices the user looks at has changed: how much further down in it that notice begins now,
+/// or further up if that is less than nothing. By so much the list has to be moved for it to stay where it is on
+/// the screen, or a click that was meant for it lands on another one.
+///
+/// Each notice of `before` and `after` is its number and where it begins, the newest first; `at` is the
+/// place of that notice in `before`. If it is gone, the one above it stays where it is, so that those
+/// below come up to its place, and if none above it is left, one below it. `None` if nothing of the list is left.
+pub fn moved_down(before: &[(u32, i32)], at: usize, after: &[(u32, i32)]) -> Option<i32> {
+    let (above, below) = before.split_at((at + 1).min(before.len()));
+    above.iter().rev().chain(below).find_map(|&(number, top)| {
+        let &(_, now) = after.iter().find(|(other, _)| *other == number)?;
+        Some(now - top)
+    })
+}
+
 impl<T> Default for Notices<T> {
     fn default() -> Self {
         Self::new()
@@ -430,6 +445,36 @@ mod tests {
 
     fn on_screen(notices: &Notices<i32>) -> Vec<u32> {
         notices.on_screen().map(|notice| notice.number).collect()
+    }
+
+    #[test]
+    fn what_somebody_looks_at_in_the_list_stays_where_it_is() {
+        // Each is as many lines high as its number says, plus two.
+        let list = |numbers: &[u32]| {
+            let mut top = 0;
+            let place = |&number: &u32| {
+                let place = (number, top);
+                top += (number as i32 + 2) * 18;
+                place
+            };
+            numbers.iter().map(place).collect::<Vec<_>>()
+        };
+        let before = list(&[5, 4, 3, 2]);
+        for at in 0..before.len() {
+            // Nothing new; something new above; that, and the oldest had to go for it.
+            assert_eq!(moved_down(&before, at, &before), Some(0));
+            assert_eq!(moved_down(&before, at, &list(&[6, 5, 4, 3, 2])), Some(8 * 18));
+            assert_eq!(moved_down(&before, at.min(2), &list(&[7, 6, 5, 4, 3])), Some((9 + 8) * 18));
+        }
+        // One is taken back: whatever is below it comes up, and what is looked at stays if that is one of these.
+        assert_eq!([1, 2, 3].map(|at| moved_down(&before, at, &list(&[4, 3, 2]))), [Some(-7 * 18); 3]);
+        assert_eq!(moved_down(&before, 0, &list(&[5, 3, 2])), Some(0));
+        // It is the one itself, thrown away with its cross: the next one comes to its place.
+        assert_eq!([1, 2, 3].map(|at| moved_down(&before, at, &list(&[5, 9]))), [Some(0); 3]);
+        assert_eq!(moved_down(&before, 0, &list(&[4, 3, 2])), Some(-7 * 18));
+        // Nothing is left, and nothing was there.
+        assert_eq!(moved_down(&before, 1, &list(&[8])), None);
+        assert_eq!((moved_down(&[], 0, &before), moved_down(&before, 1, &[]), moved_down(&[], 0, &[])), (None, None, None));
     }
 
     #[test]
