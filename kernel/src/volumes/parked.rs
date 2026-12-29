@@ -10,10 +10,10 @@
 //!   that one does;
 //! * not if something was written to the volume itself. What is there now is what the program has
 //!   made of it, and if it has come to its end it knows best what to do with that. If it has
-//!   ended in the middle of it the user is told, and can still open what is left. A disk that is
-//!   write-protected has taken nothing of it, whatever was tried;
+//!   ended in the middle of it the user is told, and can still open what is left. What a
+//!   write-protected disk has refused was not written;
 //! * if something was written beside it, for example to the table of the partitions, only if it is
-//!   still there;
+//!   still there. Whoever has written that need not have given it back by then;
 //! * not after its disk was pulled out, or during the shutdown.
 //!
 //! An encrypted volume is opened with the key that it was open with, which is kept here for as long. It
@@ -44,7 +44,7 @@ pub(super) struct Parked {
     /// What it is read with, if it is encrypted. `None` as well once nobody is to open it any more
     /// without its password.
     key: Option<Encryption>,
-    /// Somebody has written to it since, or has tried to.
+    /// Somebody has written to it since, or has tried to and may have changed something.
     is_written: bool,
 }
 
@@ -108,10 +108,14 @@ pub fn make_room(disk: &DiskRef, first: u64, sectors: u64) -> Result<(), StaysOp
             continue;
         };
         let key = open.encryption.clone();
+        let sign_outs = TABLE.lock().sign_outs;
         volume.close(&mut mounted, false)?;
-        // Before anybody else can have the volume, or can close it because the user has gone.
+        // Before anybody else can have the volume.
         let mut table = TABLE.lock();
-        if !table.is_over {
+        // Whoever has said the password may have signed out meanwhile, when this one was neither open any
+        // more nor here yet.
+        let key = key.filter(|_| table.sign_outs == sign_outs);
+        if !table.is_over && !disk.is_gone() {
             table.parked.push(Parked {
                 disk: disk.clone(),
                 first: part.first,
@@ -129,9 +133,13 @@ pub fn make_room(disk: &DiskRef, first: u64, sectors: u64) -> Result<(), StaysOp
     Ok(())
 }
 
-/// Somebody is about to write to these sectors.
+/// Something was written to these sectors, or may have been. Whoever calls this still has them.
 pub fn is_written_to(disk: &DiskRef, first: u64, sectors: u64) {
-    for parked in TABLE.lock().parked.iter_mut().filter(|parked| parked.is_on(disk)) {
+    let mut table = TABLE.lock();
+    if !disk.is_gone() && !table.written.contains(&disk.serial()) {
+        table.written.push(disk.serial());
+    }
+    for parked in table.parked.iter_mut().filter(|parked| parked.is_on(disk)) {
         parked.is_written |= parked.has_some_of(first, sectors);
     }
 }
@@ -164,12 +172,12 @@ pub fn open_again(disk: &DiskRef, ended: Option<&str>) {
 
 fn open(parked: &Parked, in_use: InUse, sign_outs: u64, ended: Option<&str>) {
     let (disk, name) = (&parked.disk, &parked.name);
-    // The program may have divided the disk anew. One that is write-protected is as it was, whatever
-    // was tried.
-    let found = if parked.is_written && !disk.is_write_protected() {
+    let found = if parked.is_written {
         None
     } else {
         let _turn = LOOKING.lock();
+        // The disk may have been divided anew, by this program or by another one, which can still be at it.
+        TABLE.lock().forget_what_is_old(disk);
         let _ = look_at(disk);
         let is_it = |volume: &Arc<Volume>| parked.is_place_of(volume) && volume.part.sectors == parked.sectors;
         on(disk).into_iter().find(|volume| is_it(volume) && volume.is_for_files())

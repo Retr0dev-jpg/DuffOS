@@ -99,13 +99,16 @@ pub fn set_front(window: Option<u32>) {
 
 /// What the flags say about the priority of the program with the number `program`: whether it
 /// has a low one, which is so if none of its threads has another, and whether each of them has
-/// said so of itself.
+/// said so of itself. Nothing is said about one whose threads are all over by now.
 pub(super) fn flags(program: u32) -> u32 {
     let found = PROCESSES.lock().iter().find(|process| process.id == program).cloned();
     let Some(process) = found else {
         return 0;
     };
     let threads = process.threads.lock();
+    if threads.levels().next().is_none() {
+        return 0;
+    }
     let is_so_of_all = |of_one: fn(Program) -> bool| threads.levels().all(|own| of_one(said(&process, own)));
     [(flag::LOW_PRIORITY, is_so_of_all(Program::is_low)), (flag::LOWERED_ITSELF, is_so_of_all(Program::has_lowered_itself))]
         .iter()

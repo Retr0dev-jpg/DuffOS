@@ -128,6 +128,9 @@ struct Table {
     pulled_out: Vec<PulledOut>,
     /// The volumes that were closed for a program which writes to their disk by itself.
     parked: Vec<Parked>,
+    /// The disks that a program has written to by itself since somebody has begun to look at them last,
+    /// by their serial numbers. What is known about them may not be so any more.
+    written: Vec<u64>,
     /// How often a user has signed out.
     sign_outs: u64,
     /// The system is being shut down.
@@ -150,6 +153,7 @@ static TABLE: Mutex<Table> = Mutex::new(
         looked_at: Vec::new(),
         pulled_out: Vec::new(),
         parked: Vec::new(),
+        written: Vec::new(),
         sign_outs: 0,
         is_over: false,
     },
@@ -201,6 +205,20 @@ impl Table {
     /// Nobody has looked at the disk from here on.
     fn forget(&mut self, disk: &DiskRef) {
         self.looked_at.retain(|(serial, _)| *serial != disk.serial());
+    }
+
+    /// The same, if a program has written to the disk since somebody has looked.
+    fn forget_what_is_old(&mut self, disk: &DiskRef) {
+        if self.written.contains(&disk.serial()) {
+            self.forget(disk);
+        }
+    }
+
+    /// The disk is gone, and nothing on it comes back.
+    fn give_up(&mut self, disk: &DiskRef) {
+        self.forget(disk);
+        self.parked.retain(|parked| !parked.is_on(disk));
+        self.written.retain(|serial| *serial != disk.serial());
     }
 
     /// Nobody opens this volume again without its password.
@@ -348,13 +366,15 @@ fn look() {
 fn look_at(disk: &DiskRef) -> Result<(), FsError> {
     let number = disk.number();
     {
-        let table = TABLE.lock();
+        let mut table = TABLE.lock();
         if disk.is_gone() || table.is_over {
             return Ok(());
         }
         if let Some(result) = table.seen(disk) {
             return result;
         }
+        // What is written from here on this may not see.
+        table.written.retain(|serial| *serial != disk.serial());
     }
     let (mut found, result) = match parts::find(&mut disk.clone()) {
         Ok(found) => (found, Ok(())),
@@ -513,8 +533,7 @@ pub fn disk_lost(disk: &DiskRef, how: &str) {
 fn disk_went(disk: &DiskRef) {
     let (volumes, is_any_open) = {
         let mut table = TABLE.lock();
-        table.forget(disk);
-        table.parked.retain(|parked| !parked.is_on(disk));
+        table.give_up(disk);
         // The shutdown closes what is open, whatever the disk does.
         if table.is_over {
             return;
@@ -746,8 +765,7 @@ fn stop_disk(disk: &DiskRef) -> Result<bool, FsError> {
     if disk.is_gone() {
         let _on_it: Vec<_> = {
             let mut table = TABLE.lock();
-            table.forget(disk);
-            table.parked.retain(|parked| !parked.is_on(disk));
+            table.give_up(disk);
             table.volumes.extract_if(.., |volume| volume.disk.number() == number).collect()
         };
     }

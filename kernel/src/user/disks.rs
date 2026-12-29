@@ -322,9 +322,13 @@ pub(super) fn write(process: &Process, number: u64, first: u64, data: u64, bytes
         let piece = &mut piece[..(bytes - done).min(PIECE_BYTES)];
         copy_in(process, data + done as u64, piece)?;
         let first = first + (done / SECTOR_SIZE) as u64;
-        // Before that, for one that fails may have changed something as well.
-        volumes::is_written_to(&claim.disk, first, (piece.len() / SECTOR_SIZE) as u64);
-        disk.write(first, piece).map_err(|error| disk_failed(process, error))?;
+        let written = disk.write(first, piece);
+        // One that fails may have changed something as well, unless the disk takes nothing. Nobody opens
+        // a volume there before this is told: the claim is kept until then.
+        if written != Err(BlockError::WriteProtected) {
+            volumes::is_written_to(&claim.disk, first, (piece.len() / SECTOR_SIZE) as u64);
+        }
+        written.map_err(|error| disk_failed(process, error))?;
         claim.written.fetch_add(piece.len() as u64, Ordering::Relaxed);
     }
     Ok(0)

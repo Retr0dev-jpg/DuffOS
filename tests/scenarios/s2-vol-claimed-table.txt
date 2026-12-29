@@ -1,0 +1,39 @@
+# Two programs have a part of the same disk each. One has had a volume closed and writes nothing. The other one
+# writes over the table that says where the volumes are, and still has it when the first one ends.
+# The volume is not opened again on the word of what the disk said before that: it is looked at anew, and
+# has no such volume any more. The one beside it was open all the time, and stays so.
+option features test-mirror,crash-test,start-windows
+option target-disk 96 mbr/fat32:ONE+fat32:TWO usb later
+wait-serial "shell? /> " 180
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "[  OK  ] Opened FAT32 volume \"ONE\" as /Volumes/ONE (disk 1, partition 1; " 30
+wait-serial "[  OK  ] Opened FAT32 volume \"TWO\" as /Volumes/TWO (disk 1, partition 2; " 30
+wait-idle
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks take 1 4096 8"
+wait-aside "[  OK  ] Closed /Volumes/ONE (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "crash disks scratch 1 0 8"
+wait-serial "shell| They are this program's until it ends, and one was written to." 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "crash program"
+wait-serial "has given back sectors 4096 to 4103 of disk 1 (0 KiB written)" 20
+wait-serial "[ WARN ] Volume ONE stays closed: Command Prompt has ended while it was changing disk 1" 20
+wait-idle
+reject-serial "Closed /Volumes/TWO"
+line "cat /Volumes/ONE/hello.txt; cat /Volumes/TWO/hello.txt"
+wait-serial "shell| cat: /Volumes/ONE/hello.txt: " 20
+wait-serial "shell| Hello from TWO." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
