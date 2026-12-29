@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-4370 tests. (Who adds up what `cargo test` prints
+4371 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
@@ -462,7 +462,8 @@ with the number of the area behind the letter:
 | `m7-no-pit`, `m7-x2apic` | a machine without the legacy timer chip (the timer is then measured against the ACPI PM timer); the local APIC in x2APIC mode (skipped, with the reason, where the QEMU at hand has no such processor) |
 | `m8-iso-boot` | the live system, started from the ISO image in a CD drive on a machine without a disk: the files are there and can be changed; a file of 3.5 MB comes back intact across the pieces the disk in memory is kept in; the explorer; a restart, after which the changes are gone; shutdown |
 | `m8-iso-and-disk`, `m8-iso-on-disk`, `m8-iso-usb-stick` | the ISO image on a machine that also has a disk with DuffOS on it (which is left alone); the ISO image written to a SATA disk, and to a USB stick, as it is (the stick is found as a USB disk and left alone as well) |
-| `m8-iso-read-error`, `m8-iso-memory-96m`, `-128m` | a medium with a place that cannot be read; too little memory for the live image (114 MiB are the least with this firmware); the amount of memory the text on the ISO asks for |
+| `m8-iso-read-error`, `m8-iso-memory-96m`, `-128m` | a medium with a place that cannot be read; too little memory for the live image (112 MiB are the least with this firmware); the amount of memory the text on the ISO asks for |
+| `m8-iso-memory-full` | on the same computer more is free on the disk in memory than there is memory: a copy that is too large is refused with that reason, no program goes for it, and small things can be saved afterwards |
 | `m8-iso-room` | somebody who tries DuffOS from the medium has room for what he saves: a setting and a file are written, and nobody says that the disk is nearly full |
 | `m9-usb-input` | a machine without a PS/2 controller, with a USB keyboard and a USB mouse: every character of the layout, the editing keys, Caps Lock and Num Lock, a held key repeating, the wheel, clicks, double clicks and dragging, in both programs |
 | `m9-usb-disk`, `m9-usb2-disk` | the disk image on a USB disk, on a machine without a SATA disk: the root file system is found there, megabytes are written and read back, they are still there after a restart, and the volume is left clean; once as a SuperSpeed device on a disk that is larger than the image, as a stick is, once as a high-speed device behind a controller with USB 2 ports only |
@@ -1423,7 +1424,7 @@ is in `PROGRESS.md`.
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
 fifth, the 112 of the sixth, the 48 of the seventh, the 65 of the eighth, the 29 of the ninth,
-the 22 of the tenth, the 17 of the first part of the eleventh and the 27 of the twelfth, with which there are 971, are there too.
+the 22 of the tenth, the 17 of the first part of the eleventh and the 28 of the twelfth, with which there are 972, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -1647,6 +1648,19 @@ and one failed: `n-random-none` with one processor. It has a computer on which n
 expects that there never are random numbers; but it typed four long lines, and the moments of the keys come
 from outside. They were enough this time. It types one line now. That such a computer does not find enough by itself
 was tried again, with nobody at the keyboard for four minutes: it had not found enough at the end of them.
+
+The firewall ran on 29 December (`69bde63`, the programs at `72de8c6`): 971 scenarios and 4,672 tests of the build machine, in
+80 minutes, of which 30 went by waiting for one that had failed. Of 1,942 runs 1,930 passed, 8 were skipped, and four failed, of three scenarios:
+
+* `m8-iso-boot`, with one processor and with four, and in the job **Linux** as well: **a fault of DuffOS.** What the system and its
+  programs have grown by had taken the room on the disk of the live system, of which 2.6 MiB were left. A larger one cost a computer with 128 MiB
+  its File Explorer. So what is empty on that disk takes no memory any more, and it has 10 MiB free.
+* `k-swap-write-error`, with one processor: **a fault of DuffOS.** When the place on the disk for memory could not be written, a small program
+  had to go for a large one, most of which was there already, and the large one had to go all the same a moment later.
+* `b-touchpad-settings`, with four processors: the scenario tapped the pad less than 400 ms after the last key, and that is ignored on purpose.
+
+All three were corrected and passed here, with one processor and with four. The scenarios that start from the live medium run on
+GitHub once more after this was published.
 
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138

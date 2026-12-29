@@ -10217,7 +10217,7 @@ written it.
 * A program can name its servers in its note. The Installer, the catalogue and *Programs and Updates* show them before
   anything is installed.
 
-**Scenarios**: 971, of which 27 are new, all of them run with one processor and with four. Thirteen older ones were changed, each for a reason that
+**Scenarios**: 972, of which 28 are new, all of them run with one processor and with four. Thirteen older ones were changed, each for a reason that
 its note names: a program that listens is asked about now, and Settings has a page more.
 
 ## Found on the way (phase 7, wave 12)
@@ -10228,10 +10228,19 @@ its note names: a program that listens is asked about now, and Settings has a pa
   answered; a rule that held only when a slow disk had written it; an answer about a network that was kept for the next
   one; a connection that slipped between two versions of the rules.
 * The kernel took `127.1` for a name and asked a name server for it.
+* **The live system had 2.6 MiB left** for what somebody saves there, and with the next version it would have said that the disk is nearly full.
+  A larger disk took so much memory that a computer with 128 MiB had none for the File Explorer. What is empty on it takes none now:
+  10.5 MiB are free, and the computer has 2 MiB more than before.
+* **The wrong program was ended** when memory ran out and the disk had refused to take any: a small one that had nothing on the disk, in the place of
+  the one that filled the memory.
 
 ## Final checks (phase 7, wave 12)
 
-**The complete suite runs on GitHub** after this was published; what it says will stand here. Before that, step by step:
+**The complete suite ran on GitHub** on 29 December 2026 (DuffOS `69bde63`, DuffOS Apps `72de8c6`): 4,672 tests of the build machine
+pass, 4,370 in DuffOS, 40 of them once more, and 262 in DuffOS Apps; of the 971 scenarios 965 pass with one processor and 965 with four,
+4 are left out each time, and three failed. None of the three has to do with the rules of the firewall; two of them had found a fault
+(`TESTING.md`, section 4). They were corrected, with one test and one scenario more. They passed here afterwards, with one processor
+and with four; those that start from the live medium run on GitHub once more after this was published. Before that, step by step:
 
 * the 27 new scenarios, with one processor and with four, and beside them those of the network, the permissions, Settings, the
   Installer, *Programs and Updates* and the panel that what was new touches;

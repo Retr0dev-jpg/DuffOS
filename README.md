@@ -358,7 +358,7 @@ sectors. DuffOS itself reads and writes such a disk.
 
 ## The ISO image
 
-`cargo xtask iso` builds `build/duffos.iso`, a live medium of 56 MiB:
+`cargo xtask iso` builds `build/duffos.iso`, a live medium of 64 MiB:
 DuffOS starts from it on a machine without any disk, with the same desktop
 and the same files. The files are kept in memory. They can be changed like
 those on a disk, and the changes are gone when the machine is switched off
@@ -368,16 +368,14 @@ The kernel is the same file as on the disk image. It has no driver for
 optical drives and does not read ISO 9660; it does not need to, because the
 firmware can read the medium it started the kernel from:
 
-1. The ISO image carries a **boot volume**: a FAT32 file system of 56 MiB
+1. The ISO image carries a **boot volume**: a FAT32 file system of 64 MiB
    that the firmware finds through the El Torito boot catalog. On it are the
    kernel, as `\EFI\BOOT\BOOTX64.EFI`, and one more file,
    `\DUFFOS\LIVE.IMG`.
-2. `LIVE.IMG` is a small **disk image** (46 MiB) of the kind DuffOS always
-   uses: a GUID partition table with one partition named `DuffOS` (44 MiB,
-   FAT32, filled from `rootfs/`). Some 5 MiB of it are free for what somebody
-   saves there. It cannot be much larger, because all of it is in memory: with
-   48 MiB, a computer with 128 MiB of memory had none left for the icons of the
-   desktop.
+2. `LIVE.IMG` is a small **disk image** (54 MiB) of the kind DuffOS always
+   uses: a GUID partition table with one partition named `DuffOS` (52 MiB,
+   FAT32, filled from `rootfs/`). Some 10 MiB of it are free for what somebody
+   saves there.
 3. Before the kernel ends the firmware's boot services, it asks the
    firmware for that file on the volume it was started from. If the file is
    there, it is read into memory. A disk image built by `cargo xtask image`
@@ -388,12 +386,18 @@ firmware can read the medium it started the kernel from:
 
 The image is read into pieces of 1 MiB rather than into one block: on a
 machine with 128 MiB of RAM there are 78 MiB free, but no single free block of
-46 MiB. Next to the image the kernel wants 16 MiB left for itself and refuses
+that size. A piece with nothing in it takes no memory, neither then nor later, until
+something is written there: 44 MiB of the 54 are taken at the start. So the room for
+what somebody saves costs nothing before he does, and on a small computer the memory
+can be used up before the disk is full. What was to be written is refused then, and
+no program has to go for it.
+
+Next to the image the kernel wants 16 MiB left for itself and refuses
 to load it otherwise, with a log line that says how much there is and how much
 it takes; the system then starts without a file system. With QEMU's firmware,
-which leaves all but some 50 MiB, that puts the limit at 114 MiB of RAM: 112
-are too few. That is only enough to start. At 116 the File Explorer or the
-Command Prompt has room, at 124 both, and the icons of the desktop only at
+which leaves all but some 50 MiB, that puts the limit at 112 MiB of RAM: 110
+are too few. That is only enough to start. At 120 the File Explorer and the
+Command Prompt have room, and the icons of the desktop only at
 128 (each measured once). **128 MiB or more** is what the text file on the
 ISO asks for.
 
@@ -6245,11 +6249,12 @@ Physical memory:
 * Memory the firmware used for its boot services is left alone, not
   reclaimed. That costs about 50 MiB under OVMF and keeps the kernel clear
   of firmware bugs in that area.
-* The disk image of a live system (46 MiB, see
+* The disk image of a live system (54 MiB, of which 44 take memory at the start, see
   [The ISO image](#the-iso-image)) lies in memory the firmware set aside
-  for the kernel at its request, in 46 pieces of 1 MiB wherever the
+  for the kernel at its request, in pieces of 1 MiB wherever the
   firmware had room. The frame allocator never hands that memory out; the
-  RAM disk driver is its only user.
+  RAM disk driver is its only user. For a piece that was empty that driver takes memory of the kernel, when
+  something is written there.
 * The memory of the firmware's runtime services can only be read. While
   DuffOS asks the firmware for something (a variable that says what the
   computer starts, or to turn it off when nothing else works), the processor
@@ -7008,7 +7013,7 @@ Where the task left a choice, the simplest option that meets it was taken.
   about a hundred lines stands in for the disk. The partition table code,
   the FAT32 driver and the programs run unchanged, the kernel file is the
   same for the disk and for the ISO, and the files can be changed. The
-  price is memory, 46 MiB of it, and that changes do not last.
+  price is memory, 44 MiB of it, and that changes do not last.
 * **The ISO image is written by the build tool.** ISO 9660 with an El
   Torito boot entry for UEFI is a few hundred lines when there are three
   files and no directories; writing it here keeps the build free of an
@@ -8947,7 +8952,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 4370 tests of the hardware-independent crates, of the SDK and
+* `cargo test`: 4371 tests of the hardware-independent crates, of the SDK and
   of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
   among them the FAT32 driver against an independent implementation, with power
   loss and disk failures at every single write (renaming included); the text
@@ -9069,10 +9074,10 @@ In short:
   step and up to no good; and an encrypted disk whose key lies in two places,
   each cut, damaged and unreadable in turn; the ciphers with the examples of
   their standards; and whatever reads a file or an answer from outside fed with
-  damaged data. (`cargo test` counts 4410, because 40 of them, for the ciphers, run
+  damaged data. (`cargo test` counts 4411, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 971 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 972 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -9753,8 +9758,8 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   its cache.
 * **Live system (ISO image)**: the files are in memory, and what is written
   is lost at a restart or a power-off; there is no way to save it to the
-  medium. The disk in memory has a fixed size of 44 MiB, of which some 5 MiB are
-  free. The machine needs 114 MiB of RAM to load it, and 128 for the File Explorer,
+  medium. The disk in memory has a fixed size of 52 MiB, of which some 10 MiB are
+  free; on a computer with little memory less than that can be written. The machine needs 112 MiB of RAM to load it, and 128 for the File Explorer,
   the Command Prompt and the icons together; where the image does not fit, DuffOS starts
   without a file system and the log says how much memory is missing. A
   read error of the medium during the boot has the same result. Only the
