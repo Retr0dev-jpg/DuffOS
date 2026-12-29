@@ -10,10 +10,7 @@
 //! For somebody who comes in it is the other way round ([`scope_of_guest`]): at home is who is known to be there, and
 //! everybody else comes from the Internet.
 
-use alloc::format;
-use alloc::string::String;
-
-use crate::addr::{Ipv4, network_of};
+use crate::addr::Ipv4;
 use crate::addr6::{IpAddress, Ipv6};
 
 /// Where an address is.
@@ -53,17 +50,6 @@ impl Subnet {
             }
             (IpAddress::V6(own), IpAddress::V6(other)) => begins_alike(own.to_bits(), other.to_bits(), self.prefix, 128),
             _ => false,
-        }
-    }
-
-    /// The first address of this network, as people write it: `192.168.1.0/24`.
-    pub fn shown(&self) -> String {
-        match self.address.plain() {
-            IpAddress::V4(address) => format!("{}/{}", network_of(address, self.prefix), self.prefix),
-            IpAddress::V6(address) => {
-                let mask = u128::MAX.checked_shl(128 - u32::from(self.prefix.min(128))).unwrap_or(0);
-                format!("{}/{}", Ipv6((address.to_bits() & mask).to_be_bytes()), self.prefix)
-            }
         }
     }
 
@@ -275,18 +261,6 @@ mod tests {
             assert!(!subnet.has(at(outside)), "{outside} in {own}/{prefix}");
         }
         assert!(!subnet("192.168.1.10", 24).has(at("2001:db8::1")));
-    }
-
-    #[test]
-    fn a_network_is_written_with_its_first_address() {
-        for (own, prefix, expected) in [
-            ("192.168.1.10", 24, "192.168.1.0/24"),
-            ("2001:db8:77:0:91a2:33ff:fe01:2", 64, "2001:db8:77::/64"),
-            ("2001:db8:77::5", 128, "2001:db8:77::5/128"),
-            ("2001:db8:77::5", 0, "::/0"),
-        ] {
-            assert_eq!(subnet(own, prefix).shown(), expected);
-        }
     }
 
     #[test]

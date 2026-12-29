@@ -224,11 +224,13 @@ impl Net {
         self.use_servers();
     }
 
-    /// Gives the stack the name servers there are now. Those of four bytes come first: they are there sooner.
+    /// Gives the stack the name servers there are now. Those of four bytes come first: they are there sooner. The others are
+    /// asked only with an address of their kind: without one the stack would ask them as `::1`, and wait for the answer.
     pub(super) fn use_servers(&mut self) {
         let four = self.lease.iter().flat_map(|lease| &lease.dns).take(MOST_SERVERS_OF_FOUR);
         let four = four.map(|server| wire::IpAddress::Ipv4(server.0.into()));
-        let six = self.port.six.iter().flat_map(Slaac::servers).map(|server| wire::IpAddress::Ipv6(to_v6(server)));
+        let has_six = self.iface.ip_addrs().iter().any(|own| matches!(own, IpCidr::Ipv6(_)));
+        let six = self.port.six.iter().filter(|_| has_six).flat_map(Slaac::servers).map(|server| wire::IpAddress::Ipv6(to_v6(server)));
         // Without memory for the list nobody is asked, which says of itself that it fails.
         let servers: Vec<wire::IpAddress> = room::gather(four.chain(six)).unwrap_or_default();
         self.servers = servers.len();

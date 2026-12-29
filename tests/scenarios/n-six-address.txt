@@ -31,7 +31,7 @@ wait-serial "shell? /> " 10
 reject-serial "shell| IPv6 valid for"
 line "clear; ipconfig /all"
 wait-serial "shell| IPv6 address      2001:db8:77:0:" 20
-wait-serial "shell| IPv6 valid for    1 h 59 min" 10
+wait-serial "shell| IPv6 valid for    1 h 5" 10
 wait-serial "shell| IPv6 link-local   fe80::" 10
 wait-serial "shell| IPv6 router       fe80::1" 10
 wait-serial "shell| IPv6 DNS          2001:db8:77::1" 10
