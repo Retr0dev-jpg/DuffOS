@@ -8,6 +8,7 @@ use core::fmt;
 use duffos_lang::{Plain, Said, Say, Speaker, Word, said, say, t, tf, tr};
 
 use crate::addr::{Ipv4, Mac, mask_of};
+use crate::addr6::Ipv6;
 
 /// How far the network has come.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -270,6 +271,58 @@ pub struct Status {
     /// The firewall blocks everything. It is as if the cable was not there, and the state is
     /// [`State::NoCable`].
     pub blocked: bool,
+}
+
+/// An address of sixteen bytes that the computer has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Address6 {
+    pub address: Ipv6,
+    /// The mask, as the number of bits it leaves standing.
+    pub prefix: u8,
+    pub state: State6,
+    /// For how many seconds more it is good. `None` if there is no end.
+    pub valid_left: Option<u32>,
+}
+
+/// How far it is with such an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State6 {
+    /// Others are being asked whether one of them has it.
+    Checked,
+    Used,
+    /// Somebody else has it.
+    Taken,
+    /// It is good for what has begun with it, and for nothing new.
+    Old,
+}
+
+/// The state of the network where addresses have sixteen bytes. Without a router that offers them there is nothing to say
+/// about it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Status6 {
+    /// The computer has such addresses where a router offers them.
+    pub is_on: bool,
+    pub addresses: Vec<Address6>,
+    pub router: Option<Ipv6>,
+    pub dns: Vec<Ipv6>,
+    /// The router wants addresses to be asked for from a DHCP server.
+    pub wants_dhcp: bool,
+}
+
+impl Status6 {
+    /// The addresses in use with which the computer can be reached from beyond its cable.
+    pub fn given(&self) -> impl Iterator<Item = &Address6> {
+        self.in_use().filter(|own| !own.address.is_link_local())
+    }
+
+    /// The address in use that is good on this cable only.
+    pub fn of_the_cable(&self) -> Option<&Address6> {
+        self.in_use().find(|own| own.address.is_link_local())
+    }
+
+    fn in_use(&self) -> impl Iterator<Item = &Address6> {
+        self.addresses.iter().filter(|own| matches!(own.state, State6::Used | State6::Old))
+    }
 }
 
 impl Status {

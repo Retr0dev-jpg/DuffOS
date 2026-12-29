@@ -768,11 +768,13 @@ pub const POWER_CONTROL: u64 = 242;
 // (`::ffff:a.b.c.d`), and a port.
 
 /// `(bytes buffer)`: the state of the network where addresses have sixteen
-/// bytes: those of this computer, the router and the name servers.
+/// bytes: those of this computer, the router and the name servers, as a [`super::NetInfo6`].
+/// Of a buffer that is shorter only so much is written. Answers how many bytes the record has.
 pub const NET_INFO6: u64 = 256;
 /// `(text name, buffer, addresses it holds, milliseconds, port)`: like
 /// [`NET_RESOLVE`], sixteen bytes for each address, in the order in which
-/// they are to be tried. The port is the one that the program wants to connect
+/// they are to be tried, and [`super::net::MAX_ADDRESSES_OF_BOTH`] at most. If there is room for
+/// fewer than there are, some of both kinds are among them. The port is the one that the program wants to connect
 /// to there, or zero: the firewall asks the user about the name before anybody else is asked for
 /// it, and shows him the port. It allows nothing by itself.
 pub const NET_RESOLVE_ALL: u64 = 257;

@@ -6,7 +6,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_lang::{Plain, Said, Say, Word, said, shown, t, tr};
-use duffos_net::status::Clock;
+use duffos_net::status::{Clock, State6, Status6};
 use duffos_net::{Source, State, Status, words};
 
 use super::Command;
@@ -28,6 +28,8 @@ pub(super) const IPCONFIG: Command = Command {
     run: ipconfig,
 };
 
+const NONE: Word = Word(t!("none"));
+
 /// Shows one line: `label`, a text that is marked for translation, and what
 /// there is to say about it.
 fn row(output: &mut Output<'_>, label: &'static str, value: &dyn Say) {
@@ -43,8 +45,38 @@ fn traffic(count: u64, bytes: u64) -> Plain<String> {
     Plain(format!("{}, {}", shown(&frames(count)), shown(&words::Amount(bytes))))
 }
 
+/// The lines about IPv6. Where no router offers it there is nothing to say.
+fn show_six(six: &Status6, all: bool, output: &mut Output<'_>) {
+    if six.given().next().is_none() {
+        return;
+    }
+    for own in six.given() {
+        row(output, t!("IPv6 address"), &Plain(own.address));
+        if !all {
+            continue;
+        }
+        const LEFT: &str = t!("IPv6 valid for");
+        match (own.valid_left.map(words::Span), own.state) {
+            (Some(time), State6::Old) => row(output, LEFT, &said!("{time}, and for nothing new", time = time)),
+            (Some(time), _) => row(output, LEFT, &time),
+            (None, _) => row(output, LEFT, &Word(t!("no end"))),
+        }
+    }
+    if let Some(own) = six.of_the_cable().filter(|_| all) {
+        row(output, t!("IPv6 link-local"), &Plain(own.address));
+    }
+    match six.router {
+        Some(router) => row(output, t!("IPv6 router"), &Plain(router)),
+        None => row(output, t!("IPv6 router"), &NONE),
+    }
+    if !six.dns.is_empty() {
+        let dns: Vec<String> = six.dns.iter().map(ToString::to_string).collect();
+        row(output, t!("IPv6 DNS"), &Plain(dns.join(", ")));
+    }
+}
+
 /// The lines of `ipconfig`; `all` adds what `ipconfig /all` shows.
-fn show(status: &Status, all: bool, output: &mut Output<'_>) {
+fn show(status: &Status, six: &Status6, all: bool, output: &mut Output<'_>) {
     if status.state == State::NoAdapter {
         output.line(&format!("{}.", tr(status.sentence())));
         if let Some(why) = status.why_unused() {
@@ -52,7 +84,6 @@ fn show(status: &Status, all: bool, output: &mut Output<'_>) {
         }
         return;
     }
-    const NONE: Word = Word(t!("none"));
     row(output, t!("Computer name"), &Plain(&status.computer_name));
     row(output, t!("Adapter"), &Plain(status.adapter_words()));
     if all {
@@ -82,6 +113,7 @@ fn show(status: &Status, all: bool, output: &mut Output<'_>) {
             row(output, t!("DNS"), &Plain(dns.join(", ")));
         }
     }
+    show_six(six, all, output);
     if !all {
         return;
     }
@@ -134,8 +166,8 @@ fn ipconfig(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
     let renew = word.eq_ignore_ascii_case("renew");
     let release = word.eq_ignore_ascii_case("release");
     if word.is_empty() || word.eq_ignore_ascii_case("all") {
-        let status = output.env().net_status();
-        show(&status, !word.is_empty(), output);
+        let (status, six) = (output.env().net_status(), output.env().net_status6());
+        show(&status, &six, !word.is_empty(), output);
     } else if renew || release {
         let status = output.env().net_status();
         match status.state {
@@ -155,8 +187,8 @@ fn ipconfig(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
         let done = if renew { output.env().net_renew() } else { output.env().net_release() };
         match done {
             Ok(()) if renew => {
-                let status = output.env().net_status();
-                show(&status, false, output);
+                let (status, six) = (output.env().net_status(), output.env().net_status6());
+                show(&status, &six, false, output);
             }
             Ok(()) => output.line(tr("The address was given back. \"ipconfig /renew\" asks for one again.")),
             Err(NetError::NotAllowed) => output.failure(&BY_HAND),
