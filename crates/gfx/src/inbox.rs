@@ -10,6 +10,7 @@
 //! has a number that grows with each one, whichever window it is for.
 
 use alloc::collections::VecDeque;
+use alloc::string::String;
 
 use duffos_abi::window::MAX_POSTED;
 
@@ -157,6 +158,42 @@ impl Default for Queue {
     }
 }
 
+/// What a program with a single window was to open when it was started again while that was there:
+/// one text for each event [`WindowEvent::Again`], in the order in which it was asked for. Somebody who
+/// opens three files at once wants all three.
+#[derive(Default)]
+pub struct Wishes {
+    texts: VecDeque<String>,
+}
+
+impl Wishes {
+    /// So many are kept: more than the File Explorer opens at once.
+    pub const MOST: usize = 16;
+
+    /// Keeps one more. If the program takes none of them the oldest is given up.
+    pub fn add(&mut self, text: String) {
+        if self.texts.len() == Self::MOST {
+            self.texts.pop_front();
+        }
+        self.texts.push_back(text);
+    }
+
+    /// Forgets the one that was added last: the program cannot be told of it.
+    pub fn take_back(&mut self) {
+        self.texts.pop_back();
+    }
+
+    /// The oldest one.
+    pub fn first(&self) -> Option<&String> {
+        self.texts.front()
+    }
+
+    /// The program has taken the oldest one.
+    pub fn taken(&mut self) {
+        self.texts.pop_front();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
@@ -194,6 +231,40 @@ mod tests {
 
     fn all(mut queue: Queue) -> Vec<WindowEvent> {
         core::iter::from_fn(|| queue.take()).collect()
+    }
+
+    #[test]
+    fn every_wish_is_kept_in_its_order() {
+        let mut wishes = Wishes::default();
+        assert_eq!(wishes.first(), None);
+        for number in 0..3 {
+            wishes.add(alloc::format!("/{number}.duff"));
+        }
+        for number in 0..3 {
+            let wanted = alloc::format!("/{number}.duff");
+            // To look is not to take.
+            assert_eq!((wishes.first(), wishes.first()), (Some(&wanted), Some(&wanted)));
+            wishes.taken();
+        }
+        assert_eq!(wishes.first(), None);
+        // One that the program cannot be told of does not shift the others.
+        wishes.add(String::from("told"));
+        wishes.add(String::from("not told"));
+        wishes.take_back();
+        assert_eq!(wishes.first().map(String::as_str), Some("told"));
+        wishes.taken();
+        assert_eq!(wishes.first(), None);
+        // A program that never asks does not get more and more of them.
+        for number in 0..1000 {
+            wishes.add(alloc::format!("{number}"));
+        }
+        let kept: Vec<String> = core::iter::from_fn(|| {
+            let first = wishes.first().cloned();
+            wishes.taken();
+            first
+        })
+        .collect();
+        assert_eq!((kept.len(), kept[0].as_str(), kept[Wishes::MOST - 1].as_str()), (Wishes::MOST, "984", "999"));
     }
 
     #[test]

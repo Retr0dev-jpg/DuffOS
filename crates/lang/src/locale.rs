@@ -320,16 +320,52 @@ impl Locale {
     /// one, so that only an empty file is shown as nothing; from a hundred MB
     /// on there is no digit behind the point.
     pub fn size(&self, bytes: u64) -> String {
+        self.size_rounded(bytes, Rounded::ToTheNearest)
+    }
+
+    /// The room that something needs: written like [`Self::size`], and never less than it is.
+    /// Beside [`Self::size_free`] the larger number always reads as the larger one.
+    pub fn size_needed(&self, bytes: u64) -> String {
+        self.size_rounded(bytes, Rounded::Up)
+    }
+
+    /// The room that there is: never more than it is.
+    pub fn size_free(&self, bytes: u64) -> String {
+        self.size_rounded(bytes, Rounded::Down)
+    }
+
+    fn size_rounded(&self, bytes: u64, rounded: Rounded) -> String {
         let (unit, name) = match bytes {
-            0..MB => return format!("{} KB", bytes.div_ceil(KB)),
+            0..MB => {
+                let count = if rounded == Rounded::Down { bytes / KB } else { bytes.div_ceil(KB) };
+                return format!("{count} KB");
+            }
             MB..GB => (MB, "MB"),
             GB.. => (GB, "GB"),
         };
-        let tenths = (bytes / unit) * 10 + (bytes % unit * 10 + unit / 2) / unit;
+        let tenths = (bytes / unit) * 10 + rounded.divide(bytes % unit * 10, unit);
         if tenths >= 1000 {
-            format!("{} {name}", (tenths + 5) / 10)
+            format!("{} {name}", rounded.divide(tenths, 10))
         } else {
             format!("{} {name}", self.decimal(tenths))
+        }
+    }
+}
+
+/// Where the digits go that a size is not written with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rounded {
+    ToTheNearest,
+    Up,
+    Down,
+}
+
+impl Rounded {
+    fn divide(self, number: u64, by: u64) -> u64 {
+        match self {
+            Rounded::ToTheNearest => (number + by / 2) / by,
+            Rounded::Up => number.div_ceil(by),
+            Rounded::Down => number / by,
         }
     }
 }
@@ -370,6 +406,18 @@ mod tests {
             (u64::MAX, "17179869184 GB"),
         ] {
             assert_eq!(english.size(bytes), shown);
+        }
+        // What is needed is never said to be less than it is, and what is free never to be more.
+        for (bytes, needed, free) in [
+            (0, "0 KB", "0 KB"),
+            (1, "1 KB", "0 KB"),
+            (1025, "2 KB", "1 KB"),
+            (22_160 * 1024, "21.7 MB", "21.6 MB"),
+            (8_984 * 1024, "8.8 MB", "8.7 MB"),
+            (100 * 1024 * 1024 + 1, "101 MB", "100 MB"),
+            (1536 * 1024 * 1024, "1.5 GB", "1.5 GB"),
+        ] {
+            assert_eq!((english.size_needed(bytes).as_str(), english.size_free(bytes).as_str()), (needed, free));
         }
         for (number, shown) in [(0, "0"), (999, "999"), (1000, "1,000"), (1_234_567_890, "1,234,567,890")] {
             assert_eq!(english.grouped(number), shown);

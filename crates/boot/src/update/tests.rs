@@ -392,11 +392,16 @@ fn what_is_not_needed_goes_before_something_new_comes() {
 
 #[test]
 fn why_in_words() {
-    let error = NoUpdate::Room { needs: 1_000_001, free: 1023 };
-    assert_eq!(
-        error.to_string(),
-        "the partition the computer starts from has not enough room: 977 KB are needed, and 0 KB can be made free"
-    );
+    // Between the two sizes there is no room for a doubt, however near they are.
+    for (needs, free, sizes) in [
+        (1_000_001, 1023, "977 KB are needed, and 0 KB"),
+        (9 * 1_048_576 + 1, 9 * 1_048_576, "9.1 MB are needed, and 9.0 MB"),
+    ] {
+        assert_eq!(
+            NoUpdate::Room { needs, free }.to_string(),
+            format!("the partition the computer starts from has not enough room: {sizes} can be made free")
+        );
+    }
     assert_eq!(NoUpdate::File(FsError::NoSpace).to_string(), "no space left");
     let error = NoUpdate::Record(NoRecord::File(FsError::NotFound));
     assert!(error.to_string().starts_with("the boot record cannot be used: "), "{error}");

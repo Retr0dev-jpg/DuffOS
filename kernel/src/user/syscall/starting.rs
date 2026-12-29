@@ -57,6 +57,7 @@ fn boot_info(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Err
             (boot::SAFE, options.safe),
             (boot::RECOVERY, options.recovery),
             (boot::TRIAL, options.trial.is_some()),
+            (boot::ON_TRIAL, proof::goes_back_to().is_some()),
             (boot::WENT_BACK, options.refused.is_some()),
         ] {
             if is_set {

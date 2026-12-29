@@ -1,6 +1,7 @@
 # The window in the first start of a new version: it says that the version is being tried, and
 # looks again by itself when that is over. On a computer that is very busy the ten seconds may
-# be over before the window is there; then there is nothing to be seen of it.
+# be over before the window is there; then there is nothing to be seen of it. Meanwhile it leaves
+# the partition alone that the computer starts from: whoever takes that stands in the log.
 option media target
 option target-disk 600 setup
 option boot-files update test-mirror,start-windows
@@ -17,6 +18,9 @@ wait-log "update| versions: runs {n:new}, before {n:old}, next {n:new}" 20
 sleep 3000
 wait-idle
 shot i4-updates-trial-2
+# Once to show the versions, and once when it is over.
+at-most-lines 2 "[ INFO ] Programs and Updates (program {n}) may write to sectors "
+at-most-lines 2 "[ INFO ] Programs and Updates (program {n}) has given back sectors "
 key alt-f4
 wait-serial "desktop| focus 2" 10
 line "shutdown"

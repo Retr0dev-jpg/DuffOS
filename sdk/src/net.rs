@@ -201,6 +201,24 @@ pub fn resolve_for(name: &str, port: u16, timeout_ms: u64) -> Result<Vec<Ipv4>, 
 /// The addresses of both kinds that a name has, [`MAX_ADDRESSES_OF_BOTH`] at most, in the order in which they are to be tried.
 /// Those of sixteen bytes are only among them if the computer has a way there.
 pub fn resolve_all(name: &str, port: u16, timeout_ms: u64) -> Result<Vec<IpAddress>, Error> {
+    ask_for(name, port.into(), timeout_ms)
+}
+
+/// The same for somebody who asks his user now and then whether to go on: `None` if there is no answer yet after
+/// `timeout_ms`, and then the same call of the same thread goes on waiting for it. Whoever does not want it any more says
+/// so with [`give_up_name`], and does not hold up anybody who asks for another name.
+pub fn look_for(name: &str, port: u16, timeout_ms: u64) -> Result<Option<Vec<IpAddress>>, Error> {
+    let addresses = ask_for(name, u64::from(port) | abi::GOES_ON, timeout_ms)?;
+    Ok(Some(addresses).filter(|addresses| !addresses.is_empty()))
+}
+
+/// Has nobody look any more for a name that this thread was looking for with [`look_for`].
+pub fn give_up_name(name: &str) {
+    // An answer that comes this very moment is of no use to anybody.
+    let _ = ask_for(name, 0, 0);
+}
+
+fn ask_for(name: &str, port: u64, timeout_ms: u64) -> Result<Vec<IpAddress>, Error> {
     let mut addresses = [[0u8; 16]; MAX_ADDRESSES_OF_BOTH];
     let (name_at, name_len) = sys::span(name.as_bytes());
     // SAFETY: the kernel writes at most `MAX_ADDRESSES_OF_BOTH` addresses of sixteen
@@ -208,7 +226,7 @@ pub fn resolve_all(name: &str, port: u16, timeout_ms: u64) -> Result<Vec<IpAddre
     let count = unsafe {
         sys::ask(
             call::NET_RESOLVE_ALL,
-            [name_at, name_len, addresses.as_mut_ptr() as u64, MAX_ADDRESSES_OF_BOTH as u64, timeout_ms, port.into()],
+            [name_at, name_len, addresses.as_mut_ptr() as u64, MAX_ADDRESSES_OF_BOTH as u64, timeout_ms, port],
         )
     }?;
     Ok(addresses.iter().take(count as usize).map(|&address| IpAddress::from_mapped(address)).collect())
@@ -371,10 +389,22 @@ impl Tcp {
     /// Opens a socket and connects it to a port of a machine with an address of either kind, as [`Tcp::connect`] does.
     /// [`Error::NoNetwork`] if this computer has no way to addresses of that kind.
     pub fn connect_any(address: impl Into<IpAddress>, port: u16, timeout_ms: u64) -> Result<Tcp, Error> {
-        let (socket, to) = (Tcp::open()?, place(address.into(), port));
-        // SAFETY: the kernel only reads the one `Endpoint6` at the address.
-        unsafe { sys::ask(call::SOCKET_CONNECT_TO, [socket.socket, (&raw const to) as u64, timeout_ms, 0, 0, 0]) }?;
+        let mut socket = Tcp::open()?;
+        socket.lead_to(address.into(), port, timeout_ms, 0)?;
         Ok(socket)
+    }
+
+    /// Connects the socket to a port of a machine, for somebody who asks his user now and then whether to go on: `false` if
+    /// nobody has answered yet after `timeout_ms`, and then the same call goes on waiting for the same connection. Whoever does
+    /// not want it any more lets go of the socket.
+    pub fn go_on_to(&mut self, address: impl Into<IpAddress>, port: u16, timeout_ms: u64) -> Result<bool, Error> {
+        self.lead_to(address.into(), port, timeout_ms, abi::GOES_ON).map(|waits| waits == 0)
+    }
+
+    fn lead_to(&mut self, address: IpAddress, port: u16, timeout_ms: u64, flags: u64) -> Result<u64, Error> {
+        let to = place(address, port);
+        // SAFETY: the kernel only reads the one `Endpoint6` at the address.
+        unsafe { sys::ask(call::SOCKET_CONNECT_TO, [self.socket, (&raw const to) as u64, timeout_ms, flags, 0, 0]) }
     }
 
     /// Opens a socket and connects it to a port of a machine.

@@ -300,7 +300,8 @@ pub const NUMBERS: &[Number] = numbers! {
         boot::LIVE, boot::MANAGER, boot::NEXT_CHECK, boot::NEXT_CHOICES, boot::NEXT_FIRMWARE, boot::NEXT_NOTHING,
         boot::NEXT_PREVIOUS, boot::NEXT_RECOVERY, boot::NEXT_SAFE, boot::RECOVERY, boot::SAFE,
         boot::SECURE_BOOT_NOT_OFFERED, boot::SECURE_BOOT_OFF,
-        boot::SECURE_BOOT_ON, boot::SECURE_BOOT_SETUP, boot::TRIAL, boot::WENT_BACK, disk::BUS_MEMORY, disk::BUS_NVME,
+        boot::SECURE_BOOT_ON, boot::SECURE_BOOT_SETUP, boot::TRIAL, boot::ON_TRIAL, boot::WENT_BACK,
+        disk::BUS_MEMORY, disk::BUS_NVME,
         disk::BUS_SATA, disk::BUS_USB, disk::HOLDS_ROOT, disk::NONE, disk::REMOVABLE, disk::STARTED_FROM, disk::WRITE_PROTECTED,
         test::PANIC_IN_A_REQUEST, test::PANIC_IN_THE_SCHEDULER, test::PANIC_WHILE_WRITING,
         test::REPORT_PLACE, test::REPORT_PLACE_DAMAGED, test::REPORT_PLACE_WRONG,
@@ -349,7 +350,7 @@ pub const NUMBERS: &[Number] = numbers! {
     2 => [
         net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED, net::STATE_BLOCKED, net::SIX_ON, net::SIX_ROUTER,
         net::SIX_WANTS_DHCP, net::SIX_CHECKED, net::SIX_USED, net::SIX_TAKEN, net::SIX_OLD, net::BOTH, net::NEIGHBOURS,
-        net::SOCKETS,
+        net::SOCKETS, net::GOES_ON,
     ],
     // The firewall.
     2 => [

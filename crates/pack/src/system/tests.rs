@@ -1,6 +1,8 @@
 //! Tests of updates: made, read, and taken on a volume in memory, where the power goes at
 //! every step and every change fails once.
 
+use duffos_lang::ENGLISH;
+
 use super::*;
 use crate::install::tests::{Fake, State};
 use crate::keys::OF_TESTS;
@@ -67,11 +69,12 @@ fn volume() -> Fake {
 
 fn checked_with(fake: &mut Fake, keys: &Keyring, update: &[u8]) -> Result<Update, Refusal> {
     let known = known(keys, RUNS, update.len() as u64, from_memory(update))?;
-    let checked = Updater::new(fake).check(known)?;
-    check_files(&checked.head, from_memory(update), |_, _| true).map_err(|halt| match halt {
+    let refused = |halt| match halt {
         Halt::Failed(refusal) => refusal,
         Halt::Stopped => panic!("nobody has stopped it"),
-    })?;
+    };
+    let checked = Updater::new(fake).check(known, |_, _| true).map_err(refused)?;
+    check_files(&checked.head, from_memory(update), |_, _| true).map_err(refused)?;
     Ok(checked)
 }
 
@@ -372,6 +375,50 @@ fn an_update_is_taken_whole() {
     assert_eq!(fake.changes, changes);
 }
 
+/// What is on the volume already is read when the update is checked, piece by piece, and whoever is
+/// told of it can stop that each time.
+#[test]
+fn a_look_at_a_version_that_is_there_can_be_stopped() {
+    let update = update();
+    let known = || known(&Keyring::of_the_system(true), RUNS, update.len() as u64, from_memory(&update)).unwrap();
+    // Without such a version there is nothing to be told.
+    let mut empty = volume();
+    assert!(!Updater::new(&mut empty).check(known(), |_, _| false).unwrap().is_there);
+
+    let mut fake = volume();
+    take(&mut fake, &update).unwrap();
+    let before = fake.state();
+    let mut told = Vec::new();
+    for until in 0.. {
+        told.clear();
+        let checked = Updater::new(&mut fake).check(known(), |name, done| {
+            told.push((name.to_string(), done));
+            told.len() <= until
+        });
+        assert_eq!(fake.state(), before);
+        match checked {
+            Err(halt) => assert_eq!(halt, Halt::Stopped),
+            Ok(checked) => {
+                assert!(checked.is_there);
+                break;
+            }
+        }
+    }
+    let kernel_piece = (String::from(KERNEL_FILE), crate::install::PIECE_BYTES as u64);
+    assert_eq!(told[..2], [(KERNEL_FILE.into(), 0), kernel_piece]);
+    let bytes = known().head.bytes;
+    assert_eq!(told.last(), Some(&(SUMS_FILE.into(), bytes)));
+    assert!(told.is_sorted_by_key(|(_, done)| *done));
+
+    // A file that goes on behind its end is another one, and so is one that ends too early.
+    let path = format!("{NEW}/{KERNEL_FILE}");
+    for change in [kernel()[1..].to_vec(), [kernel(), vec![0]].concat()] {
+        let mut other = fake.clone();
+        other.write(&path, &change, false).unwrap();
+        assert!(!Updater::new(&mut other).check(known(), |_, _| true).unwrap().is_there);
+    }
+}
+
 /// The version lay there when the update was checked, and the system has removed it since,
 /// or a part of it: it had failed at its first start, and the one after that was good.
 #[test]
@@ -510,7 +557,8 @@ fn too_little_room_is_known_before_anything_is_written() {
     let before = fake.state();
     fake.free = needs - 1;
     let why = take(&mut fake, &update).unwrap_err();
-    assert_eq!(why, format!("it needs {} KB on the volume, and {} KB are free", needs.div_ceil(1024), (needs - 1) / 1024));
+    let (needed, free) = (ENGLISH.size_needed(needs), ENGLISH.size_free(needs - 1));
+    assert_eq!(why, format!("it needs {needed} on the volume, and {free} are free"));
     assert_eq!(fake.state(), before);
 }
 

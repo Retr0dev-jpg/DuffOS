@@ -40,7 +40,9 @@ fn a_file_has_its_name_when_it_is_whole() {
     assert_eq!((done.from, done.bytes), (0, 200_000));
     assert_eq!(disk.names(), ["a.bin"]);
     assert!(disk.files["a.bin"] == body);
-    assert!(looked.is_sorted() && looked.iter().all(|&(_, total)| total == Some(200_000)));
+    // Before anybody is asked nobody knows how much it is.
+    assert_eq!(looked.first(), Some(&(0, None)));
+    assert!(looked.is_sorted() && looked[1..].iter().all(|&(_, total)| total == Some(200_000)));
     assert_eq!(looked.last(), Some(&(200_000, Some(200_000))));
     assert!(disk.appended <= 4, "it was written in {} pieces", disk.appended);
 

@@ -377,7 +377,9 @@ impl Wire for Line {
 /// Whoever waits: keeps what it is told, and thinks better of it at some moment.
 struct Waits {
     printer: Shared,
+    /// What stops the way of the document, and that of the questions.
     stop: Rc<RefCell<bool>>,
+    asks_no_more: Rc<RefCell<bool>>,
     until_ms: u64,
     news: Vec<News>,
     notes: Vec<String>,
@@ -400,12 +402,17 @@ impl Watch for Waits {
         self.look();
         !*self.stop.borrow()
     }
+
+    fn tells_the_printer(&mut self) {
+        *self.asks_no_more.borrow_mut() = false;
+    }
 }
 
 impl Waits {
     fn look(&mut self) {
         if self.printer.borrow().now_ms >= self.until_ms {
             *self.stop.borrow_mut() = true;
+            *self.asks_no_more.borrow_mut() = true;
         }
     }
 }
@@ -455,9 +462,10 @@ const USUAL: Wish = Wish { address: "ipp://printer.lab/ipp/print", language: Lan
 
 fn print(printer: MadeUp, document: &[u8], wish: &Wish) -> Outcome {
     let printer = Rc::new(RefCell::new(printer));
-    let stop = Rc::new(RefCell::new(false));
-    let (mut main, mut other) = (Line::to(&printer, stop.clone()), Line::to(&printer, Rc::default()));
-    let mut waits = Waits { printer: printer.clone(), stop, until_ms: wish.until_ms, news: Vec::new(), notes: Vec::new() };
+    let [stop, asks_no_more] = [(); 2].map(|()| Rc::new(RefCell::new(false)));
+    let (mut main, mut other) = (Line::to(&printer, stop.clone()), Line::to(&printer, asks_no_more.clone()));
+    let mut waits =
+        Waits { printer: printer.clone(), stop, asks_no_more, until_ms: wish.until_ms, news: Vec::new(), notes: Vec::new() };
     let errand = Errand {
         printer: &Address::parse(wish.address).unwrap(),
         language: Some(wish.language),

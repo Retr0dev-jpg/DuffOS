@@ -70,6 +70,10 @@ impl System for Root {
         Ok(bytes)
     }
 
+    fn read_at(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, Failure> {
+        self.0.read_at(path, at, into).map_err(|error| failed(path, error))
+    }
+
     fn remove(&mut self, path: &str) -> Result<(), Failure> {
         self.0.remove(path).map_err(|error| failed(path, error))
     }
@@ -333,7 +337,7 @@ fn update_with(kernel: usize) -> Vec<u8> {
 }
 
 /// Why it was not written, which nobody has stopped.
-fn in_words(halt: Halt<Failure>) -> String {
+fn in_words(halt: Halt<impl ToString>) -> String {
     match halt {
         Halt::Failed(failure) => failure.to_string(),
         Halt::Stopped => panic!("nobody has stopped it"),
@@ -343,8 +347,8 @@ fn in_words(halt: Halt<Failure>) -> String {
 impl Root {
     fn check(&mut self, update: &[u8]) -> Result<Update, String> {
         system::known(&Keyring::of_the_system(true), OLD, update.len() as u64, from_memory(update))
-            .and_then(|known| Updater::new(self).check(known))
             .map_err(|refusal| refusal.to_string())
+            .and_then(|known| Updater::new(self).check(known, |_, _| true).map_err(in_words))
     }
 
     fn take(&mut self, update: &[u8]) -> Result<(), String> {
@@ -420,7 +424,7 @@ fn an_update_that_does_not_fit_leaves_the_volume_as_it_was() {
         let mut root = mount(kind, updated(kind, 70 * 2048));
         root.fill_up();
         let why = root.take(&update).unwrap_err();
-        assert!(why.starts_with("it needs ") && why.ends_with(" KB are free"), "{why}");
+        assert!(why.starts_with("it needs ") && why.ends_with(" are free"), "{why}");
         // The room is gone after the check: somebody else has taken it meanwhile.
         for pieces in [1, 8, 20] {
             let mut root = mount(kind, updated(kind, 70 * 2048));

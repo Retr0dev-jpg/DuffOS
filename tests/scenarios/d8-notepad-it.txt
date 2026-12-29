@@ -114,7 +114,7 @@ shot d8-np-it-09-new-file
 key alt-f4
 wait-serial "desktop| focus 1" 10
 line "notepad /tmp/grande.txt"
-wait-serial "dialog| Blocco note non può aprire questo file: grande.txt è troppo grande per Blocco note, che apre file fino a 1 MB. Questo ne ha " 20
+wait-serial "dialog| Blocco note non può aprire questo file: grande.txt è troppo grande per Blocco note, che apre file fino a 1 MB. Questo ne ha {n} MB." 20
 wait-log "desktop| focus 5" 10
 wait-idle
 shot d8-np-it-10-too-large

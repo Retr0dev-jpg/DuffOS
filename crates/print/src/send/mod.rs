@@ -140,6 +140,10 @@ pub trait Watch {
 
     /// Waits so long, and says whether to go on.
     fn pause(&mut self, ms: u64) -> bool;
+
+    /// Nobody wants the document any more, and the printer, which has all of it, is told so now. Whoever ends the
+    /// questions to the printer when the user gives the document up lets this one go to its end.
+    fn tells_the_printer(&mut self) {}
 }
 
 /// What has become of a document.
@@ -365,7 +369,8 @@ fn about(wire: &mut dyn Wire, url: &Url, asker: &mut Asker, agent: &str, ms: u64
 /// The document goes over the first wire, which waits as long as it takes
 /// ([`PatientWire`](duffos_fetch::PatientWire)). Over the second one the printer is asked
 /// meanwhile what is the matter, and is told when the document is not wanted any more: that
-/// one must not be [`WireError::Stopped`] with the first.
+/// one can be [`WireError::Stopped`] with the first, but not from
+/// [`Watch::tells_the_printer`] on.
 pub fn send(
     errand: &Errand<'_>,
     original: &mut dyn Original,
@@ -638,6 +643,7 @@ impl Sender<'_> {
     /// Has the printer forget a job. Otherwise it would go on with it as soon as somebody puts
     /// paper in.
     fn cancel(&mut self, url: &Url, job: i32) {
+        self.watch.tells_the_printer();
         let answer = question(self.other, url, self.agent, &self.asker.cancel(job), LOOK_MS);
         self.watch.note(match answer.map(|answer| Refusal::read(&answer)) {
             Ok(Ok(())) => "the printer has cancelled the job",

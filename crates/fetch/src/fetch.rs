@@ -97,8 +97,9 @@ pub trait Sink {
 
     /// How far it has come: this many bytes of the whole are there, with
     /// those that were there before. Called ten times a second at the least,
-    /// also while nothing comes and before it begins; but not while a server
-    /// is looked for and connected to.
+    /// also while nothing comes and before it begins; while a server is
+    /// looked for and connected to only once, before that: who wants to be
+    /// asked meanwhile has a [`Wire`] that does it.
     fn progress(&mut self, done: u64, total: Option<u64>) -> Result<(), Stop>;
 }
 
@@ -218,6 +219,7 @@ impl Exchange<'_> {
         if self.wanted.secure_only && !secure {
             return Err(self.failed(Trouble::NotSecure));
         }
+        self.sink.progress(self.resume.map_or(0, |(bytes, _)| bytes), None).map_err(stopped)?;
         self.wire.open(secure, &self.url.host, self.url.port, self.wanted.connect_ms).map_err(|error| self.broken(error))?;
         let request = Request {
             url: self.url,

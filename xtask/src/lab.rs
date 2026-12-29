@@ -17,7 +17,7 @@
 //!   gateway, the name server and the time server, all of them itself;
 //! - a name server for a table of names (`gateway.lab`, `files.lab`,
 //!   `time.lab`, and `silent.lab` for 10.77.0.99, an address nobody has);
-//!   it knows no other name;
+//!   it knows no other name, and a scenario can have it answer nobody;
 //! - a time server (SNTP), which says the time of the host unless a
 //!   scenario sets another;
 //! - a web server on port 80 for the files a scenario gives it. It sends the
@@ -182,8 +182,12 @@ pub enum Order {
     Time(i64),
     /// The time server answers, or stays silent.
     TimeServer(bool),
+    /// The name server answers, or stays silent.
+    NameServer(bool),
     /// The printers have paper, or have not.
     Paper(bool),
+    /// The printers take so many milliseconds for every answer.
+    Thinks(u64),
     /// Connect to a port of the guest, send a line, say what came back.
     Connect(Hello),
     /// Knock at the guest.
@@ -313,10 +317,12 @@ impl Order {
                     Order::Time(date.to_seconds().ok_or("lab: there is no such date")?)
                 }
             },
+            "names" => Order::NameServer(switch(1)?),
             "printer" => match (word(1)?, word(2)?) {
                 ("paper", "in") => Order::Paper(true),
                 ("paper", "out") => Order::Paper(false),
-                _ => return Err("lab: the paper of a printer is in or out".into()),
+                ("thinks", ms) => Order::Thinks(ms.parse()?),
+                _ => return Err("lab: the paper of a printer is in or out, or it thinks for some milliseconds".into()),
             },
             "connect" => Order::Connect(Hello::parse(&words[1..])?),
             "knock" | "heard" | "flood" => Order::Knock(Wish::parse(words, GATEWAY.into())?),
@@ -385,6 +391,7 @@ struct Shared {
     /// 1970, and when it was told.
     clock: Option<(i64, Instant)>,
     time_server: bool,
+    name_server: bool,
     print: Stock,
     /// The connections `lab connect` asks for, in their order.
     calls: VecDeque<Hello>,
@@ -421,6 +428,7 @@ impl Shared {
             https: None,
             clock: None,
             time_server: true,
+            name_server: true,
             print: Stock::new(),
             calls: VecDeque::new(),
             knocks: VecDeque::new(),
@@ -471,7 +479,9 @@ impl Shared {
             Order::Https(encrypts) => self.https = encrypts.map(Encrypts::config),
             Order::Time(seconds) => self.clock = Some((seconds * 1000, Instant::now())),
             Order::TimeServer(on) => self.time_server = on,
+            Order::NameServer(on) => self.name_server = on,
             Order::Paper(is_in) => self.print.paper(is_in),
+            Order::Thinks(ms) => self.print.think(ms),
             Order::Connect(hello) => self.calls.push_back(hello),
             Order::Knock(wish) => self.knocks.push_back(wish),
             Order::Echo(text) => self.echoes.push_back(text),
@@ -1031,6 +1041,10 @@ impl Machine {
     fn serve_names(&mut self) {
         while let Ok((question, from)) = self.sockets.get_mut::<udp::Socket>(self.dns).recv() {
             let (question, from) = (question.to_vec(), from.endpoint);
+            if !locked(&self.shared).name_server {
+                say(&self.shared, format!("DNS: did not answer {} (switched off)", from.addr));
+                continue;
+            }
             if let Some(answer) = name_answer(&self.shared, &question, from.addr) {
                 let _ = self.sockets.get_mut::<udp::Socket>(self.dns).send_slice(&answer, from);
             }
@@ -1754,6 +1768,8 @@ mod tests {
         // 2026-12-10 12:34:56 UTC.
         assert_eq!(order(&["time", "2026-12-10", "12:34:56"]).unwrap(), Order::Time(1_796_906_096));
         assert_eq!(order(&["time", "off"]).unwrap(), Order::TimeServer(false));
+        assert_eq!(order(&["names", "off"]).unwrap(), Order::NameServer(false));
+        assert_eq!(order(&["printer", "thinks", "700"]).unwrap(), Order::Thinks(700));
         let good = Shown::named("good").unwrap();
         assert_eq!(order(&["https", "good"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: false })));
         assert_eq!(order(&["https", "good", "1.2"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: true })));
@@ -1768,6 +1784,8 @@ mod tests {
         for wrong in [
             &["dhcp"][..],
             &["dhcp", "maybe"],
+            &["names", "gone"],
+            &["printer", "thinks", "hard"],
             &["lease", "0"],
             &["lease", "long"],
             &["name", "a.lab", "10.77.0"],
@@ -2300,6 +2318,9 @@ mod tests {
         assert_eq!(ask(&mut guest, "files.lab"), Some(Some(IpAddress::Ipv4(GATEWAY))));
         assert_eq!(ask(&mut guest, "silent.lab"), Some(Some(IpAddress::Ipv4(NOBODY))));
         assert_eq!(ask(&mut guest, "nowhere.lab"), Some(None));
+        locked(&shared).take(Order::NameServer(false)).unwrap();
+        assert_eq!(ask(&mut guest, "files.lab"), None);
+        locked(&shared).take(Order::NameServer(true)).unwrap();
 
         // The time, and an echo over UDP.
         let datagrams = guest.sockets.add(udp_socket(50_000));

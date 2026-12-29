@@ -15,8 +15,8 @@ key ret
 wait-serial "explorer| kind of next.dsu: Update, picture " 10
 key ret
 wait-serial "update| opens /Home/next.dsu" 20
-wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: it needs {n} KB on the volume, and 8{n} KB are free" 60
-wait-serial "update| shows what went wrong: it needs {n} KB on the volume, and 8{n} KB are free [From a file... | Try again | OK], keyboard on Try again" 10
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: it needs {n} MB on the volume, and 8.{n} MB are free" 60
+wait-serial "update| shows what went wrong: it needs {n} MB on the volume, and 8.{n} MB are free [From a file... | Try again | OK], keyboard on Try again" 10
 wait-idle
 shot i4-updates-full
 mouse-to 1100 600

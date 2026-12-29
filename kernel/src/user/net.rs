@@ -204,7 +204,7 @@ pub(super) fn resolve(
     let name = text_in(process, name, name_len)?;
     let holds = usize::try_from(holds).unwrap_or(usize::MAX).min(abi::MAX_ADDRESSES);
     check(process, buffer, holds * 4, true)?;
-    let addresses = lookup(process, &name, None, Kinds::OfFour, milliseconds)?;
+    let addresses = lookup(process, &name, None, Kinds::OfFour, milliseconds, false)?;
     let of_four = addresses.iter().filter_map(|address| match address {
         IpAddress::V4(address) => Some(address.0),
         IpAddress::V6(_) => None,
@@ -214,7 +214,8 @@ pub(super) fn resolve(
     Ok(bytes.len() as u64)
 }
 
-/// The addresses of a name, sixteen bytes each. `on` is the port that the program wants to connect to there, or zero.
+/// The addresses of a name, sixteen bytes each. `on` is the port that the program wants to connect to there, or zero,
+/// and with it can stand that the program comes back if there is no answer in time.
 pub(super) fn resolve_all(
     process: &Process,
     name: u64,
@@ -225,10 +226,11 @@ pub(super) fn resolve_all(
     on: u64,
 ) -> Result<u64, Error> {
     let name = text_in(process, name, name_len)?;
-    let on = Some(port(on)?).filter(|port| *port != 0);
+    let goes_on = on & abi::GOES_ON != 0;
+    let on = Some(port(on & !abi::GOES_ON)?).filter(|port| *port != 0);
     let holds = usize::try_from(holds).unwrap_or(usize::MAX).min(abi::MAX_ADDRESSES_OF_BOTH);
     check(process, buffer, holds * 16, true)?;
-    let addresses = lookup(process, &name, on, Kinds::Both, milliseconds)?;
+    let addresses = lookup(process, &name, on, Kinds::Both, milliseconds, goes_on)?;
     // If there is not room for all, those of sixteen bytes leave half of it for the others.
     let is_six = |address: &IpAddress| matches!(address, IpAddress::V6(_));
     let of_six = addresses.iter().filter(|address| is_six(address)).count();
@@ -244,8 +246,17 @@ pub(super) fn resolve_all(
 }
 
 /// The addresses of a name, if the program may go to that computer: whoever asks for a name tells it to somebody. The user
-/// is asked once for it, whatever kinds of addresses it has.
-fn lookup(process: &Process, name: &str, port: Option<u16>, kinds: Kinds, milliseconds: u64) -> Result<Vec<IpAddress>, Error> {
+/// is asked once for it, whatever kinds of addresses it has, and however often the program comes back for the answer.
+/// With `goes_on` there are none if nobody has answered in time. Without that, and without time, nobody is asked: the
+/// program wants to know no more what it was waiting for.
+fn lookup(
+    process: &Process,
+    name: &str,
+    port: Option<u16>,
+    kinds: Kinds,
+    milliseconds: u64,
+    goes_on: bool,
+) -> Result<Vec<IpAddress>, Error> {
     let name = match Host::read(name).ok_or(Error::BadArgument)? {
         Host::Name(name) => name,
         // Nobody is asked for it, and it is judged when the program goes there.
@@ -256,9 +267,17 @@ fn lookup(process: &Process, name: &str, port: Option<u16>, kinds: Kinds, millis
             return if is_of_use { Ok(Vec::from([address])) } else { Err(Error::NameNotKnown) };
         }
     };
-    reach::go(process, To::Name(&name), port, None)?;
-    let addresses = names::resolve(name.as_str(), kinds, milliseconds, &|| stopped(process))?;
-    reach::has_learned(process, &name, &addresses)?;
+    let asked = names::taken_up(process.id(), name.as_str(), kinds);
+    if asked.is_none() {
+        if milliseconds == 0 && !goes_on {
+            return Err(Error::TimedOut);
+        }
+        reach::go(process, To::Name(&name), port, None)?;
+    }
+    let addresses = names::resolve(process.id(), (name.as_str(), asked), kinds, milliseconds, goes_on, &|| stopped(process))?;
+    if !addresses.is_empty() {
+        reach::has_learned(process, &name, &addresses)?;
+    }
     Ok(addresses)
 }
 
@@ -350,23 +369,30 @@ pub(super) fn bind(process: &Process, socket: u64, to: u64) -> Result<u64, Error
 }
 
 pub(super) fn connect(process: &Process, socket: u64, address: u64, to: u64, milliseconds: u64) -> Result<u64, Error> {
-    connect_with(process, socket_id(socket)?, (address_of(address)?.into(), port(to)?), milliseconds)
+    connect_with(process, socket_id(socket)?, (address_of(address)?.into(), port(to)?), milliseconds, false)
 }
 
-pub(super) fn connect_to(process: &Process, socket: u64, place: u64, milliseconds: u64) -> Result<u64, Error> {
-    connect_with(process, socket_id(socket)?, place_of(process, place)?, milliseconds)
+pub(super) fn connect_to(process: &Process, socket: u64, place: u64, milliseconds: u64, flags: u64) -> Result<u64, Error> {
+    if flags & !abi::GOES_ON != 0 {
+        return Err(Error::BadArgument);
+    }
+    connect_with(process, socket_id(socket)?, place_of(process, place)?, milliseconds, flags != 0)
 }
 
-fn connect_with(process: &Process, socket: u32, to: End, milliseconds: u64) -> Result<u64, Error> {
+/// Answers 1 if the time is over, and the program comes back to go on waiting.
+fn connect_with(process: &Process, socket: u32, to: End, milliseconds: u64, goes_on: bool) -> Result<u64, Error> {
     let (address, port) = to;
     if port == 0 || !address.is_host() {
         return Err(Error::BadArgument);
     }
-    sockets::can_connect(process.id(), socket)?;
-    let pass = reach::go(process, To::Address(address), Some(port), Some(Protocol::Tcp))?;
-    process.standing().way().own().program().uses(0, 0);
-    sockets::connect(process.id(), socket, to, pass, milliseconds, &|| stopped(process))?;
-    Ok(0)
+    if !goes_on || !sockets::is_connecting(process.id(), socket, to) {
+        sockets::can_connect(process.id(), socket)?;
+        let pass = reach::go(process, To::Address(address), Some(port), Some(Protocol::Tcp))?;
+        process.standing().way().own().program().uses(0, 0);
+        sockets::connect(process.id(), socket, to, pass)?;
+    }
+    let stands = sockets::stands(process.id(), socket, milliseconds, goes_on, &|| stopped(process))?;
+    Ok(u64::from(!stands))
 }
 
 /// The program waits for others there from now on, whether anybody may come or not: that the user has said no it does not

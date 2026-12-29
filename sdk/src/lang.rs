@@ -27,7 +27,8 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use duffos_kcore::settings::Language;
 use duffos_lang::Loaded;
 pub use duffos_lang::{
-    ENGLISH, Locale, Moment, Name, Plain, Said, Say, Shown, Speaker, Word, english, files, locale, said, say, shown, t, tf, tr, tr_name,
+    ENGLISH, Free, Locale, Moment, Name, Needed, Plain, Said, Say, Shown, Speaker, Word, english, files, locale, said, say, shown,
+    t, tf, tr, tr_name,
 };
 
 use crate::{appearance, env, fs};

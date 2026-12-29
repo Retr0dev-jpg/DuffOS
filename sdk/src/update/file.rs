@@ -106,21 +106,29 @@ pub fn known(path: &str) -> Result<Known, NotTaken> {
 /// makers are those of DuffOS and it is a later version, whether this system is one that
 /// can be updated, whether there is room for it on the volume and on the partition the
 /// computer starts from, and at last whether the file is whole. The first thing that is
-/// not so is the answer. `progress` is told what of the file is being read, and how many
-/// bytes were before that, and says whether to go on. Changes nothing, but that what is
+/// not so is the answer. If the version is on the volume already, that is read as well, before
+/// the file. `progress` is told what is being read, how many bytes were before that, and how many
+/// there are altogether, and says whether to go on. Changes nothing, but that what is
 /// left of an update that was broken off goes if its room is needed.
-pub fn check_file(path: &str, progress: impl FnMut(&str, u64) -> bool) -> Result<Update, NotTaken> {
+pub fn check_file(path: &str, mut progress: impl FnMut(&str, u64, u64) -> bool) -> Result<Update, NotTaken> {
     let known = known(path)?;
     let read = |offset, into: &mut [u8]| read_whole(path, offset, into);
+    let in_the_file = known.head.bytes;
+    // What was read of the version that is on the volume. That is less than all of it if a file
+    // there is another one.
+    let mut before = 0;
     let checked = on_the_esp(|volume| -> Result<Update, NotTaken> {
-        let update = Updater::new(&mut Here).check(known)?;
+        let update = Updater::new(&mut Here).check(known, |name, done| {
+            before = done;
+            progress(name, done, 2 * in_the_file)
+        })?;
         let Head { description, files, .. } = &update.head;
         let kernel_bytes = files.iter().find(|file| file.name == KERNEL_FILE).map_or(0, |file| file.size);
         let plan =
             duffos_boot::update::prepare(volume, &system::version(), &description.version, kernel_bytes).map_err(NotEntered::from)?;
         Ok(Update { update, gives_up: plan.gives_up, doubt: None })
     })?;
-    pack::check_files(&checked.update.head, read, progress)?;
+    pack::check_files(&checked.update.head, read, |name, done| progress(name, before + done, before + in_the_file))?;
     let doubt = doubt_about(path, &checked.update.head);
     Ok(Update { doubt, ..checked })
 }

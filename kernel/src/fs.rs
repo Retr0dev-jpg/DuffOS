@@ -315,13 +315,7 @@ fn tell_of_damage(damage: &str) {
 
 /// Tells the user that there is little room left on the root volume.
 fn tell_that_it_is_full(free_bytes: u64) {
-    const KB: u64 = 1024;
-    const MB: u64 = 1024 * KB;
-    let free = match free_bytes {
-        0 => None,
-        bytes if bytes < MB => Some(tf!("{count} KB are free.", count = bytes.div_ceil(KB))),
-        bytes => Some(tf!("{count} MB are free.", count = locale().decimal(bytes * 10 / MB))),
-    };
+    let free = (free_bytes > 0).then(|| tf!("{size} are free.", size = locale().size_free(free_bytes)));
     let advice = tr("Emptying the Recycle Bin makes room.");
     match free {
         Some(free) => desktop::notify_as(Kind::Warning, Notification {

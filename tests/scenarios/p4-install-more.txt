@@ -1,0 +1,102 @@
+# More than one package at a time. The Installer has one window: what is opened while that is
+# there is not lost. It waits until the package before it is done, and the window says how many
+# wait; when nothing is worked on any more it is shown at once. A damaged one between two good
+# ones is told, and the next one follows. One that waits already does not wait twice, and
+# whoever closes the window is asked about none of them any more.
+option features test-mirror,crash-test,start-windows
+option signed-package /samples/clock-2.2.0.duff test-maker /Home/New/1-clock.duff
+option signed-package /samples/clock-2.2.0.duff test-maker /Home/New/2-wrong.duff wrong-signature
+option signed-package /samples/clock-2.3.0.duff test-maker /Home/New/3-clock.duff
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "crash detached /System/Apps/explorer.app /Home/New"
+wait-aside "desktop| focus 3 File Explorer" 20
+wait-serial "explorer| /Home/New: 3 items" 20
+
+# Three at once.
+key ctrl-a
+wait-serial "selected 3 things (1-clock.duff, 2-wrong.duff, 3-clock.duff)," 10
+key ret
+wait-serial "Started installer (window 4, opening /Home/New/1-clock.duff)" 20
+wait-aside "explorer| opened /Home/New/3-clock.duff with /System/Apps/installer.app" 20
+wait-serial "installer| asks: Install Clock 2.2.0? [Install | Cancel] (x) Put a shortcut on the desktop" 20
+wait-log "installer| waits: /Home/New/2-wrong.duff (number 1)" 20
+wait-log "installer| waits: /Home/New/3-clock.duff (number 2)" 20
+wait-idle
+shot p4-install-more-1-question
+key ret
+wait-serial "installer| installed clock 2.2.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.2.0 is installed. It is in the Menu and on the desktop now. [Next | Close]" 10
+wait-idle
+shot p4-install-more-2-next
+key ret
+wait-serial "installer| answer: Next" 10
+wait-serial "installer| refused /Home/New/2-wrong.duff: " 20
+wait-serial "installer| says: 2-wrong.duff cannot be installed: " 10
+wait-idle
+shot p4-install-more-3-wrong
+sleep 1000
+# Whoever presses "Next" twice, as one is used to do with the mouse, has not said yes to what nobody has read.
+key ret
+key ret
+wait-serial "installer| answer: Next" 10
+wait-serial "installer| asks: Replace Clock 2.2.0 with version 2.3.0? [Replace | Cancel]" 20
+wait-idle
+shot p4-install-more-4-last
+sleep 1000
+reject-serial "installer| answer: Replace"
+key ret
+wait-serial "installer| installed clock 2.3.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.3.0 is installed. It is in the Menu now. [Close]" 10
+
+# Nothing is worked on any more: the next one is shown at once, also if it is one from before.
+key alt-tab
+wait-serial "desktop| focus 3" 10
+key home
+wait-serial "selected 1-clock.duff," 10
+key ret
+wait-serial "installer| asks: Replace Clock 2.3.0 with the older version 2.2.0? [Replace | Cancel]" 20
+
+# While the question stands: the same one is there already, and one that waits does not wait twice.
+key alt-tab
+wait-serial "desktop| focus 3" 10
+key ret
+wait-serial "installer| /Home/New/1-clock.duff is there already" 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+key end
+wait-serial "selected 3-clock.duff," 10
+key ret
+wait-serial "installer| waits: /Home/New/3-clock.duff (number 1)" 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+key ret
+wait-serial "installer| /Home/New/3-clock.duff is there already" 20
+wait-idle
+shot p4-install-more-5-one-waits
+
+# "Cancel" is for this one, and the next one follows.
+sleep 1000
+key esc
+wait-serial "installer| left /Home/New/1-clock.duff alone" 10
+wait-serial "installer| asks: Install Clock 2.3.0 again? [Install again | Cancel]" 20
+
+# To close the window is for all of them.
+key alt-tab
+wait-serial "desktop| focus 3" 10
+key home
+wait-serial "selected 1-clock.duff," 10
+key ret
+wait-serial "installer| waits: /Home/New/1-clock.duff (number 1)" 20
+key alt-f4
+wait-serial "installer| left /Home/New/3-clock.duff alone" 10
+wait-serial "installer| left /Home/New/1-clock.duff alone" 10
+wait-serial "desktop| window 4 closed" 20
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "reg system/installed/clock/version"
+wait-serial "shell| system/installed/clock/version = 2.3.0" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

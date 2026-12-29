@@ -879,7 +879,7 @@
 "its program calls itself \"{id}\", which is a program of the system" = "il suo programma si chiama \"{id}\", come un programma del sistema"
 "the system knows a program \"{id}\" already that no package installed ({file}); it has to be taken out of the registry first" = "il sistema conosce già un programma \"{id}\" non installato da un pacchetto ({file}): va prima tolto dal Registro"
 "{folder} is there already and belongs to something else" = "{folder} esiste già e appartiene a qualcos'altro"
-"it needs {needs} KB on the volume, and {free} KB are free" = "servono {needs} KB sul volume, e ne sono liberi {free}"
+"it needs {needs} on the volume, and {free} are free" = "servono {needs} sul volume, e ne sono liberi {free}"
 "something it needs is missing: {what}" = "manca qualcosa che gli serve: {what}"
 "\"{id}\" (version {version} or later)" = "\"{id}\" (versione {version} o successiva)"
 "{name} (version {version} or later; {has} is installed)" = "{name} (versione {version} o successiva; è installata la {has})"
@@ -1072,7 +1072,7 @@
 "there is no version any more that one could go back to" = "non c'è più nessuna versione a cui tornare"
 "the programs of DuffOS {version} are not on the disk any more" = "i programmi di DuffOS {version} non sono più sul disco"
 "the name of the version cannot be used" = "il nome della versione non è utilizzabile"
-"the partition the computer starts from has not enough room: {needs} KB are needed, and {free} KB can be made free" = "nella partizione da cui si avvia il computer non c'è abbastanza spazio: servono {needs} KB e se ne possono liberare {free}"
+"the partition the computer starts from has not enough room: {needs} are needed, and {free} can be made free" = "nella partizione da cui si avvia il computer non c'è abbastanza spazio: servono {needs} e se ne possono liberare {free}"
 "the disk gives back something else than was written" = "il disco restituisce dati diversi da quelli scritti"
 "{path} is damaged" = "{path} è danneggiato"
 

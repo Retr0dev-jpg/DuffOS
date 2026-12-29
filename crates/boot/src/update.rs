@@ -23,7 +23,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_fs::{FileSystem, FsError, VolumeKind};
-use duffos_lang::{Plain, Say, Speaker, say};
+use duffos_lang::{Free, Needed, Say, Speaker, say};
 use duffos_pack::versions::UNFINISHED;
 use duffos_pack::{compare_versions, is_version};
 
@@ -70,10 +70,6 @@ impl From<FsError> for NoUpdate {
 
 impl Say for NoUpdate {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
-        /// Whole kilobytes.
-        fn kilobytes(bytes: u64) -> u64 {
-            bytes.div_ceil(1024)
-        }
         match self {
             NoUpdate::Record(_) => say!(to, "the boot record cannot be read; the next start asks what is to be done"),
             NoUpdate::Used => say!(to, "it is the version that is used already"),
@@ -83,9 +79,9 @@ impl Say for NoUpdate {
             }
             NoUpdate::Room { needs, free } => say!(
                 to,
-                "the partition the computer starts from has not enough room: {needs} KB are needed, and {free} KB can be made free",
-                needs = Plain(kilobytes(*needs)),
-                free = Plain(free / 1024)
+                "the partition the computer starts from has not enough room: {needs} are needed, and {free} can be made free",
+                needs = Needed(*needs),
+                free = Free(*free)
             ),
             NoUpdate::NoneBefore => say!(to, "there is no version any more that one could go back to"),
             NoUpdate::Kernel(ProgramError::Differs) => say!(to, "the disk gives back something else than was written"),

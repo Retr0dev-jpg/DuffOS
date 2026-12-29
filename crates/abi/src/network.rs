@@ -20,6 +20,10 @@ pub mod net {
     /// comes to the socket: the program could not be told who that is. Such a socket is asked with the calls that know both
     /// kinds, [`crate::call::SOCKET_ACCEPT_FROM`], [`crate::call::SOCKET_SEND_TO`] and [`crate::call::SOCKET_RECEIVE_FROM`].
     pub const BOTH: u64 = 1 << 8;
+    /// Added to the port of [`crate::call::NET_RESOLVE_ALL`], and behind the milliseconds of
+    /// [`crate::call::SOCKET_CONNECT_TO`]: when the time is over, the name is still looked for, and the connection still
+    /// made. The program can ask its user meanwhile whether to go on, and the same call once more goes on waiting.
+    pub const GOES_ON: u64 = 1 << 16;
 
     /// The lists of [`crate::call::NET_PEERS`]: the machines on the cable, and the sockets.
     pub const NEIGHBOURS: u64 = 1;

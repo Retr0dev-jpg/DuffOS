@@ -45,6 +45,9 @@ pub struct Info {
     pub recovery: bool,
     /// This is the first start of a new version.
     pub trial: bool,
+    /// The same, and it has not shown yet that it works. That is so until some ten seconds
+    /// after the desktop was there.
+    pub on_trial: bool,
     /// The version whose first start has failed, which is why this one runs.
     pub refused: Option<String>,
     /// The version one can go back to. Not known before this start has turned out to be a
@@ -103,6 +106,7 @@ impl From<BootInfo> for Info {
             safe: has(abi::SAFE),
             recovery: has(abi::RECOVERY),
             trial: has(abi::TRIAL),
+            on_trial: has(abi::ON_TRIAL),
             refused: has(abi::WENT_BACK).then(|| record.refused().into()),
             before: version(record.before()),
             failed: version(record.failed()),

@@ -36,9 +36,9 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 use core::fmt;
 
-use duffos_lang::{Plain, Say, Speaker, Word, said, say, t};
+use duffos_lang::{Free, Needed, Plain, Say, Speaker, Word, said, say, t};
 
-use crate::install::{CopyError, Failure, System, copy_files, ensure_folder, kilobytes, needs_bytes, remove_tree};
+use crate::install::{CopyError, Failure, System, PIECE_BYTES, copy_files, ensure_folder, needs_bytes, remove_tree};
 use crate::keys::Keyring;
 use crate::sign::{Kind, Maker, Signature};
 use crate::versions::{
@@ -157,9 +157,9 @@ impl Say for Refusal {
             ),
             Refusal::NoRoom { needs, free } => say!(
                 to,
-                "it needs {needs} KB on the volume, and {free} KB are free",
-                needs = Plain(kilobytes(*needs)),
-                free = Plain(free / 1024)
+                "it needs {needs} on the volume, and {free} are free",
+                needs = Needed(*needs),
+                free = Free(*free)
             ),
             Refusal::System(failure) => failure.say(to),
         }
@@ -311,7 +311,7 @@ pub fn check_files(
     mut read: impl FnMut(u64, &mut [u8]) -> bool,
     mut progress: impl FnMut(&str, u64) -> bool,
 ) -> Result<(), Halt<Refusal>> {
-    let mut room = alloc::vec![0; crate::install::PIECE_BYTES];
+    let mut room = alloc::vec![0; PIECE_BYTES];
     let mut done = 0;
     for file in &head.files {
         let mut goes_on = true;
@@ -431,10 +431,18 @@ impl<'a, S: System> Updater<'a, S> {
     /// Whether the volume has room for an update. Changes nothing, but that what is left of
     /// one that was broken off goes if its room is needed. With [`check_files`] everything
     /// is known then.
-    pub fn check(&mut self, known: Known) -> Result<Update, Refusal> {
+    ///
+    /// If the version lies on the volume already, all of it is read, to see whether it is whole.
+    /// `progress` is told of that as by [`check_files`], and says whether to go on. If there is no
+    /// such version it is not asked.
+    pub fn check(&mut self, known: Known, progress: impl FnMut(&str, u64) -> bool) -> Result<Update, Halt<Refusal>> {
         let Known { head, maker } = known;
-        // One that cannot be read is not whole, and is written anew.
-        let is_there = self.is_there(&head, |_, _| true).unwrap_or(false);
+        let is_there = match self.is_there(&head, progress) {
+            Ok(is_there) => is_there,
+            Err(Halt::Stopped) => return Err(Halt::Stopped),
+            // One that cannot be read is not whole, and is written anew.
+            Err(Halt::Failed(_)) => false,
+        };
         let mut room = self.system.room().map_err(Refusal::System)?;
         let needs = if is_there { 0 } else { needs_bytes(&head.files, room.cluster_bytes) };
         if needs > room.free_bytes && remove_unfinished(self.system).map_err(Refusal::System)? > 0 {
@@ -443,7 +451,7 @@ impl<'a, S: System> Updater<'a, S> {
             room = self.system.room().map_err(Refusal::System)?;
         }
         if needs > room.free_bytes {
-            return Err(Refusal::NoRoom { needs, free: room.free_bytes });
+            return Err(Refusal::NoRoom { needs, free: room.free_bytes }.into());
         }
         Ok(Update { head, maker, needs_bytes: needs, is_there })
     }
@@ -458,7 +466,8 @@ impl<'a, S: System> Updater<'a, S> {
     }
 
     /// Holds what is in a folder against the update, and against the list of sums that
-    /// belongs to it. Returns the path of the first file that is another one.
+    /// belongs to it. Returns the path of the first file that is another one. `progress` is asked
+    /// before every piece that is read: a kernel has many, and a disk can be slow.
     fn holds(
         &mut self,
         folder: &str,
@@ -467,13 +476,32 @@ impl<'a, S: System> Updater<'a, S> {
     ) -> Result<Option<String>, Halt<Failure>> {
         let list = sums(head).text();
         let list = (SUMS_FILE, list.len() as u64, Sha256::of(list.as_bytes()));
+        let mut room = alloc::vec![0; PIECE_BYTES];
         let mut done = 0;
         for (name, size, sum) in head.files.iter().map(|file| (file.name.as_str(), file.size, file.sum)).chain([list]) {
             if !progress(name, done) {
                 return Err(Halt::Stopped);
             }
             let path = format!("{folder}/{name}");
-            if self.system.find(&path)? != Some(false) || Sha256::of(&self.system.read(&path)?) != sum {
+            if self.system.find(&path)? != Some(false) {
+                return Ok(Some(path));
+            }
+            let (mut found, mut at) = (Sha256::new(), 0);
+            while at < size {
+                if at > 0 && !progress(name, done + at) {
+                    return Err(Halt::Stopped);
+                }
+                let piece = usize::try_from(size - at).unwrap_or(usize::MAX).min(room.len());
+                match self.system.read_at(&path, at, &mut room[..piece])? {
+                    0 => break,
+                    count => {
+                        found.update(&room[..count]);
+                        at += count as u64;
+                    }
+                }
+            }
+            // One that goes on behind that is another one as well.
+            if found.finish() != sum || self.system.read_at(&path, size, &mut room[..1])? > 0 {
                 return Ok(Some(path));
             }
             done += size;
