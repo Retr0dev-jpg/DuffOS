@@ -8,7 +8,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use duffos_fs::{FsError, Metadata, path, sort_entries};
+use duffos_fs::{FsError, Listing, Metadata, path, sort_entries};
 use duffos_gfx::controls::{button_rects, dim};
 use duffos_lang::{shown, t, tf, tr, tr_name};
 
@@ -182,13 +182,15 @@ impl FilePicker {
         }
         self.disks = None;
         self.waiting = None;
-        match fs::list(&self.folder) {
-            Ok(mut entries) => {
+        let mut missing = None;
+        match fs::list_readable(&self.folder) {
+            Ok(Listing { mut entries, missing: why }) => {
                 sort_entries(&mut entries);
                 volumes::hide_their_folder(&self.folder, &mut entries);
                 entries.retain(|entry| entry.is_dir || !self.folders);
                 self.entries = entries;
                 self.problem = None;
+                missing = why;
             }
             Err(error) => {
                 self.entries = Vec::new();
@@ -199,6 +201,9 @@ impl FilePicker {
         self.on_accept = false;
         self.top = 0;
         self.remark.clear();
+        if let Some(why) = missing {
+            self.remark = tf!("Something in this folder cannot be read and is missing here. {why}", why = explain(why));
+        }
         test_line!("picker", "{} in {}: {} items", self.title(), self.folder, self.entries.len());
     }
 

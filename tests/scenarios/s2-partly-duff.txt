@@ -57,6 +57,20 @@ shot s2-partly-duff-3-copied
 key ret
 key alt-f4
 wait-serial "shell? /> " 20
+
+# So does the panel in which a file is chosen.
+line "/System/Apps/notepad.app /Home/Post/001.txt"
+wait-serial "notepad| opened /Home/Post/001.txt (" 20
+wait-idle
+key ctrl-o
+wait-serial "picker| Open in /Home/Post: " 10
+wait-idle
+shot s2-partly-duff-4-panel
+key esc
+wait-serial "picker| chose nothing" 10
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 90
 reject-serial "[FAILED]"
