@@ -1,0 +1,58 @@
+# A display adapter with much memory, the plain one of QEMU, which is no VGA adapter. 3440x1440 is a size
+# that the firmware does not have: after a restart the driver sets it before the desktop starts.
+option qemu -vga none -device bochs-display,vgamem=64M
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Started display driver (Bochs display, PCI 00:01.0, 64.0 MiB, up to 4096x2160)" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+key ctrl-esc
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of" 20
+key tab
+wait-serial "keyboard on Sizes" 10
+key end
+key up
+key up
+wait-serial "on row 3440x1440 of 37, keyboard on Sizes" 10
+key ret
+wait-serial "[ INFO ] Display — the screen has 3440x1440 pixels now, 3440 on a scan line in memory" 10
+wait-serial "guard| screen size: 3440x1440" 10
+resized 3440 1440
+wait-idle
+shot d8-screen-large-01-asked
+sleep 700
+key left
+key ret
+wait-serial "guard| closed" 10
+wait-log "[  OK  ] Changed registry (system/display/screen size = 3440x1440; saved to /System/Registry/system.txt)" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key ret
+wait-serial "Restarting: writing" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (3440x1440, from \\DUFFOS\\SETTINGS.TXT)" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 60
+wait-serial "[ INFO ] Display — the screen has 3440x1440 pixels now, 3440 on a scan line in memory" 60
+wait-aside "[  OK  ] Started desktop (3440x1440, 2 windows)" 120
+wait-serial "shell? /> " 120
+screen 3440 1440
+wait-idle
+shot d8-screen-large-02-restarted
+mouse-to 45 1419
+mouse-click
+wait-serial "desktop| menu at 8 942: " 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

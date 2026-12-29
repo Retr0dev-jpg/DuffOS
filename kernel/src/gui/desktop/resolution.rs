@@ -27,6 +27,9 @@ use super::{Command, Desktop, TITLE_HEIGHT, desktop_task, guard, notice, post};
 use crate::drivers::{framebuffer, screen};
 use crate::gui::canvas::Rect;
 use crate::gui::theme;
+use crate::mm::keeper;
+use crate::mm::memmap::PAGE_SIZE;
+use crate::room;
 use crate::sync::{Mutex, Signal};
 use crate::time;
 
@@ -155,14 +158,16 @@ impl Desktop {
     }
 
     fn try_resolution(&mut self, size: Size) -> Result<(), Unchanged> {
-        let no_memory = |()| {
+        let no_memory = || {
             notice(tr("There is not enough memory to give the screen this size."));
             Unchanged::NoMemory
         };
-        let mut windows = Vec::new();
-        windows.try_reserve_exact(self.windows.len()).map_err(|_| no_memory(()))?;
+        let mut windows = room::list(self.windows.len()).map_err(|_| no_memory())?;
         let plain = theme::backdrop(self.settings.backdrop).to_native();
-        let back = BackBuffer::new(size.width as usize, size.height as usize, plain).ok_or(()).map_err(no_memory)?;
+        // No program is to go for a larger picture.
+        let aside = keeper::set_aside((size.area() * 4).div_ceil(PAGE_SIZE) as usize).ok_or_else(no_memory)?;
+        let back = BackBuffer::new(size.width as usize, size.height as usize, plain).ok_or_else(no_memory)?;
+        drop(aside);
 
         let before = Size::new(self.fb.width as u32, self.fb.height as u32);
         let old_work = self.work();

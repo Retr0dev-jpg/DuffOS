@@ -154,12 +154,15 @@ impl Adapter {
         let State { queue: Some(queue), untold } = state else {
             return;
         };
-        for part in parts {
-            *untold = if untold.is_empty() { *part } else { untold.union(part) };
-            if queue.update(&self.commands, *untold) {
-                *untold = Rect::default();
-            }
+        let rest = [core::mem::take(untold)];
+        let mut has_news = false;
+        for part in rest.iter().chain(parts).filter(|part| !part.is_empty()) {
+            let part = if untold.is_empty() { *part } else { untold.union(part) };
+            *untold = if queue.update(&self.commands, part) { Rect::default() } else { part };
+            has_news = true;
         }
-        self.ports.write(register::SYNC, 1);
+        if has_news {
+            self.ports.write(register::SYNC, 1);
+        }
     }
 }

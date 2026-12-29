@@ -1,0 +1,46 @@
+# A computer with little memory of its own and a display adapter with much: for the picture of the largest size
+# there is none. The system says so, nothing changes, no program has to go for it, and a smaller
+# size is there as always.
+option qemu -vga none -device bochs-display,vgamem=64M
+option memory 96
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Started display driver (Bochs display, PCI 00:01.0, 64.0 MiB, up to 4096x2160)" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+key ctrl-esc
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of" 20
+key tab
+wait-serial "keyboard on Sizes" 10
+key end
+key ret
+wait-serial "desktop| notice: There is not enough memory to give the screen this size." 10
+wait-idle
+shot d8-screen-no-memory-1-told
+key home
+key down
+key ret
+wait-serial "[ INFO ] Display — the screen has 640x480 pixels now, 640 on a scan line in memory" 10
+wait-serial "guard| screen size: 640x480" 10
+wait-idle
+shot d8-screen-no-memory-2-smaller
+sleep 700
+key esc
+wait-aside "guard| closed" 10
+wait-serial "[ INFO ] Display — the screen has 1280x800 pixels now, 1280 on a scan line in memory" 10
+wait-idle
+monitor "system_powerdown"
+wait-exit 60
+reject-serial "4096x2160 pixels now"
+reject-serial "[ WARN ] Memory"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

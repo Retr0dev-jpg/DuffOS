@@ -215,7 +215,8 @@ pub fn set(size: Size) -> Result<FramebufferInfo, Trouble> {
 }
 
 /// Tells the adapter that something new was painted in these parts of the screen, if it wants to
-/// know. It never waits for the adapter.
+/// know. It never waits for the adapter: what that had no room for is told the next time, also
+/// if nothing is new then.
 pub fn present(parts: &[Rect]) {
     if let Some(Screen { adapter: Adapter::Vmware(adapter), .. }) = SCREEN.get() {
         adapter.present(parts);

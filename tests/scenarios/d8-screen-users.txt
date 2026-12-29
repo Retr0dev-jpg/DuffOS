@@ -1,0 +1,143 @@
+# Who may give the screen another size, and what ends the question about it. The size is the computer's:
+# Bruno, who is no administrator, needs Anna's password for it, and then the screen asks him. Without an
+# answer that counts the old size comes back and nothing is written down: when the screen is locked,
+# when he signs out, when Settings is ended, and when the computer is switched off.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno:Kiwi-4-Lemon:standard
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+line "Kiwi-4-Lemon"
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/settings.app display &"
+wait-serial "settings| Display: screen size automatic, now 1280x800" 20
+key tab
+wait-serial "keyboard on Sizes" 10
+key home
+key down
+key ret
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings has administrator rights (allowed by Anna: Change the size of the screen)" 30
+wait-serial "[ INFO ] Display — the screen has 640x480 pixels now, 640 on a scan line in memory" 20
+wait-serial "guard| screen size: 640x480" 20
+wait-idle
+shot d8-screen-users-01-asked
+sleep 700
+key ret
+wait-aside "guard| closed" 10
+wait-serial "[ INFO ] Display — the screen has 1280x800 pixels now, 1280 on a scan line in memory" 20
+wait-idle
+
+# Locked: nothing is asked in front of that, and the size is the old one.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "sleep 5"
+line "crash users lock"
+key alt-tab
+wait-serial "desktop| focus 2" 10
+wait-idle
+key ret
+wait-serial "guard| screen size: 640x480" 20
+wait-serial "guard| locked: Bruno, field empty" 20
+wait-serial "[ INFO ] Display — the screen has 1280x800 pixels now, 1280 on a scan line in memory" 20
+wait-idle
+shot d8-screen-users-02-locked
+sleep 1500
+line "Kiwi-4-Lemon"
+wait-serial "[ INFO ] Unlocked the screen" 30
+wait-idle
+shot d8-screen-users-03-unlocked
+
+# Settings is ended.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "sleep 5; kill %1"
+key alt-tab
+wait-serial "desktop| focus 2" 10
+wait-idle
+key ret
+wait-serial "guard| screen size: 640x480" 20
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Display — the screen has 1280x800 pixels now, 1280 on a scan line in memory" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot d8-screen-users-04-ended
+
+# Bruno signs out.
+line "/System/Apps/settings.app display &"
+wait-serial "settings| Display: screen size automatic, now 1280x800" 20
+key tab
+wait-serial "keyboard on Sizes" 10
+key home
+key down
+key ret
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "guard| screen size: 640x480" 20
+sleep 700
+key ret
+wait-aside "guard| closed" 10
+wait-serial "[ INFO ] Display — the screen has 1280x800 pixels now, 1280 on a scan line in memory" 20
+wait-idle
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "sleep 5"
+line "crash users sign out"
+key alt-tab
+wait-serial "desktop| focus 3" 10
+wait-idle
+key ret
+wait-serial "guard| screen size: 640x480" 20
+wait-serial "guard| sign in: " 60
+wait-log "[  OK  ] Signed out Bruno" 10
+wait-log "[ INFO ] Display — the screen has 1280x800 pixels now, 1280 on a scan line in memory" 10
+wait-idle
+shot d8-screen-users-05-signed-out
+
+# Anna gives her own. The button of the computer switches it off while she is asked whether the size stays.
+sleep 700
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "settings| Display: screen size automatic, now 1280x800" 20
+key tab
+wait-serial "keyboard on Sizes" 10
+key end
+key ret
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "guard| screen size: 2560x1600" 20
+wait-idle
+monitor "system_powerdown"
+wait-serial "[  OK  ] Stopped display driver (Bochs display, PCI 00:01.0)" 60
+wait-exit 60
+reject-serial "Changed registry (system/display/screen size"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

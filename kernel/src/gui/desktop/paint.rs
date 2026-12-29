@@ -310,6 +310,7 @@ impl Desktop {
     /// Paints everything that is damaged and the pointer, and copies it to the screen.
     pub(super) fn update_screen(&mut self) {
         if !self.has_news() {
+            display_adapter::present(&[]);
             return;
         }
         // The back buffer is taken out for the time of the painting, so that
