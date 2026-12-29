@@ -368,7 +368,10 @@ where
             Err(Some(why)) => {
                 let shut = if F::is_gone(&why) { Shut::Gone } else { Shut::Bad };
                 self.list.set_bad(at, shut == Shut::Bad);
-                self.wrong = Some(Wrong::File { path, why });
+                // One song is named for a disk that is gone: the first that could not be read.
+                if shut == Shut::Bad || !matches!(&self.wrong, Some(Wrong::File { why, .. }) if F::is_gone(why)) {
+                    self.wrong = Some(Wrong::File { path, why });
+                }
                 Err(shut)
             }
         }

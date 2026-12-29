@@ -256,6 +256,10 @@ fn a_disk_that_goes_in_the_middle_of_a_song() {
         // By then something is read of the second one as well.
         pass(&mut player, &ear, if broken == "a" { 1 } else { 150 });
         player.files.is_gone = true;
+        pass(&mut player, &ear, if broken == "a" { 30 } else { 60 });
+        assert_eq!((seen(&mut player).1, player.shown().wrong), (Now::Playing, file(broken, GONE)));
+        // Whoever changes what follows has it looked for once more, and no other song is named.
+        player.set_repeat(Repeat::All);
         pass(&mut player, &ear, 300);
         // What was read is heard, and that is the end.
         assert_eq!((seen(&mut player), player.shown().wrong), ((broken.into(), Now::Stopped, 0), file(broken, GONE)));
