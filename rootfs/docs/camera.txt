@@ -44,7 +44,8 @@ While any program has a camera, there is a red sign for it in the taskbar,
 beside the clock. Rest the pointer on it, or click it, and it says which
 program that is. The system puts the sign there and not the program, and
 no program can cover it or take it away. A program goes on while the
-screen is locked: then the sign is in the upper right corner.
+screen is locked, or while Pictures shows a picture on the whole screen:
+then the sign is in the upper right corner.
 
 A program that is not part of the system has to ask you before it gets a
 camera; see programs.txt, which also says how the answer is taken back.

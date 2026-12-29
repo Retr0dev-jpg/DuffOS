@@ -40,6 +40,12 @@ If that is the web, the address is shown, and can be copied.
 A document with a password asks for it. It is not kept: it is asked for
 again the next time.
 
+If something on a page could not be shown, it will be missing in print as
+well. You are asked about that when all pages are ready, with the number of
+those it is about, and before the printer gets any. Only when the whole
+document goes to a printer that reads PDF by itself you are not asked: then
+the printer draws the pages.
+
 A document can be damaged, or can be made to do harm. What can be read is
 shown, and the line at the bottom says how many things on the page are
 missing. A page that needs more memory than there is, or takes longer than
