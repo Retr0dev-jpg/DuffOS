@@ -3,7 +3,7 @@ use std::vec::Vec;
 use super::*;
 use crate::addr::Ipv4;
 
-mod six;
+pub(crate) mod six;
 
 const OWN: [u8; 4] = [192, 168, 1, 10];
 const ROUTER: [u8; 4] = [192, 168, 1, 1];

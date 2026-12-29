@@ -254,6 +254,33 @@ fn a_name_that_leads_home_is_not_what_was_allowed() {
     }
 }
 
+/// Over a gateway a server of four bytes has other addresses beside its own. What is forbidden at one of them is so at all, and
+/// what is allowed only at the one that was named: about the others the user is asked.
+#[test]
+fn what_is_forbidden_has_no_other_way_in() {
+    for (texts, place, expected) in [
+        (&["block 203.0.113.7", "allow internet"][..], "203.0.113.7 80", Said::No),
+        (&["block 203.0.113.7", "allow internet"], "::ffff:203.0.113.7 80", Said::No),
+        (&["block 203.0.113.7", "allow internet"], "64:ff9b::203.0.113.7 80", Said::No),
+        (&["block 203.0.113.7", "allow internet"], "2002:cb00:7107::1 80", Said::No),
+        (&["block 203.0.113.7:80", "allow internet"], "64:ff9b::203.0.113.7 443", Said::Yes),
+        (&["block 203.0.113.7", "allow internet"], "64:ff9b::203.0.113.8 80", Said::Yes),
+        (&["block 203.0.113.7", "allow a.example"], "a.example = 64:ff9b::203.0.113.7 80", Said::No),
+        (&["block 192.168.1.1", "allow local"], "64:ff9b::192.168.1.1 80", Said::No),
+        (&["block 192.168.1.1", "allow local"], "2002:c0a8:101::1 80", Said::No),
+        (&["block [64:ff9b::203.0.113.7]", "allow internet"], "203.0.113.7 80", Said::No),
+        // One machine behind such a gateway is not the gateway.
+        (&["block [2002:cb00:7107::1]", "allow internet"], "203.0.113.7 80", Said::Yes),
+        (&["allow 203.0.113.7"], "::ffff:203.0.113.7 80", Said::Yes),
+        (&["allow 203.0.113.7"], "64:ff9b::203.0.113.7 80", Said::Nothing),
+        (&["allow 192.168.1.1"], "2002:c0a8:101::1 80", Said::Nothing),
+        // A yes for the same address is as precise, and the no holds.
+        (&["block 203.0.113.7", "allow [64:ff9b::203.0.113.7]"], "64:ff9b::203.0.113.7 80", Said::No),
+    ] {
+        assert_eq!(says(texts, place), expected, "{texts:?} {place}");
+    }
+}
+
 #[test]
 fn the_internet_is_not_the_home() {
     for (place, internet) in [

@@ -37,8 +37,9 @@ const LONGEST: usize = HEADERS + 24 + 8;
 /// A message of a machine on the cable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heard<'a> {
-    /// The adapter it came from.
+    /// The adapter it came from, and the address. Whoever is about to take one has none yet.
     pub mac: Mac,
+    pub from: Ipv6,
     pub message: Message<'a>,
 }
 
@@ -160,7 +161,7 @@ pub fn read(frame: &[u8]) -> Option<Heard<'_>> {
         }
         _ => return None,
     };
-    Some(Heard { mac, message })
+    Some(Heard { mac, from: packet.from, message })
 }
 
 fn options_have_a_mac(bytes: &[u8]) -> bool {
@@ -367,11 +368,11 @@ pub(crate) mod tests {
     #[test]
     fn what_is_written_can_be_read() {
         let own = at("fe80::1:2:3:4");
-        for (frame, message) in [
-            (ask_before_taking(OWN, own), Message::WhoHas { address: own, wants_it: true }),
-            (say_who_has(OWN, own), Message::Has { address: own }),
+        for (frame, from, message) in [
+            (ask_before_taking(OWN, own), Ipv6::UNSPECIFIED, Message::WhoHas { address: own, wants_it: true }),
+            (say_who_has(OWN, own), own, Message::Has { address: own }),
         ] {
-            assert_eq!(read(frame.bytes()), Some(Heard { mac: OWN, message }));
+            assert_eq!(read(frame.bytes()), Some(Heard { mac: OWN, from, message }));
         }
         assert_eq!(ask_before_taking(OWN, own).bytes()[..6], [0x33, 0x33, 0xFF, 3, 0, 4]);
         for (from, length) in [(None, 62), (Some(own), 70)] {

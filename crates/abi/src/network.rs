@@ -16,11 +16,22 @@ pub mod net {
     /// Not a socket of a program: an echo request that waits for its
     /// answer. Only in a [`crate::SocketRecord`].
     pub const PING: u64 = 3;
+    /// Added to [`TCP`] or [`UDP`]: the program knows what to make of addresses of sixteen bytes. Without it nobody who has one
+    /// comes to the socket: the program could not be told who that is. Such a socket is asked with the calls that know both
+    /// kinds, [`crate::call::SOCKET_ACCEPT_FROM`], [`crate::call::SOCKET_SEND_TO`] and [`crate::call::SOCKET_RECEIVE_FROM`].
+    pub const BOTH: u64 = 1 << 8;
+
+    /// The lists of [`crate::call::NET_PEERS`]: the machines on the cable, and the sockets.
+    pub const NEIGHBOURS: u64 = 1;
+    pub const SOCKETS: u64 = 2;
 
     /// How many sockets a program can have.
     pub const MAX_SOCKETS: usize = 8;
     /// The most bytes one datagram carries.
     pub const MAX_DATAGRAM: usize = 1472;
+    /// The most bytes one carries to an address of sixteen bytes. So much gets through every network on the way: no router cuts
+    /// what is longer into pieces, as they do with the others.
+    pub const MAX_DATAGRAM_SIX: usize = 1232;
     /// The most addresses [`crate::call::NET_RESOLVE`] gives for a name.
     pub const MAX_ADDRESSES: usize = 4;
     /// The most addresses [`crate::call::NET_RESOLVE_ALL`] gives for a name, of both kinds together.
@@ -267,6 +278,20 @@ pub struct Endpoint {
 // SAFETY: as above.
 unsafe impl Plain for Endpoint {}
 
+/// A machine and a port of it, with an address of either kind. One of four bytes has its usual form in it,
+/// `::ffff:a.b.c.d`, and is the same machine as with the calls that know no other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Endpoint6 {
+    pub address: [u8; 16],
+    pub port: u16,
+    /// Zeros.
+    pub reserved: [u8; 6],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for Endpoint6 {}
+
 /// The answer to an echo request, as [`crate::call::NET_PING`] writes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -277,7 +302,7 @@ pub struct PingReply {
     pub ttl: u32,
     /// How many bytes came back.
     pub bytes: u32,
-    /// Who answered.
+    /// Who answered. Zeros if he has an address of sixteen bytes: it is the one that was asked.
     pub from: [u8; 4],
 }
 
@@ -353,5 +378,62 @@ impl SocketRecord {
     /// Puts a name into the record, cut where the field ends.
     pub fn set_name(&mut self, name: &str) {
         self.name_len = SystemInfo::put_text(&mut self.name, name) as u8;
+    }
+}
+
+/// A machine on the cable or a socket, as [`crate::call::NET_PEERS`] tells of it.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct PeerRecord {
+    /// The end on this computer. Zeros for a machine on the cable, and for a socket that was opened with [`net::BOTH`] as long as
+    /// it has no other end.
+    pub local: [u8; 16],
+    /// The machine, or the other end of the socket; zeros where there is none.
+    pub remote: [u8; 16],
+    pub local_port: u16,
+    pub remote_port: u16,
+    /// The number of the program that the socket belongs to.
+    pub program: u32,
+    /// [`net::TCP`], [`net::UDP`] or [`net::PING`]. Zero for a machine on the cable.
+    pub kind: u8,
+    /// One of [`net::state`].
+    pub state: u8,
+    /// Length of the name at the end, in bytes.
+    pub name_len: u8,
+    /// The address of the adapter of a machine on the cable.
+    pub mac: [u8; 6],
+    pub reserved: [u8; 3],
+    /// How long ago the system last heard from that machine, in seconds.
+    pub age_seconds: u32,
+    /// What the program is called.
+    pub name: [u8; SocketRecord::NAME_BYTES],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for PeerRecord {}
+
+impl PeerRecord {
+    /// A record with nothing in it, for the kernel to fill.
+    pub const fn empty() -> Self {
+        Self {
+            local: [0; 16],
+            remote: [0; 16],
+            local_port: 0,
+            remote_port: 0,
+            program: 0,
+            kind: 0,
+            state: 0,
+            name_len: 0,
+            mac: [0; 6],
+            reserved: [0; 3],
+            age_seconds: 0,
+            name: [0; SocketRecord::NAME_BYTES],
+        }
+    }
+
+    /// The name as text.
+    pub fn name(&self) -> &str {
+        let len = (self.name_len as usize).min(self.name.len());
+        core::str::from_utf8(&self.name[..len]).unwrap_or("")
     }
 }

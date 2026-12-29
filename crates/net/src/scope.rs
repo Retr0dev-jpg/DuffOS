@@ -96,13 +96,7 @@ fn is_public_v4(address: Ipv4) -> bool {
 /// and a gateway hands on to that what is sent there: `2002:c0a8:101::` is `192.168.1.1` by another
 /// name, and so is `64:ff9b::c0a8:101`.
 fn is_public_v6(address: Ipv6) -> bool {
-    let groups = address.groups();
-    let four = |high: u16, low: u16| Ipv4::from_bits(u32::from(high) << 16 | u32::from(low));
-    match groups {
-        [0x64, 0xff9b, 0, 0, 0, 0, high, low] => is_public_v4(four(high, low)),
-        [0x2002, high, low, ..] => is_public_v4(four(high, low)),
-        _ => groups[0] >> 13 == 0b001,
-    }
+    address.behind_a_gateway().map_or(address.0[0] >> 5 == 0b001, is_public_v4)
 }
 
 /// Where an address is for a computer that is in these networks.

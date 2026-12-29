@@ -36,8 +36,8 @@ use core::mem::{offset_of, size_of};
 
 use crate::{
     Address6, Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, ConnectionRecord, DateTime, DirEntry, DiskLockInfo,
-    DiskRecord, Endpoint, Error, ExitInfo, HandleState, KeptOutRecord, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NetInfo6,
-    NetworkRecord, NewDiskLock, PickRequest, PingReply, PollRecord, PowerInfo, SocketRecord, SoundRecord, StartInfo,
+    DiskRecord, Endpoint, Endpoint6, Error, ExitInfo, HandleState, KeptOutRecord, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NetInfo6,
+    NetworkRecord, NewDiskLock, PeerRecord, PickRequest, PingReply, PollRecord, PowerInfo, SocketRecord, SoundRecord, StartInfo,
     StartRecord, StreamState, SystemInfo, SystemState, TaskList, TaskRecord, Text, ThreadSpec, TlsTable, TlsTrouble,
     TrafficRecord, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call,
     clipboard, disk, disk_lock, drag, ended, energy, event, firewall, handle, layout, level, library, log, net, note, notify, pick, poll, power, power_control, random,
@@ -345,7 +345,8 @@ pub const NUMBERS: &[Number] = numbers! {
     // The network.
     2 => [
         net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED, net::STATE_BLOCKED, net::SIX_ON, net::SIX_ROUTER,
-        net::SIX_WANTS_DHCP, net::SIX_CHECKED, net::SIX_USED, net::SIX_TAKEN, net::SIX_OLD,
+        net::SIX_WANTS_DHCP, net::SIX_CHECKED, net::SIX_USED, net::SIX_TAKEN, net::SIX_OLD, net::BOTH, net::NEIGHBOURS,
+        net::SOCKETS,
     ],
     // The firewall.
     2 => [
@@ -434,7 +435,7 @@ pub const LIMITS: &[Number] = numbers! {
     // Random numbers.
     2 => [random::MAX_BYTES],
     // The network.
-    2 => [net::MAX_ADDRESSES_OF_BOTH],
+    2 => [net::MAX_ADDRESSES_OF_BOTH, net::MAX_DATAGRAM_SIX],
     // Security and users.
     2 => [user::MOST, user::MAX_NAME_BYTES],
     // The desktop.
@@ -540,6 +541,11 @@ pub const RECORDS: &[Record] = records! {
     2 => NetInfo6 {
         flags: u32, address_count: u32, dns_count: u32, reserved: u32, router: [u8; 16], dns: [[u8; 16]; 2],
         addresses: [Address6; 6],
+    },
+    2 => Endpoint6 { address: [u8; 16], port: u16, reserved: [u8; 6] },
+    2 => PeerRecord {
+        local: [u8; 16], remote: [u8; 16], local_port: u16, remote_port: u16, program: u32, kind: u8, state: u8, name_len: u8,
+        mac: [u8; 6], reserved: [u8; 3], age_seconds: u32, name: [u8; 28],
     },
     // The firewall.
     2 => TrafficRecord {

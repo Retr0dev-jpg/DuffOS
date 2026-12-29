@@ -174,6 +174,8 @@ struct Flow {
     port: u16,
     /// Nobody in particular if many were sent it at once.
     to: Option<IpAddress>,
+    /// It is about addresses of sixteen bytes.
+    is_six: bool,
     to_port: u16,
     /// When something was sent there last.
     at_ms: u64,
@@ -190,6 +192,11 @@ const HERE: usize = 0;
 const THERE: usize = 1;
 
 impl Flow {
+    /// Whether it is about somebody who is there.
+    fn is_with(&self, there: IpAddress) -> bool {
+        self.to.map_or(self.is_six == is_six(there), |to| to == there)
+    }
+
     /// Nothing more comes of it that somebody waits for. It goes before the others, and until then the other side can
     /// say again what has got lost.
     fn is_over(&self) -> bool {
@@ -308,9 +315,15 @@ impl Firewall {
         self.ports.iter().copied().eq(ports)
     }
 
-    /// Forgets to whom something was sent: the cable is out, or the computer has another address.
+    /// Forgets to whom something was sent: the cable is out.
     pub fn forget(&mut self) {
         self.flows.clear();
+    }
+
+    /// The same where addresses have four bytes: the computer has another one of those. What it has begun with one of sixteen
+    /// goes on.
+    pub fn forget_those_of_four(&mut self) {
+        self.flows.retain(|flow| flow.is_six);
     }
 
     /// Judges a frame that has come in at this moment, in milliseconds since the start.
@@ -368,14 +381,18 @@ impl Firewall {
             Ok(None) => return Judged::PASSES,
             Err(why) => return Judged::no(why),
         };
+        // The stack takes this one if the last address of the computer has gone before the packet.
+        if matches!(packet.from, IpAddress::V6(from) if from.is_loopback()) {
+            return Judged::no(Why::Useless);
+        }
         let is_silent = self.network == Network::Public;
         let is_for_many = packet.to.is_for_many() || self.own.iter().any(|own| own.is_for_all(packet.to));
         let to = (!is_for_many).then_some(packet.to);
         match packet.content {
             // Nobody is connected with all of them. Anybody could answer, for as long as the connection is not over.
             Content::Tcp { .. } if is_for_many => return Judged::no(Why::Useless),
-            Content::Udp { from, to: to_port } => self.remember(Kind::Udp, from, to, to_port, now_ms),
-            Content::Echo { number, is_answer: false } => self.remember(Kind::Echo, number, to, 0, now_ms),
+            Content::Udp { from, to: to_port } => self.remember(Kind::Udp, from, &packet, to, to_port, now_ms),
+            Content::Echo { number, is_answer: false } => self.remember(Kind::Echo, number, &packet, to, 0, now_ms),
             // A connection of this computer is cut, or somebody who has knocked is told that nobody is there.
             Content::Tcp { from, to, cuts: true, .. } => {
                 match self.find(Kind::Tcp, from, packet.to, to, now_ms) {
@@ -385,7 +402,7 @@ impl Firewall {
                 }
             }
             Content::Tcp { from, to: to_port, begins, ends, .. } => {
-                self.remember(Kind::Tcp, from, to, to_port, now_ms);
+                self.remember(Kind::Tcp, from, &packet, to, to_port, now_ms);
                 if let Some(flow) = self.find(Kind::Tcp, from, packet.to, to_port, now_ms) {
                     flow.is_cut = false;
                     flow.has_ended = if begins { [false; 2] } else { [flow.has_ended[HERE] | ends, flow.has_ended[THERE]] };
@@ -463,7 +480,7 @@ impl Firewall {
     /// not only to its router: nothing tells him that a port is closed or that there is no connection, or he would know who
     /// is at home.
     fn is_from_afar(&self, from: IpAddress) -> bool {
-        matches!(from, IpAddress::V6(_)) && scope_of_guest(from, &self.own) == Scope::Internet
+        is_six(from) && scope_of_guest(from, &self.own) == Scope::Internet
     }
 
     /// Judges something that can only be an answer.
@@ -480,17 +497,16 @@ impl Firewall {
     /// The line about this port here and that one there.
     fn find(&mut self, kind: Kind, port: u16, there: IpAddress, there_port: u16, now_ms: u64) -> Option<&mut Flow> {
         self.flows.iter_mut().find(|flow| {
-            (flow.kind, flow.port, flow.to_port) == (kind, port, there_port)
-                && flow.to.is_none_or(|to| to == there)
-                && !flow.is_past(now_ms)
+            (flow.kind, flow.port, flow.to_port) == (kind, port, there_port) && flow.is_with(there) && !flow.is_past(now_ms)
         })
     }
 
-    /// Writes down that something goes there now.
-    fn remember(&mut self, kind: Kind, port: u16, to: Option<IpAddress>, to_port: u16, now_ms: u64) {
-        let owner = owner_of(&self.ports, kind, port);
-        let flow = Flow { kind, owner, port, to, to_port, at_ms: now_ms, is_cut: false, has_ended: [false; 2], is_answered: false };
-        let is_it = |known: &Flow| (known.kind, known.port, known.to, known.to_port) == (kind, port, to, to_port);
+    /// Writes down that something goes there now: `packet`, to `to`, if it is for one machine.
+    fn remember(&mut self, kind: Kind, port: u16, packet: &Packet, to: Option<IpAddress>, to_port: u16, now_ms: u64) {
+        let (owner, is_six) = (owner_of(&self.ports, kind, port), is_six(packet.to));
+        let flow =
+            Flow { kind, owner, port, to, is_six, to_port, at_ms: now_ms, is_cut: false, has_ended: [false; 2], is_answered: false };
+        let is_it = |known: &Flow| (known.kind, known.port, known.to, known.is_six, known.to_port) == (kind, port, to, is_six, to_port);
         if let Some(known) = self.flows.iter_mut().find(|known| is_it(known)) {
             let before = *known;
             *known = Flow { is_cut: before.is_cut, has_ended: before.has_ended, ..flow };
@@ -531,6 +547,10 @@ fn owner_of(ports: &[Port], kind: Kind, number: u16) -> u32 {
     ports.iter().find(|port| kind.is_of(port.protocol) && port.number == number).map_or(SYSTEM, |port| port.owner)
 }
 
+fn is_six(address: IpAddress) -> bool {
+    matches!(address, IpAddress::V6(_))
+}
+
 /// Whether this is an address that a computer has for itself, or none: it is never on the cable.
 fn is_of_this_computer(address: IpAddress) -> bool {
     match address.plain() {
@@ -540,4 +560,4 @@ fn is_of_this_computer(address: IpAddress) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

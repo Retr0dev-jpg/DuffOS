@@ -326,7 +326,8 @@ pub const NET_NEIGHBOURS: u64 = 108;
 pub const NET_SOCKETS: u64 = 109;
 
 /// `(kind)`: opens a socket; the kind is [`super::net::TCP`] or
-/// [`super::net::UDP`]. Answers its number, which the other calls take.
+/// [`super::net::UDP`], with [`super::net::BOTH`] for a program that knows
+/// addresses of sixteen bytes. Answers its number, which the other calls take.
 /// A program can have [`super::net::MAX_SOCKETS`] of them; all are
 /// closed when it ends.
 pub const SOCKET_OPEN: u64 = 112;
@@ -779,11 +780,12 @@ pub const NET_INFO6: u64 = 256;
 /// it, and shows him the port. It allows nothing by itself.
 pub const NET_RESOLVE_ALL: u64 = 257;
 /// `(address of a place, number, milliseconds, buffer for a PingReply)`: like
-/// [`NET_PING`], for an address of either kind.
+/// [`NET_PING`], for an address of either kind. The port of the place is zero.
 pub const NET_PING_TO: u64 = 258;
-/// `(what, bytes buffer)`: with 1 the machines on the cable, as
-/// [`NET_NEIGHBOURS`] tells of them, with 2 the sockets, as [`NET_SOCKETS`]
-/// does, with addresses of both kinds.
+/// `(what, bytes buffer)`: with [`super::net::NEIGHBOURS`] the machines on the
+/// cable, as [`NET_NEIGHBOURS`] tells of them, with [`super::net::SOCKETS`] the
+/// sockets, as [`NET_SOCKETS`] does, with addresses of both kinds: a
+/// [`super::PeerRecord`] for each.
 pub const NET_PEERS: u64 = 259;
 /// `(which list, bytes buffer)`: programs of the system only: what the firewall knows, one of the lists
 /// from [`super::firewall::PROGRAMS`] on, as far as it is about the programs of whoever is signed in and those of
@@ -793,16 +795,20 @@ pub const FIREWALL_LIST: u64 = 260;
 /// [`super::Error::NotFound`] for a connection that has ended.
 pub const FIREWALL_CONTROL: u64 = 261;
 /// `(socket, address of a place, milliseconds)`: like [`SOCKET_CONNECT`], for
-/// an address of either kind.
+/// an address of either kind. A place is a [`super::Endpoint6`].
 pub const SOCKET_CONNECT_TO: u64 = 264;
 /// `(socket, address of a place, milliseconds)`: like [`SOCKET_ACCEPT`]: the
-/// place says who has connected.
+/// place says who has connected. A socket that was opened with
+/// [`super::net::BOTH`] is asked with this call only.
 pub const SOCKET_ACCEPT_FROM: u64 = 265;
 /// `(socket, bytes, address of a place, milliseconds)`: sends the bytes as
-/// one datagram, like [`SOCKET_SEND`], to an address of either kind.
+/// one datagram, like [`SOCKET_SEND`], to an address of either kind. One of
+/// sixteen bytes gets [`super::net::MAX_DATAGRAM_SIX`] at most, and only from a
+/// socket that was opened with [`super::net::BOTH`].
 pub const SOCKET_SEND_TO: u64 = 266;
 /// `(socket, bytes buffer, address of a place, milliseconds)`: receives, like
-/// [`SOCKET_RECEIVE`]: the place says from whom.
+/// [`SOCKET_RECEIVE`]: the place says from whom. Whoever wants to know that
+/// of a socket that was opened with [`super::net::BOTH`] asks with this call.
 pub const SOCKET_RECEIVE_FROM: u64 = 267;
 
 // Sound: 48,000 times a second one number of 16 bits for the left and one for

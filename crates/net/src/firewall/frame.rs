@@ -167,6 +167,13 @@ impl<'a> Ipv6Packet<'a> {
         (self.next == Self::ICMP).then_some(self.payload)
     }
 
+    /// Where in the frame the segment of a connection begins, if that is what it carries. All of its header without options is
+    /// there then.
+    pub fn segment_at(&self) -> Option<usize> {
+        let (next, bytes) = if self.next == FOR_EACH_ROUTER { behind_options(self.payload).ok()? } else { (self.next, self.payload) };
+        (next == PROTOCOL_TCP && bytes.len() >= TCP).then(|| ETHERNET + IPV6 + self.payload.len() - bytes.len())
+    }
+
     fn content(&self) -> Result<Content, Why> {
         let (next, bytes) = if self.next == FOR_EACH_ROUTER { behind_options(self.payload)? } else { (self.next, self.payload) };
         match next {

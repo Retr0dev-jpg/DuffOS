@@ -83,6 +83,21 @@ impl Ipv6 {
         self.0[0] >> 1 == 0xFC >> 1
     }
 
+    /// The one that stands for the computer itself: `::1`.
+    pub const fn is_loopback(self) -> bool {
+        self.to_bits() == 1
+    }
+
+    /// The address of four bytes to which a gateway hands on what is sent to this one, if it is of a kind that says so. There are
+    /// two: `64:ff9b::cb00:7107` is `203.0.113.7` for a network that has IPv6 only, and `2002:cb00:7107::1` is somebody behind it.
+    pub const fn behind_a_gateway(self) -> Option<Ipv4> {
+        match self.groups() {
+            [0x64, 0xff9b, 0, 0, 0, 0, _, _] => Some(self.last_four()),
+            [0x2002, ..] => Some(Ipv4([self.0[2], self.0[3], self.0[4], self.0[5]])),
+            _ => None,
+        }
+    }
+
     /// The address of four bytes in the last four of this one.
     pub const fn last_four(self) -> Ipv4 {
         Ipv4([self.0[12], self.0[13], self.0[14], self.0[15]])
@@ -187,6 +202,27 @@ impl IpAddress {
         Self::from_mapped(self.to_mapped())
     }
 
+    /// Whether one machine can have this address, and not only the computer itself.
+    pub fn is_host(self) -> bool {
+        match self.plain() {
+            IpAddress::V4(address) => address.is_host(),
+            IpAddress::V6(address) => !address.is_unspecified() && !address.is_loopback() && !address.is_multicast(),
+        }
+    }
+
+    /// Whether what is sent to `self` gets to the machine that `other` names, by whatever way: over a gateway an address of four
+    /// bytes has others beside its own. A rule that forbids one of them forbids all.
+    pub fn leads_to(self, other: IpAddress) -> bool {
+        let is_it = |one: IpAddress, other: IpAddress| match (one, other) {
+            (IpAddress::V6(one), IpAddress::V4(other)) => one.behind_a_gateway() == Some(other),
+            _ => false,
+        };
+        let (own, other) = (self.plain(), other.plain());
+        // Behind one of the second kind there can be many machines, and an address of four bytes is not each of them.
+        let is_one = matches!(other, IpAddress::V6(address) if address.groups()[0] == 0x64);
+        own == other || is_it(own, other) || is_one && is_it(other, own)
+    }
+
     /// Whether several machines hear what is sent there, whatever network this is.
     pub fn is_for_many(self) -> bool {
         match self.plain() {
@@ -281,6 +317,40 @@ mod tests {
             });
             let address = Ipv6::from_groups(groups);
             assert_eq!(Ipv6::parse(&address.to_string()), Some(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn an_address_of_four_bytes_has_others_behind_a_gateway() {
+        let at = |text| IpAddress::parse(text).unwrap();
+        for (one, other, expected) in [
+            ("203.0.113.7", "203.0.113.7", true),
+            ("::ffff:203.0.113.7", "203.0.113.7", true),
+            ("64:ff9b::203.0.113.7", "203.0.113.7", true),
+            ("203.0.113.7", "64:ff9b::203.0.113.7", true),
+            ("2002:cb00:7107::1", "203.0.113.7", true),
+            // One of the machines behind it is not that one.
+            ("203.0.113.7", "2002:cb00:7107::1", false),
+            ("2002:cb00:7107::1", "2002:cb00:7107::2", false),
+            ("64:ff9b::203.0.113.8", "203.0.113.7", false),
+            ("64:ff9b:1::203.0.113.7", "203.0.113.7", false),
+            ("::203.0.113.7", "203.0.113.7", false),
+            ("2001:db8::7", "2001:db8::7", true),
+            ("2001:db8::7", "2001:db8::8", false),
+            ("2001:db8::cb00:7107", "203.0.113.7", false),
+        ] {
+            assert_eq!(at(one).leads_to(at(other)), expected, "{one} {other}");
+        }
+    }
+
+    #[test]
+    fn some_addresses_are_those_of_a_machine() {
+        for (text, expected) in [
+            ("203.0.113.7", true), ("::ffff:203.0.113.7", true), ("2001:db8::7", true), ("fe80::1", true), ("fd00::1", true),
+            ("::", false), ("::1", false), ("ff02::1", false), ("127.0.0.1", false), ("::ffff:127.0.0.1", false), ("0.0.0.0", false),
+            ("224.0.0.1", false),
+        ] {
+            assert_eq!(IpAddress::parse(text).unwrap().is_host(), expected, "{text}");
         }
     }
 
