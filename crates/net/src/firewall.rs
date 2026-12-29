@@ -454,8 +454,10 @@ impl Firewall {
         let is_heard = self.port(Protocol::Tcp, to).filter_map(|port| port.open).any(|open| open != Open::default());
         let knock = waiting.next().map(|(owner, _)| Knock { protocol: Protocol::Tcp, from: packet.from, from_port: from, port: to, owner });
         // At home the stack says that the port is closed, whether somebody has wanted to wait there or not. It
-        // would let him in if it listens for others there.
-        let why = (!is_at_home || is_heard).then_some(Why::Unasked);
+        // would let him in if it listens for others there. With IPv6 the Internet knows the address of this computer
+        // and not only that of the router: whoever is there hears nothing, or he would know who is at home.
+        let is_from_afar = matches!(packet.from, IpAddress::V6(_)) && scope == Scope::Internet;
+        let why = (!is_at_home || is_heard || is_from_afar).then_some(Why::Unasked);
         Judged { why, knock }
     }
 

@@ -20,6 +20,13 @@ What happens by itself
   the address               comes with a mask, a gateway and the name
                             servers, for a time (the lease). It is
                             renewed when half of that time has passed
+  IPv6                      where the router offers it, the computer has
+                            an address of that kind too, and one more
+                            for each network the router announces. It is
+                            the same at each start, and another one in
+                            every other network. "ipconfig" shows it.
+                            Programs go on with the addresses of four
+                            numbers for now
   the cable is pulled       the address is given up and connections end;
                             with the cable back, the server is asked
                             anew
@@ -148,6 +155,9 @@ The same in the registry (see shell.txt), below "system/network/":
   address                   "automatic", or the address
   mask, gateway, dns        for an address by hand; "none" for no
                             gateway or no name server
+  ipv6                      yes or no: whether the computer has
+                            addresses of IPv6 too. Yes, if there is
+                            nothing here
   computer name             what the DHCP server is told: letters,
                             digits and "-"
   time from the network     yes or no
@@ -257,5 +267,6 @@ Programs
 
 What there is not
 
-  No Wi-Fi and no other adapter; no IPv6; no browser; no shared folders;
-  nothing that looks for programs on the network and installs them.
+  No Wi-Fi and no other adapter; no IPv6 for programs; no browser; no
+  shared folders; nothing that looks for programs on the network and
+  installs them.

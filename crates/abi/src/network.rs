@@ -248,7 +248,7 @@ pub struct NetInfo6 {
     pub router: [u8; 16],
     /// The name servers that routers have named.
     pub dns: [[u8; 16]; 2],
-    /// The address that is good on this cable only comes first.
+    /// The address that is good on this cable only comes first, and then those in use.
     pub addresses: [Address6; 6],
 }
 

@@ -1,0 +1,90 @@
+# Phase 7, step 7.12: a router that speaks IPv6. The computer makes itself an address with what the router says, beside the one
+# it gets from the DHCP server, and `ipconfig` shows it with the router and the name server. Names are asked for in
+# both kinds, and an old program is told the addresses of four bytes only. After the next start the address is the same:
+# it comes from a secret that no program can read.
+option features test-mirror,start-windows
+option network lab
+option lab router6 on
+option lab name both.example 203.0.113.7
+option lab name both.example 2001:db8:99::7
+option lab name six.example 2001:db8:99::7
+option lab name four.example 203.0.113.8
+wait-serial "[  OK  ] Started network (smoltcp 0.14.0; computer name duffos; address from DHCP)" 120
+wait-lab "router6: somebody has asked for routers" 30
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 20
+wait-log "[  OK  ] Set the clock from the network (10.77.0.1: " 20
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+wait-log "/64; DNS 2001:db8:77::1)" 5
+
+# A sample may go anywhere without a question, a copy that is another file not.
+line "cp samples/knock.app Home/mine.app; echo . >> Home/mine.app; clear"
+wait-serial "shell? /> " 20
+line "ipconfig"
+wait-serial "shell| DNS               10.77.0.1" 20
+wait-serial "shell| IPv6 address      2001:db8:77:0:" 10
+wait-serial "shell| IPv6 router       fe80::1" 10
+wait-serial "shell| IPv6 DNS          2001:db8:77::1" 10
+wait-serial "shell? /> " 10
+reject-serial "shell| IPv6 valid for"
+line "clear; ipconfig /all"
+wait-serial "shell| IPv6 address      2001:db8:77:0:" 20
+wait-serial "shell| IPv6 valid for    1 h 59 min" 10
+wait-serial "shell| IPv6 link-local   fe80::" 10
+wait-serial "shell| IPv6 router       fe80::1" 10
+wait-serial "shell| IPv6 DNS          2001:db8:77::1" 10
+wait-serial "shell| Address from      DHCP server 10.77.0.1" 10
+wait-serial "shell? /> " 10
+wait-idle
+shot n-six-address
+
+# The question about both kinds goes out once for each, and the user is asked once.
+line "Home/mine.app names both.example six.example four.example none.example"
+wait-serial "guard| server: Knock to both.example" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-lab "asked for both.example: 203.0.113.7" 20
+wait-aside "knock: both.example is 2001:db8:99::7, then 203.0.113.7" 20
+wait-serial "guard| server: Knock to six.example" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-aside "knock: six.example is 2001:db8:99::7" 20
+wait-serial "guard| server: Knock to four.example" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-aside "knock: four.example is 203.0.113.8" 20
+wait-serial "guard| server: Knock to none.example" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-aside "knock: none.example: " 20
+wait-serial "shell? /> " 20
+expect-lab "asked for both.example: 2001:db8:99::7"
+line "nslookup both.example; nslookup six.example"
+wait-serial "shell| Address   203.0.113.7" 20
+wait-serial "shell| nslookup: six.example: " 20
+wait-serial "shell? /> " 10
+
+# Nobody reads the secret.
+line "cat '/System/network secret'"
+wait-serial "shell| cat: " 20
+wait-serial "shell? /> " 10
+line "ipconfig | grep 'IPv6 address' > Home/before.txt; sync; reboot"
+wait-serial "[  OK  ] Started network (smoltcp 0.14.0; computer name duffos; address from DHCP)" 180
+wait-serial "shell? /> " 120
+line "until ipconfig | grep 'IPv6 address' > /tmp/now.txt; do sleep 1; done; cat /tmp/now.txt Home/before.txt | uniq | wc -l"
+wait-serial "shell| 1" 20
+wait-serial "shell? /> " 10
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

@@ -1,0 +1,52 @@
+# Phase 7, step 7.12: rubbish from the cable. Advertisements in which one thing is wrong, bytes that are nothing, and a flood
+# at home and in public: the computer keeps the address, the router and the name server it has, and goes on. Another router
+# that announces hundreds of networks gives it a few addresses more, and there it ends.
+option features test-mirror,start-windows
+option network lab
+option lab router6 on
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 20
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+line "firewall network home"
+wait-serial "shell? /> " 20
+line "ipconfig | grep IPv6 > /tmp/first.txt; cat /tmp/first.txt | wc -l"
+wait-serial "shell| 3" 20
+wait-serial "shell? /> " 10
+lab router6 rubbish
+wait-lab "frames of rubbish sent" 10
+lab router6 rubbish
+wait-lab "frames of rubbish sent" 10
+wait-idle
+line "ipconfig | grep IPv6 > /tmp/second.txt; cat /tmp/second.txt >> /tmp/first.txt; sort /tmp/first.txt | uniq | wc -l"
+wait-serial "shell| 3" 20
+wait-serial "shell? /> " 10
+lab knock ping from 2001:db8:77::1
+wait-lab "knock ping from 2001:db8:77::1: answered" 20
+
+lab router6 many
+wait-lab "router6: another router has announced " 10
+wait-serial "[  OK  ] Got an IPv6 address from the router fe80::bad:0 (2001:db8:bad:" 20
+wait-idle
+line "ipconfig | grep 'IPv6 address' | wc -l; ipconfig"
+wait-serial "shell| 4" 20
+wait-serial "shell| IPv6 address      2001:db8:77:0:" 20
+wait-serial "shell| IPv6 router       fe80::1" 20
+wait-serial "shell? /> " 10
+line "ping -n 1 gateway.lab"
+wait-serial "shell| Reply from 10.77.0.1: " 20
+wait-serial "shell? /> " 10
+# With the cable all of it goes.
+cable out
+wait-serial "[ INFO ] Network cable is out (" 20
+cable in
+wait-serial "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+wait-idle
+line "ipconfig | grep 'IPv6 address' | wc -l"
+wait-serial "shell| 1" 20
+wait-serial "shell? /> " 10
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

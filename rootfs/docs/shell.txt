@@ -372,7 +372,8 @@ The network:
   knows, when the cable is out, and when there is no address yet.
 
   ipconfig                     the adapter, the address, the mask, the
-                               gateway and the name servers
+                               gateway and the name servers; and the
+                               same for IPv6 where a router offers it
   ipconfig /all                also the MAC address, the speed, who gave
                                the address and for how long, where the
                                time comes from, what was sent and received

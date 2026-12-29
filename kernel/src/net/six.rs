@@ -298,7 +298,9 @@ pub fn info() -> NetInfo6 {
             *place = server.0;
             info.dns_count += 1;
         }
-        for (place, own) in info.addresses.iter_mut().zip(six.addresses()) {
+        // Those that are of use first.
+        let others = six.addresses().iter().filter(|own| !own.is_used());
+        for (place, own) in info.addresses.iter_mut().zip(net.six_in_use().chain(others)) {
             *place = Address6 {
                 address: own.address.0,
                 valid_left: own.valid_left(now_ms).unwrap_or(u32::MAX),

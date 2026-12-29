@@ -894,9 +894,9 @@ impl Machine {
         let Some(wish) = locked(&self.shared).knocks.pop_front() else {
             return;
         };
-        let (said, frame) = self.knocks.take(wish, ends, now_ms);
+        let (said, frames) = self.knocks.take(wish, ends, now_ms);
         said.into_iter().for_each(|line| say(&self.shared, line));
-        self.cable.outgoing.extend(frame);
+        self.cable.outgoing.extend(frames);
     }
 
     fn serve_printers(&mut self, now_ms: u64) {

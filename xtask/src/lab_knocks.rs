@@ -4,7 +4,8 @@
 //! * `lab knock tcp|udp <port>` and `lab knock ping` send one frame, and say what comes back: `open`, `closed`,
 //!   `unreachable`, `answered`, or `no answer`, which means that not one frame did. Each one comes from another port. With
 //!   `again` it is the port of the last one: whoever was answered there speaks once more. Whoever knocks from an address of
-//!   IPv6 does so at the one that the guest has got from the router of the lab (`lab_six.rs`).
+//!   IPv6 does so at the one that the guest has got from the router of the lab (`lab_six.rs`), and asks for its adapter first,
+//!   as everybody does.
 //! * `lab heard` says how many frames the guest has sent since this was asked the last time. Finding addresses on the
 //!   cable (ARP, and the messages to neighbours of IPv6) and asking for one (DHCP) are not counted: that goes on in every
 //!   network.
@@ -126,21 +127,26 @@ impl Knocks {
     }
 
     /// Does what the scenario wants. Returns what there is to say about it, and what is to be sent.
-    pub fn take(&mut self, wish: Wish, ends: Ends, now_ms: u64) -> (Option<String>, Option<Vec<u8>>) {
+    pub fn take(&mut self, wish: Wish, ends: Ends, now_ms: u64) -> (Option<String>, Vec<Vec<u8>>) {
         match wish {
             Wish::Knock { kind, from, is_again } => {
                 let Some(to) = ends.to(from) else {
-                    return (Some(format!("knock from {from}: the guest has no address of that kind")), None);
+                    return (Some(format!("knock from {from}: the guest has no address of that kind")), Vec::new());
                 };
                 self.last_port += u16::from(!is_again);
                 let port = self.last_port;
                 self.waiting = Some(Waiting { kind, from, port, since_ms: now_ms });
-                (None, Some(knock(kind, [from, to], port, ends)))
+                let mut frames = Vec::new();
+                if let (IpAddr::V6(from), IpAddr::V6(to)) = (from, to) {
+                    frames.push(lab_six::who_has(ends.own, from, to));
+                }
+                frames.push(knock(kind, [from, to], port, ends));
+                (None, frames)
             }
-            Wish::Heard => (Some(format!("heard {} from the guest", frames(std::mem::take(&mut self.heard)))), None),
+            Wish::Heard => (Some(format!("heard {} from the guest", count_of(std::mem::take(&mut self.heard)))), Vec::new()),
             Wish::Flood(count) => {
                 self.flood = Some(Flood { count, sent: 0, since_ms: now_ms });
-                (None, None)
+                (None, Vec::new())
             }
         }
     }
@@ -222,7 +228,7 @@ impl Knocks {
             }
             flood.sent = due;
             if due == flood.count {
-                return Some(format!("flood: {} sent", frames(due)));
+                return Some(format!("flood: {} sent", count_of(due)));
             }
             self.flood = Some(flood);
             return None;
@@ -297,7 +303,7 @@ enum Answer {
     To(String),
 }
 
-fn frames(count: u32) -> String {
+fn count_of(count: u32) -> String {
     format!("{count} {}", if count == 1 { "frame" } else { "frames" })
 }
 
@@ -404,7 +410,7 @@ mod tests {
         let ways = [IpAddr::V4(GUEST), LAB];
         let mut knocks = Knocks::new();
         let (said, sent) = knocks.take(parse("knock udp 5000").unwrap(), ENDS, 0);
-        assert!(said.is_none() && sent.is_some() && !knocks.is_free());
+        assert!(said.is_none() && sent.len() == 1 && !knocks.is_free());
         // Something else that the guest sends is counted, and no answer.
         assert_eq!(knocks.look(&knock(Kind::Udp(53), ways, 4000, back)), None);
         let answer = knock(Kind::Udp(PORT_BEFORE + 1), ways, 5000, back);
@@ -432,14 +438,14 @@ mod tests {
         let from = Ipv6Addr::new(0x2001, 0xdb8, 0x99, 0, 0, 0, 0, 7);
         let mut knocks = Knocks::new();
         let (said, sent) = knocks.take(parse(&format!("knock tcp 5000 from {from}")).unwrap(), ENDS, 0);
-        assert!(said.is_none() && sent.is_some());
+        assert!(said.is_none() && sent.len() == 2);
         let answer = knock(Kind::Tcp(PORT_BEFORE + 1), [GUEST_SIX.into(), from.into()], 5000, back);
         assert_eq!(knocks.look(&answer).as_deref(), Some("knock tcp 5000 from 2001:db8:99::7: open"));
         // The guest has not asked any router for one yet.
         let without = Ends { six: None, ..ENDS };
         let (said, sent) = knocks.take(parse("knock ping from fe80::1").unwrap(), without, 0);
-        assert_eq!((said.as_deref(), sent), (Some("knock from fe80::1: the guest has no address of that kind"), None));
-        assert!(knocks.is_free());
+        assert_eq!(said.as_deref(), Some("knock from fe80::1: the guest has no address of that kind"));
+        assert!(sent.is_empty() && knocks.is_free());
     }
 
     #[test]

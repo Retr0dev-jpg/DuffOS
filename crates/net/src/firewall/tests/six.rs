@@ -174,6 +174,8 @@ fn at_home_whoever_may_come_comes() {
     // The stack says itself that these are closed.
     for to in [22, 5000] {
         assert_eq!(firewall.incoming(&tcp((BESIDE, 40000), (HERE, to), SYN), 0), Judged::PASSES, "{to}");
+        // To the Internet it says nothing: with IPv6 this computer can be spoken to from everywhere.
+        assert_eq!(firewall.incoming(&tcp((FAR, 40000), (HERE, to), SYN), 0).why, Some(Why::Unasked), "{to}");
     }
     assert!(firewall.outgoing(&tcp((HERE, 22), (BESIDE, 40000), RST), 0).passes());
     for (from, expected) in [(BESIDE, true), (GATEWAY, true), (FAR, false)] {

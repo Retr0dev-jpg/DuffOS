@@ -369,6 +369,19 @@ fn has(who: EthernetAddress, address: Ipv6Addr) -> Message {
     Message { own: who, from: address, to: EVERYBODY, hops: 255, body }
 }
 
+/// Somebody asks for the adapter of the guest, and says his own, as everybody does before he sends something there. Whoever is
+/// not on this cable has the router do it.
+pub fn who_has(own: EthernetAddress, from: Ipv6Addr, guest: Ipv6Addr) -> Vec<u8> {
+    let is_here = from.is_unicast_link_local() || from.segments()[..4] == guest.segments()[..4];
+    let mut group = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 1, 0xff00, 0).octets();
+    group[13..].copy_from_slice(&guest.octets()[13..]);
+    let mut body = vec![135, 0, 0, 0, 0, 0, 0, 0];
+    body.extend(guest.octets());
+    body.extend([1, 1]);
+    body.extend(own.0);
+    Message { own, from: if is_here { from } else { ROUTER }, to: group.into(), hops: 255, body }.frame()
+}
+
 const NETWORKS_IN_A_FRAME: u16 = 44;
 
 /// One of the frames of a router that announces more networks than anybody can want.

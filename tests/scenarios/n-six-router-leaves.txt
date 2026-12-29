@@ -1,0 +1,75 @@
+# Phase 7, step 7.12: what a router says can change. The provider gives another network: the computer has an address in it, and
+# keeps the old one for what has begun with it. The network stays the one at home, for its router is the same. Then the router
+# leaves, and says so: names are asked for as before IPv6 again. It comes back, and the address is there at once.
+# A router that would have addresses asked for from a DHCP server is named in the log.
+option features test-mirror,start-windows
+option network lab
+option lab router6 on
+option lab name both.example 203.0.113.7
+option lab name both.example 2001:db8:99::7
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 20
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+# A sample may go anywhere without a question, a copy that is another file not.
+line "cp samples/knock.app Home/mine.app; echo . >> Home/mine.app; clear"
+wait-serial "shell? /> " 20
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+
+lab router6 on fd00:78::
+wait-serial "[  OK  ] Got an IPv6 address from the router fe80::1 (fd00:78::" 20
+wait-serial "/64; DNS 2001:db8:77::1, fd00:78::1)" 5
+line "ipconfig /all"
+wait-serial "shell| IPv6 address      fd00:78::" 20
+wait-serial "shell| IPv6 valid for    1 h 59 min" 10
+wait-serial "shell| IPv6 address      2001:db8:77:0:" 10
+wait-serial "shell| IPv6 valid for    1 h 59 min, and for nothing new" 10
+wait-serial "shell? /> " 10
+line "firewall network"
+wait-serial "shell| 10.77.0.0/24        02:4c:41:42:00:01   at home" 20
+wait-serial "shell? /> " 20
+# With an address that leads nowhere outside, the others go first.
+line "Home/mine.app names both.example"
+wait-serial "guard| server: Knock to both.example" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-aside "knock: both.example is 203.0.113.7, then 2001:db8:99::7" 20
+wait-serial "shell? /> " 20
+
+lab router6 off
+wait-serial "[ INFO ] The router fe80::1 does not offer IPv6 any more; IPv4 is used" 20
+line "ipconfig"
+wait-serial "shell| IPv6 router       none" 20
+wait-serial "shell? /> " 10
+line "Home/mine.app names both.example files.lab"
+wait-aside "knock: both.example is 203.0.113.7\n" 30
+wait-serial "guard| server: Knock to files.lab" 30
+sleep 1500
+key esc
+wait-serial "shell? /> " 20
+
+lab router6 on
+wait-serial "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 20
+wait-idle
+lab router6 off
+wait-serial "[ INFO ] The router fe80::1 does not offer IPv6 any more; IPv4 is used" 20
+cable out
+wait-serial "[ INFO ] Network cable is out (gave up 10.77.0.50; " 20
+lab router6 dhcp
+cable in
+wait-serial "[ INFO ] The router fe80::1 wants addresses to be asked for by DHCPv6, which DuffOS does not do; IPv4 is used" 30
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
+line "ipconfig"
+wait-serial "shell| DNS               10.77.0.1" 20
+wait-serial "shell? /> " 10
+# It was the same network all the time.
+reject-serial "[ INFO ] Network is a public one ("
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit
