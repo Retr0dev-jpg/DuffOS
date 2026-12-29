@@ -11,10 +11,13 @@ use crate::drivers::pci::Device;
 use crate::mm::mmio::MmioRegion;
 
 /// Who has them, by manufacturer and device: QEMU, Bochs and Xen, and VirtualBox.
-pub const IDS: [(u16, u16); 2] = [(0x1234, 0x1111), (0x80EE, 0xBEEF)];
+pub const IDS: [(u16, u16); 2] = [QEMU, (0x80EE, 0xBEEF)];
+const QEMU: (u16, u16) = (0x1234, 0x1111);
 
-/// The memory regions of the adapter, by number: the picture, and the registers.
+/// The memory region with the picture, by number.
 const PICTURE: u8 = 0;
+/// That with the registers. Only the adapters of QEMU have it: VirtualBox may have something else
+/// in the region with this number.
 const REGISTERS: u8 = 2;
 
 /// Where the registers are: in a memory region, or behind the two ports.
@@ -64,7 +67,8 @@ pub struct Adapter {
 /// pictures.
 pub fn find(device: &Device, picture: &FramebufferInfo) -> Option<(Adapter, Region)> {
     let region = Region::with_picture(device, PICTURE, picture)?;
-    let registers = match Region::of(device, REGISTERS) {
+    let is_qemu = (device.vendor_id, device.device_id) == QEMU;
+    let registers = match Region::of(device, REGISTERS).filter(|_| is_qemu) {
         Some(Region { address, bytes }) if bytes >= (IN_REGION + REGION_BYTES) as u64 => {
             // SAFETY: the region holds the registers of the adapter, which has no other driver.
             Way::Region(unsafe { MmioRegion::map(address + IN_REGION as u64, REGION_BYTES) }.ok()?)
