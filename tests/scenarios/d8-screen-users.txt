@@ -51,7 +51,7 @@ wait-serial "desktop| focus 2" 10
 wait-idle
 key ret
 wait-serial "guard| screen size: 640x480" 20
-wait-serial "guard| locked: Bruno, field empty" 20
+wait-aside "guard| locked: Bruno, field empty" 20
 wait-serial "[ INFO ] Display — the screen has 1280x800 pixels now, 1280 on a scan line in memory" 20
 wait-idle
 shot d8-screen-users-02-locked
