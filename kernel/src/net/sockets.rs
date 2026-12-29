@@ -1229,11 +1229,13 @@ pub fn answers_itself(address: IpAddress) -> bool {
 }
 
 /// Sends one echo request to an address and waits for the answer. `number`
-/// tells the requests of one series apart.
+/// tells the requests of one series apart. Whoever has found that the address
+/// `is_own` has asked nobody whether anything may go out.
 pub fn ping(
     program: u32,
     name: &str,
     address: IpAddress,
+    is_own: bool,
     number: u16,
     timeout_ms: u64,
     stop: &dyn Fn() -> bool,
@@ -1245,6 +1247,10 @@ pub fn ping(
         if net.answers_itself(address) {
             // Nothing goes over the cable.
             return Ok(None);
+        }
+        if is_own {
+            // The computer has lost it since.
+            return Err(Error::NoNetwork);
         }
         if !address.is_host() {
             return Err(Error::BadArgument);

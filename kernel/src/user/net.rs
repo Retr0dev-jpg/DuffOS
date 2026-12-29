@@ -277,14 +277,15 @@ pub(super) fn ping_to(process: &Process, place: u64, number: u64, milliseconds: 
 
 fn ask_for_an_echo(process: &Process, address: IpAddress, number: u64, milliseconds: u64, buffer: u64) -> Result<u64, Error> {
     check(process, buffer, size_of::<PingReply>(), true)?;
-    if sockets::answers_itself(address) {
+    let is_own = sockets::answers_itself(address);
+    if is_own {
         // Nothing goes over the cable. The system answers itself.
         rights::permission(process, Word::Network)?;
     } else {
         reach::go(process, To::Address(address), None, None)?;
         process.standing().way().own().program().uses(abi::PING_BYTES, 0);
     }
-    let pong = sockets::ping(process.id(), &process.name, address, number as u16, milliseconds, &|| stopped(process))?;
+    let pong = sockets::ping(process.id(), &process.name, address, is_own, number as u16, milliseconds, &|| stopped(process))?;
     process.standing().way().own().program().uses(0, pong.bytes as usize);
     let reply = PingReply {
         micros: pong.micros,
