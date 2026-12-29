@@ -1,0 +1,122 @@
+# Pictures on the whole screen: F11 gives it to the picture, without a bar, a title and the
+# taskbar, and the pointer goes when nobody moves it. The next picture and the one before are
+# there as in the window, something is asked, and it is told for a moment what was done. Another
+# window comes in front with Alt+Tab, and the taskbar with it. Escape and F11 give the window
+# back as it was, also one that filled the desktop; the keys that put a window somewhere
+# do nothing meanwhile.
+option features test-mirror,start-windows
+option add-file tests/files/pictures/valley.jpg /Home/Trip/Alder.jpg
+option add-file tests/files/pictures/tower.jpg /Home/Trip/Birch.jpg
+option add-file tests/files/pictures/leaf.png /Home/Trip/Cedar.png
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800" 20
+wait-log "explorer| /Home: 4 items" 10
+mouse-to 640 300
+line "/System/Apps/pictures.app /Home/Trip/Alder.jpg"
+wait-serial "desktop| window 3 opened: Pictures at 72 48 902 674" 20
+wait-serial "pictures| /Home/Trip/Alder.jpg, " 60
+key f11
+wait-aside "desktop| window 3 frame -1 -33 1282 834 whole" 10
+wait-aside "desktop| taskbar gives way to the window in front" 10
+wait-serial "Jpeg, fitted at {n} %, 1 of 3, on the whole screen" 30
+wait-idle
+shot a9-pictures-full-01-alder
+wait-serial "pictures| the pointer is gone" 20
+wait-idle
+shot a9-pictures-full-02-no-pointer
+mouse-to 700 320
+wait-serial "pictures| the pointer is back" 10
+wait-idle
+shot a9-pictures-full-03-pointer
+wait-serial "pictures| the pointer is gone" 20
+
+# The next one, and the one before, and the keys of the window.
+key right
+wait-serial "pictures| /Home/Trip/Birch.jpg, 600x900, Jpeg, fitted at {n} %, 2 of 3, on the whole screen" 30
+key right
+wait-serial "pictures| /Home/Trip/Cedar.png, 480x480, Png, fitted at 100 %, 3 of 3, on the whole screen" 30
+wait-idle
+shot a9-pictures-full-04-cedar
+type "0+++"
+wait-serial "pictures| /Home/Trip/Cedar.png, 480x480, Png, shown at 200 %" 20
+wait-idle
+shot a9-pictures-full-05-larger
+key left
+wait-serial "pictures| /Home/Trip/Birch.jpg, 600x900, Jpeg, fitted at {n} %, 2 of 3, on the whole screen" 30
+
+# What was copied is said below the picture, and is gone after a moment.
+key ctrl-c
+wait-serial "pictures| copied /Home/Trip/Birch.jpg" 10
+wait-idle
+shot a9-pictures-full-06-copied
+
+# What asks something has a pointer.
+key alt-ret
+wait-serial "pictures| the pointer is back" 10
+wait-serial "dialog| Properties: Name: Birch.jpg" 20
+wait-idle
+shot a9-pictures-full-07-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-serial "pictures| the pointer is gone" 20
+key f10
+wait-idle
+shot a9-pictures-full-08-menu
+key esc
+
+# Nothing puts it anywhere else, and the desktop is there with the other windows.
+key meta_l-left
+key meta_l-down
+wait-idle
+reject-serial "desktop| window 3 frame 0 0 "
+reject-serial "desktop| window 3 minimized"
+key alt-tab
+wait-aside "desktop| taskbar is back" 10
+wait-aside "desktop| focus 2" 10
+wait-idle
+shot a9-pictures-full-09-behind
+key alt-tab
+wait-aside "desktop| taskbar gives way to the window in front" 10
+wait-aside "desktop| focus 3" 10
+
+# The Menu brings the taskbar, and takes it away again.
+key ctrl-esc
+wait-serial "desktop| taskbar is back" 10
+wait-idle
+shot a9-pictures-full-10-the-menu
+key esc
+wait-serial "desktop| taskbar gives way to the window in front" 10
+
+key esc
+wait-serial "desktop| window 3 frame 72 48 902 674\n" 10
+wait-serial "pictures| /Home/Trip/Birch.jpg, 600x900, Jpeg, fitted at {n} %, 2 of 3\n" 30
+wait-idle
+shot a9-pictures-full-11-window
+
+# From a window that fills the desktop, and back to that.
+key meta_l-up
+wait-serial " maximized" 10
+key f11
+wait-serial " whole" 10
+wait-serial "2 of 3, on the whole screen" 30
+key f11
+wait-serial " maximized" 10
+wait-serial "pictures| /Home/Trip/Birch.jpg, 600x900, Jpeg, fitted at {n} %, 2 of 3\n" 30
+wait-idle
+shot a9-pictures-full-12-maximized
+key meta_l-down
+wait-serial "desktop| window 3 frame 72 48 902 674\n" 10
+
+# Closed while it is whole: the taskbar is there again.
+key f11
+wait-serial "desktop| taskbar gives way to the window in front" 10
+key alt-f4
+wait-aside "desktop| taskbar is back" 10
+wait-aside "Stopped pictures (window {n})" 10
+wait-idle
+shot a9-pictures-full-13-closed
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

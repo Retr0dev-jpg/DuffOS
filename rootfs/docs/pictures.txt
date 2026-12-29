@@ -24,8 +24,11 @@ Keys
   R                   turn it to the right
   Shift and an arrow  move a picture that is larger than the window
   Space               stop a picture that moves, or let it go on
+  F11                 the whole screen, and nothing on it but the picture;
+                      once more, or Esc, shows the window again
 
   Ctrl+O              open another picture
+  Ctrl+P              print it, or save it as a PDF
   Ctrl+C              copy the file, to be pasted in the File Explorer
   Delete              put the file into the Recycle Bin and go on with the
                       next one
@@ -36,6 +39,15 @@ Keys
 The wheel of the mouse makes a picture larger and smaller at the place
 under the pointer, and what is larger than the window is moved with the
 left button held down. A file that is dropped on the window is opened.
+
+On the whole screen the pointer goes when it has not been moved for three
+seconds, and is back as soon as it is. All keys do what they do in the
+window. While another window is in front the taskbar is there as well.
+
+A picture is printed on one page: in the middle, as large as there is
+room, turned as it is seen, and once more if it is wide and the paper is
+high. Of a picture that moves it is the one that is just seen. Where a
+picture has holes the paper stays white.
 
 Turning changes how a picture is shown, and not its file. Where a picture
 has holes there are squares in two colours.

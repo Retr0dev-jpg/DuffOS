@@ -1,0 +1,65 @@
+# A page with two pictures that are damaged is printed: before the PDF has its name, or a printer
+# gets it, it is asked whether that is to be, with the number of pages it is about. No,
+# with Escape, leaves nothing behind; yes prints.
+option features test-mirror,start-windows
+option network lab
+option add-file tests/files/registry-printers.txt /System/Registry/system.txt
+option add-file tests/files/pdf/missing.pdf /Home/Read/Missing.pdf
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+mouse-to 1270 700
+line "/System/Apps/pdf.app /Home/Read/Missing.pdf"
+wait-serial "pdf| opened 1 pages of /Home/Read/Missing.pdf" 60
+wait-serial "; 2 things not shown" 60
+
+# Into a file, and thought better of.
+key ctrl-p
+wait-serial "print| pages 1 to 1 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key home
+wait-serial "print| pages 1 to 1 on A4" 10
+key shift-tab
+key shift-tab
+key ret
+wait-serial "picker| Save as in /Home/Read" 10
+type "No"
+key ret
+wait-serial "print| something is missing on 1 pages" 120
+wait-serial "dialog| Print all the same?: Something on 1 page could not be shown. It will be missing in print as well. [Print | Cancel]" 10
+wait-idle
+shot a9-pdf-print-missing-01-question
+key esc
+wait-serial "print| \"Missing.pdf\" was cancelled" 20
+wait-idle
+shot a9-pdf-print-missing-02-cancelled
+
+# In one part of a document the page is as well: on a printer that reads PDF all of it would go as
+# it is. This one does not, and nothing is sent to it before the answer.
+key ctrl-p
+wait-serial "print| pages 1 to 1 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key down
+wait-serial "print| pages 1 to 1 on A4, 1 copies, with Kitchen" 10
+key shift-tab
+key shift-tab
+key ret
+wait-serial "print| something is missing on 1 pages" 120
+wait-serial "dialog| Print all the same?" 10
+reject-serial "on their way to Kitchen"
+key ret
+wait-aside "print| \"Missing.pdf\", 1 pages on A4: on their way to Kitchen" 30
+wait-serial "print| says: Printed on Kitchen. [Close]" 90
+lab-pages 1 "URF, 1 page\n" "page 1: A4, grey, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 20
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-ls "/tmp/print"
+host-missing "/Home/Read/No.pdf"
+host-missing "/Home/Read/No.pdf.part"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

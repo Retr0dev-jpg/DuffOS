@@ -1,0 +1,55 @@
+# A picture of eighty million pixels is printed. This computer has the memory for one of its size
+# only, so it is printed from where it is; and the window answers meanwhile: it gets another
+# size, and Cancel is heard. The second time it is printed to the end, and shown once more after
+# that: nothing of it was kept.
+option features test-mirror,start-windows
+option memory 2048
+option add-file tests/files/pictures/leaf.png /Home/Trip/Leaf.png
+option add-file tests/files/pictures/long.png /Home/Trip/Long.png
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+wait-log "explorer| /Home: 4 items" 10
+mouse-to 1270 700
+line "/System/Apps/pictures.app /Home/Trip/Long.png"
+wait-serial "pictures| /Home/Trip/Long.png, 10000x8000, Png, fitted at " 300
+key ctrl-p
+wait-serial "print| pages 1 to 1 on A4" 20
+key ret
+wait-serial "picker| Save as in /Home/Trip" 10
+type "Given up"
+key ret
+wait-serial "picker| chose /Home/Trip/Given up.pdf" 10
+key esc
+wait-serial "print| \"Long.png\" was cancelled" 20
+wait-idle
+shot a9-pictures-print-large-01-cancelled
+
+key ctrl-p
+wait-serial "print| pages 1 to 1 on A4" 20
+key ret
+wait-serial "picker| Save as in /Home/Trip" 10
+type "Long"
+key ret
+wait-serial "picker| chose /Home/Trip/Long.pdf" 10
+key meta_l-up
+wait-aside " maximized" 10
+shot a9-pictures-print-large-02-printing
+wait-aside "pictures| Long.png on paper: 2008 x 2510 dots from 236,499 on, turned by 90, Grey" 60
+wait-aside "print| \"Long.png\", 1 pages on A4: /Home/Trip/Long.pdf" 300
+wait-idle
+shot a9-pictures-print-large-03-saved
+key left
+wait-serial "pictures| /Home/Trip/Leaf.png, 480x480, Png, fitted at 100 %, 1 of 2" 30
+key right
+wait-serial "pictures| /Home/Trip/Long.png, 10000x8000, Png, fitted at " 300
+key alt-f4
+wait-aside "Stopped pictures (window {n})" 10
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-pages "/Home/Trip/Long.pdf" "1 page\n" "page 1: A4, grey, 2480 x 3508 dots"
+host-missing "/Home/Trip/Given up.pdf"
+host-missing "/Home/Trip/Given up.pdf.part"
+reject-serial "pictures| cannot show"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
