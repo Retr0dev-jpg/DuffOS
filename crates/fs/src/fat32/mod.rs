@@ -280,6 +280,9 @@ pub struct Fat32<D: BlockDevice> {
     in_doubt: BTreeMap<u32, u32>,
     /// The last folder of which only a part could be read.
     damaged: Option<Damaged>,
+    /// The folders with entries behind their end of which it is known that nothing is missing in
+    /// them ([`Self::is_elsewhere`]).
+    ended: Vec<u32>,
 }
 
 impl<D: BlockDevice> Fat32<D> {
@@ -342,6 +345,7 @@ impl<D: BlockDevice> Fat32<D> {
             chains: Vec::new(),
             in_doubt: BTreeMap::new(),
             damaged: None,
+            ended: Vec::new(),
         })
     }
 
@@ -803,7 +807,7 @@ impl<D: BlockDevice> Fat32<D> {
             let entry = if to_read {
                 self.find_readable(cluster, component)?
             } else {
-                self.load_dir(cluster)?.find(component).cloned().ok_or(FsError::NotFound)?
+                self.load_whole(cluster)?.find(component).cloned().ok_or(FsError::NotFound)?
             };
             on_the_way(&entry);
             node = Node::Entry(entry);
@@ -843,7 +847,7 @@ impl<D: BlockDevice> Fat32<D> {
     fn locate<'p>(&mut self, normalized: &'p str) -> Result<(Directory, &'p str, Option<DirEntry>), FsError> {
         let name = path::file_name(normalized).ok_or(FsError::RootFolder)?;
         let cluster = self.resolve_folder(path::parent(normalized), false)?;
-        let directory = self.load_dir(cluster)?;
+        let directory = self.load_whole(cluster)?;
         let entry = directory.find(name).cloned();
         Ok((directory, name, entry))
     }
@@ -1412,10 +1416,17 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         let entry = existing.ok_or(FsError::NotFound)?;
         if entry.is_dir() {
             let cluster = self.folder_cluster(&entry)?;
-            let contents = self.load_dir(cluster)?;
+            // One that has lost something can look as if it were empty. What was in it would
+            // be gone for good then.
+            let (contents, missing) = self.load_readable(cluster)?;
             if contents.entries.iter().any(|child| !child.is_dot()) {
                 return Err(FsError::FolderNotEmpty);
             }
+            if let Some(why) = missing {
+                return Err(why);
+            }
+            // Another folder can begin there later.
+            self.ended.retain(|&folder| folder != cluster);
         }
         self.mark_dirty()?;
 

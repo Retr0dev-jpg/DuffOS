@@ -1,6 +1,6 @@
 //! Folders of which a part is damaged, for whoever only reads them.
 //!
-//! Whoever changes a folder needs all of it ([`Fat32::load_dir`]). Somebody who saves his
+//! Whoever changes a folder needs all of it ([`Fat32::load_whole`]). Somebody who saves his
 //! files needs what is left of it, and he needs to know that it is not all. A folder on a
 //! FAT32 volume can lose a part in four ways:
 //!
@@ -24,6 +24,7 @@ use super::{Directory, Fat32};
 use crate::FsError;
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::memory::zeros;
+use crate::progress::Progress;
 
 /// What is asked for at once where the disk could not read more.
 const PIECE_BYTES: usize = 4096;
@@ -75,7 +76,26 @@ impl<D: BlockDevice> Fat32<D> {
             missing = missing.or(unread);
             done += length;
         }
-        let mut directory = Directory::new(clusters, raw)?;
+        self.look_behind(first_cluster, Directory::new(clusters, raw)?, missing)
+    }
+
+    /// All of the folder that begins with this cluster, or an error. This is for whoever puts
+    /// something into it, or goes by it that a name is not there: what is behind a hole would not
+    /// be found, and the end of what is new could come to be where the next name begins.
+    pub(super) fn load_whole(&mut self, first_cluster: u32) -> Result<Directory, FsError> {
+        let directory = self.load_dir(first_cluster)?;
+        let (directory, missing) = self.look_behind(first_cluster, directory, None)?;
+        missing.map_or(Ok(directory), Err)
+    }
+
+    /// Looks for signs that a folder is not all there, and for the entries behind a hole.
+    /// `missing`: what is known already.
+    fn look_behind(
+        &mut self,
+        first_cluster: u32,
+        mut directory: Directory,
+        mut missing: Option<FsError>,
+    ) -> Result<(Directory, Option<FsError>), FsError> {
         // A folder has an entry for itself at its beginning. Without it that whole part is
         // zeros. Some systems give even this one a long name, which stands in front of it.
         let mut dots = directory.entries.iter().filter(|entry| entry.short_name == dir::DOT);
@@ -132,7 +152,7 @@ impl<D: BlockDevice> Fat32<D> {
     /// The slots of the entries behind the end of a folder, if they show that the end is a
     /// hole: whole ones that lead to files of the size they have, or to folders in this one.
     fn entries_behind(&mut self, folder: u32, directory: &Directory) -> Result<Option<BTreeSet<usize>>, FsError> {
-        if !dir::is_used_behind(&directory.raw, directory.end_slot) {
+        if !dir::is_used_behind(&directory.raw, directory.end_slot) || self.ended.contains(&folder) {
             return Ok(None);
         }
         let mut steps = MOST_STEPS;
@@ -151,7 +171,27 @@ impl<D: BlockDevice> Fat32<D> {
             }
         }
         self.fat.forget_ahead();
-        Ok(is_hole.then_some(found))
+        Ok((is_hole && !self.is_elsewhere()?).then_some(found))
+    }
+
+    /// Whether everything that the entries behind the ends of folders lead to is somewhere else.
+    /// Another system can end a folder in front of names that were used before, and what was
+    /// moved away then is still whole. Only whoever goes through all folders can tell, as the
+    /// check does, and nobody could put a volume in order that a check finds to be so: so this
+    /// goes by the same, and what has come of it is kept.
+    fn is_elsewhere(&mut self) -> Result<bool, FsError> {
+        if self.has_seen_damage || self.read_only.is_some() {
+            // Of a volume with damage this is known, and nobody waits for it once more.
+            return Ok(false);
+        }
+        match self.walk(&mut Progress::new(&mut |_| {})) {
+            Ok(walk) if walk.report.damage.is_none() => {
+                self.ended = walk.ended();
+                Ok(true)
+            }
+            Err(why) if !why.is_of_one_place() => Err(why),
+            _ => Ok(false),
+        }
     }
 
     /// Whether a folder that is full to its last place had more clusters than its chain has.

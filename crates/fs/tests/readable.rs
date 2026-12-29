@@ -278,3 +278,126 @@ fn what_is_behind_a_hole_is_found() {
         assert_eq!(&contents, b"a photo");
     }
 }
+
+/// A folder of which nobody can see all is not removed as if it were empty: what was in it
+/// would be gone, and nobody would have been asked.
+#[test]
+fn a_folder_that_has_lost_something_is_not_removed() {
+    for (image, mount, bytes) in [(duff_image(), mount_duff as Mount, 4096), (fat32_image(), mount_fat32, SECTOR_SIZE)] {
+        let is_of_a_folder = |piece: &[u8]| {
+            is_folder(&piece[..SECTOR_SIZE]) || piece[..11] == *b".          " || &piece[4..8] == b"DFLD"
+        };
+        let places: Vec<usize> = (0..image.len() / bytes).filter(|at| is_of_a_folder(&image[at * bytes..][..bytes])).collect();
+        assert!(places.len() > 5, "{places:?}");
+        for place in places {
+            for is_unreadable in [true, false] {
+                let mut damaged = image.clone();
+                if !is_unreadable {
+                    damaged[place * bytes..][..bytes].fill(0);
+                }
+                let (disk, (unreadable, _)) = worn(damaged);
+                let mut volume = mount(disk).unwrap();
+                if is_unreadable {
+                    let sectors = (bytes / SECTOR_SIZE) as u64;
+                    unreadable.set((place as u64 * sectors, (place as u64 + 1) * sectors));
+                }
+                for folder in ["/many", "/few/deeper", "/few"] {
+                    let removed = volume.remove(folder);
+                    assert!(removed.is_err(), "{bytes} bytes at {}, {is_unreadable}: {folder} is gone", place * bytes);
+                }
+            }
+        }
+    }
+}
+
+/// Whether something is a hole takes a way through all folders to find out, on a volume of any
+/// size. Nobody waits for that with each file, whichever folder it is in.
+#[test]
+fn a_hole_is_looked_into_once() {
+    let mut image = fat32_image();
+    for name in [b"PHOTO", b"LETTE"] {
+        // Not where the folder says what it is, for the way through all of them would end there.
+        let is_file = |slot: &[u8]| slot.starts_with(name) && slot[11] & 0x08 == 0;
+        let holds = |sector: &[u8]| sector[0] != b'.' && sector.chunks(32).any(is_file);
+        let first = (0..image.len() / 512).find(|at| holds(&image[at * 512..][..512])).unwrap();
+        image[first * 512..][..512].fill(0);
+    }
+    let fat = u64::from(u16::from_le_bytes([image[14], image[15]]));
+    let (disk, (unreadable, asked)) = worn(image);
+    let mut volume = mount_fat32(disk).unwrap();
+    let folders = ["/many", "/few/deeper"];
+    let found = folders.map(|folder| volume.list_readable(folder).unwrap());
+    assert!(found.iter().all(|listing| listing.missing.is_some() && listing.entries.len() > 10));
+    // A place of the FAT that says of no file where it is.
+    unreadable.set((fat + 500, fat + 501));
+    for (folder, listing) in folders.iter().zip(&found).cycle().take(8) {
+        let mut contents = [0; 7];
+        assert_eq!(volume.read_at(&path::join(folder, &listing.entries[5].name), 0, &mut contents), Ok(7));
+    }
+    assert_eq!(asked.get(), 0);
+}
+
+/// Another system can end a folder in front of names that were used before, and what they lead
+/// to can be somewhere else by now. That is no damage: a check finds none, so nobody could put
+/// a volume in order of which a listing said so.
+#[test]
+fn what_was_moved_away_is_not_missing() {
+    let mut image = fat32_image();
+    let mut volume = Fat32::mount(MemoryDisk::from_vec(image), clock).unwrap();
+    volume.create_dir("/from").unwrap();
+    volume.create_dir("/to").unwrap();
+    for name in ["a first letter", "a second letter", "a third letter"] {
+        volume.write(&format!("/from/{name}"), b"a letter", WriteMode::Replace).unwrap();
+    }
+    volume.unmount().unwrap();
+    image = volume.into_device().into_vec();
+    let before = image.clone();
+    let mut volume = Fat32::mount(MemoryDisk::from_vec(image), clock).unwrap();
+    for name in ["a second letter", "a third letter"] {
+        volume.rename(&format!("/from/{name}"), &format!("/to/{name}")).unwrap();
+    }
+    volume.unmount().unwrap();
+    image = volume.into_device().into_vec();
+    // The names are as they were, but for the first of those that went: there the folder ends.
+    let place = (0..image.len() / 512)
+        .find(|at| {
+            let (old, new) = (&before[at * 512..][..512], &image[at * 512..][..512]);
+            old[..11] == *b".          " && old != new && new[32 * 5] == 0xE5
+        })
+        .unwrap();
+    let sector = &mut image[place * 512..][..512];
+    sector.copy_from_slice(&before[place * 512..][..512]);
+    sector[32 * 5] = 0;
+
+    let mut volume = Fat32::mount(MemoryDisk::from_vec(image), clock).unwrap();
+    for _ in 0..2 {
+        let listing = volume.list_readable("/from").unwrap();
+        assert_eq!((names(&listing), listing.missing), (vec!["a first letter".to_string()], None));
+        volume.write("/from/a first letter", b"changed", WriteMode::Replace).unwrap();
+        assert_eq!(volume.check().unwrap().damage, None);
+    }
+    assert_eq!(names(&volume.list_readable("/to").unwrap()).len(), 2);
+}
+
+/// Nothing goes into a folder with a hole either: whoever writes would take a name behind it for
+/// one that is free, and the end of the last new entry for one that nobody needs.
+#[test]
+fn nothing_is_put_into_a_folder_with_a_hole() {
+    let mut image = fat32_image();
+    let sectors: Vec<_> = (0..image.len() / 512).filter(|at| is_folder(&image[at * 512..][..512])).collect();
+    image[sectors[3] * 512..][..512].fill(0);
+    let mut volume = Fat32::mount(MemoryDisk::from_vec(image), clock).unwrap();
+    // Nobody has listed it.
+    let refused = Err(FsError::Corrupt("a part of a folder is gone"));
+    let written: Vec<_> = (0..8).map(|number| volume.write(&format!("/many/new {number}"), b"new", WriteMode::Replace)).collect();
+    println!("{written:?}");
+    let _ = volume.unmount();
+    let mut volume = Fat32::mount(volume.into_device(), clock).unwrap();
+    let damage = volume.check().unwrap().damage.unwrap();
+    volume.repair(damage, &|_| String::new(), &mut |_| {}).unwrap();
+    let there = names(&volume.list_readable("/many").unwrap());
+    let photos = there.iter().filter(|name| name.starts_with("photo")).count();
+    assert!((580..600).contains(&photos), "{photos}: {there:?}");
+    assert_eq!(written, vec![refused; 8]);
+    assert_eq!(volume.write("/many/photo 599", b"new", WriteMode::Replace), Ok(()));
+}

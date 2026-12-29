@@ -167,6 +167,12 @@ impl Walk {
     pub(super) fn is_beyond_doubt(&self) -> bool {
         self.wants().is_none() && self.leftovers.overlong_chains.is_empty()
     }
+
+    /// The first clusters of the folders where something is behind the end. If there is no
+    /// damage nothing is missing in them.
+    pub(super) fn ended(self) -> Vec<u32> {
+        self.leftovers.used_behind
+    }
 }
 
 /// Where a folder entry is.
@@ -349,6 +355,7 @@ impl<D: BlockDevice> Fat32<D> {
 
         self.chains.clear();
         self.in_doubt.clear();
+        self.ended = leftovers.used_behind;
         self.free_clusters = Some(free + report.reclaimed_clusters);
         self.next_free = 2;
         self.info_stale = true;
