@@ -192,6 +192,7 @@
 "Nothing was copied" = "Non è stato copiato nulla"
 "This could not be read, and there is no copy of it: {things}. {why}" = "Questo non si è potuto leggere, e non ce n'è una copia: {things}. {why}"
 "{name} stays where it is, because this cannot be read: {things}. Copy it instead to save the rest. {why}" = "{name} resta dov'è, perché questo non si può leggere: {things}. Copialo, invece di spostarlo, per salvare il resto. {why}"
+"Something in this folder cannot be read and is missing here." = "In questa cartella c'è qualcosa che non si può leggere, e qui manca."
 "Something in this folder cannot be read and is missing here. {why}" = "In questa cartella c'è qualcosa che non si può leggere, e qui manca. {why}"
 
 # --- Deleting, and the Recycle Bin ------------------------------------------------

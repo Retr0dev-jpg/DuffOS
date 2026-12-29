@@ -40,7 +40,7 @@ use super::layout::{BLOCK_BYTES, BLOCK_SECTORS, MAP_BITS, Superblock, empty_bloc
 use super::store::Change;
 use super::{BLOCKS_ASIDE, Duff, Format, Rule, format};
 use crate::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE};
-use crate::{FileSystem, Timestamp, WriteMode};
+use crate::{FileSystem, FsError, Timestamp, WriteMode};
 
 thread_local! {
     /// The rule of the journal that is switched off, if one is.
@@ -751,6 +751,20 @@ fn a_file_that_is_scattered_all_over_the_disk_goes_by_way_of_the_attic() {
         }
         assert!(before > 0 && after > 5, "{before} before, {after} after");
     }
+
+    // Cut like this, the two parts take one block more to say where they are than the whole
+    // did. Where nobody can write anything any more that comes from what is kept aside, or
+    // nobody could make room in this way.
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    while volume.space.free_blocks() > 0 {
+        let mut change = Change::default();
+        volume.allocate(&mut change, None, volume.space.free_blocks().min(100 * MAP_BITS)).unwrap();
+        volume.commit(change, None).unwrap();
+    }
+    assert_eq!(volume.write("/more", b"x", WriteMode::Replace), Err(FsError::NoSpace));
+    volume.set_len("/scattered", 2051 * BLOCK_BYTES as u64).unwrap();
+    assert!(volume.space.free_blocks() > 2000);
+    volume.write("/more", b"x", WriteMode::Replace).unwrap();
 }
 
 #[test]

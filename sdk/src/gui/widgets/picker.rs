@@ -182,15 +182,15 @@ impl FilePicker {
         }
         self.disks = None;
         self.waiting = None;
-        let mut missing = None;
+        let mut is_cut = false;
         match fs::list_readable(&self.folder) {
-            Ok(Listing { mut entries, missing: why }) => {
+            Ok(Listing { mut entries, missing }) => {
                 sort_entries(&mut entries);
                 volumes::hide_their_folder(&self.folder, &mut entries);
                 entries.retain(|entry| entry.is_dir || !self.folders);
                 self.entries = entries;
                 self.problem = None;
-                missing = why;
+                is_cut = missing.is_some();
             }
             Err(error) => {
                 self.entries = Vec::new();
@@ -201,8 +201,9 @@ impl FilePicker {
         self.on_accept = false;
         self.top = 0;
         self.remark.clear();
-        if let Some(why) = missing {
-            self.remark = tf!("Something in this folder cannot be read and is missing here. {why}", why = explain(why));
+        if is_cut {
+            // There is no room to say why as well.
+            self.remark = tr("Something in this folder cannot be read and is missing here.").into();
         }
         test_line!("picker", "{} in {}: {} items", self.title(), self.folder, self.entries.len());
     }
