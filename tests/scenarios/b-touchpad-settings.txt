@@ -16,7 +16,8 @@ wait-idle
 shot b-touchpad-settings-1
 
 # The pointer is over the switch for tapping. Tapping turns it off, and does nothing any more;
-# pressing the pad does, and turns it on again.
+# pressing the pad does, and turns it on again. (Right after a key, that of the prompt, a tap is ignored.)
+sleep 500
 usb-lab tap
 wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, pad speed 5, tap no, natural yes, ignored while typing yes, keyboard on TapToClick" 10
 wait-log "[  OK  ] Changed registry (system/touchpad/tap to click = no; saved to /System/Registry/system.txt)" 10
