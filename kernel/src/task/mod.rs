@@ -230,6 +230,9 @@ static SCHEDULER: SpinLock<Scheduler> = SpinLock::new(
 
 /// Counts all task switches.
 static SWITCHES: AtomicUsize = AtomicUsize::new(0);
+/// Test builds only: see [`time_of_lesser`].
+#[cfg(feature = "test-mirror")]
+static LESSER: AtomicU64 = AtomicU64::new(0);
 
 /// Why a task could not be created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,12 +296,23 @@ impl Scheduler {
         let (previous, next) = (slot_of(change.previous), slot_of(change.next));
         let cpu = percpu::of(at.cpu);
         let ran = at.now.saturating_sub(cpu.switched_at.swap(at.now, Ordering::Relaxed));
+        #[cfg(feature = "test-mirror")]
+        if self.is_lesser(previous) {
+            LESSER.fetch_add(ran, Ordering::Relaxed);
+        }
         if let Some(task) = self.tasks[previous].as_deref_mut() {
             task.cpu_time = task.cpu_time.wrapping_add(ran);
         }
         cpu.current.store(next, Ordering::Relaxed);
         SWITCHES.fetch_add(1, Ordering::Relaxed);
         Switch { previous, next }
+    }
+
+    /// Whether the task in the slot `slot` is a thread of a program that goes behind the one in
+    /// front.
+    #[cfg(feature = "test-mirror")]
+    fn is_lesser(&self, slot: usize) -> bool {
+        self.tasks[slot].as_deref().is_some_and(|task| task.user.is_some()) && self.line.level(slot) <= Level::Normal
     }
 
     /// Takes the task out of the slot `slot`, which is over.
@@ -916,6 +930,19 @@ pub fn snapshot() -> Snapshot {
 /// How many threads all programs have together. There can be [`MAX_PROGRAM_TASKS`].
 pub fn threads_of_programs() -> usize {
     SCHEDULER.lock().of_programs
+}
+
+/// Test builds only: how long the processors have been with programs that nobody works with, since
+/// the start. The desktop and the program in front go before those: whoever waits for the two of them
+/// is not to wait for any of this.
+#[cfg(feature = "test-mirror")]
+pub fn time_of_lesser() -> u64 {
+    let scheduler = SCHEDULER.lock();
+    let now = time::stamp();
+    let running = percpu::running()
+        .filter(|(_, cpu)| scheduler.is_lesser(cpu.current.load(Ordering::Relaxed)))
+        .map(|(_, cpu)| now.saturating_sub(cpu.switched_at.load(Ordering::Relaxed)));
+    LESSER.load(Ordering::Relaxed) + running.sum::<u64>()
 }
 
 /// Called by the timer interrupt of the first processor: ends the waits whose time

@@ -14,7 +14,9 @@
 //!   what the user waits for. All tasks on the way have to get a processor in time
 //!   for that. For a key and a click in a window that is the next picture of its
 //!   program, or the menu that it opens; for everything that the mouse does it is
-//!   the next frame;
+//!   the next frame. How much of that time the processor was with programs that nobody
+//!   works with is measured as well: that says whether somebody had to wait for them, on a
+//!   slow computer as on a fast one, and also if something else has kept that computer busy;
 //! * the pixels: how many were drawn for the pictures of the screen, and how many
 //!   went there, which are the same on every computer; and how long either took,
 //!   which says what would make that one quicker.
@@ -37,6 +39,8 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::klog;
 #[cfg(feature = "crash-test")]
 use crate::klog::log_info;
+use crate::sync::SpinLock;
+use crate::task;
 use crate::time::{self, microseconds};
 
 /// Classes of length: four for each doubling of the microseconds.
@@ -65,6 +69,18 @@ fn limit_of(class: usize) -> u64 {
     }
     let (doubling, quarter) = (class as u64 / 4, class as u64 % 4);
     (4 + quarter + 1) << (doubling - 2)
+}
+
+/// The class within which `share` of every `of` things that were counted lie, if they are
+/// counted by their classes.
+fn class_within(classes: &[AtomicU64], share: u64, of: u64) -> Option<usize> {
+    let count: u64 = classes.iter().map(|times| times.load(Ordering::Relaxed)).sum();
+    let wanted = (count * share).div_ceil(of).max(1);
+    let mut seen = 0;
+    classes.iter().position(|times| {
+        seen += times.load(Ordering::Relaxed);
+        seen >= wanted
+    })
 }
 
 /// How often something happened, how long it took in all, how long the
@@ -105,15 +121,7 @@ impl Stat {
     /// The length, in microseconds, within which `share` of every `of`
     /// times were over: the upper end of the class the last of them is in.
     fn within(&self, share: u64, of: u64) -> u64 {
-        let wanted = (self.count.load(Ordering::Relaxed) * share).div_ceil(of).max(1);
-        let mut seen = 0;
-        for (class, times) in self.classes.iter().enumerate() {
-            seen += times.load(Ordering::Relaxed);
-            if seen >= wanted {
-                return limit_of(class);
-            }
-        }
-        0
+        class_within(&self.classes, share, of).map_or(0, limit_of)
     }
 
     /// The numbers in words; `what` is what was counted.
@@ -152,41 +160,76 @@ pub enum Input {
 
 const INPUTS: usize = 3;
 
+/// A moment, and how long the processors had been with programs until then that nobody works
+/// with.
+#[derive(Clone, Copy)]
+pub struct Moment {
+    /// Zero if it stands for none.
+    at: u64,
+    lesser: u64,
+}
+
+impl Moment {
+    pub const NONE: Self = Self { at: 0, lesser: 0 };
+
+    pub fn now() -> Self {
+        Self { at: now(), lesser: task::time_of_lesser() }
+    }
+
+    fn is_any(self) -> bool {
+        self.at != 0
+    }
+}
+
 /// The way to the screen of each [`Input`].
 static WAYS: [Stat; INPUTS] = [const { Stat::new() }; INPUTS];
+/// How many ways of each kind there were by the part of their time that the processor was with
+/// programs which nobody works with, in hundredths.
+static WAITED: [[AtomicU64; 101]; INPUTS] = [const { [const { AtomicU64::new(0) }; 101] }; INPUTS];
 /// When the event came that the desktop is looking at.
-static LOOKED_AT: AtomicU64 = AtomicU64::new(0);
+static LOOKED_AT: SpinLock<Moment> = SpinLock::new("timing-event", Moment::NONE);
 /// The windows show by now what came of an event, and the screen may not yet: when the
-/// first event of each kind came for which that is so. Zero if there is none.
-static ON_THE_WAY: [AtomicU64; INPUTS] = [const { AtomicU64::new(0) }; INPUTS];
+/// first event of each kind came for which that is so.
+static ON_THE_WAY: SpinLock<[Moment; INPUTS]> = SpinLock::new("timing-ways", [Moment::NONE; INPUTS]);
 
 /// The desktop looks at an event that has come at `came`.
-pub fn looks_at(came: u64) {
-    LOOKED_AT.store(came, Ordering::Relaxed);
+pub fn looks_at(came: Moment) {
+    *LOOKED_AT.lock() = came;
 }
 
 /// What the desktop has done for what has just been looked at will be on the screen with
 /// the next frame, or the picture of a window is that has answered an event of `at`.
-fn is_on_the_way(input: Input, at: u64) {
-    let _ = ON_THE_WAY[input as usize].compare_exchange(0, at, Ordering::AcqRel, Ordering::Relaxed);
+fn is_on_the_way(input: Input, came: Moment) {
+    let first = &mut ON_THE_WAY.lock()[input as usize];
+    if !first.is_any() {
+        *first = came;
+    }
 }
 
 /// The mouse has moved the pointer, or has done something to what the desktop itself shows.
 pub fn pointer_moved() {
-    is_on_the_way(Input::Movement, LOOKED_AT.load(Ordering::Relaxed));
+    let came = *LOOKED_AT.lock();
+    is_on_the_way(Input::Movement, came);
 }
 
 /// What is on its way to the screen. Asked for before the desktop collects what it has to
 /// draw: what comes after that is there for the next frame.
-pub fn on_the_way() -> [u64; INPUTS] {
-    ON_THE_WAY.each_ref().map(|since| since.swap(0, Ordering::AcqRel))
+pub fn on_the_way() -> [Moment; INPUTS] {
+    core::mem::replace(&mut *ON_THE_WAY.lock(), [Moment::NONE; INPUTS])
 }
 
 /// What was on its way is on the screen.
-pub fn arrived(on_the_way: [u64; INPUTS]) {
-    let now = now();
-    for (way, since) in WAYS.iter().zip(on_the_way).filter(|(_, since)| *since != 0) {
-        way.add(now.saturating_sub(since));
+pub fn arrived(on_the_way: [Moment; INPUTS]) {
+    if !on_the_way.iter().any(|since| since.is_any()) {
+        return;
+    }
+    let now = Moment::now();
+    for ((way, waited), since) in WAYS.iter().zip(&WAITED).zip(on_the_way).filter(|(_, since)| since.is_any()) {
+        let cycles = now.at.saturating_sub(since.at);
+        way.add(cycles);
+        // With several processors those programs can have the others meanwhile, all of the time and more.
+        let part = now.lesser.saturating_sub(since.lesser).saturating_mul(100) / cycles.max(1);
+        waited[part.min(100) as usize].fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -209,9 +252,16 @@ pub fn painted(drawn: (u64, u64), shown: (u64, u64)) {
 /// computers have one, and the times are those of the computer.)
 #[cfg(feature = "crash-test")]
 pub fn report_ways() {
-    for (way, what) in WAYS.iter().zip(["keys", "clicks", "movements"]) {
+    for ((way, waited), what) in WAYS.iter().zip(&WAITED).zip(["keys", "clicks", "movements"]) {
         log_info!("desktop| to the screen: {}", way.describe(what));
+        let part = |share, of| class_within(waited, share, of).unwrap_or(0);
+        log_info!(
+            "desktop| to the screen: of that time of {what} other programs had up to {} hundredths in half of them, up to {} in nine of ten",
+            part(1, 2),
+            part(9, 10)
+        );
         way.clear();
+        waited.iter().for_each(|times| times.store(0, Ordering::Relaxed));
     }
     let [pictures, drawn, drawing, shown, showing] = PAINTED.each_ref().map(|number| number.swap(0, Ordering::Relaxed));
     log_info!(
@@ -245,7 +295,7 @@ pub struct WindowTiming {
     /// answered with a picture yet; zero if there is nothing of the kind.
     asked: AtomicU64,
     /// When the event had come which that was, and whether it was a key.
-    came: AtomicU64,
+    came: SpinLock<Moment>,
     was_key: AtomicBool,
 }
 
@@ -257,7 +307,7 @@ impl WindowTiming {
             asked_for: asked_for != 0,
             shown: AtomicBool::new(false),
             asked: AtomicU64::new(0),
-            came: AtomicU64::new(0),
+            came: SpinLock::new("timing-window", Moment::NONE),
             was_key: AtomicBool::new(false),
         }
     }
@@ -267,15 +317,16 @@ impl WindowTiming {
         // The first of several counts: the picture answers all of them.
         if self.asked.compare_exchange(0, now(), Ordering::AcqRel, Ordering::Relaxed).is_ok() {
             self.was_key.store(input == Input::Key, Ordering::Relaxed);
-            self.came.store(LOOKED_AT.load(Ordering::Relaxed), Ordering::Release);
+            let came = *LOOKED_AT.lock();
+            *self.came.lock() = came;
         }
     }
 
     /// The window shows what has come of the last thing that the user did to it, or the
     /// desktop does for it, with a menu.
     pub fn answered(&self) {
-        let came = self.came.swap(0, Ordering::AcqRel);
-        if came != 0 {
+        let came = core::mem::replace(&mut *self.came.lock(), Moment::NONE);
+        if came.is_any() {
             is_on_the_way(if self.was_key.load(Ordering::Relaxed) { Input::Key } else { Input::Click }, came);
         }
     }

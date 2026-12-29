@@ -14,6 +14,8 @@ pub use duffos_hid::Control;
 use duffos_kcore::keyboard::{Key, KeyEvent, Keyboard, Modifiers, Special, led};
 use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket};
 
+#[cfg(feature = "test-mirror")]
+use crate::gui::timing::Moment;
 use crate::random;
 use crate::sync::SpinLock;
 use crate::task::{self, TaskId};
@@ -91,7 +93,7 @@ struct Queue {
     ticks: [u64; CAPACITY],
     /// Test builds only: when that was, more exactly.
     #[cfg(feature = "test-mirror")]
-    came: [u64; CAPACITY],
+    came: [Moment; CAPACITY],
     /// Index of the oldest event.
     head: usize,
     len: usize,
@@ -112,7 +114,7 @@ static QUEUE: SpinLock<Queue> = SpinLock::new(
         events: [NOTHING; CAPACITY],
         ticks: [0; CAPACITY],
         #[cfg(feature = "test-mirror")]
-        came: [0; CAPACITY],
+        came: [Moment::NONE; CAPACITY],
         head: 0,
         len: 0,
         buttons: Buttons::NONE,
@@ -185,6 +187,8 @@ pub fn push(event: Event) {
     {
         TYPED.store(time::uptime_ms(), Ordering::Relaxed);
     }
+    #[cfg(feature = "test-mirror")]
+    let came = Moment::now();
     let consumer = {
         let mut queue = QUEUE.lock();
         if !queue.accepting {
@@ -209,7 +213,7 @@ pub fn push(event: Event) {
             queue.ticks[slot] = time::ticks();
             #[cfg(feature = "test-mirror")]
             {
-                queue.came[slot] = crate::gui::timing::now();
+                queue.came[slot] = came;
             }
             queue.len += 1;
             if let Some(buttons) = event.buttons() {
