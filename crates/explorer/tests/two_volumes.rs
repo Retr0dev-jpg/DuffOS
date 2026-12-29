@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 
 use duffos_explorer::Files;
-use duffos_explorer::ops::{self, Halt, Measure};
+use duffos_explorer::ops::{self, Halt, Measure, Unpasted};
 use duffos_explorer::progress::{By, Counted, Kind, Progress, Task};
 use duffos_fs::block::{BlockError, MemoryDisk};
 use duffos_fs::duff::{self, Duff, Format};
@@ -266,13 +266,42 @@ fn a_stick_that_is_pulled_out_ends_what_is_under_way() {
                 break;
             }
             // With the last call it may have been done.
-            if let Err((_, halt)) = pasted {
+            if let Err(Unpasted { halt, .. }) = pasted {
                 assert_eq!(halt, Halt::Error(FsError::Disk(BlockError::Removed)), "pulled out after {calls} calls, {cut}");
             }
             calls += 1;
         }
         assert!(calls > 20, "{calls}");
     }
+}
+
+/// Wherever a stick is pulled out while something is moved away from it: that all of it has arrived
+/// is said when it has, and not because something else has its name there.
+#[test]
+fn only_what_is_there_is_said_to_have_arrived() {
+    let trip = [format!("{STICK}/Trip")];
+    let mut arrived = 0;
+    for calls in 0.. {
+        let mut two = Two::new(16);
+        fill(&mut two, &trip[0]);
+        two.in_place = Some(calls);
+        let pasted = ops::paste(&mut two, &trip, true, "/", &mut always());
+        let Err(unpasted) = pasted else {
+            assert!(calls > 20, "{calls}");
+            break;
+        };
+        assert_eq!((&unpasted.source, unpasted.halt), (&trip[0], Halt::Error(FsError::Disk(BlockError::Removed))));
+        assert_eq!(unpasted.has_arrived, is_whole(&mut two, "/Trip"), "pulled out after {calls} calls");
+        arrived += u32::from(unpasted.has_arrived);
+    }
+    assert!(arrived > 3, "{arrived}");
+
+    let mut two = Two::new(16);
+    fill(&mut two, &trip[0]);
+    Files::create_dir(&mut two, "/Trip").unwrap();
+    two.in_place = Some(0);
+    let pasted = ops::paste(&mut two, &trip, true, "/", &mut always());
+    assert!(pasted.is_err_and(|unpasted| !unpasted.has_arrived));
 }
 
 /// All that is on it would be gone before it turned out that it is no folder.
@@ -300,6 +329,10 @@ fn heard<T>(
     let tell = |progress: &Progress| told.borrow_mut().push(progress.clone());
     let result = work(&mut Counted::new(two, task, &go_on, &tell), &mut || go_on());
     (result, told.into_inner())
+}
+
+fn stopped_at(source: &str) -> Unpasted {
+    Unpasted { source: source.into(), halt: Halt::Stopped, has_arrived: false }
 }
 
 #[test]
@@ -331,7 +364,7 @@ fn what_was_stopped_is_not_ending() {
     let trip = ["/Trip".into()];
     let task = Task::bringing(&trip, true, STICK);
     let (pasted, told) = heard(&mut two, &task, Some(4), |files, go_on| ops::paste(files, &trip, true, STICK, go_on));
-    assert_eq!(pasted, Err(("/Trip".into(), Halt::Stopped)));
+    assert_eq!(pasted, Err(stopped_at("/Trip")));
     assert!(told.iter().all(|progress| !progress.is_ending));
     assert!(is_whole(&mut two, "/Trip"));
     assert_eq!(Files::list(&mut two, STICK).unwrap(), []);
@@ -348,7 +381,7 @@ fn between_two_things_it_can_be_stopped() {
     let task = Task::bringing(&names, true, "/Trip");
     // It hears how much there is, and of each thing that is there.
     let (pasted, told) = heard(&mut two, &task, Some(3), |files, go_on| ops::paste(files, &names, true, "/Trip", go_on));
-    assert_eq!(pasted, Err(("/c.txt".into(), Halt::Stopped)));
+    assert_eq!(pasted, Err(stopped_at("/c.txt")));
     assert_eq!(told.iter().map(|progress| (progress.by, progress.done, progress.all)).collect::<Vec<_>>(), [
         (By::Things, 0, 3),
         (By::Things, 1, 3),
