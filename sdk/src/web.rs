@@ -387,7 +387,8 @@ impl<'a> Sockets<'a> {
                 Err(Error::Interrupted) if self.beside => true,
                 Err(error) => return Err(error),
             };
-            if left_ms == step_ms {
+            // A last step that was cut short has some of its time left still.
+            if left_ms == 0 || left_ms == step_ms && !was_cut_short {
                 return Err(Error::TimedOut);
             }
             if self.goes_on.as_mut().is_some_and(|goes_on| !goes_on()) {
