@@ -5,6 +5,7 @@
 # of four bytes only: with the others nobody gets to it.
 option features test-mirror,start-windows
 option network lab
+option adapter rtl8139
 option lab router6 on
 wait-serial "shell? /> " 120
 wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 20

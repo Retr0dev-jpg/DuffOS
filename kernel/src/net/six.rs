@@ -191,18 +191,27 @@ impl Net {
     }
 
     /// Gives the stack the addresses and the router there are now.
+    ///
+    /// With new addresses it forgets which neighbour has which adapter, and whoever wants an answer at once gets none until it
+    /// has asked again. So it is told of nothing that is not new, and of the address of the cable only with one that a
+    /// router has given: without a router nobody has a use for it.
     fn use_six(&mut self) {
         let mut list = [None; 1 + MOST_ADDRESSES];
-        for (place, own) in list.iter_mut().zip(self.six_in_use()) {
-            *place = Some(IpCidr::new(to_v6(own.address).into(), own.prefix()));
-        }
-        self.iface.update_ip_addrs(|addresses| {
-            addresses.retain(|own| matches!(own, IpCidr::Ipv4(_)));
-            for own in list.into_iter().flatten() {
-                // The stack has room for more of them than there ever are.
-                let _ = addresses.push(own);
+        if self.six_in_use().any(|own| own.router.is_some()) {
+            for (place, own) in list.iter_mut().zip(self.six_in_use()) {
+                *place = Some(IpCidr::new(to_v6(own.address).into(), own.prefix()));
             }
-        });
+        }
+        let list = list.into_iter().flatten();
+        if !list.clone().eq(self.iface.ip_addrs().iter().copied().filter(|own| matches!(own, IpCidr::Ipv6(_)))) {
+            self.iface.update_ip_addrs(|addresses| {
+                addresses.retain(|own| matches!(own, IpCidr::Ipv4(_)));
+                for own in list {
+                    // The stack has room for more of them than there ever are.
+                    let _ = addresses.push(own);
+                }
+            });
+        }
         match self.port.six.as_ref().and_then(Slaac::router) {
             Some((router, _)) => {
                 // There is room for one of each kind.

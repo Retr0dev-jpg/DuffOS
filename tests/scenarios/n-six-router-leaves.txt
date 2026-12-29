@@ -4,6 +4,7 @@
 # A router that would have addresses asked for from a DHCP server is named in the log.
 option features test-mirror,start-windows
 option network lab
+option adapter igb
 option lab router6 on
 option lab name both.example 203.0.113.7
 option lab name both.example 2001:db8:99::7

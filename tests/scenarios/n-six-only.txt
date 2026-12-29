@@ -3,6 +3,7 @@
 # then on, whatever the addresses there begin with.
 option features test-mirror,start-windows
 option network lab
+option adapter e1000e
 option lab dhcp off
 option lab router6 on
 wait-serial "shell? /> " 120
