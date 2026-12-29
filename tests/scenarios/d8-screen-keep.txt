@@ -33,7 +33,8 @@ mouse-drag-to 900 420
 wait-idle
 shot d8-screen-keep-01-before
 
-# 1920x1080, chosen with the mouse in the hand: the window that is being moved is let go of.
+# 1920x1080, chosen while the mouse holds Settings by its title: the window is let go of, and stays
+# where it is.
 key tab
 wait-serial "keyboard on Sizes" 10
 key end
@@ -46,11 +47,16 @@ key up
 key up
 key up
 wait-serial "on row 1920x1080 of 31, keyboard on Sizes" 10
+mouse-down
 key ret
 wait-serial "[ INFO ] Display — the screen has 1920x1080 pixels now, 1920 on a scan line in memory" 10
 wait-serial "guard| screen size: 1920x1080" 10
 wait-idle
 resized 1920 1080
+mouse-move -200 -100
+mouse-up
+mouse-move 200 100
+wait-idle
 shot d8-screen-keep-02-asked
 sleep 1500
 key tab
