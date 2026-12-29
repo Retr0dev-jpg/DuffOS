@@ -38,7 +38,7 @@ wait-idle 60
 
 # Something comes into the Recycle Bin and goes out of it again: its icon follows, and is all that
 # is drawn.
-line "mkdir -p /System/Recycle/7; echo something > /System/Recycle/7/letter.txt"
+line "mkdir /System/Recycle/7; echo something > /System/Recycle/7/letter.txt"
 wait-serial "icons| the Recycle Bin holds something" 10
 wait-idle 60
 line "rm -rf /System/Recycle/7"
