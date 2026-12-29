@@ -10291,3 +10291,50 @@ build machine pass, 4,404 in DuffOS, 40 of them once more, and 262 in DuffOS App
 * No DHCPv6, no addresses that change every day (RFC 8981), no reports about groups (MLD).
 * The stack does nothing with "packet too big".
 * Not tried in a real network, nor with the router of a provider.
+
+## What was built (phase 7, wave 13, second part: IPv6 for programs, the size of the screen)
+
+* **Programs reach machines over IPv6 by themselves** (7.13). `Tcp::connect_by_name` tries every address of a name, the new kind first,
+  and one that is silent costs two seconds if another one follows; `curl`, the catalogue, the updates and the printers go that way without a
+  change. Seven calls work with addresses of both kinds. The old calls mean what they meant: a program that was made before goes on with IPv4 and
+  is never reached by somebody it could not name.
+* **The firewall holds for every address of a server.** Each way out and in was looked for and written down. One question for a name, whatever
+  addresses it has; other ways of writing an address change nothing, and what blocks an address of four bytes blocks the two public
+  gateways to it as well.
+* **The two kinds do not hang together**: a lease that ends takes no connection over IPv6 with it, nor the other way round.
+* `ping`, `nslookup`, `arp`, `netstat`, `knock` and Settings speak both.
+* **Another size of the screen without a restart** (8.16, 8.17), on the display adapters of virtual machines: the DISPI registers of Bochs,
+  which QEMU, Xen and VirtualBox have, and VMware's SVGA II. The size is there at once, the system asks "Keep this size?", and without an
+  answer the old one is back after 15 seconds with every window in its place. On a real computer it stays as it was, and
+  the page says so.
+* A lock, signing out, the end of Settings and shutting down are each a "no". Somebody who is no administrator needs the password of one.
+
+**Scenarios**: 988, of which 10 are new. Changed because the opposite is asked for now: `n-six-address`, `n-six-only`. `p3-settings` and `s5-admin`
+have an adapter without a driver, so that they show that everything there is as before.
+
+## Found on the way (phase 7, wave 13, second part)
+
+* A rule that blocked `203.0.113.7` did not hold for the gateways that lead there under an address of IPv6.
+* Whether an address is the computer's own was looked up twice for a ping, and one that went in between would have been asked for without a question.
+* The user was asked about a server to which there was no way, and whatever the answer was, the program heard "not connected".
+* The adapter of VMware does not clear its memory with a new size: for a moment one could have seen the desktop behind the lock. The driver
+  makes it black first.
+* In a machine with two display adapters only the first one was looked at, whichever had the picture.
+
+## Final checks (phase 7, wave 13, second part)
+
+Each piece by itself with one processor and with four: for IPv6 the five new scenarios and 99 older ones, for the screen its five new ones and
+some fifty others; a review of each. On the joined system, 48 scenarios with one processor and 42 with four, 4,439 tests of the build machine in
+DuffOS and 262 in DuffOS Apps, Clippy in every form of the CI and the Italian texts: nothing failed. The complete suite runs on
+GitHub after this was published.
+
+## Missing / open (phase 7, wave 13, second part)
+
+* **Nobody has tried another size of the screen in VMware, VirtualBox or Xen.** The drivers follow the public descriptions; the steps are in `TESTING.md`, section 5.
+* The adapter of QEMU for virtio (8.18), several screens (8.19), and larger text on fine screens are not built. The size does not follow the window of the virtual machine.
+* With IPv6 alone the clock is not set from the network. A first name server of IPv6 that is gone costs ten seconds a name.
+* A gateway to the old addresses that a provider has made for himself cannot be told by its address: a rule about the address does not hold for it, a
+  rule about the name does.
+* "Packet too big" is not listened to, so a segment over IPv6 has 1220 bytes at most. No DHCPv6, no address by hand.
+* No sockets in the C library.
+* Nothing of this was on a real computer or in a real network.

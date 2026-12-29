@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-4404 tests. (Who adds up what `cargo test` prints
+4439 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
@@ -732,6 +732,11 @@ with the number of the area behind the letter:
 | `n-six-only` | a network with IPv6 and nothing else, and an address set by hand without a gateway: which network it is, and that it can be made one at home |
 | `n-six-way-in` | nobody gets an answer over IPv6 in a public network; at home the neighbours do and the Internet does not |
 | `n-six-rubbish` | advertisements in which one thing is wrong, a flood, and a router that announces hundreds of networks |
+| `n-six-programs` | programs by name and by address, with connections and datagrams; an address that is silent, after which the other kind is taken; a tunnel that loses long packets, with a page of 200 KB and a line of 2 KB through it; an old program; web addresses in brackets; the commands; the switch off |
+| `n-six-doors` | a server that hears both kinds, at home and in public, with one question; datagrams answered from the address they were sent to; an old program, which nobody reaches over IPv6 |
+| `n-six-firewall` | one no and one yes for all addresses of a name, a name that leads home, other ways of writing an address that is blocked, an answer that is taken back, "Block everything" with no packet out |
+| `n-six-one-goes` | the addresses of one kind come, change and go, and what is open over the other kind stays; nobody is asked about a server to which there is no way |
+| `n-six-settings-640x480` | the question, the pages *Network* and *Firewall* and the prompt with long addresses on the smallest screen, in both languages: 17 pictures, which are to be looked at |
 | `p6-net-renew` | `ipconfig /release`: the lab is told, the computer has no address and says so; `ipconfig /renew`: an address again; a renewal with an address, which keeps it; an address set by hand in the registry: in use at once, `ipconfig /all` names where it is from, `/renew` and `/release` say that there is nobody to ask, a ping by name; back to the DHCP server; a value that is no address, passed over with a warning; and a renewal nobody answers: the address lost after twelve seconds, with the warning, and the command says that nobody answered |
 | `p6-net-commands-offline` | a machine without an adapter: one line of information in the log; each of the six commands, and `knock`, says that there is no adapter and does nothing; no line of the network at the shutdown; nothing warns |
 | `p6-net-no-adapter` | the same machine on the desktop: the sign of the taskbar says "No network adapter" when the pointer rests on it, a click opens Settings on the page "Network", which shows that there is none and offers no renewal, and the box of the Task Manager says "no adapter" |
@@ -1435,7 +1440,7 @@ is in `PROGRESS.md`.
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
 fifth, the 112 of the sixth, the 48 of the seventh, the 65 of the eighth, the 29 of the ninth,
-the 22 of the tenth, the 17 of the first part of the eleventh the 28 of the twelfth and the 6 of the first part of the thirteenth, with which there are 978, are there too.
+the 22 of the tenth, the 17 of the first part of the eleventh the 28 of the twelfth and the 6 and 10 of the two parts of the thirteenth, with which there are 988, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -2714,7 +2719,8 @@ network, which `cargo xtask run` sets)
 - [ ] In a network whose provider gives IPv6: `ipconfig` has lines that begin with `IPv6`, with the network that other computers there
       have too; `ipconfig /all` names the router and a name server; from another computer at home `ping -6` with this
       address gets an answer, and from a telephone in the network of its provider none; after a restart the address
-      is the same. (DuffOS was never in such a network.)
+      is the same. `ping` and `curl` to a name that has both kinds, then `netstat`: the connection is one of IPv6. Settings,
+      *Network*, shows the address. (DuffOS was never in such a network.)
 - [ ] `nslookup example.com` gives addresses, and `ping example.com` names
       one of them (whether it answers depends on the network).
 - [ ] `curl http://example.com/` prints a page, and so does

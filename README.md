@@ -151,7 +151,7 @@ of them can be installed from packages.
   `curl` are commands of the prompt. A program can fetch over HTTPS, and
   `curl` does; the cryptography for it is the work of others, and **most of it
   was never audited**. Where a router offers IPv6 the computer has addresses of that kind
-  too, but programs do not use them yet. No Wi-Fi.
+  too, and programs use them by themselves. No Wi-Fi.
 * A firewall: a program is asked about before it reaches a server for the first time, by the name of
   the server; nobody gets in unless the user has said so, and nobody at all in a public network
   (see [Firewall](#firewall)).
@@ -3867,7 +3867,7 @@ has a cable in it is used; the log names the others. An RTL8139 from before
 the C+ mode (with a revision below 0x20) is not driven, and the log says why.
 
 The TCP/IP stack is the crate [`smoltcp`](https://crates.io/crates/smoltcp),
-inside the kernel, and speaks IPv4. A computer with another adapter, or with
+inside the kernel, and speaks IPv4 and [IPv6](#ipv6). A computer with another adapter, or with
 none, starts as before, and one line of the log says which of the two it is.
 An adapter for Wi-Fi is named as one: `Wi-Fi adapter at 03:00.0 (Intel
 [8086:2723]) is not used: DuffOS has no driver for Wi-Fi; it reaches a
@@ -4058,7 +4058,7 @@ What to know before relying on it:
   cannot be read, the Command Prompt fetches nothing and says so.
 
 **What the network of this version does not do:** Wi-Fi; any other adapter
-(those of other makers, virtio, USB adapters, VMware's own); [IPv6 for programs](#ipv6);
+(those of other makers, virtio, USB adapters, VMware's own);
 a proxy on the way;
 shared folders in the File Explorer; a browser. The computer
 answers echo requests at home (it can be pinged there), and nobody at all in a public network; what
@@ -4071,8 +4071,17 @@ The addresses that the network has had so far, four numbers with points, have ru
 providers give both. DuffOS takes one by itself where the router offers it, beside the other one. There is nothing to
 set.
 
-* `ipconfig` shows it, if there is one, and `ipconfig /all` says also for how long it is good. **Programs still use the
-  old addresses**; that comes with a later version.
+* `ipconfig` shows it, if there is one, and `ipconfig /all` says also for how long it is good. Settings shows it on the
+  page *Network*. **Programs use it by themselves**: where a server has an address of each kind, the new one is tried
+  first, and the old one after two seconds if nobody answers. You need not know which one it is; `netstat` shows it.
+* You can type such an address yourself. In front of a port, and in a web address, it stands in square
+  brackets: `curl http://[2001:db8::7]/`. `ping`, `nslookup` and `arp` know both kinds. If `ping` says "this network has no way
+  to an address of that kind", the router offers none; by its name the machine is reached with the address that works.
+* **The firewall makes no difference.** You are asked about the name of a server once, and your answer holds for all of
+  its addresses. If you block an address of four numbers, the two public ways to it through IPv6 (`64:ff9b::/96` and `2002::/16`) are blocked too.
+  What you open to devices at home is open to those in your own network, and to nobody on the Internet.
+* A program that was made for an older DuffOS goes on with the old addresses, and nobody gets to it over IPv6.
+  A connection over IPv6 goes on when the other address changes, and the other way round.
 * **Nobody on the Internet gets to the computer by it.** Such an address can be spoken to from everywhere, and the
   [firewall](#firewall) answers nobody who does, not even that a port is closed. At home, others on the same router can ping
   it, unless that is switched off; in a public network nobody can.
@@ -8995,7 +9004,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 4404 tests of the hardware-independent crates, of the SDK and
+* `cargo test`: 4439 tests of the hardware-independent crates, of the SDK and
   of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
   among them the FAT32 driver against an independent implementation, with power
   loss and disk failures at every single write (renaming included); the text
@@ -9117,10 +9126,10 @@ In short:
   step and up to no good; and an encrypted disk whose key lies in two places,
   each cut, damaged and unreadable in turn; the ciphers with the examples of
   their standards; and whatever reads a file or an answer from outside fed with
-  damaged data. (`cargo test` counts 4444, because 40 of them, for the ciphers, run
+  damaged data. (`cargo test` counts 4479, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 978 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 988 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -9977,13 +9986,14 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **Network**: Ethernet over one adapter, of Intel's or of Realtek's; no
   Wi-Fi, no adapter of another maker, none on the USB. Most of the adapters
   there is a driver for were never run (see [Real
-  hardware](#real-hardware)). IPv4 only. No proxy, no browser, no shared
-  folders. One
-  address; no routes beside the gateway. Names are asked anew every time
+  hardware](#real-hardware)). No proxy, no browser, no shared
+  folders. One address of IPv4, and those of IPv6 that a router announces: none by DHCPv6 and none by hand, and with IPv6 alone the
+  clock is not set from the network. No routes beside the gateway. Names are asked anew every time
   (nothing remembers an answer), from two name servers at most. A program
   has eight sockets at most and all programs twenty-four; a listening socket
   takes one connection at a time, and the next machine can connect when the
-  program listens again. A datagram carries 1472 bytes at most. An adapter
+  program listens again. A datagram carries 1472 bytes at most, over IPv6
+  1232, and a segment there 1220, because "packet too big" is not listened to. An adapter
   whose interrupts do not arrive is polled a hundred times a second, which adds
   up to ten milliseconds to every answer. With 64 buffers in each direction an
   adapter of 2.5 Gb/s is far below what its cable could do. `ping` cannot be
