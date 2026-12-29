@@ -345,7 +345,7 @@ impl Firewall {
                     return self.connection(&packet, from, to);
                 }
                 // At home the stack says that there is no such connection.
-                if is_at_home { Judged::PASSES } else { Judged::no(Why::Unasked) }
+                if is_at_home && !self.is_from_afar(packet.from) { Judged::PASSES } else { Judged::no(Why::Unasked) }
             }
             Content::Echo { is_answer: false, .. } => {
                 let is_answered = is_at_home && self.answers_pings && scope_of_guest(packet.from, &self.own) == Scope::Local;
@@ -454,11 +454,16 @@ impl Firewall {
         let is_heard = self.port(Protocol::Tcp, to).filter_map(|port| port.open).any(|open| open != Open::default());
         let knock = waiting.next().map(|(owner, _)| Knock { protocol: Protocol::Tcp, from: packet.from, from_port: from, port: to, owner });
         // At home the stack says that the port is closed, whether somebody has wanted to wait there or not. It
-        // would let him in if it listens for others there. With IPv6 the Internet knows the address of this computer
-        // and not only that of the router: whoever is there hears nothing, or he would know who is at home.
-        let is_from_afar = matches!(packet.from, IpAddress::V6(_)) && scope == Scope::Internet;
-        let why = (!is_at_home || is_heard || is_from_afar).then_some(Why::Unasked);
+        // would let him in if it listens for others there.
+        let why = (!is_at_home || is_heard || self.is_from_afar(packet.from)).then_some(Why::Unasked);
         Judged { why, knock }
+    }
+
+    /// Whether this is somebody on the Internet with an address of IPv6. With that he can speak to this computer itself, and
+    /// not only to its router: nothing tells him that a port is closed or that there is no connection, or he would know who
+    /// is at home.
+    fn is_from_afar(&self, from: IpAddress) -> bool {
+        matches!(from, IpAddress::V6(_)) && scope_of_guest(from, &self.own) == Scope::Internet
     }
 
     /// Judges something that can only be an answer.

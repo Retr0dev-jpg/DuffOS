@@ -176,6 +176,11 @@ fn at_home_whoever_may_come_comes() {
         assert_eq!(firewall.incoming(&tcp((BESIDE, 40000), (HERE, to), SYN), 0), Judged::PASSES, "{to}");
         // To the Internet it says nothing: with IPv6 this computer can be spoken to from everywhere.
         assert_eq!(firewall.incoming(&tcp((FAR, 40000), (HERE, to), SYN), 0).why, Some(Why::Unasked), "{to}");
+        // Nor that there is no such connection, which would tell as much. The stack says that at home as well.
+        for flags in [ACK, SYN_ACK, FIN, RST, 0] {
+            assert_eq!(firewall.incoming(&tcp((FAR, 40000), (HERE, to), flags), 0).why, Some(Why::Unasked), "{flags:#x} to {to}");
+            assert!(firewall.incoming(&tcp((BESIDE, 40000), (HERE, to), flags), 0).passes(), "{flags:#x} to {to}");
+        }
     }
     assert!(firewall.outgoing(&tcp((HERE, 22), (BESIDE, 40000), RST), 0).passes());
     for (from, expected) in [(BESIDE, true), (GATEWAY, true), (FAR, false)] {
