@@ -33,10 +33,14 @@ impl Files for Disk {
     }
 
     fn why(&mut self, _: MediaError) -> &'static str {
-        "it breaks off"
+        if self.is_gone { GONE } else { "it breaks off" }
     }
 
     fn may_be_over(why: &&'static str) -> bool {
+        [GONE, "the disk stutters"].contains(why)
+    }
+
+    fn is_gone(why: &&'static str) -> bool {
         *why == GONE
     }
 }
@@ -221,9 +225,10 @@ fn a_disk_that_goes_and_comes_back() {
     player.play(0);
     player.files.is_gone = true;
     pass(&mut player, &ear, 210);
-    // The song is over, and none of the others is there.
-    assert_eq!((seen(&mut player), player.shown().wrong), (("a".into(), Now::Stopped, 0), file("c", GONE)));
-    assert_eq!([0, 1, 2, 3].map(|at| player.list().is_bad(at)), [false, true, true, true]);
+    // The song is over. The one behind it was tried and is named, and no other.
+    assert_eq!((seen(&mut player), player.shown().wrong), (("a".into(), Now::Stopped, 0), file("x", GONE)));
+    assert_eq!(player.files.opened, ["a", "x"]);
+    assert_eq!([0, 1, 2, 3].map(|at| player.list().is_bad(at)), [false; 4]);
     // Whoever tries it too early is told, and has lost nothing.
     player.toggle();
     assert_eq!((seen(&mut player), player.shown().wrong), (("a".into(), Now::Stopped, 0), file("a", GONE)));
@@ -237,6 +242,47 @@ fn a_disk_that_goes_and_comes_back() {
     player.play(1);
     player.play(3);
     assert!(player.list().is_bad(1));
+}
+
+/// The disk goes while a song is read, and while the one behind it is.
+#[test]
+fn a_disk_that_goes_in_the_middle_of_a_song() {
+    // More than a second is read ahead: both break off behind that.
+    for (broken, mark, len, at, heard) in [("a", 1, 20, 16, 16), ("b", 2, 30, 12, 32)] {
+        let mut disk = disk();
+        disk.songs.insert(broken.into(), song(mark, RATE, tenths(len)).broken(tenths(at)));
+        let (mut player, ear) = player(disk, &["a", "b", "c"]);
+        player.play(0);
+        // By then something is read of the second one as well.
+        pass(&mut player, &ear, if broken == "a" { 1 } else { 150 });
+        player.files.is_gone = true;
+        pass(&mut player, &ear, 300);
+        // What was read is heard, and that is the end.
+        assert_eq!((seen(&mut player), player.shown().wrong), ((broken.into(), Now::Stopped, 0), file(broken, GONE)));
+        assert_eq!(ear.heard().len() as u64, tenths(heard) + 480, "{broken}");
+        assert_eq!([0, 1, 2].map(|at| player.list().is_bad(at)), [false; 3]);
+        // The same disk again, and everything is as it was.
+        player.files.is_gone = false;
+        player.files.songs.insert(broken.into(), song(mark, RATE, tenths(len)));
+        player.play(0);
+        pass(&mut player, &ear, 510);
+        assert_eq!((seen(&mut player), player.shown().wrong), (("c".into(), Now::Playing, 10), None));
+    }
+}
+
+/// It is back before the song that is heard is over: the next one follows after all, and
+/// nothing is wrong any more.
+#[test]
+fn a_disk_that_was_gone_for_a_moment() {
+    let (mut player, ear) = player(disk(), &["a", "b"]);
+    player.play(0);
+    player.files.is_gone = true;
+    pass(&mut player, &ear, 150);
+    assert_eq!((seen(&mut player).1, player.shown().wrong), (Now::Playing, file("b", GONE)));
+    player.files.is_gone = false;
+    player.set_list(["a", "b"].map(String::from));
+    pass(&mut player, &ear, 60);
+    assert_eq!((seen(&mut player), player.shown().wrong), (("b".into(), Now::Playing, 10), None));
 }
 
 #[test]

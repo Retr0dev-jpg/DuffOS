@@ -144,7 +144,7 @@ line "/System/Apps/player.app /Volumes/STICK/Music/1-Walk.flac"
 wait-serial "player| playing /Volumes/STICK/Music/1-Walk.flac, FLAC, " 30
 wait-serial "player| file 1 of 3" 10
 usb-unplug target
-wait-serial "player| cannot play /Volumes/STICK/Music/3-Night.ogg: The disk did not answer. It may have been taken out." 30
+wait-serial "player| cannot play /Volumes/STICK/Music/1-Walk.flac: The disk did not answer. It may have been taken out." 30
 wait-serial "player| stopped, /Volumes/STICK/Music/1-Walk.flac" 30
 # It looks at the folder when its window comes to the front.
 key alt-tab
