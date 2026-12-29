@@ -618,7 +618,7 @@ pub const SCREENS: u64 = 199;
 /// another size at once, 0 and 0 for the one that the system chooses. Whoever may change the setting may do
 /// it. The user is asked whether the size stays, and has
 /// a few seconds to say so. Answers 1 if it does: it is the one for the next start as well then. Answers 0
-/// if the size from before is back. [`super::Error::Unsupported`] if the system has no
+/// if the size from before is back. [`super::Error::NotOffered`] if the system has no
 /// driver for it, [`super::Error::BadArgument`] for a size it does not have,
 /// [`super::Error::Busy`] if another size is being tried or the screen is locked, and
 /// [`super::Error::DeviceRefused`] if the display adapter did not do it; the size is the one from before then.
