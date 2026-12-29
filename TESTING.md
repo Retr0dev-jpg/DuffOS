@@ -850,6 +850,10 @@ with the number of the area behind the letter:
 | `d8-font-damaged` | a font file that is none, and one that is not there: question marks, one line in the log, and a text that is saved as it was |
 | `d8-language-it` | the desktop in Italian: `reg set system/language = it` with windows open, and the Menu, the titles, the menus, the date, the notices and what the library draws for the programs follow at once; a program without a window, and one that brings its own texts; a language that is not there and a file with a line that says nothing; a restart, which comes up in Italian. The pictures are to be looked at: no text may be cut off |
 | `d8-snap`, `d8-snap-640x480` | windows in halves, quarters and the whole screen, dragged to the edges and with the system key and the arrows; the outline on the way; dragged away, the size from before; `system/windows/snap` off; the system key with D, and alone for the Menu; on the smallest screen a window that cannot become as small as its quarter |
+| `d8-screen-keep`, `-large` | another size of the screen while the system runs, on the two plain adapters of QEMU: the question, Keep, Go back and no answer; windows that fill the screen, fill a half or stand loose; the corners under the mouse; twenty changes in a row, after which no memory is missing; a restart in the size that was kept, also one that the firmware does not have, which the driver then sets before the desktop starts; a panic in the new size |
+| `d8-screen-vmware` | the same on the adapter of VMware, which shows only what it is told about: in Italian and in the dark, on the smallest screen, with a tablet as the pointer |
+| `d8-screen-users` | who may do it: somebody who is no administrator needs the password of one; the lock, signing out, the end of Settings and shutting down each bring the old size back, and nothing is written |
+| `d8-screen-no-memory` | an adapter with more memory than the computer: no memory for the picture of a large size is said, nothing changes, and no program has to go |
 | `d8-notify`, `d8-notify-640x480` | notifications of the system and of programs: three at a time, gone after eight seconds and not under the pointer, a problem that stays; the bell and the list with their keys; a click that brings the window, or starts the program again; the sixth within ten seconds refused; "Do not disturb"; on the smallest screen no more than there is room for |
 | `d8-menu-640x480` | the Menu on the smallest screen, on a computer with users and then with three programs more: its items are closer together, all of them can be seen above the taskbar, and the mouse chooses the last one, *Shut down* |
 | `d8-painting` | how much the desktop paints for seven things that are done all the time, in pixels, which are the same on every computer: each has a limit, half as much again as today |
@@ -2339,6 +2343,26 @@ Shutdown
 - [ ] After `reg set 'system/power/power button' = nothing` a press is in the
       log with what keeps it from doing anything, and the machine stays on.
       `reg rm 'system/power/power button'` brings it back.
+
+Another size of the screen (nobody has tried it anywhere but in QEMU; the machine of
+`cargo xtask vmware`, and one of VirtualBox with each of its three graphics controllers)
+
+- [ ] `dmesg` has `Started display driver (VMware SVGA II, ...)`; with VBoxSVGA and VBoxVGA it is
+      `Bochs display`.
+- [ ] Settings, *Display*, 1024x768: the window of the virtual machine gets that size, the picture is
+      whole and sharp, the question is in the middle and counts down. No answer: after 15 seconds
+      the old size is back, and every window is where it was.
+- [ ] The same once more, with the pointer in all four corners, the Menu, and *Keep*.
+- [ ] A window moved about quickly, and something typed into the Command Prompt: nothing old stays on
+      the screen, nothing is missing at the lower and the right edge.
+- [ ] One window maximized, another in the right half (system key and Right), 1920x1080, *Keep*: both
+      fill what they should. After a restart the size is there.
+- [ ] The largest size of the list; if it is larger than the monitor, wait for the way back.
+- [ ] Full screen and back, the virtual machine suspended and resumed: the picture is right, and another
+      change works.
+- [ ] Locked and unlocked, signed out and in: all in the size that was kept. The shutdown says `Stopped
+      display driver`.
+- [ ] On a real computer *Display* says that the size counts from the next start, and so it does.
 
 Sound (a machine with Intel HD Audio, which VMware calls *HD Audio*; for QEMU
 see "Running in QEMU" in the README)

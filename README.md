@@ -84,7 +84,8 @@ of them can be installed from packages.
   in a light theme or a dark one, with seven colours to choose the accent
   from. Only what looks different than before is painted, and nothing that
   something else covers. The size of the screen is chosen at boot: the screen's
-  own where the firmware knows it, or the one set in Settings.
+  own where the firmware knows it, or the one set in Settings. In a virtual machine
+  another size is there at once, and the system asks whether it stays.
 * Desktop: windows that move, resize, minimize and maximize, and take halves
   and quarters of the screen; a taskbar with a menu of the programs, one
   button per program that shows small pictures of its windows, signs of the
@@ -2383,9 +2384,19 @@ wrapped again at the new width.
 Everything takes effect at once and is kept for the next start, in the
 registry, with three exceptions. What is chosen on the page *Start* is for one
 start and then gone. The number of processors, and whether there is swap, hold
-from the next start on. The
-size of the screen can only be set while the computer starts: the page says
-what the size will be and offers **Restart now**. With *Automatic*, DuffOS
+from the next start on. The size of the screen depends on the display adapter.
+
+**In a virtual machine** a size that is clicked on is there at once, and the system asks
+"Keep this size?". With **Keep** it stays, and is there after a restart too. With **Go back**, Esc,
+or no answer for 15 seconds the size from before is back, so a size that shows nothing on this monitor
+repairs itself. Windows that fill the screen or a half of it do so in the new size as well; the
+others are moved to where they can be taken hold of, and are in their old places if the old size
+comes back. This works with the adapters of VMware (Workstation, Player, ESXi), of VirtualBox
+(VMSVGA, VBoxSVGA, VBoxVGA), of QEMU (`VGA`, `bochs-display`, `vmware-svga`), of Bochs and of Xen; it was tried in QEMU
+only so far. The screen does not follow the window of the virtual machine by itself.
+
+**On a real computer**, and with any other adapter, only the firmware can set the size, while the computer starts: the page says
+so, says what the size will be and offers **Restart now**. It is the same in safe mode. With *Automatic*, DuffOS
 takes the size the screen names as its own, if the firmware passes that on and
 it is not above 1920x1200; without that knowledge, the largest size offered up
 to 1280x800. A size that was chosen and is not offered (the disk was moved to
@@ -5504,6 +5515,14 @@ test fails, user space stays closed and the log says why.
   the same shape where there is one; else, where the screen says nothing about
   itself, the largest size offered up to 1280x800. One line of the log says
   which size was taken and why, and one how many sizes Settings has to offer.
+* **Display adapters of virtual machines** (`drivers/screen/`; the registers in `duffos-kcore`,
+  tested against models of them): the DISPI registers of Bochs, which QEMU, Xen and VirtualBox have too,
+  and VMware's SVGA II, which VirtualBox and QEMU imitate. Only the adapter that has the picture of the firmware gets a driver, and only if
+  its pixels are laid out the same way. The task of the desktop changes the size between two pictures. The new
+  back buffer is taken first; what the adapter then says about offset, length of a line and
+  memory is checked before anything is drawn, and a size that did not come about is undone. SVGA II is told of every part
+  that was painted, and nobody waits for it. While a change is going on a panic draws nothing and writes to the
+  serial port and to the disk only.
 * **PCI**: configuration mechanism #1, all buses scanned, one log line per
   device; the capabilities of a device, among them the ways it can
   interrupt by message.
@@ -7183,11 +7202,13 @@ Phase 3 (a Task Manager, one taskbar button per program, a screen size
 that follows the screen, Settings, icons on the desktop) was asked for in
 five lines, so most of it was a choice:
 
-* **Another screen size needs a restart.** Only the firmware can change
-  the size, and it is gone once the kernel has taken the machine over; a
-  video driver of DuffOS's own would be one per graphics chip. So the size
+* **Another screen size needs a restart**, on a real computer. Only the firmware can change
+  the size there, and it is gone once the kernel has taken the machine over; a
+  video driver of DuffOS's own would be one per graphics chip, each of thousands of lines. So the size
   is decided at boot, and Settings says what it will be after a restart
-  and offers to restart.
+  and offers to restart. The adapters of virtual machines are simple, and since phase 7 DuffOS
+  drives them itself (`kernel/src/drivers/screen/`): there the size changes at once. `reg set` stays for
+  the next start everywhere, because it writes the value before anybody has seen the size.
 * **Automatic means the screen's own size, within reason.** Text has one
   size, 8 by 16 pixels, and gets hard to read on anything finer than
   1920x1200. A screen with more pixels than that gets the largest size of
@@ -8873,6 +8894,7 @@ How far each part could be run:
 | Sound with Intel HD Audio | heard in QEMU, from two kinds of controllers and three of codecs, by a program that looks for the tones in what was played: several programs at once, a controller that has only a line to interrupt with, one that disappears in the middle, a panic. QEMU's codecs have two or three parts; those of real computers have thirty, sockets that say what is plugged in, and amplifiers that have to be switched on. How a way is found through those is tested with made-up ones on the build machine. **No real codec was ever met**, and neither was VMware's. How long the mixer lasts without a gap was not measured on a computer that is not busy with other work |
 | The volume, its keys and the choice of the output | run in QEMU with one output and with two, with keys on a PS/2 and on a USB keyboard. QEMU can neither pull a plug nor has headphones, so **that the sound moves with a plug, and that headphones have their own volume, was never heard**: the choice is tested on the build machine. The keys of a laptop often come from its firmware, in ways nobody here has seen; a key for silence that never says it was let go is served as one was described |
 | Player, and the reading of sound files | heard in QEMU: songs of WAV, FLAC, MP3 and Ogg Vorbis that were made for the tests, one after the other without a gap, beside a program that computes without a rest, and from a disk that gives 40,000 bytes a second; and files that are cut off, damaged, hollow, or lie about their length. On the build machine the reading was compared with `ffmpeg`, and one frame of MP3 with 5,000,000 of noise. **Nobody has listened to it**, on no real computer, and no album of anybody's was played with it |
+| Another size of the screen while the system runs | run in QEMU with `VGA`, `bochs-display` and `vmware-svga`, also with an adapter that refuses and with a panic in the middle. **Never run**: VMware itself, VirtualBox and Xen, for which the drivers follow the public descriptions (steps in `TESTING.md`, section 5) |
 | Interrupts by message (MSI, MSI-X) | run in QEMU with the AHCI controller, NVMe, xHCI and two network adapters (82574L, 82576), and with messages that are lost on purpose. How the chipset of a real board takes them was never seen, and neither was VMware |
 | NVMe disks | run in QEMU, with one and several disks and namespaces, a block that cannot be written, a disk that stops answering, small requests and lost interrupts; and with a controller made up for it, outside this repository, that misbehaves in every way that came to mind. A real one was **never** tried, nor VMware's |
 | Several processors | run in QEMU with two to eight, under emulation: processors that are not alike, places without a processor, half a minute in which four get in each other's way as much as they can. **Never run**: a real computer; a firmware that leaves processors in an odd state; two kinds of cores in one processor; more than eight; hardware virtualization. A processor that does not answer was made with a changed kernel; that there is no free page below 1 MiB is read and not run |

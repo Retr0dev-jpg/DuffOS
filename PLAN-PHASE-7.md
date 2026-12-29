@@ -565,7 +565,7 @@ No plan changes these, and each is said in the README when its time comes:
 2. On a real computer there is one screen, in the size the firmware set or
    the next start sets. Changing it at once and using several screens need
    a driver for the graphics adapter, and only those of virtual machines
-   have one.
+   have one. (Changing it at once is built for these since 29 December 2026.)
 3. There is no browser in this round.
 4. Installing beside Windows needs free space on the disk, which Windows
    itself has to make. DuffOS does not shrink a volume of another system.
