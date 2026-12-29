@@ -68,7 +68,7 @@ use duffos_lang::{shown, tr};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::traffic::{Connection, Here, KeptOut, Traffic};
 use duffos_net::status::Status6;
-use duffos_net::{Ipv4, Status};
+use duffos_net::{IpAddress, Status};
 use duffos_pack::install::{Installed, UninstallError};
 
 use io::{Io, LooksAfter, Source, Target};
@@ -325,14 +325,15 @@ pub trait Env {
         Err(NetError::NoNetwork)
     }
 
-    /// The addresses of a name, waiting `timeout_ms` at the longest.
-    fn net_resolve(&mut self, _name: &str, _timeout_ms: u64) -> Result<Vec<Ipv4>, NetError> {
+    /// The addresses of a name, of both kinds and in the order in which they are to be tried, waiting `timeout_ms` at the
+    /// longest.
+    fn net_resolve(&mut self, _name: &str, _timeout_ms: u64) -> Result<Vec<IpAddress>, NetError> {
         Err(NetError::NoNetwork)
     }
 
     /// Sends one echo request and waits for its answer. `number` tells
     /// the requests of one series apart.
-    fn net_ping(&mut self, _address: Ipv4, _number: u16, _timeout_ms: u64) -> Result<Pong, NetError> {
+    fn net_ping(&mut self, _address: IpAddress, _number: u16, _timeout_ms: u64) -> Result<Pong, NetError> {
         Err(NetError::NoNetwork)
     }
 

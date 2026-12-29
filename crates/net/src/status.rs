@@ -320,6 +320,11 @@ impl Status6 {
         self.in_use().find(|own| own.address.is_link_local())
     }
 
+    /// Whether programs can reach other machines with them, wherever those are.
+    pub fn leads_out(&self) -> bool {
+        self.router.is_some() && self.given().any(|own| own.state == State6::Used)
+    }
+
     fn in_use(&self) -> impl Iterator<Item = &Address6> {
         self.addresses.iter().filter(|own| matches!(own.state, State6::Used | State6::Old))
     }

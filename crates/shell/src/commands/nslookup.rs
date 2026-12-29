@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_lang::{Word, t, tr};
-use duffos_net::Ipv4;
+use duffos_net::IpAddress;
 
 use super::Command;
 use crate::net::{NAME_MS, NetError, connected, interrupted};
@@ -35,7 +35,7 @@ fn nslookup(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
             return Outcome::Continue;
         }
     };
-    if Ipv4::parse(name).is_some() {
+    if IpAddress::parse(name).is_some() {
         output.error(name, &Word(t!("is an address already; DuffOS looks up names, not addresses")));
         return Outcome::Continue;
     }
@@ -45,7 +45,9 @@ fn nslookup(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
     }
     match output.env().net_resolve(name, NAME_MS) {
         Ok(addresses) => {
-            let servers: Vec<String> = status.dns.iter().map(ToString::to_string).collect();
+            let of_six = output.env().net_status6().dns;
+            let servers = status.dns.iter().map(ToString::to_string).chain(of_six.iter().map(ToString::to_string));
+            let servers: Vec<String> = servers.collect();
             output.line(&format!("{:<LABEL$}{}", tr("Server"), servers.join(", ")));
             output.line(&format!("{:<LABEL$}{name}", tr("Name")));
             for address in addresses {

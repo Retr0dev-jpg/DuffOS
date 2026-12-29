@@ -24,9 +24,11 @@ What happens by itself
                             an address of that kind too, and one more
                             for each network the router announces. It is
                             the same at each start, and another one in
-                            every other network. "ipconfig" shows it.
-                            Programs go on with the addresses of four
-                            numbers for now
+                            every other network. "ipconfig" shows it,
+                            and Settings, page Network. Programs that
+                            go to a server by its name take it where it
+                            leads to the Internet, and the address of
+                            four numbers where it does not answer
   the cable is pulled       the address is given up and connections end;
                             with the cable back, the server is asked
                             anew
@@ -113,7 +115,7 @@ The page Firewall of Settings
                             switches of their own. The field below them
                             takes another server: "api.example.com",
                             "*.example.com:443" for all below a name,
-                            "203.0.113.7:web"
+                            "203.0.113.7:web", "[2001:db8::7]:443"
   Connections               who is connected with whom, by name, and
                             who waits for others. "End" beside it ends
                             it, and so does Enter on the line
@@ -129,6 +131,10 @@ The page Firewall of Settings
   administrator has to allow a change; what is blocked there nobody can
   allow for himself.
 
+  A rule about a name holds for all addresses of it, whether they have
+  four numbers or are of IPv6. One that blocks an address of four numbers
+  blocks the ways to it through IPv6 as well.
+
   Whether a program may use the network at all is said on the page
   "Permissions" (see programs.txt). "Forget" there takes back the rules
   as well.
@@ -139,7 +145,9 @@ Who gets in
   to it, you are asked: "Only from my home network", "From anywhere" or
   "No". What you say can be taken back, and holds at once. The home
   network is the one this computer is in, and those behind the same
-  router; the other customers of your provider are not in it.
+  router; the other customers of your provider are not in it. That holds
+  for IPv6 too. There no router stands between the Internet and this
+  computer that would keep anybody out, and nobody gets in all the same.
 
   A network is one at home, or a public one, such as that of a hotel. In
   a public one nobody can connect to this computer, whatever you have
@@ -183,6 +191,11 @@ When something does not work
   ping <the gateway>        the gateway is in the list of "ipconfig".
                             If it answers, the cable and the address
                             are in order
+  "this network has no way to an address of that kind"
+                            it is one of IPv6, and the router offers
+                            none, or the other way round. By its name
+                            the machine is reached if it has an address
+                            of the other kind
   nslookup <a name>         asks the name servers. If addresses work
                             and names do not, the name server is what
                             is missing
@@ -262,11 +275,17 @@ Programs
 
   /samples/knock.app tcp <machine> <port> <words>
   /samples/knock.app listen <port>
+  /samples/knock.app listen <port> both
+
+  With "both" machines get in at the address of IPv6 too, and without it
+  only at the one of four numbers, as with every program that was made
+  before DuffOS knew the other kind.
 
   Started without words it lists what it can do.
 
 What there is not
 
-  No Wi-Fi and no other adapter; no IPv6 for programs; no browser; no
-  shared folders; nothing that looks for programs on the network and
-  installs them.
+  No Wi-Fi and no other adapter; no DHCP server is asked for an address of
+  IPv6, and none can be set by hand; programs in C have no way to the
+  network; no browser; no shared folders; nothing that looks for programs
+  on the network and installs them.

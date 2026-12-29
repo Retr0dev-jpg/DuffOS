@@ -12,6 +12,8 @@
 //! * [`slaac`]: how the computer gets addresses of its own by that,
 //! * [`scope`]: whether an address is in the own network or on the Internet,
 //! * [`firewall`]: which frames of the cable get in and out,
+//! * [`segments`]: how long those of a connection over IPv6 are,
+//! * [`tries`]: how long each address of a name is waited for,
 //! * [`heard`]: from whom a program has had datagrams,
 //! * [`network`]: which network the computer is in, and whether that is one at home,
 //! * [`status`]: the state of the network as a program sees it,
@@ -43,12 +45,14 @@ pub mod network;
 pub mod peers;
 pub mod places;
 pub mod scope;
+pub mod segments;
 pub mod slaac;
 pub mod sntp;
 pub mod status;
 pub mod summer;
 pub mod time;
 pub mod traffic;
+pub mod tries;
 pub mod words;
 
 pub use addr::{Ipv4, Mac};

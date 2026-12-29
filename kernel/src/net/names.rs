@@ -49,7 +49,7 @@ enum Question {
     Answered(Vec<IpAddress>),
 }
 
-fn address_of(address: wire::IpAddress) -> IpAddress {
+pub(super) fn address_of(address: wire::IpAddress) -> IpAddress {
     match address {
         wire::IpAddress::Ipv4(address) => Ipv4(address.octets()).into(),
         wire::IpAddress::Ipv6(address) => Ipv6(address.octets()).into(),

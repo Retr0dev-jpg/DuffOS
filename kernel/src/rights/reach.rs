@@ -51,7 +51,6 @@ use duffos_guard::reach::{
 use duffos_guard::records;
 use duffos_guard::rules::{self, Verdict};
 use duffos_lang::{tf, tr, tr_name};
-use duffos_net::State;
 
 use super::standing::{Holders, Starting, Turn, WAIT_STEP_MS, maker_of, values_below};
 use crate::gui::desktop::{self, FIREWALL_PAGE, Notification, guard};
@@ -514,7 +513,7 @@ pub fn go(process: &Process, to: To<'_>, port: Option<u16>, protocol: Option<Pro
             Found::No(caller) => return Err(refused(process, caller, attempt(way, to, port, protocol))),
             Found::Ask(caller) => caller,
         };
-        if net::info().state != State::Connected {
+        if !net::info().leads_to(if let To::Address(address) = to { Some(address) } else { None }) {
             return Err(Error::NoNetwork);
         }
         if standing.noes() >= MOST_NOES || guard::is_locked() {

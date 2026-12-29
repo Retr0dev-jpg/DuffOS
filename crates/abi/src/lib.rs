@@ -174,6 +174,8 @@ mod tests {
         assert_eq!(size_of::<PollRecord>(), 4 * 4);
         assert_eq!(size_of::<NetInfo>(), 5 * 8 + 12 * 4 + 4 * 4 + 3 * 4 + 6 + 2 + 48 + 12 + 64);
         assert_eq!(size_of::<Endpoint>(), 4 + 2 * 2);
+        assert_eq!(size_of::<Endpoint6>(), 16 + 2 + 6);
+        assert_eq!(size_of::<PeerRecord>(), 2 * 16 + 2 * 2 + 4 + 3 + 6 + 3 + 4 + SocketRecord::NAME_BYTES);
         assert_eq!(size_of::<Address6>(), 16 + 4 + 2 + 2);
         assert_eq!(size_of::<NetInfo6>(), 4 * 4 + 3 * 16 + 6 * size_of::<Address6>());
         assert_eq!(size_of::<PingReply>(), 3 * 4 + 4);

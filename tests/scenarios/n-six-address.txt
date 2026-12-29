@@ -1,6 +1,6 @@
 # Phase 7, step 7.12: a router that speaks IPv6. The computer makes itself an address with what the router says, beside the one
 # it gets from the DHCP server, and `ipconfig` shows it with the router and the name server. Names are asked for in
-# both kinds, and an old program is told the addresses of four bytes only. After the next start the address is the same:
+# both kinds, and `nslookup` shows both. After the next start the address is the same:
 # it comes from a secret that no program can read.
 option features test-mirror,start-windows
 option network lab
@@ -70,8 +70,11 @@ wait-aside "knock: none.example: " 20
 wait-serial "shell? /> " 20
 expect-lab "asked for both.example: 2001:db8:99::7"
 line "nslookup both.example; nslookup six.example"
+wait-serial "shell| Server    10.77.0.1, 2001:db8:77::1" 20
+wait-serial "shell| Address   2001:db8:99::7" 20
 wait-serial "shell| Address   203.0.113.7" 20
-wait-serial "shell| nslookup: six.example: " 20
+wait-serial "shell| Name      six.example" 20
+wait-serial "shell| Address   2001:db8:99::7" 20
 wait-serial "shell? /> " 10
 
 # Nobody reads the secret.

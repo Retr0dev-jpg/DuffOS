@@ -60,6 +60,11 @@ fn v4(address: Ipv4Addr) -> Ipv4 {
     Ipv4(address.octets())
 }
 
+/// Of which connections an end is lost with the address of four bytes. Those over IPv6 have nothing to do with that one.
+fn is_of_four(own: duffos_net::IpAddress) -> bool {
+    matches!(own, duffos_net::IpAddress::V4(_))
+}
+
 fn to_v4(address: Ipv4) -> Ipv4Addr {
     Ipv4Addr::from(address.0)
 }
@@ -242,7 +247,7 @@ impl Net {
             }
         }
         if changed {
-            self.port.forget();
+            self.port.forget_those_of_four();
         }
         self.lease = Some(lease);
         self.use_servers();
@@ -252,7 +257,7 @@ impl Net {
     pub(super) fn drop_address(&mut self) {
         self.iface.update_ip_addrs(|addresses| addresses.retain(|own| !matches!(own, IpCidr::Ipv4(_))));
         self.iface.routes_mut().remove_default_ipv4_route();
-        self.port.forget();
+        self.port.forget_those_of_four();
         self.lease = None;
         self.use_servers();
     }
@@ -281,7 +286,7 @@ impl Net {
             }
             self.time.restart(now_ms);
         } else if was_up && !is_up {
-            let ended = self.table.abort_connections(&mut self.sockets);
+            let ended = self.table.abort_connections(&mut self.sockets, |_| true);
             let connections = match ended {
                 0 => String::from("no connection was open"),
                 count => format!("{} ended", words::count(count as u64, "connection", "connections")),
@@ -398,7 +403,7 @@ impl Net {
 
     /// The address from DHCP is gone, and not because the cable is.
     fn lose_lease(&mut self, lease: &Lease, now_ms: u64) {
-        let ended = self.table.abort_connections(&mut self.sockets);
+        let ended = self.table.abort_connections(&mut self.sockets, is_of_four);
         self.drop_address();
         let server = lease.server.unwrap_or_default();
         log_warn!(
@@ -565,7 +570,7 @@ pub fn release(stop: &dyn Fn() -> bool) -> Result<(), Error> {
     }
     with(|net| {
         net.sockets.remove(handle);
-        let ended = net.table.abort_connections(&mut net.sockets);
+        let ended = net.table.abort_connections(&mut net.sockets, is_of_four);
         net.drop_address();
         if gone {
             log_ok!(

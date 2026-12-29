@@ -768,7 +768,11 @@ impl Place<'_> {
         const WIDE: (u8, usize) = (1, 0);
         let scope = self.address.map(|(_, scope)| scope);
         match server {
-            Server::Address(address) => self.address.is_some_and(|(own, _)| own == address.plain()).then_some(Self::ONE),
+            // What is allowed is allowed at that address. What is forbidden is so under every other one that leads there.
+            Server::Address(address) => {
+                let is_it = |own: IpAddress| own == address.plain() || !allows && own.leads_to(*address);
+                self.address.is_some_and(|(own, _)| is_it(own)).then_some(Self::ONE)
+            }
             Server::Named { name, below, at_home } => {
                 let leads_there = match (at_home, scope) {
                     // As long as nobody knows where it leads, one that is allowed at home can be asked for.

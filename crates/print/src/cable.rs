@@ -22,7 +22,7 @@ use duffos_fetch::{Network, WireError};
 use duffos_kcore::usb::configuration::{self, Setting};
 use duffos_kcore::usb::{ClassCode, Setup, TransferType, class};
 use duffos_lang::said;
-use duffos_net::Ipv4;
+use duffos_net::{IpAddress, Ipv4};
 
 use crate::trouble::Trouble;
 
@@ -211,12 +211,12 @@ impl<'a> Network for Lines<'a> {
         None
     }
 
-    fn resolve(&mut self, _name: &str, _port: u16, _ms: u64) -> Result<Vec<Ipv4>, WireError> {
+    fn resolve(&mut self, _name: &str, _port: u16, _ms: u64) -> Result<Vec<IpAddress>, WireError> {
         // There is one printer, whatever it is called.
-        Ok(vec![Ipv4::new(127, 0, 0, 1)])
+        Ok(vec![Ipv4::new(127, 0, 0, 1).into()])
     }
 
-    fn connect(&mut self, _address: Ipv4, _port: u16, _ms: u64) -> Result<Self::Socket, WireError> {
+    fn connect(&mut self, _address: IpAddress, _port: u16, _ms: u64) -> Result<Self::Socket, WireError> {
         let in_use = || WireError::Failed(said!("the cable is in use for something else"));
         // Best is one on which nothing is late.
         let line = self.0.iter().filter(|line| !line.is_in_use.get()).min_by_key(|line| line.late.get()).ok_or_else(in_use)?;

@@ -19,6 +19,9 @@ pub(super) const ARP: Command = Command {
     run: arp,
 };
 
+/// The width of the column with the addresses, if they are all of four bytes.
+const ADDRESS: usize = 17;
+
 fn arp(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
     match arguments {
         [] => {}
@@ -38,10 +41,13 @@ fn arp(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome 
         output.line(tr("No machine on the cable has been heard from yet."));
         return Outcome::Continue;
     }
-    output.line(&format!("{:<17}{:<19}{}", tr("Address"), tr("MAC address"), tr("Heard")));
+    // An address of sixteen bytes needs more room, and only a list that has one gives it.
+    let longest = neighbours.iter().map(|neighbour| neighbour.address.to_string().len()).max().unwrap_or(0);
+    let width = (longest + 2).max(ADDRESS);
+    output.line(&format!("{:<width$}{:<19}{}", tr("Address"), tr("MAC address"), tr("Heard")));
     for neighbour in neighbours {
         output.line(&format!(
-            "{:<17}{:<19}{}",
+            "{:<width$}{:<19}{}",
             neighbour.address.to_string(),
             neighbour.mac.to_string(),
             tf!("{time} ago", time = words::span_shown(neighbour.age_seconds))

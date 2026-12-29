@@ -1,0 +1,7 @@
+# A program with rules about long addresses, two of which differ in a group in the middle only: for the scenario about them
+# on the page Firewall of Settings. Its file is not there.
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/asks = network, network-listen
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/may = network, network-listen
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/name = Chat
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/from = /Home/Downloads/chat.app
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/reaches = ["allow [2001:db8:2250:a400:1d:d7f6:39d4:e1c1]:443", "block [2001:db8:2250:2c00:1d:d7f6:39d4:e1c1]:443", "allow [2001:db8::7]", "allow [2001:db80:7777:1234:5054:ffff:fe12:3456]:8000-8010/tcp", allow in 5000/tcp from local]

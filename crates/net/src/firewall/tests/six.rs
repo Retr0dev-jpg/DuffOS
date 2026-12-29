@@ -24,7 +24,7 @@ fn packet(next: u8, from: &str, to: &str, payload: &[u8]) -> Vec<u8> {
     [&[0x60, 0, 0, 0, length[0], length[1], next, 64][..], &at(from).0, &at(to).0, payload].concat()
 }
 
-fn frame(next: u8, from: &str, to: &str, payload: &[u8]) -> Vec<u8> {
+pub(crate) fn frame(next: u8, from: &str, to: &str, payload: &[u8]) -> Vec<u8> {
     let mac: [u8; 6] = if at(to).is_multicast() { [0x33, 0x33, 0, 0, 0, 1] } else { [0x52, 0x55, 0, 0, 0, 1] };
     [&mac[..], &[0x52, 0x55, 0, 0, 0, 2, 0x86, 0xDD], &packet(next, from, to, payload)].concat()
 }
@@ -33,7 +33,7 @@ fn udp_of(from: u16, to: u16) -> Vec<u8> {
     [ports(from, to), vec![0, 12, 0, 0, 1, 2, 3, 4]].concat()
 }
 
-fn tcp_of(from: u16, to: u16, flags: u8) -> Vec<u8> {
+pub(crate) fn tcp_of(from: u16, to: u16, flags: u8) -> Vec<u8> {
     [ports(from, to), vec![0, 0, 0, 1, 0, 0, 0, 2, 0x50, flags, 0x10, 0, 0, 0, 0, 0]].concat()
 }
 
@@ -219,6 +219,43 @@ fn an_answer_comes_in_and_so_does_trouble() {
             assert_eq!(firewall.incoming(&bytes, 1).passes(), expected, "{what}, {network:?}");
         }
     }
+}
+
+/// The computer gets another address of four bytes: what stands with those of sixteen has nothing to do with that.
+#[test]
+fn another_address_of_four_bytes_ends_only_what_has_begun_with_it() {
+    let mut firewall = in_network(Network::Home);
+    firewall.outgoing(&tcp((HERE, 49152), (FAR, 80), SYN), 0);
+    firewall.outgoing(&super::tcp((OWN, 49153), ([203, 0, 113, 7], 80), SYN), 0);
+    firewall.outgoing(&udp((HERE, 49154), ("ff02::fb", 5353)), 0);
+    firewall.outgoing(&super::udp((OWN, 49155), ([255; 4], 5353)), 0);
+    firewall.forget_those_of_four();
+    assert!(firewall.incoming(&tcp((FAR, 80), (HERE, 49152), SYN | ACK), 1).passes());
+    assert!(!firewall.incoming(&super::udp(([203, 0, 113, 7], 5353), (OWN, 49155)), 1).passes());
+    assert!(firewall.incoming(&udp((BESIDE, 5353), (HERE, 49154)), 1).passes());
+    firewall.forget();
+    assert!(!firewall.incoming(&tcp((FAR, 80), (HERE, 49152), SYN | ACK), 1).passes());
+}
+
+/// Whoever has asked all with addresses of one kind is not answered by somebody with one of the other.
+#[test]
+fn a_question_to_all_is_one_to_those_of_a_kind() {
+    let mut firewall = in_network(Network::Public);
+    firewall.outgoing(&super::udp((OWN, 49155), ([255; 4], 5353)), 0);
+    assert!(!firewall.incoming(&udp((BESIDE, 5353), (HERE, 49155)), 1).passes());
+    assert!(firewall.incoming(&super::udp(([192, 168, 1, 9], 5353), (OWN, 49155)), 1).passes());
+    firewall.outgoing(&udp((HERE, 49154), ("ff02::fb", 5353)), 0);
+    assert!(!firewall.incoming(&super::udp(([192, 168, 1, 9], 5353), (OWN, 49154)), 1).passes());
+    assert!(firewall.incoming(&udp((BESIDE, 5353), (HERE, 49154)), 1).passes());
+}
+
+/// When the last address goes the stack takes the one that every computer has for itself.
+#[test]
+fn nothing_goes_out_from_an_address_that_nobody_can_answer() {
+    let mut firewall = in_network(Network::Home);
+    assert!(!firewall.outgoing(&udp(("::1", 49155), (FAR, 53)), 0).passes());
+    assert!(!firewall.outgoing(&tcp(("::1", 49155), (FAR, 80), SYN), 0).passes());
+    assert!(firewall.outgoing(&udp((HERE, 49155), (FAR, 53)), 0).passes());
 }
 
 #[test]

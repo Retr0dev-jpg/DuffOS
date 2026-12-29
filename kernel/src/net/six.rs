@@ -57,6 +57,13 @@ impl Subnets {
             self.count += 1;
         }
     }
+
+    /// Whether there is a way to this address of sixteen bytes: the computer has one of that kind too, and who is asked for is on
+    /// its own cable, or a router hands on what is sent there (`is_routed`).
+    pub fn lead_to(&self, address: Ipv6, is_routed: bool) -> bool {
+        let is_near = || address.is_link_local() || address.is_multicast() || self.iter().any(|own| own.has(address.into()));
+        self.iter().any(|own| matches!(own.address, IpAddress::V6(_))) && (is_routed || is_near())
+    }
 }
 
 impl core::ops::Deref for Subnets {
@@ -130,6 +137,14 @@ fn digest(parts: &[&[u8]]) -> [u8; 32] {
 
 pub(super) fn to_v6(address: Ipv6) -> Ipv6Addr {
     Ipv6Addr::from(address.0)
+}
+
+/// An address as the stack has it.
+pub(super) fn to_wire(address: IpAddress) -> wire::IpAddress {
+    match address.plain() {
+        IpAddress::V4(address) => wire::IpAddress::Ipv4(address.0.into()),
+        IpAddress::V6(address) => wire::IpAddress::Ipv6(to_v6(address)),
+    }
 }
 
 /// Whether an address is one of those in use here for something new that leads to the Internet.
@@ -211,6 +226,9 @@ impl Net {
                     let _ = addresses.push(own);
                 }
             });
+            // What was begun with an address that is gone gets no answer any more. What was begun with another one goes on.
+            let is_own = |address: IpAddress| self.iface.ip_addrs().iter().any(|own| own.address() == to_wire(address));
+            self.table.abort_connections(&mut self.sockets, |own| matches!(own, IpAddress::V6(_)) && !is_own(own));
         }
         match self.port.six.as_ref().and_then(Slaac::router) {
             Some((router, _)) => {
@@ -224,12 +242,17 @@ impl Net {
         self.use_servers();
     }
 
+    /// Whether the stack has an address of this kind. Without one it would send things as `::1`, which nobody can answer.
+    pub(super) fn has_six(&self) -> bool {
+        self.iface.ip_addrs().iter().any(|own| matches!(own, IpCidr::Ipv6(_)))
+    }
+
     /// Gives the stack the name servers there are now. Those of four bytes come first: they are there sooner. The others are
-    /// asked only with an address of their kind: without one the stack would ask them as `::1`, and wait for the answer.
+    /// asked only with an address of their kind.
     pub(super) fn use_servers(&mut self) {
         let four = self.lease.iter().flat_map(|lease| &lease.dns).take(MOST_SERVERS_OF_FOUR);
         let four = four.map(|server| wire::IpAddress::Ipv4(server.0.into()));
-        let has_six = self.iface.ip_addrs().iter().any(|own| matches!(own, IpCidr::Ipv6(_)));
+        let has_six = self.has_six();
         let six = self.port.six.iter().filter(|_| has_six).flat_map(Slaac::servers).map(|server| wire::IpAddress::Ipv6(to_v6(server)));
         // Without memory for the list nobody is asked, which says of itself that it fails.
         let servers: Vec<wire::IpAddress> = room::gather(four.chain(six)).unwrap_or_default();

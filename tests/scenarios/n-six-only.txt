@@ -12,7 +12,7 @@ wait-log "Started desktop (" 20
 wait-log "[ WARN ] DHCP — no answer from a server for 10 s; the network goes on asking" 60
 wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
 line "ipconfig"
-wait-serial "shell| State             no address yet: a DHCP server is being asked" 20
+wait-serial "shell| State             connected, over IPv6 only" 20
 wait-serial "shell| IPv6 address      2001:db8:77:0:" 10
 wait-serial "shell| IPv6 router       fe80::1" 10
 wait-serial "shell? /> " 10
