@@ -53,6 +53,16 @@ wait-idle
 key alt-f4
 wait-serial "Stopped notepad" 10
 wait-idle
+# The system knows that the window has something to lose: it was told so when something was done
+# where the copies are.
+monitor "system_powerdown"
+wait-serial "Archive (window {n}) holds unsaved work; asking the user what to do with it" 10
+wait-serial "dialog| Delete what you have changed?: You have changed or saved 2 files where the copies are. " 10
+wait-idle
+key esc
+wait-serial "dialog| answer: " 10
+wait-serial "Shutdown cancelled: the user chose to go on working in" 10
+wait-idle
 key alt-f4
 wait-serial "dialog| Delete what you have changed?: You have changed or saved 2 files where the copies are. They are deleted with this window, and the archive has nothing of that. [Delete | Cancel]" 10
 wait-idle
