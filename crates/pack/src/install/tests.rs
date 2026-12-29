@@ -220,6 +220,14 @@ impl System for Fake {
         Ok(bytes)
     }
 
+    fn read_at(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, Failure> {
+        let bytes = self.read(path)?;
+        let rest = bytes.get(at as usize..).unwrap_or_default();
+        let count = rest.len().min(into.len());
+        into[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    }
+
     fn remove(&mut self, path: &str) -> Result<(), Failure> {
         self.change(&format!("remove {path}"))?;
         let inside = format!("{}/", path.to_lowercase());

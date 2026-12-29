@@ -161,6 +161,8 @@ pub trait System {
     fn write(&mut self, path: &str, data: &[u8], append: bool) -> Result<(), Failure>;
     /// The bytes of a file, all of them.
     fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure>;
+    /// Reads bytes of a file from `at` on, and says how many: none at its end.
+    fn read_at(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, Failure>;
     /// Removes a file, or a folder that is empty.
     fn remove(&mut self, path: &str) -> Result<(), Failure>;
     /// Moves a file or folder to another name, in another folder too.

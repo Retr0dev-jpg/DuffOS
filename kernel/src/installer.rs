@@ -78,6 +78,10 @@ impl System for Kernel {
         Ok(bytes)
     }
 
+    fn read_at(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, Failure> {
+        fs::read_at(path, at, into).map_err(|error| failed(path, error))
+    }
+
     fn remove(&mut self, path: &str) -> Result<(), Failure> {
         fs::remove(path).map_err(|error| failed(path, error))
     }

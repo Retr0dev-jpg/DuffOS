@@ -1,0 +1,56 @@
+# The file of a version that is on the volume already. The version there is read as well, to see
+# whether it is whole, and that shows like the reading of the file: a bar that goes on, and "Cancel"
+# is there and stops it at once. Nothing has changed then, and the version waits as before.
+option media target
+option target-disk 600 setup
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+key alt-tab
+wait-serial "desktop| focus 1" 10
+type "next"
+key ret
+wait-serial "explorer| kind of next.dsu: Update, picture " 10
+key ret
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+key ret
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "update| shows the versions [From a file... | Restart now | Later], keyboard on Later" 10
+
+# The disk reads one million bytes a second from now on, and the version has more than twenty.
+monitor "block_set_io_throttle target 0 1000000 0 0 0 0"
+key ctrl-o
+wait-serial "picker| Open in /Home: " 20
+type "next.dsu"
+key ret
+wait-serial "update| shows reading /Home/next.dsu [Cancel], keyboard on Cancel" 30
+sleep 6000
+shot i4-updates-there-1-reads
+key ret
+wait-serial "update| pressed Cancel" 5
+wait-serial "update| shows the versions [From a file... | Restart now | Later], keyboard on " 5
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+wait-idle
+shot i4-updates-there-2-stopped
+
+# To the end, and with "Cancel" there: nothing is written.
+key ctrl-o
+wait-serial "picker| Open in /Home: " 10
+type "next.dsu"
+key ret
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+key esc
+wait-serial "update| shows the versions [From a file... | Restart now | Later], keyboard on " 10
+key alt-f4
+wait-aside "desktop| window 3 closed" 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-missing "/System/Versions/{n:new}.new"
