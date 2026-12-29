@@ -1659,8 +1659,8 @@ The firewall ran on 29 December (`69bde63`, the programs at `72de8c6`): 971 scen
   had to go for a large one, most of which was there already, and the large one had to go all the same a moment later.
 * `b-touchpad-settings`, with four processors: the scenario tapped the pad less than 400 ms after the last key, and that is ignored on purpose.
 
-All three were corrected and passed here, with one processor and with four. The scenarios that start from the live medium run on
-GitHub once more after this was published.
+All three were corrected and passed here, with one processor and with four. A second run (`4370c41`) had them and
+all that start from the live medium or are about memory: 113 scenarios, with one processor and with four, and all passed, as the job **Linux** did.
 
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138

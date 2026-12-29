@@ -10240,7 +10240,8 @@ its note names: a program that listens is asked about now, and Settings has a pa
 pass, 4,370 in DuffOS, 40 of them once more, and 262 in DuffOS Apps; of the 971 scenarios 965 pass with one processor and 965 with four,
 4 are left out each time, and three failed. None of the three has to do with the rules of the firewall; two of them had found a fault
 (`TESTING.md`, section 4). They were corrected, with one test and one scenario more. They passed here afterwards, with one processor
-and with four; those that start from the live medium run on GitHub once more after this was published. Before that, step by step:
+and with four, and in a second run on GitHub (`4370c41`) with all that start
+from the live medium or are about memory: 113 scenarios, each with one processor and with four, and none failed. Before that, step by step:
 
 * the 27 new scenarios, with one processor and with four, and beside them those of the network, the permissions, Settings, the
   Installer, *Programs and Updates* and the panel that what was new touches;
