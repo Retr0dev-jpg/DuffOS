@@ -2,6 +2,7 @@
 //!
 //! * [`serial`]: the COM1 serial port, which mirrors the log,
 //! * [`framebuffer`]: the linear framebuffer set up by the firmware,
+//! * [`screen`]: display adapters whose size the system changes itself,
 //! * [`rtc`]: the CMOS real-time clock,
 //! * [`pci`]: PCI configuration access and device enumeration,
 //! * [`ahci`]: SATA disks behind an AHCI controller,
@@ -29,6 +30,7 @@ pub mod ps2;
 pub mod ramdisk;
 pub mod realtek;
 pub mod rtc;
+pub mod screen;
 pub mod serial;
 pub mod usb;
 pub mod waiting;

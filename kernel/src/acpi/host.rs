@@ -37,7 +37,7 @@ use super::registers::{self, Reached};
 use super::Acpi;
 use crate::arch::{apic, cpu, port};
 use crate::boot::origin;
-use crate::drivers::{disk, framebuffer, pci, rtc};
+use crate::drivers::{disk, framebuffer, pci, rtc, screen};
 use crate::klog::log_info;
 use crate::mm::memmap::{self, PAGE_SIZE, RegionKind};
 use crate::mm::mmio::MmioRegion;
@@ -140,10 +140,11 @@ impl KernelHost {
 
         let controllers = disk_controllers();
         let mut ports = Vec::new();
-        for controller in &controllers {
+        // The registers of the display adapter as well, if the system has a driver for it.
+        for device in controllers.iter().copied().chain(screen::device()) {
             let mut index = 0;
             while index < 6 {
-                let bar = controller.bar(index);
+                let bar = device.bar(index);
                 index += 1;
                 match bar {
                     Some(Bar::Memory { address, size, wide, .. }) => {

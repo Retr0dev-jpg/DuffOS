@@ -820,8 +820,8 @@ pub fn map_mmio(phys: u64, size: u64) -> Result<u64, MapError> {
 }
 
 /// Gives `pages` pages of the map of physical memory, from the address `phys` on,
-/// another protection. No spin lock may be held: all processors have to forget the
-/// old one.
+/// another protection. Memory of a device that lies above that map is mapped with it. No
+/// spin lock may be held: all processors have to forget the old one.
 pub fn protect(phys: u64, pages: usize, protection: Protection) -> Result<(), MapError> {
     let end = phys + pages as u64 * PAGE_SIZE;
     let result = {

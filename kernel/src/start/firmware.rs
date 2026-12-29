@@ -282,7 +282,6 @@ fn report_screen_size(report: &boot::GraphicsReport, chosen: Option<Size>) {
         _ => log_info!("The firmware offers no other screen size to choose from"),
     }
     display::register(display::Display {
-        current,
         native: report.screen.native(),
         sizes: report.sizes,
     });
