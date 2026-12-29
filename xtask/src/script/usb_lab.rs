@@ -36,7 +36,8 @@
 //!                               (`usblab/printer.rs`). One with the same words still has
 //!                               what it had of a document. The words can also stand
 //!                               behind its name in `option usb-lab`
-//! usb-lab plug [converter] [fast | slow] [cd] [nonsense | stalls | silent]
+//! usb-lab plug [converter] [fast | slow] [cd] [nonsense | stalls | silent | late]
+//!              [keys]
 //!                               the same for the headset (`usblab/headset.rs`). The words
 //!                               can also stand behind its name in `option usb-lab`
 //! usb-lab plug [fast | bulk] [two] [slow | torn | rubbish | silent | refuses | h264]
@@ -149,7 +150,7 @@
 //! card reader says which card is in which slot (`slot 1: target2 instead of target`), and when a
 //! card is written to for the first time (`slot 1: the first write to target2`). The
 //! headset says how loud and how fast it is to play, and how that went: `played for <n> ms with
-//! <n> frames a second; it ran dry: never; it had too much: never`. The camera says what it is to send,
+//! <n> frames a second; it ran dry: never; it had too much: never; nothing came: never`. The camera says what it is to send,
 //! `is to send YUY2, 160 x 120, 10 a second`, and then `on` and `off after <n> pictures`.
 
 use std::path::Path;

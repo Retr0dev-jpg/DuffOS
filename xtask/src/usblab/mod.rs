@@ -86,6 +86,11 @@ trait Device: Send {
     /// the lab's log goes to `said`.
     fn control(&mut self, setup: Setup, data: &[u8], said: &mut Vec<String>) -> Answer;
 
+    /// Answers a request that it has said nothing to yet, after so long, or still says nothing.
+    fn answer_later(&mut self, _setup: Setup, _data: &[u8], _waits_for: Duration, _said: &mut Vec<String>) -> Answer {
+        Answer::Nothing
+    }
+
     /// An interface is in this setting from now on.
     fn choose(&mut self, _interface: u8, _setting: u8) {}
 
@@ -294,6 +299,7 @@ impl<T> Timetable<T> {
 struct Waiting {
     number: u64,
     what: Request,
+    since: Instant,
 }
 
 /// The port of the USB controller that the lab's device is on: bytes in, bytes
@@ -496,7 +502,7 @@ impl Port {
                 }
                 said.iter().for_each(|line| self.say(line));
                 if answer == Answer::Nothing {
-                    self.waiting.push(Waiting { number, what: Request::Control(setup, data) });
+                    self.waiting.push(Waiting { number, what: Request::Control(setup, data), since: Instant::now() });
                 } else {
                     Reply::Control(setup, &answer).write(number, &mut self.out);
                 }
@@ -506,7 +512,7 @@ impl Port {
                 self.device.be_told(endpoint, &data, &mut said);
                 said.iter().for_each(|line| self.say(line));
             }
-            Request::Bulk { .. } => self.waiting.push(Waiting { number, what: request }),
+            Request::Bulk { .. } => self.waiting.push(Waiting { number, what: request, since: Instant::now() }),
             Request::Cancel => {
                 // The answer may have crossed it.
                 if let Some(index) = self.waiting.iter().position(|waiting| waiting.number == number) {
@@ -532,7 +538,7 @@ impl Port {
 
     /// The machine has waited long enough for the answer to this request.
     fn call_off(&mut self, index: usize) {
-        let Waiting { number, what } = self.waiting.remove(index);
+        let Waiting { number, what, .. } = self.waiting.remove(index);
         let nothing = Answer::Nothing;
         let line = match what {
             Request::Control(setup, _) => {
@@ -563,9 +569,16 @@ impl Port {
     }
 
     /// Asks the device once more for what it has not answered yet.
-    fn go_on(&mut self) {
+    fn go_on(&mut self, now: Instant, said: &mut Vec<String>) {
         let Self { waiting, device, out, given, .. } = self;
-        waiting.retain(|Waiting { number, what }| {
+        waiting.retain(|Waiting { number, what, since }| {
+            if let Request::Control(setup, data) = what {
+                let answer = device.answer_later(*setup, data, now.duration_since(*since), said);
+                if answer != Answer::Nothing {
+                    Reply::Control(*setup, &answer).write(*number, out);
+                }
+                return answer == Answer::Nothing;
+            }
             let Request::Bulk { endpoint, length, data } = what else {
                 return true;
             };
@@ -587,8 +600,8 @@ impl Port {
     fn poll(&mut self, now: Instant) {
         let mut said = Vec::new();
         self.device.go_on(now, &mut said);
+        self.go_on(now, &mut said);
         said.iter().for_each(|line| self.say(line));
-        self.go_on();
         self.speak();
         while self.asked
             && let Some(report) = self.device.report(now)
