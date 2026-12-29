@@ -12,8 +12,9 @@
 //! **Who waits for whom.** A program puts its frames into the queue of its stream
 //! and waits, if at all, for room there. The task takes 10 ms at a time out of every
 //! queue and waits for no program: what is not there is silent. It is ahead of what
-//! is heard by a few hundredths of a second. It runs before everything else, does
-//! little, and looks at the clock and the device 100 times a second while something
+//! is heard by a few hundredths of a second. For no device either: one that is asked
+//! over a cable has a task of its own that waits for the answer. It runs before everything else,
+//! does little, and looks at the clock and the device 100 times a second while something
 //! plays, and not at all while nothing does.
 //!
 //! **What it comes out of** is up to the user, if he has chosen something and it is there
@@ -26,8 +27,8 @@
 //!
 //! **What is plugged in** while the system runs ([`add`]) gets the sound from then on, unless
 //! the user has chosen something else that is there: whoever does that wants to hear with
-//! it. When it is pulled out the sound goes back to where it was. What plays goes on meanwhile; a
-//! few hundredths of a second are lost.
+//! it. What plays goes on where it is until the new device can begin, however long that takes. When
+//! it is pulled out the sound goes back to where it was; a few hundredths of a second are lost.
 //!
 //! **Without a device** nothing is heard, and everything else is the same: the
 //! streams go on by the clock, so that a player that waits until its sound has been

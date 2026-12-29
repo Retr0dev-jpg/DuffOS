@@ -83,8 +83,9 @@
 //!   for the task that puts it into the list and the one that takes it out again. That one
 //!   clears the table of the volumes (`volume-table`) as well, and waits for no volume.
 //!   A headset that is plugged in is handed to the task that mixes (`sound-devices`), which
-//!   is started for it if there is none (`sound-task`). That task holds neither while it asks
-//!   the device for something. An adapter for Bluetooth goes to its task the same way
+//!   is started for it if there is none (`sound-task`). That task asks no such device for anything:
+//!   the headset has a task of its own for it, and what the two have to say to each other
+//!   (`usb-sound`) is looked at with nothing else. An adapter for Bluetooth goes to its task the same way
 //!   (`bluetooth-task`, `bluetooth-adapters`).
 //! * Among the spin locks: a driver, what it keeps about keyboards and mice, the
 //!   queue it hands their input to, the scheduler (`usb`, `usb-input`,

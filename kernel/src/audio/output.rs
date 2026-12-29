@@ -61,7 +61,11 @@ pub trait Output: Send {
     fn prefer(&mut self, device: Option<usize>) -> bool;
 
     /// Begins to play. What it plays is silence as long as nothing is [`put`](Self::put).
-    fn begin(&mut self) -> Result<(), Fault>;
+    ///
+    /// `false` if it is not ready for that yet. Nobody waits for a device here: the driver sees to
+    /// it, has the engine [look again](super::look_again) when it is, and is asked once more then.
+    /// Until it plays, or [`end`](Self::end) is called, it goes on getting ready.
+    fn begin(&mut self) -> Result<bool, Fault>;
 
     /// How many frames it has played since it began.
     fn played(&mut self) -> Result<u64, Fault>;
@@ -69,16 +73,17 @@ pub trait Output: Send {
     /// Takes the frames of a step that begins `at` so many frames after the beginning.
     fn put(&mut self, at: u64, frames: &[Frame; STEP]);
 
-    /// Is silent from here on.
+    /// Is silent from here on. Nothing happens if it is already.
     fn end(&mut self);
 
     /// How loud it should be, 0 to 100, or not at all. Returns what the mixer has to do
-    /// for that: nothing, if the device can.
+    /// for that: nothing, if the device can. If the device takes its time, that is what the mixer
+    /// has to do until [`look_after`](Self::look_after) says that it is something else.
     fn set_level(&mut self, percent: u8, is_muted: bool) -> Gain;
 
     /// Looks whether somebody has plugged something in or pulled it out, and has the sound
-    /// follow. Returns whether [`devices`](Self::devices) says something else now; the level
-    /// has to be said again then.
+    /// follow. Returns whether [`devices`](Self::devices) says something else now, or whether
+    /// there is an answer that was waited for; the level has to be said again then.
     fn look_after(&mut self) -> Result<bool, Fault>;
 
     /// Whether somebody has pulled it out. The driver says so with
@@ -117,9 +122,9 @@ impl Output for Nowhere {
         false
     }
 
-    fn begin(&mut self) -> Result<(), Fault> {
+    fn begin(&mut self) -> Result<bool, Fault> {
         self.began = time::stamp();
-        Ok(())
+        Ok(true)
     }
 
     fn played(&mut self) -> Result<u64, Fault> {

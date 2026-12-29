@@ -281,7 +281,12 @@ fn start_task() -> Result<(), TaskError> {
 /// task of its own: the USB task looks after the other ports meanwhile, and after this one,
 /// for the device may be pulled out again.
 fn run_aside(name: &str, work: impl FnOnce() + Send + 'static) -> Result<(), TaskError> {
-    let task = task::spawn(name, work)?;
+    run_aside_at(name, Level::Normal, work)
+}
+
+/// The same for a task that is as urgent as this.
+fn run_aside_at(name: &str, level: Level, work: impl FnOnce() + Send + 'static) -> Result<(), TaskError> {
+    let task = task::spawn_at(name, level, work)?;
     ASIDE.lock().push(task);
     Ok(())
 }

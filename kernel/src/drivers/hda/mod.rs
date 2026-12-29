@@ -349,7 +349,7 @@ impl Output for Card {
         self.choose()
     }
 
-    fn begin(&mut self) -> Result<(), Fault> {
+    fn begin(&mut self) -> Result<bool, Fault> {
         self.playing.begin()?;
         if !self.has_played {
             self.has_played = true;
@@ -359,7 +359,7 @@ impl Output for Card {
                 self.playing.taken_early()
             );
         }
-        Ok(())
+        Ok(true)
     }
 
     fn played(&mut self) -> Result<u64, Fault> {

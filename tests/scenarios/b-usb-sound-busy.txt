@@ -1,0 +1,59 @@
+# A headset that takes its time for every answer, and with whose keys somebody else talks: it
+# says nothing when it is told its lights, and for those five seconds nobody can ask it for
+# anything. What is heard goes on meanwhile. The one that plays goes on until the other one can
+# begin, and the volume waits for the device while the sound does not.
+option sound hda
+option usb-lab headset late keys
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started sound (Headphones of Lab Headset, 48000 Hz, 16 bits; volume 60 % by the device; 30 ms ahead)" 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+wait-usb "headset: called off: request 21 09" 60
+line "reg set system/sound/output = Line output of Intel HD Audio"
+wait-log "[ INFO ] Sound goes to Line output of Intel HD Audio now" 20
+wait-serial "shell? /> " 20
+line "crash detached /samples/beep.app long 700"
+wait-serial "[  OK  ] Started Beep (program " 20
+wait-serial "shell? /> " 20
+
+# Nobody can ask the headset now, and the user wants to hear with it: the line output goes on
+# until that is possible.
+type "reg rm system/sound/output; /samples/beep.app 1000 2000"
+usb-lab key caps_lock
+key ret
+wait-serial "shell| Played 2000 ms." 20
+wait-serial "shell? /> " 20
+wait-usb "headset: called off: request 21 09" 20
+wait-usb "headset: setting 1 of interface 1" 20
+wait-usb "headset: 48000 frames a second" 20
+wait-log "[ INFO ] Sound goes to Headphones of Lab Headset now" 20
+
+# It takes most of a second for each of its two sides to be as loud as it is told.
+sleep 1000
+line "reg set \"system/sound/volume headphones\" = 40"
+wait-usb "headset: volume -30.5 dB on channel 1" 20
+wait-usb "headset: volume -30.5 dB on channel 2" 20
+wait-serial "shell? /> " 20
+# And five seconds more if somebody else is talking to it.
+type "reg set \"system/sound/volume headphones\" = 20; /samples/beep.app 1300 2000"
+usb-lab key caps_lock
+key ret
+wait-serial "shell| Played 2000 ms." 20
+wait-serial "shell? /> " 20
+wait-usb "headset: called off: request 21 09" 20
+wait-usb "headset: volume -40.5 dB on channel 1" 20
+wait-usb "headset: volume -40.5 dB on channel 2" 20
+line "reg set system/sound/output = Line output of Intel HD Audio"
+wait-usb "it had too much: never; nothing came: never" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (" 30
+wait-serial "[  OK  ] Stopped sound (" 30
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB controller at "
+host-sound 700+1000 1900 alone
+usb-sound 1 700 2000 alone
+usb-sound 1 700+1300 1900 alone
+reject-serial "[ WARN ] Sound — "
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

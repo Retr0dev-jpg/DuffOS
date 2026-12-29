@@ -20,6 +20,7 @@ pub const MAX_BYTES: usize = 64 * 1024;
 
 /// How long whoever has asked for a transfer waits for it.
 pub struct Limit<'a> {
+    milliseconds: u64,
     deadline: Deadline,
     /// Whether nobody wants it any more. Asked a hundred times a second.
     stop: Option<&'a dyn Fn() -> bool>,
@@ -29,8 +30,19 @@ impl<'a> Limit<'a> {
     /// So many milliseconds from now, whatever happens.
     pub fn of_ms(milliseconds: u64) -> Self {
         Self {
+            milliseconds,
             deadline: Deadline::after_ms(milliseconds),
             stop: None,
+        }
+    }
+
+    /// The same from now on, for whoever has waited for his turn: a device that was busy with
+    /// what somebody else has asked it has not taken too long for something it was not asked
+    /// yet. A program says how long it waits for all of it.
+    pub(super) fn in_turn(&self) -> Self {
+        match self.stop {
+            None => Self::of_ms(self.milliseconds),
+            Some(_) => Self { ..*self },
         }
     }
 
@@ -38,6 +50,7 @@ impl<'a> Limit<'a> {
     /// `stop` says that the program does not wait any more.
     pub fn for_program(milliseconds: u64, stop: &'a dyn Fn() -> bool) -> Self {
         Self {
+            milliseconds,
             deadline: Deadline::after_ms(milliseconds.max(LEAST_MS)),
             stop: Some(stop),
         }
