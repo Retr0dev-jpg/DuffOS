@@ -461,7 +461,7 @@ mod tests {
         };
         let mut stroke = (0, 0);
         let step = |number: usize| {
-            if number % 20 == 0 {
+            if number.is_multiple_of(20) {
                 let range = [2, 15, 150][number / 20 % 3];
                 stroke = (next(range), next(range));
             }
