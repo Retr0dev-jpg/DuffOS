@@ -42,10 +42,35 @@ key ret
 wait-serial "update| pressed Cancel" 10
 wait-serial "[ INFO ] Update — Clock 2.2.0 was not fetched: stopped" 2
 wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock [Check now | Install]" 10
+# Nor is it asked any more. (It would be again after three seconds, and after seven.)
+lab name updates.lab 10.77.0.98
+lab names on
+sleep 7000
+reject-lab "asked for updates.lab: 10.77.0.98"
 
-# The list of what there is, too: the window goes at once, although nobody answers.
+# The server has begun, and then says nothing more.
+lab name updates.lab 10.77.0.1
+lab page /duffos/clock.duff stall 20000
+key ret
+wait-serial "update| asks about clock 2.2.0" 10
+key ret
+wait-serial "update| fetches http://updates.lab/duffos/clock.duff" 10
+wait-lab "and silence after 20000" 20
+sleep 1000
+key ret
+wait-serial "update| pressed Cancel" 10
+wait-serial "[ INFO ] Update — Clock 2.2.0 was not fetched: stopped" 2
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock [Check now | Install]" 10
+lab page /duffos/clock.duff stall 1000000000
+# The piece of the file is there as long as the window is, for the next attempt.
 key alt-f4
 wait-aside "desktop| focus 2" 4
+line "ls /System/Installer"
+wait-serial "shell? /> " 20
+reject-serial "shell| download"
+lab names off
+
+# The list of what there is, too: the window goes at once, although nobody answers.
 line "/System/Apps/update.app --programs"
 wait-serial "update| shows that it looks which programs there are " 20
 wait-lab "DNS: did not answer 10.77.0.50 (switched off)" 10
@@ -62,8 +87,6 @@ wait-serial "shell| " 20
 wait-serial "shell? /> " 20
 line "netstat"
 wait-serial "shell| No program has a socket open." 20
-line "ls /System/Installer"
-wait-serial "shell? /> " 20
 
 # And everything is as before.
 line "/System/Apps/update.app --programs"
