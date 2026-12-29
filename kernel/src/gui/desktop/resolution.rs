@@ -234,13 +234,18 @@ impl Desktop {
             let wanted = match known.iter().find(|stood| stood.window == window && stood.after == before) {
                 Some(stood) => stood.before,
                 None => Stand {
-                    frame: before.place.map_or(carried(before.frame), |place| self.frame_in(index, place)),
+                    frame: match before.place {
+                        _ if self.windows[index].is_whole => self.frame_around_screen(),
+                        Some(place) => self.frame_in(index, place),
+                        None => carried(before.frame),
+                    },
                     place: before.place,
                     restore: carried(before.restore),
                 },
             };
             // A window without memory for its place comes loose as it is.
             if !self.give_place(index, wanted.place, wanted.frame) {
+                self.windows[index].is_whole = false;
                 self.give_place(index, None, carried(before.frame));
             }
             self.windows[index].restore = wanted.restore;

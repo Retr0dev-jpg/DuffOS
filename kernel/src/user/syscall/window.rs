@@ -76,7 +76,7 @@ fn window_set_title(process: &Process, window: u64, title: u64, title_len: u64) 
 
 fn window_set(process: &Process, window: u64, what: u64, value: u64) -> Result<u64, Error> {
     use duffos_abi::drag::{COPY, MOVE, NOTHING, USE};
-    use duffos_abi::window::{CLOSE, CLOSE_DECLINED, CLOSE_PROMPTING, CLOSE_REQUEST, CURSOR, DROP, SIZE, UNSAVED};
+    use duffos_abi::window::{CLOSE, CLOSE_DECLINED, CLOSE_PROMPTING, CLOSE_REQUEST, CURSOR, DROP, FULL_SCREEN, SIZE, UNSAVED};
     let window = process.windows.named(window)?;
     match (what, value) {
         (UNSAVED, 0 | 1) => window.set_unsaved(value == 1),
@@ -88,6 +88,10 @@ fn window_set(process: &Process, window: u64, what: u64, value: u64) -> Result<u
         (CLOSE, CLOSE_REQUEST) => window.request_close(),
         (CLOSE, CLOSE_PROMPTING) => window.close_prompting(),
         (CLOSE, CLOSE_DECLINED) => window.close_declined(),
+        // Nothing would be left on the screen by which the user could tell that it is a program
+        // he sees, and not the lock of the system.
+        (FULL_SCREEN, _) if !process.is_system() => return Err(Error::NotAllowed),
+        (FULL_SCREEN, 0 | 1) => window.ask_full_screen(value == 1),
         (SIZE, _) => {
             let (width, height) = (value >> 32, value & 0xffff_ffff);
             if width == 0 || height == 0 || width > MAX_ASKED_SIDE || height > MAX_ASKED_SIDE {

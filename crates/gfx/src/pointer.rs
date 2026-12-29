@@ -79,6 +79,7 @@ const SLANTED: [&[u8]; 13] = [
     b"      X.....X",
     b"      XXXXXXX",
 ];
+const NOTHING: [&[u8]; 1] = [b""];
 const LIGHT: Color = Color::hex(0xFFFFFF);
 const DARK: Color = Color::hex(0x1B2733);
 
@@ -95,6 +96,8 @@ pub enum Pointer {
     Slanted,
     /// For the other two.
     SlantedBack,
+    /// There is one, and nobody sees it.
+    Hidden,
 }
 
 /// How a bitmap becomes a shape.
@@ -108,13 +111,14 @@ enum Turn {
 }
 
 impl Pointer {
-    pub const ALL: [Pointer; 6] = [
+    pub const ALL: [Pointer; 7] = [
         Pointer::Arrow,
         Pointer::Text,
         Pointer::Sideways,
         Pointer::Upright,
         Pointer::Slanted,
         Pointer::SlantedBack,
+        Pointer::Hidden,
     ];
 
     /// The one for changing the size of a window at these edges.
@@ -138,6 +142,7 @@ impl Pointer {
             Pointer::Upright => (&SIDEWAYS, Turn::Across, (4, 9)),
             Pointer::Slanted => (&SLANTED, Turn::None, (6, 6)),
             Pointer::SlantedBack => (&SLANTED, Turn::Mirrored, (6, 6)),
+            Pointer::Hidden => (&NOTHING, Turn::None, (0, 0)),
         }
     }
 
@@ -275,6 +280,10 @@ mod tests {
             let mut pixels = picture();
             let at = (30, 20);
             shape.draw(&mut canvas(&mut pixels), at);
+            if shape == Pointer::Hidden {
+                assert!(shape.area(at).is_empty() && pixels == picture());
+                continue;
+            }
             assert!(shape.area(at).contains(at.0, at.1));
             // The tip of the arrow, the bar of the others.
             assert_ne!(pixels[(at.1 * SIZE.0 + at.0) as usize], picture()[(at.1 * SIZE.0 + at.0) as usize], "{shape:?}");

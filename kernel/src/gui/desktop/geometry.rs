@@ -6,6 +6,7 @@ pub(super) use duffos_gfx::frame::{BUTTONS as FRAME_BUTTONS, FrameButton};
 use duffos_kcore::places::Edges;
 use duffos_lang::tr;
 
+use super::menus::MenuOwner;
 use super::windows::Managed;
 use super::{Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT};
 use super::{history, sound};
@@ -83,6 +84,30 @@ impl Desktop {
     pub(super) fn taskbar(&self) -> Rect {
         let screen = self.screen();
         Rect::new(0, screen.h - TASKBAR_HEIGHT, screen.w, TASKBAR_HEIGHT)
+    }
+
+    /// Whether the taskbar is there: not while the window in front has the whole screen, unless
+    /// something is open that belongs to the taskbar.
+    pub(super) fn has_taskbar(&self) -> bool {
+        let front = self.windows.iter().rev().find(|managed| !managed.minimized && !managed.backdrop).map(Managed::main);
+        let fills = |managed: &Managed| managed.is_whole && Some(managed.main()) == front;
+        !self.windows.iter().any(fills)
+            || matches!(&self.menu, Some((owner, _)) if !matches!(owner, MenuOwner::Window(_)))
+            || self.preview.is_some()
+            || self.history.is_some()
+            || self.sound_panel.as_ref().is_some_and(|panel| !panel.is_brief())
+    }
+
+    /// Has the place of the taskbar painted when it has gone or is back.
+    pub(super) fn follow_taskbar(&mut self) {
+        let has_taskbar = self.has_taskbar();
+        if core::mem::replace(&mut self.had_taskbar, has_taskbar) != has_taskbar {
+            mirror!("taskbar {}", if has_taskbar { "is back" } else { "gives way to the window in front" });
+            self.damage_taskbar();
+            // The sign of the camera is in the one place or in the other.
+            self.add_damage(self.camera_mark_rect().inset(-1));
+            self.refresh_hover();
+        }
     }
 
     pub(super) fn launcher(&self) -> Rect {
@@ -166,7 +191,7 @@ impl Desktop {
         if let Some((number, on_cross)) = self.notice_at(x, y) {
             return Hit::Notice(number, on_cross);
         }
-        if self.taskbar().contains(x, y) {
+        if self.has_taskbar() && self.taskbar().contains(x, y) {
             if self.launcher().contains(x, y) {
                 return Hit::Launcher;
             }

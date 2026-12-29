@@ -12,7 +12,9 @@
 //! A window can be put into a place: all of the screen, a half or a
 //! quarter. It is dragged there by its title, to the edge of the screen, or
 //! sent there with the system key and an arrow, and gets back the size it
-//! had when it is dragged away again.
+//! had when it is dragged away again. A program of the system can give its window the
+//! whole screen for a while, without a title and in the place of the taskbar, which is there
+//! again as soon as another window is in front or something of its own is opened.
 //!
 //! The taskbar has a button for each window, or, if the settings say so,
 //! one for all windows of a program; such a button brings up small pictures
@@ -237,6 +239,8 @@ pub enum Command {
     /// Give a window another size, as far as the screen has room for it:
     /// `size` is the client area its program asks for.
     Resize { window: u32, size: (usize, usize) },
+    /// Give a window the whole screen, or put it back where it stood.
+    FullScreen { window: u32, is_wanted: bool },
     /// There are notices that the desktop has not seen yet.
     Notices,
     /// The notice with this number was taken back.
@@ -428,6 +432,8 @@ pub struct Desktop {
     drag: Drag,
     /// The outline of the place a window is dragged to.
     snapping: Snapping,
+    /// Whether the taskbar was there when the screen was last painted ([`Desktop::has_taskbar`]).
+    had_taskbar: bool,
     /// What the pointer is over.
     hover: Hit,
     /// The window whose client area the pointer was last reported to.
@@ -523,6 +529,7 @@ impl Desktop {
             system_key: SystemKey::default(),
             drag: Drag::None,
             snapping: Snapping::default(),
+            had_taskbar: true,
             hover: Hit::Background,
             inside: None,
             last_click: None,
@@ -583,6 +590,7 @@ impl Desktop {
                     }
                 }
                 Command::Resize { window, size } => self.resize_window(window, size),
+                Command::FullScreen { window, is_wanted } => self.fill_screen(window, is_wanted),
                 Command::Notices => self.update_notices(),
                 Command::Withdrawn(number) => {
                     mirror!("notice {number}: taken back");
@@ -903,6 +911,7 @@ impl Desktop {
             self.hear_answer();
             self.tick();
             self.update_focus();
+            self.follow_taskbar();
             #[cfg(feature = "test-mirror")]
             let frame = self.has_news().then(super::timing::now);
             self.update_screen();

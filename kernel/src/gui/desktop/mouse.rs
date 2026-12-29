@@ -212,6 +212,7 @@ impl Desktop {
             (Drag::Client(id), _) | (Drag::None, Hit::Client(id)) => {
                 match self.index_of(id).map(|index| self.windows[index].window.cursor()) {
                     Some(Cursor::Text) => Pointer::Text,
+                    Some(Cursor::Hidden) => Pointer::Hidden,
                     _ => Pointer::Arrow,
                 }
             }

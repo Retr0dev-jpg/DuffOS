@@ -61,7 +61,8 @@ enum What<'a> {
     Carried(&'a Shown),
     /// The panel in which the system asks for passwords.
     Guard(&'a Panel),
-    /// The sign of the camera where a full panel is all there is to see.
+    /// The sign of the camera where there is no taskbar: a full panel is all there is to see, or a
+    /// window has the whole screen.
     CameraMark,
 }
 
@@ -263,6 +264,7 @@ impl Desktop {
         // Of what is behind a full panel nothing is painted, not even for a moment. Nor is any
         // room asked for it: a lock has to come up where there is next to no memory.
         let is_full = self.guard.is_full();
+        let has_taskbar = self.has_taskbar();
         let of_windows = if is_full { 0 } else { 2 * self.windows.len() };
         let mut layers = Vec::new();
         layers.try_reserve_exact(of_windows + OTHER_LAYERS).ok()?;
@@ -275,7 +277,9 @@ impl Desktop {
                 }
                 add(if managed.backdrop { What::Backdrop(managed, managed.covers()) } else { What::Window(managed) });
             }
-            add(What::Taskbar);
+            if has_taskbar {
+                add(What::Taskbar);
+            }
             add(What::Notices);
             let shown = [
                 self.history.as_ref().map(What::History),
@@ -285,6 +289,7 @@ impl Desktop {
                 self.menu.as_ref().map(|(_, menu)| What::Menu(menu)),
                 self.camera_below_menu().map(What::CameraSign),
                 self.carried.as_ref().map(What::Carried),
+                (!has_taskbar).then_some(What::CameraMark),
             ];
             shown.into_iter().flatten().for_each(&mut add);
         }

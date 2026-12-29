@@ -111,7 +111,7 @@ pub mod window {
     /// value 1 or 0. The system asks the user before it ends such a program.
     pub const UNSAVED: u64 = 1;
     /// The shape of the pointer over the client area: 0 the arrow, 1 the
-    /// bar that marks a place in text.
+    /// bar that marks a place in text, 2 none at all.
     pub const CURSOR: u64 = 2;
     /// What the program does about closing its window; the value is one of
     /// the three below.
@@ -138,6 +138,12 @@ pub mod window {
     /// Whether the computer is to stay awake for the program, which plays or
     /// copies something: value 1 or 0. It ends with the window.
     pub const AWAKE: u64 = 7;
+    /// Whether the window takes the whole screen: value 1 or 0. It has no title and no
+    /// line around it then, and as long as it is in front there is no taskbar. The system tells
+    /// the program with the event that says its window has another size, and with 0 the window
+    /// goes back to where it stood. Programs of the system only: whoever has the whole
+    /// screen could make the user believe that it is the system that asks for his password.
+    pub const FULL_SCREEN: u64 = 8;
 
     /// The program wants to be asked to close, the way the close button of
     /// the window asks it.
