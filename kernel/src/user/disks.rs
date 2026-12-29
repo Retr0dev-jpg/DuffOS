@@ -279,7 +279,8 @@ fn take(process: &Process, disk: &DiskRef, first: u64, sectors: u64, closes_volu
         }
         // Somebody may open one of them once more before the next look, so there are more tries.
         tries -= 1;
-        volumes::make_room(disk, first, sectors).map_err(|error| failed(process, error))?;
+        volumes::make_room(disk, first, sectors)
+            .map_err(|why| rights::refused_by(process, why.error, why.program))?;
     }
 }
 

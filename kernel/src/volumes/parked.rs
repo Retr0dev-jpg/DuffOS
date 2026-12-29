@@ -77,10 +77,23 @@ impl Parked {
     }
 }
 
+/// Why a volume stays open that is in the way.
+pub struct StaysOpen {
+    pub error: FsError,
+    /// The program that has a file on it open, if that is why.
+    pub program: Option<String>,
+}
+
+impl From<FsError> for StaysOpen {
+    fn from(error: FsError) -> Self {
+        Self { error, program: None }
+    }
+}
+
 /// Closes the volumes that have some of these sectors, for a program that wants to write there by
 /// itself. If one of them cannot be closed, those before it are: whoever calls this and does not
 /// get the sectors has them opened again.
-pub fn make_room(disk: &DiskRef, first: u64, sectors: u64) -> Result<(), FsError> {
+pub fn make_room(disk: &DiskRef, first: u64, sectors: u64) -> Result<(), StaysOpen> {
     for volume in on(disk) {
         let part = &volume.part;
         if !volume.is_held() || first >= part.first + part.sectors || part.first >= first + sectors {
@@ -88,8 +101,8 @@ pub fn make_room(disk: &DiskRef, first: u64, sectors: u64) -> Result<(), FsError
         }
         let mut mounted = volume.take()?;
         // Whoever opens a file has the volume locked, too.
-        if files::open_on(volume.id).is_some() {
-            return Err(FsError::InUse);
+        if let Some(program) = files::open_on(volume.id) {
+            return Err(StaysOpen { error: FsError::InUse, program: Some(program) });
         }
         let Some(open) = &*mounted else {
             continue;

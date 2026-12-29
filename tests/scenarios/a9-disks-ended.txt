@@ -58,7 +58,6 @@ line "/System/Apps/disks.app"
 wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (40.0 MB) | QEMU QEMU HARDDISK (48.0 MB)" 60
 key end
 wait-serial "disks| disk 2: 1 Data, DuffFS, " 10
-monitor "block_set_io_throttle target2 0 0 20000 0 0 0"
 key shift-f10
 wait-serial "disks| menu: " 10
 wait-serial "desktop| menu at " 10
@@ -72,8 +71,11 @@ wait-serial "dialog| Make a new partition table?: " 10
 type "erase"
 key ret
 wait-serial "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
-wait-serial "disks| step: Preparing the disk" 60
-sleep 5000
+# From here on it writes to the place of the volume, and not only before it.
+monitor "block_set_io_throttle target2 0 0 200000 0 0 0"
+wait-serial "disks| step: Making the volume" 60
+monitor "block_set_io_throttle target2 0 0 20000 0 0 0"
+sleep 3000
 key ctrl-shift-esc
 wait-serial "desktop| focus 4" 10
 key home

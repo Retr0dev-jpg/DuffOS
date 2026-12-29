@@ -64,8 +64,8 @@ key ret
 wait-serial "keyboard on Value holding \"Teal\"" 10
 type "Violet"
 key ret
-wait-log "with Violet as the accent colour" 20
 wait-serial "said: Saved to /System/Users/2/Registry/user.txt.; " 20
+wait-log "in how things are to look: light, Violet, " 20
 wait-idle
 shot p6-registry-user-3-saved
 key shift-tab
@@ -88,16 +88,15 @@ key ret
 wait-serial "regedit| user/security: 1 value; chosen user/security/lock after = 15 (Number); said: Made user/security/lock after.; keyboard on NewValue" 10
 key tab
 key tab
-key tab
 key up
 key down
-wait-serial "regedit| user/security: 1 value; chosen user/security/lock after = 15 (Number); keyboard on " 10
+wait-serial "regedit| user/security: 1 value; chosen user/security/lock after = 15 (Number); keyboard on Folders" 10
 wait-idle
 shot p6-registry-user-5-only-his
 reject-serial "guard| administrator: Registry Editor (Change user/"
 reject-serial "guard| administrator: Registry Editor (Delete "
 key alt-tab
-wait-serial "shell? /> " 10
+wait-serial "desktop| focus {n} Command Prompt" 10
 line "reg user"
 wait-serial "shell| user/security/lock after = 15" 20
 quit

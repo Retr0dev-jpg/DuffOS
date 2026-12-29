@@ -1,6 +1,6 @@
-# As s2-vol-claimed-sign-out, but the disk does not answer: the program is still waiting for it when
-# Anna has signed out, and gives back its part of the disk afterwards. By then nobody has the key of the
-# encrypted volume any more. The other one was written to, or may have been, and stays closed as well.
+# As s2-vol-claimed-sign-out, but the disk is slow: the first of the two volumes is still being opened
+# again when Anna has signed out. The encrypted one would be next, and by then nobody has its key any
+# more.
 option file-system duff
 option users Anna:Quark-7-Zebra Bruno::standard
 option disk-bus sata
@@ -32,25 +32,25 @@ wait-serial "guard| administrator: Command Prompt" 20
 sleep 1500
 line "Quark-7-Zebra"
 wait-serial "shell? /> " 30
-wait-idle
-sleep 3000
-# A sector takes 16 seconds from here on, and the disk is given 10.
-monitor "block_set_io_throttle target 0 0 32 0 0 0"
-line "crash disks scratch 1 4096 100000"
+line "crash disks take 1 4096 100000"
 wait-aside "[  OK  ] Closed /Volumes/OPEN (volume marked clean)" 30
 wait-aside "[  OK  ] Closed /Volumes/SAFE (volume marked clean)" 30
-sleep 1000
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+wait-idle
+# One request in a second from here on.
+monitor "block_set_io_throttle target 0 0 0 1 0 0"
 key ctrl-esc
 wait-serial "desktop| menu at" 20
 key up
 key up
 key up
 key ret
-wait-serial "Signing out — 1 program is still busy" 60
+wait-serial "has given back sectors 4096 to 104095 of disk 1 (0 KiB written)" 30
 wait-serial "[  OK  ] Signed out Anna (" 60
 monitor "block_set_io_throttle target 0 0 0 0 0 0"
-wait-log "[ INFO ] /Volumes/SAFE is encrypted, and whoever has opened it has signed out; it stays closed" 60
-wait-log "[ WARN ] Volume OPEN stays closed: Command Prompt has ended while it was changing disk 1" 20
+wait-serial "[  OK  ] Opened FAT32 volume \"OPEN\" as /Volumes/OPEN (disk 1, partition 1; " 60
+wait-serial "[ INFO ] /Volumes/SAFE is encrypted, and whoever has opened it has signed out; it stays closed" 60
 wait-log "guard| sign in: Anna, field empty" 40
 sleep 1500
 key down
@@ -65,7 +65,7 @@ key down
 key down
 key ret
 wait-serial "shell? /> " 60
-line "disks; disks -o OPEN; cat /Volumes/OPEN/hello.txt; cat /Volumes/SAFE/Letters/anna.txt"
+line "disks; cat /Volumes/OPEN/hello.txt; cat /Volumes/SAFE/Letters/anna.txt"
 wait-serial "shell| SAFE" 40
 wait-serial "(locked)" 5
 wait-serial "shell| Hello from OPEN." 20
@@ -81,4 +81,5 @@ wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 90
 reject-serial "Raven-9"
+reject-serial "[FAILED]"
 reject-serial "kernel panic"

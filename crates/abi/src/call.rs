@@ -650,7 +650,7 @@ pub const DISK_READ: u64 = 209;
 ///
 /// With the flag [`super::disk::CLOSE_VOLUMES`] the volumes that are in the way are closed
 /// first, but for the one that the system runs from. If that fails with one of them, so does this,
-/// and all are as they were. The system opens them again when nobody has claimed their places any
+/// and all are as they were; if a program has a file on it open, [`ERROR_DETAIL`] has its name. The system opens them again when nobody has claimed their places any
 /// more, however the program has ended, unless something was written to them. What was written beside
 /// them does not matter if they are still there.
 pub const DISK_CLAIM: u64 = 210;
