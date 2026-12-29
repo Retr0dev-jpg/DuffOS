@@ -10325,8 +10325,10 @@ have an adapter without a driver, so that they show that everything there is as 
 
 Each piece by itself with one processor and with four: for IPv6 the five new scenarios and 99 older ones, for the screen its five new ones and
 some fifty others; a review of each. On the joined system, 48 scenarios with one processor and 42 with four, 4,439 tests of the build machine in
-DuffOS and 262 in DuffOS Apps, Clippy in every form of the CI and the Italian texts: nothing failed. The complete suite runs on
-GitHub after this was published.
+DuffOS and 262 in DuffOS Apps, Clippy in every form of the CI and the Italian texts: nothing failed. **The complete suite ran on
+GitHub** on 29 December 2026 (DuffOS `82977d6`, DuffOS Apps `6ccdf04`), in 58 minutes: 4,741 tests of the build machine pass, 4,439 in
+DuffOS, 40 of them once more, and 262 in DuffOS Apps; of the 988 scenarios 984 pass with one processor and 984 with four, 4 are left out
+each time, and none failed.
 
 ## Missing / open (phase 7, wave 13, second part)
 

@@ -1682,6 +1682,10 @@ The first part of IPv6 ran on 29 December too (`6e08c6d`, the programs at `7bfb3
 machine, in 55 minutes. 974 scenarios passed with one processor and 974 with four, 4 were left out each time, and
 none failed.
 
+The second part, IPv6 for programs, and the size of the screen ran on the same day (`82977d6`, the programs at `6ccdf04`): 988
+scenarios and 4,741 tests of the build machine, in 58 minutes. 984 scenarios passed with one processor and 984 with four, 4 were
+left out each time, and none failed.
+
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138
 (those that go on with the disk of another stay together), and is stopped after 60
