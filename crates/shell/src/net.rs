@@ -11,7 +11,7 @@ use alloc::string::String;
 use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, Word, say, t};
-use duffos_net::{Ipv4, State, Status};
+use duffos_net::{IpAddress, State, Status};
 
 use crate::output::Output;
 
@@ -78,10 +78,10 @@ pub(crate) fn interrupted(output: &mut Output<'_>) {
     let _ = output.stopped();
 }
 
-/// The address a word of the command line stands for: itself, or what the
-/// name servers say. Says why not, and returns `None`, if there is none.
-pub(crate) fn address_of(name: &str, output: &mut Output<'_>) -> Option<Ipv4> {
-    if let Some(address) = Ipv4::parse(name) {
+/// The address a word of the command line stands for: itself, or the first of those that the
+/// name servers say, which is of the kind that is tried first. Says why not, and returns `None`, if there is none.
+pub(crate) fn address_of(name: &str, output: &mut Output<'_>) -> Option<IpAddress> {
+    if let Some(address) = IpAddress::parse(name) {
         return Some(address);
     }
     match output.env().net_resolve(name, NAME_MS) {

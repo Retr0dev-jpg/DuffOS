@@ -5,7 +5,8 @@
 use alloc::string::String;
 use core::fmt;
 
-use crate::addr::{Ipv4, Mac};
+use crate::addr::Mac;
+use crate::addr6::IpAddress;
 
 /// The bytes an echo request of DuffOS carries.
 pub const PING_BYTES: usize = 32;
@@ -14,7 +15,7 @@ pub const PING_BYTES: usize = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pong {
     /// Who answered.
-    pub from: Ipv4,
+    pub from: IpAddress,
     /// How long the answer took, in microseconds.
     pub micros: u32,
     /// How many more routers the answer could have passed.
@@ -36,7 +37,7 @@ impl Pong {
 /// A machine on the cable that the system has heard from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Neighbour {
-    pub address: Ipv4,
+    pub address: IpAddress,
     pub mac: Mac,
     /// How long ago it was last heard from, in seconds.
     pub age_seconds: u32,
@@ -96,21 +97,27 @@ pub struct SocketInfo {
     pub kind: SocketKind,
     pub state: SocketState,
     /// The address and the port on this computer; port zero where it has
-    /// none yet.
-    pub local: (Ipv4, u16),
+    /// none yet. The address is `::` if its program knows both kinds of them and nobody is at the other end: it is
+    /// reached at every address of the computer.
+    pub local: (IpAddress, u16),
     /// The other side, where there is one.
-    pub remote: Option<(Ipv4, u16)>,
+    pub remote: Option<(IpAddress, u16)>,
 }
 
-/// An address with a port, as it is written: "10.77.0.50:49153". A socket
+/// An address with a port, as it is written: "10.77.0.50:49153", "[2001:db8::1]:49153". A socket
 /// without a port yet shows a star in its place.
-pub struct End(pub Ipv4, pub u16);
+pub struct End(pub IpAddress, pub u16);
 
 impl fmt::Display for End {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            IpAddress::V4(address) => write!(f, "{address}:")?,
+            // It has colons itself.
+            IpAddress::V6(address) => write!(f, "[{address}]:")?,
+        }
         match self.1 {
-            0 => write!(f, "{}:*", self.0),
-            port => write!(f, "{}:{port}", self.0),
+            0 => f.write_str("*"),
+            port => write!(f, "{port}"),
         }
     }
 }
@@ -118,11 +125,12 @@ impl fmt::Display for End {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::addr::Ipv4;
 
     #[test]
     fn the_time_of_an_answer() {
         let pong = |micros| Pong {
-            from: Ipv4::new(10, 77, 0, 1),
+            from: Ipv4::new(10, 77, 0, 1).into(),
             micros,
             ttl: 64,
             bytes: 32,
@@ -135,8 +143,15 @@ mod tests {
 
     #[test]
     fn an_end_as_it_is_written() {
-        assert_eq!(End(Ipv4::new(10, 77, 0, 50), 49153).to_string(), "10.77.0.50:49153");
-        assert_eq!(End(Ipv4::new(10, 77, 0, 50), 0).to_string(), "10.77.0.50:*");
+        for (address, port, expected) in [
+            ("10.77.0.50", 49153, "10.77.0.50:49153"),
+            ("10.77.0.50", 0, "10.77.0.50:*"),
+            ("2001:db8:77::1", 49153, "[2001:db8:77::1]:49153"),
+            ("::", 5000, "[::]:5000"),
+            ("::", 0, "[::]:*"),
+        ] {
+            assert_eq!(End(IpAddress::parse(address).unwrap(), port).to_string(), expected);
+        }
     }
 
     #[test]

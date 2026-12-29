@@ -96,6 +96,7 @@ fn show(status: &Status, six: &Status6, all: bool, output: &mut Output<'_>) {
             t!("no address: it was given back (\"ipconfig /renew\" asks for one)")
         }
         State::NoAddress if status.automatic => t!("no address yet: a DHCP server is being asked"),
+        State::Connected if status.address.is_none() => t!("connected, over IPv6 only"),
         state => state.words(),
     };
     row(output, t!("State"), &Word(state));

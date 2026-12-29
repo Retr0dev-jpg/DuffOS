@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 
 use duffos_lang::{Word, t, tf};
-use duffos_net::{Ipv4, PING_BYTES, words};
+use duffos_net::{IpAddress, PING_BYTES, State, words};
 
 use super::Command;
 use crate::net::{NetError, STEP_MS, address_of, connected, interrupted};
@@ -40,6 +40,16 @@ fn pause(milliseconds: u64, output: &mut Output<'_>) -> bool {
     !output.stopped()
 }
 
+/// Whether the network is there, and the computer has an address of the other kind only.
+fn leads_nowhere(address: IpAddress, output: &mut Output<'_>) -> bool {
+    let status = output.env().net_status();
+    status.state == State::Connected
+        && match address {
+            IpAddress::V4(_) => status.address.is_none(),
+            IpAddress::V6(_) => !output.env().net_status6().leads_out(),
+        }
+}
+
 fn ping(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
     let mut target = None;
     let mut count = Some(PING_COUNT);
@@ -72,7 +82,7 @@ fn ping(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
     let Some(address) = address_of(target, output) else {
         return Outcome::Continue;
     };
-    if Ipv4::parse(target).is_some() {
+    if IpAddress::parse(target).is_some() {
         output.line(&tf!("Pinging {address} with {count} bytes:", address = address, count = PING_BYTES));
     } else {
         output.line(&tf!(
@@ -113,6 +123,10 @@ fn ping(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
             }
             Err(NetError::Interrupted) => {
                 interrupted(output);
+                break;
+            }
+            Err(NetError::NoNetwork) if leads_nowhere(address, output) => {
+                output.failure(&Word(t!("this network has no way to an address of that kind")));
                 break;
             }
             Err(error) => {

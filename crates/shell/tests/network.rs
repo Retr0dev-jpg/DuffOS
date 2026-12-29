@@ -68,12 +68,12 @@ struct Lab {
     renewed: Option<Status>,
     renew: Result<(), NetError>,
     release: Result<(), NetError>,
-    names: BTreeMap<&'static str, Result<Vec<Ipv4>, NetError>>,
+    names: BTreeMap<&'static str, Result<Vec<IpAddress>, NetError>>,
     /// What the echo requests are answered with, in their order; when
     /// these are used up, every request is answered at once.
     pongs: VecDeque<Result<u32, NetError>>,
     /// Every echo request: where it went, and its number.
-    pinged: Vec<(Ipv4, u16)>,
+    pinged: Vec<(IpAddress, u16)>,
     neighbours: Vec<Neighbour>,
     sockets: Vec<SocketInfo>,
     traffic: Vec<Traffic>,
@@ -284,11 +284,11 @@ impl Env for Lab {
         self.release.clone()
     }
 
-    fn net_resolve(&mut self, name: &str, _: u64) -> Result<Vec<Ipv4>, NetError> {
+    fn net_resolve(&mut self, name: &str, _: u64) -> Result<Vec<IpAddress>, NetError> {
         self.names.get(name).cloned().unwrap_or(Err(NetError::NameNotKnown))
     }
 
-    fn net_ping(&mut self, address: Ipv4, number: u16, timeout_ms: u64) -> Result<Pong, NetError> {
+    fn net_ping(&mut self, address: IpAddress, number: u16, timeout_ms: u64) -> Result<Pong, NetError> {
         self.pinged.push((address, number));
         match self.pongs.pop_front().unwrap_or(Ok(400)) {
             Ok(micros) => Ok(Pong {
@@ -552,7 +552,7 @@ fn ping_sends_four_requests_and_sums_up() {
          Sent 4, answered 3, lost 1 (25%).\n\
          Fastest <1 ms, slowest 12 ms, average 4 ms.\n"
     );
-    assert_eq!(lab.pinged, [(GATEWAY, 0), (GATEWAY, 1), (GATEWAY, 2), (GATEWAY, 3)]);
+    assert_eq!(lab.pinged, [0, 1, 2, 3].map(|number| (GATEWAY.into(), number)));
     // A second between two requests, and the two seconds of the one that
     // was not answered.
     assert_eq!(lab.waited_ms, 3 * 1000 + 2000);
@@ -561,11 +561,11 @@ fn ping_sends_four_requests_and_sums_up() {
 #[test]
 fn ping_takes_a_name_and_a_count() {
     let mut lab = Lab::new(connected());
-    lab.names.insert("files.lab", Ok(vec![SERVER, Ipv4::new(10, 77, 0, 81)]));
+    lab.names.insert("files.lab", Ok(vec![SERVER.into(), Ipv4::new(10, 77, 0, 81).into()]));
     let shown = lab.run("ping -n 2 files.lab");
     assert!(shown.starts_with("Pinging files.lab [10.77.0.80] with 32 bytes:\n"), "{shown}");
     assert!(shown.ends_with("\nSent 2, answered 2, lost 0 (0%).\nFastest <1 ms, slowest <1 ms, average <1 ms.\n"));
-    assert_eq!(lab.pinged, [(SERVER, 0), (SERVER, 1)]);
+    assert_eq!(lab.pinged, [(SERVER.into(), 0), (SERVER.into(), 1)]);
     // The count may come behind the name as well.
     assert!(lab.run("ping files.lab -n 1").contains("Sent 1, answered 1, lost 0 (0%).\n"));
 
@@ -608,7 +608,7 @@ fn ping_stops_when_the_network_goes() {
 #[test]
 fn nslookup_asks_the_name_servers() {
     let mut lab = Lab::new(connected());
-    lab.names.insert("files.lab", Ok(vec![SERVER, Ipv4::new(10, 77, 0, 81)]));
+    lab.names.insert("files.lab", Ok(vec![SERVER.into(), Ipv4::new(10, 77, 0, 81).into()]));
     assert_eq!(
         lab.run("nslookup files.lab"),
         "Server    10.77.0.1\nName      files.lab\nAddress   10.77.0.80\nAddress   10.77.0.81\n"
@@ -630,12 +630,12 @@ fn arp_lists_the_neighbours() {
     assert_eq!(lab.run("arp"), "No machine on the cable has been heard from yet.\n");
     lab.neighbours = vec![
         Neighbour {
-            address: GATEWAY,
+            address: GATEWAY.into(),
             mac: Mac([0x52, 0x55, 0x0a, 0x4d, 0x00, 0x01]),
             age_seconds: 3,
         },
         Neighbour {
-            address: Ipv4::new(192, 168, 100, 200),
+            address: Ipv4::new(192, 168, 100, 200).into(),
             mac: Mac([0x00, 0x0c, 0x29, 0xaa, 0xbb, 0xcc]),
             age_seconds: 125,
         },
@@ -829,15 +829,15 @@ fn netstat_lists_the_sockets() {
             name: "Command Prompt".into(),
             kind: SocketKind::Tcp,
             state: SocketState::Connected,
-            local: (OWN, 49153),
-            remote: Some((SERVER, 80)),
+            local: (OWN.into(), 49153),
+            remote: Some((SERVER.into(), 80)),
         },
         SocketInfo {
             program: 7,
             name: "knock".into(),
             kind: SocketKind::Udp,
             state: SocketState::Bound,
-            local: (OWN, 5000),
+            local: (OWN.into(), 5000),
             remote: None,
         },
         SocketInfo {
@@ -845,7 +845,7 @@ fn netstat_lists_the_sockets() {
             name: "knock".into(),
             kind: SocketKind::Tcp,
             state: SocketState::Idle,
-            local: (OWN, 0),
+            local: (OWN.into(), 0),
             remote: None,
         },
     ];
@@ -857,6 +857,74 @@ fn netstat_lists_the_sockets() {
          TCP   10.77.0.50:*           -                      idle        knock (7)\n"
     );
     assert_eq!(lab.run("netstat -a"), "netstat: unexpected argument \"-a\" (usage: netstat)\n");
+}
+
+/// The address that a machine here has where a router offers IPv6, and it is as long as they get.
+const LONG: &str = "2001:db8:77:1234:5054:ff:fe12:3456";
+
+#[test]
+fn a_computer_without_ipv4_is_connected_too() {
+    let mut lab = Lab::new(Status { address: None, dns: Vec::new(), ..connected() });
+    let own = Address6 { address: Ipv6::parse(LONG).unwrap(), prefix: 64, state: State6::Used, valid_left: None };
+    let router = Ipv6::parse("fe80::1");
+    lab.six = Status6 { is_on: true, addresses: vec![own], router, dns: vec![router.unwrap()], ..Status6::default() };
+    assert!(lab.run("ipconfig").contains("State             connected, over IPv6 only\nIPv6 address      2001:db8:77:1234:"));
+    lab.names.insert("files.lab", Ok(vec![IpAddress::parse("2001:db8:77::80").unwrap(), SERVER.into()]));
+    assert_eq!(
+        lab.run("nslookup files.lab"),
+        "Server    fe80::1\nName      files.lab\nAddress   2001:db8:77::80\nAddress   10.77.0.80\n"
+    );
+    assert_eq!(
+        lab.run("nslookup 2001:db8:77::80"),
+        "nslookup: 2001:db8:77::80: is an address already; DuffOS looks up names, not addresses\n"
+    );
+    let shown = lab.run("ping -n 1 files.lab");
+    assert!(shown.starts_with("Pinging files.lab [2001:db8:77::80] with 32 bytes:\nReply from 2001:db8:77::80: bytes=32 "), "{shown}");
+    assert!(lab.run("ping -n 1 2001:db8:77::80").starts_with("Pinging 2001:db8:77::80 with 32 bytes:\n"));
+    lab.pongs = VecDeque::from([Err(NetError::NoNetwork)]);
+    assert!(lab.run("ping 10.77.0.1").contains("\nping: this network has no way to an address of that kind\n"));
+    // Nor has one of the other kind a way there without a router that offers it.
+    (lab.status, lab.six) = (connected(), Status6::default());
+    lab.pongs = VecDeque::from([Err(NetError::NoNetwork)]);
+    assert!(lab.run("ping 2001:db8:77::80").contains("\nping: this network has no way to an address of that kind\n"));
+}
+
+#[test]
+fn long_addresses_have_room_in_the_lists() {
+    let mut lab = Lab::new(connected());
+    let long = IpAddress::parse(LONG).unwrap();
+    let mac = Mac([0x00, 0x0c, 0x29, 0xaa, 0xbb, 0xcc]);
+    lab.neighbours = [long, GATEWAY.into()].map(|address| Neighbour { address, mac, age_seconds: 3 }).into();
+    assert_eq!(
+        lab.run("arp"),
+        "Address                             MAC address        Heard\n\
+         2001:db8:77:1234:5054:ff:fe12:3456  00:0c:29:aa:bb:cc  3 s ago\n\
+         10.77.0.1                           00:0c:29:aa:bb:cc  3 s ago\n"
+    );
+    let socket = |state, local, remote| SocketInfo {
+        program: 7,
+        name: "knock".into(),
+        kind: SocketKind::Tcp,
+        state,
+        local: (local, 5000),
+        remote,
+    };
+    let server = IpAddress::parse("2001:db8:77::1").unwrap();
+    lab.sockets = vec![
+        socket(SocketState::Connected, long, Some((server, 80))),
+        socket(SocketState::Connected, server, Some((server, 80))),
+        socket(SocketState::Listening, Ipv6::UNSPECIFIED.into(), None),
+        socket(SocketState::Connected, OWN.into(), Some((SERVER.into(), 80))),
+    ];
+    assert_eq!(
+        lab.run("netstat"),
+        "Kind  Local                  Remote                 State       Program\n\
+         TCP   [2001:db8:77:1234:5054:ff:fe12:3456]:5000\n      \
+         [2001:db8:77::1]:80                           connected   knock (7)\n\
+         TCP   [2001:db8:77::1]:5000  [2001:db8:77::1]:80    connected   knock (7)\n\
+         TCP   [::]:5000              -                      listening   knock (7)\n\
+         TCP   10.77.0.50:5000        10.77.0.80:80          connected   knock (7)\n"
+    );
 }
 
 #[test]

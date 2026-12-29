@@ -689,7 +689,6 @@
 "the connection to this address would not be encrypted" = "la connessione a questo indirizzo non sarebbe cifrata"
 "it is longer than the {limit} that are allowed" = "è più lungo del massimo consentito ({limit})"
 "no name server answered" = "nessun server dei nomi ha risposto"
-"DuffOS does not reach addresses of IPv6" = "DuffOS non raggiunge gli indirizzi IPv6"
 "{address}: an encrypted connection needs the program curl.app, which is not in /System/Apps" = "{address}: per una connessione cifrata serve il programma curl.app, che non è in /System/Apps"
 "{address}: {error}" = "{address}: {error}"
 "{server}: {trouble}" = "{server}: {trouble}"

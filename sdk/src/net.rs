@@ -1,10 +1,9 @@
 //! The network: how it stands, names, echo requests, and sockets.
 //!
 //! ```ignore
-//! use duffos_sdk::net::{self, Tcp};
+//! use duffos_sdk::net::Tcp;
 //!
-//! let address = net::resolve_for("example.org", 80, 5000)?[0];
-//! let mut connection = Tcp::connect(address, 80, 10_000)?;
+//! let mut connection = Tcp::connect_by_name("example.org", 80, 10_000)?;
 //! connection.send_all(b"GET / HTTP/1.0\r\nHost: example.org\r\n\r\n", 5000)?;
 //! let mut page = [0u8; 2048];
 //! let read = connection.receive(&mut page, 5000)?;
@@ -19,18 +18,30 @@
 //! What a program has open is closed when it ends, however it ends. A
 //! [`Tcp`] or a [`Udp`] that goes out of scope is closed at once.
 //!
-//! The system speaks IPv4 over Ethernet, and nothing here is encrypted: the
+//! Nothing here is encrypted: the
 //! module `web` has HTTPS, for a program that asks for it. A datagram carries
-//! [`MAX_DATAGRAM`] bytes at most. A listening socket takes one connection at a
+//! [`MAX_DATAGRAM`] bytes at most, and [`MAX_DATAGRAM_SIX`] over IPv6. A listening socket takes one connection at a
 //! time.
+//!
+//! # Two kinds of addresses
+//!
+//! The system speaks IPv4 and, where a router offers it, IPv6. A program that names the other computer needs to know
+//! nothing of that: [`Tcp::connect_by_name`] tries the addresses that there are, those of sixteen bytes first if they lead
+//! to the Internet from here. One that has to do with addresses itself has them as an [`IpAddress`], and the functions with
+//! `any` in their name take and give those: [`Tcp::connect_any`], [`Udp::send_any`], [`Udp::receive_any`]. The others know
+//! addresses of four bytes only.
+//!
+//! A program that waits for others is reached at the address of four bytes alone, unless it says that it knows both kinds:
+//! [`Tcp::open_for_both`] with [`Tcp::accept_any`], and [`Udp::open_for_both`]. The firewall asks no other question then,
+//! and holds for both.
 
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use duffos_abi::{Address6, Endpoint, Error, NeighbourRecord, NetInfo, NetInfo6, PingReply, Plain, SocketRecord, call, net as abi, poll};
+use duffos_abi::{Address6, Endpoint, Endpoint6, Error, NetInfo, NetInfo6, PeerRecord, PingReply, call, net as abi, poll};
 use duffos_lang::tr;
-pub use duffos_abi::net::{MAX_ADDRESSES, MAX_ADDRESSES_OF_BOTH, MAX_DATAGRAM, MAX_SOCKETS, PING_BYTES};
+pub use duffos_abi::net::{MAX_ADDRESSES, MAX_ADDRESSES_OF_BOTH, MAX_DATAGRAM, MAX_DATAGRAM_SIX, MAX_SOCKETS, PING_BYTES};
 pub use duffos_net::peers::{End, Neighbour, Pong, SocketInfo, SocketKind, SocketState};
 pub use duffos_net::addr::{DEFAULT_COMPUTER_NAME, MAX_COMPUTER_NAME, Manual, ManualError, computer_name_of, mask_of};
 pub use duffos_net::status::Clock;
@@ -39,9 +50,10 @@ pub use duffos_net::time::Zone;
 pub use duffos_net::words;
 pub use duffos_net::status::{State6, Status6};
 pub use duffos_net::{Counters, IpAddress, Ipv4, Ipv6, Link, Mac, Source, State, Status, Unused};
+use duffos_net::tries::patience_ms;
 
 use crate::poll::Awaited;
-use crate::sys;
+use crate::{sys, time};
 
 // The words of `ping` name the bytes a request carries; the system sends
 // that many.
@@ -49,7 +61,8 @@ const _: () = assert!(duffos_net::PING_BYTES == PING_BYTES);
 
 /// How the network stands: the adapter, the cable, the address and who
 /// gave it, what went over the cable. A system without an adapter answers
-/// with [`State::NoAdapter`] and nothing else.
+/// with [`State::NoAdapter`] and nothing else. It is [`State::Connected`] with an address of either kind: one that has only
+/// those of sixteen bytes ([`status6`]) has no `address` here.
 pub fn status() -> Status {
     let mut info = NetInfo::empty();
     // SAFETY: the kernel writes one `NetInfo` to the address, which is
@@ -63,7 +76,10 @@ pub fn status() -> Status {
     Status {
         state: match info.state {
             abi::STATE_BLOCKED => State::NoCable,
-            state => State::from_number(state).unwrap_or_default(),
+            state => match State::from_number(state).unwrap_or_default() {
+                State::NoAddress if status6().leads_out() => State::Connected,
+                state => state,
+            },
         },
         adapter: String::from(info.adapter()),
         place: String::from(info.place()),
@@ -198,54 +214,59 @@ pub fn resolve_all(name: &str, port: u16, timeout_ms: u64) -> Result<Vec<IpAddre
     Ok(addresses.iter().take(count as usize).map(|&address| IpAddress::from_mapped(address)).collect())
 }
 
-/// Sends one echo request to an address and waits for the answer. `number`
+/// A place as the calls for both kinds of addresses have it.
+fn place(address: IpAddress, port: u16) -> Endpoint6 {
+    Endpoint6 { address: address.to_mapped(), port, reserved: [0; 6] }
+}
+
+fn end_of(place: &Endpoint6) -> (IpAddress, u16) {
+    (IpAddress::from_mapped(place.address), place.port)
+}
+
+/// Sends one echo request to an address of either kind and waits for the answer. `number`
 /// tells the requests of one series apart. [`Error::TimedOut`] if no
 /// answer comes.
-pub fn ping(address: Ipv4, number: u16, timeout_ms: u64) -> Result<Pong, Error> {
-    let mut reply = PingReply::default();
-    // SAFETY: the kernel writes one `PingReply` to the address, which is
-    // that of a `PingReply` of this function.
-    unsafe {
-        sys::ask(
-            call::NET_PING,
-            [address.to_bits() as u64, number as u64, timeout_ms, (&raw mut reply) as u64, 0, 0],
-        )
-    }?;
+pub fn ping(address: impl Into<IpAddress>, number: u16, timeout_ms: u64) -> Result<Pong, Error> {
+    let (to, mut reply) = (place(address.into(), 0), PingReply::default());
+    // SAFETY: the kernel reads one `Endpoint6` at the first address and writes one `PingReply` to the second, which are
+    // those of an `Endpoint6` and of a `PingReply` of this function.
+    unsafe { sys::ask(call::NET_PING_TO, [(&raw const to) as u64, number as u64, timeout_ms, (&raw mut reply) as u64, 0, 0]) }?;
     Ok(Pong {
-        from: Ipv4(reply.from),
+        // Nobody else can answer than who was asked.
+        from: end_of(&to).0,
         micros: reply.micros,
         ttl: reply.ttl.min(255) as u8,
         bytes: reply.bytes,
     })
 }
 
-/// Reads a list of records with a call that says how many bytes it has.
-fn records<T: Plain>(number: u64) -> Result<Vec<T>, Error> {
-    let mut room = 16 * size_of::<T>();
+/// Reads one of the lists of [`call::NET_PEERS`].
+fn peers(which: u64) -> Result<Vec<PeerRecord>, Error> {
+    let mut room = 16 * size_of::<PeerRecord>();
     loop {
         let mut buffer = vec![0u8; room];
         let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
         // SAFETY: the kernel writes at most `buffer_len` bytes to the
         // buffer, which is this function's.
-        let needed = unsafe { sys::ask(number, [buffer_at, buffer_len, 0, 0, 0, 0]) }? as usize;
+        let needed = unsafe { sys::ask(call::NET_PEERS, [which, buffer_at, buffer_len, 0, 0, 0]) }? as usize;
         if needed <= room {
             // A piece that is cut short at the end is no record, and
             // `from_bytes` passes over it.
-            return Ok(buffer[..needed].chunks(size_of::<T>()).filter_map(duffos_abi::from_bytes).collect());
+            return Ok(buffer[..needed].chunks(size_of::<PeerRecord>()).filter_map(duffos_abi::from_bytes).collect());
         }
         // More than fitted: there is room for them the next time.
-        room = needed + 4 * size_of::<T>();
+        room = needed + 4 * size_of::<PeerRecord>();
     }
 }
 
 /// The machines on the cable the system has heard from, in the order of
 /// their addresses.
 pub fn neighbours() -> Vec<Neighbour> {
-    records::<NeighbourRecord>(call::NET_NEIGHBOURS)
+    peers(abi::NEIGHBOURS)
         .unwrap_or_default()
         .into_iter()
         .map(|record| Neighbour {
-            address: Ipv4(record.address),
+            address: IpAddress::from_mapped(record.remote),
             mac: Mac(record.mac),
             age_seconds: record.age_seconds,
         })
@@ -275,15 +296,15 @@ pub(crate) fn state_of(state: u8) -> SocketState {
 
 /// Every socket and whose it is. For the programs of the system.
 pub fn sockets() -> Result<Vec<SocketInfo>, Error> {
-    Ok(records::<SocketRecord>(call::NET_SOCKETS)?
+    Ok(peers(abi::SOCKETS)?
         .into_iter()
         .map(|record| SocketInfo {
             program: record.program,
             name: String::from(record.name()),
             kind: kind_of(record.kind),
             state: state_of(record.state),
-            local: (Ipv4(record.local), record.local_port),
-            remote: (record.remote != [0; 4]).then_some((Ipv4(record.remote), record.remote_port)),
+            local: (IpAddress::from_mapped(record.local), record.local_port),
+            remote: (record.remote != [0; 16]).then_some((IpAddress::from_mapped(record.remote), record.remote_port)),
         })
         .collect())
 }
@@ -312,6 +333,48 @@ impl Tcp {
     /// already, [`Error::NoNetwork`] on a system without an adapter.
     pub fn open() -> Result<Tcp, Error> {
         open(abi::TCP).map(|socket| Tcp { socket })
+    }
+
+    /// The same for a program that wants to be reached at addresses of both kinds. Who has come says [`Tcp::accept_any`] then,
+    /// and not [`Tcp::accept`].
+    pub fn open_for_both() -> Result<Tcp, Error> {
+        open(abi::TCP | abi::BOTH).map(|socket| Tcp { socket })
+    }
+
+    /// Asks for a name and connects to a port of the machine that has it, with whichever of its addresses answers. The name
+    /// servers have `timeout_ms`, and all addresses together have it again ([`Tcp::connect_first`]). A name may be an address, too.
+    ///
+    /// The errors are those of [`resolve`] and, if no address answers, that of the last one.
+    pub fn connect_by_name(name: &str, port: u16, timeout_ms: u64) -> Result<Tcp, Error> {
+        Tcp::connect_first(&resolve_all(name, port, timeout_ms)?, port, timeout_ms).map(|(socket, _)| socket)
+    }
+
+    /// Connects to a port of the first of these addresses that answers, and says which one that is. They are tried in the
+    /// order in which they stand, best the one of [`resolve_all`], and one that does not answer holds up the next one for two
+    /// seconds at the most. All of them together have `timeout_ms`; the time in which the user is asked does not count.
+    ///
+    /// If none answers, the error is that of the last one.
+    pub fn connect_first(addresses: &[IpAddress], port: u16, timeout_ms: u64) -> Result<(Tcp, IpAddress), Error> {
+        let (mut left_ms, mut failure) = (timeout_ms, Error::NameNotKnown);
+        for (index, &address) in addresses.iter().enumerate() {
+            let patience_ms = patience_ms(left_ms, addresses.len() - 1 - index);
+            let began_ms = time::uptime_ms();
+            match Tcp::connect_any(address, port, patience_ms) {
+                Err(error) if error != Error::Interrupted => failure = error,
+                other => return other.map(|socket| (socket, address)),
+            }
+            left_ms -= time::uptime_ms().saturating_sub(began_ms).min(patience_ms);
+        }
+        Err(failure)
+    }
+
+    /// Opens a socket and connects it to a port of a machine with an address of either kind, as [`Tcp::connect`] does.
+    /// [`Error::NoNetwork`] if this computer has no way to addresses of that kind.
+    pub fn connect_any(address: impl Into<IpAddress>, port: u16, timeout_ms: u64) -> Result<Tcp, Error> {
+        let (socket, to) = (Tcp::open()?, place(address.into(), port));
+        // SAFETY: the kernel only reads the one `Endpoint6` at the address.
+        unsafe { sys::ask(call::SOCKET_CONNECT_TO, [socket.socket, (&raw const to) as u64, timeout_ms, 0, 0, 0]) }?;
+        Ok(socket)
     }
 
     /// Opens a socket and connects it to a port of a machine.
@@ -351,6 +414,14 @@ impl Tcp {
         // is that of an `Endpoint` of this function.
         unsafe { sys::ask(call::SOCKET_ACCEPT, [self.socket, timeout_ms, (&raw mut from) as u64, 0, 0, 0]) }?;
         Ok((Ipv4(from.address), from.port))
+    }
+
+    /// The same for a socket that was opened with [`Tcp::open_for_both`].
+    pub fn accept_any(&mut self, timeout_ms: u64) -> Result<(IpAddress, u16), Error> {
+        let mut from = Endpoint6::default();
+        // SAFETY: the kernel writes one `Endpoint6` to the address, which is that of an `Endpoint6` of this function.
+        unsafe { sys::ask(call::SOCKET_ACCEPT_FROM, [self.socket, (&raw mut from) as u64, timeout_ms, 0, 0, 0]) }?;
+        Ok(end_of(&from))
     }
 
     /// Sends bytes. Answers how many were taken, at least one: the rest
@@ -420,6 +491,12 @@ impl Udp {
         open(abi::UDP).map(|socket| Udp { socket })
     }
 
+    /// The same for a program that knows addresses of both kinds. From whom something is says [`Udp::receive_any`] then, and
+    /// not [`Udp::receive_from`].
+    pub fn open_for_both() -> Result<Udp, Error> {
+        open(abi::UDP | abi::BOTH).map(|socket| Udp { socket })
+    }
+
     /// Takes a port to receive on; zero for any free one. Answers the
     /// port. [`Error::PortInUse`] if another socket has it.
     ///
@@ -444,6 +521,26 @@ impl Udp {
             )
         }
         .map(|_| ())
+    }
+
+    /// Sends the bytes as one datagram to an address of either kind, like [`Udp::send_to`]: at most [`MAX_DATAGRAM_SIX`] to one
+    /// of sixteen bytes, and only with a socket that was opened with [`Udp::open_for_both`].
+    pub fn send_any(&mut self, bytes: &[u8], address: impl Into<IpAddress>, port: u16, timeout_ms: u64) -> Result<(), Error> {
+        let ((bytes_at, bytes_len), to) = (sys::span(bytes), place(address.into(), port));
+        // SAFETY: the kernel only reads the bytes and the one `Endpoint6`.
+        unsafe { sys::ask(call::SOCKET_SEND_TO, [self.socket, bytes_at, bytes_len, (&raw const to) as u64, timeout_ms, 0]) }.map(|_| ())
+    }
+
+    /// Receives one datagram, like [`Udp::receive_from`], from somebody with an address of either kind.
+    pub fn receive_any(&mut self, buffer: &mut [u8], timeout_ms: u64) -> Result<(usize, IpAddress, u16), Error> {
+        let mut from = Endpoint6::default();
+        let (buffer_at, buffer_len) = sys::span_mut(buffer);
+        // SAFETY: the kernel writes at most `buffer_len` bytes to the buffer, which the caller lent for it, and one `Endpoint6`
+        // to the other address, which is that of an `Endpoint6` of this function.
+        let received =
+            unsafe { sys::ask(call::SOCKET_RECEIVE_FROM, [self.socket, buffer_at, buffer_len, (&raw mut from) as u64, timeout_ms, 0]) }?;
+        let (address, port) = end_of(&from);
+        Ok((received as usize, address, port))
     }
 
     /// Receives one datagram into `buffer`, cut if the buffer is too

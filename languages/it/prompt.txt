@@ -535,6 +535,7 @@
 "Dropped" = "Scartati"
 "no address: it was given back (\"ipconfig /renew\" asks for one)" = "nessun indirizzo: è stato restituito (\"ipconfig /renew\" ne chiede uno)"
 "no address yet: a DHCP server is being asked" = "ancora nessun indirizzo: richiesta in corso a un server DHCP"
+"connected, over IPv6 only" = "connesso, solo con IPv6"
 "DHCP server {server}" = "server DHCP {server}"
 "none" = "nessuno"
 "a DHCP server" = "un server DHCP"
@@ -561,6 +562,7 @@
 "No answer in {time}" = "Nessuna risposta in {time}"
 "Sent {sent}, answered {answered}, lost {lost} ({percent}%)." = "Inviati {sent}, con risposta {answered}, persi {lost} ({percent}%)."
 "Fastest {fastest}, slowest {slowest}, average {average}." = "Più veloce {fastest}, più lento {slowest}, media {average}."
+"this network has no way to an address of that kind" = "da questa rete non si raggiungono indirizzi di quel tipo"
 
 # nslookup. What stands in front has a column of 10 characters.
 "Server" = "Server"

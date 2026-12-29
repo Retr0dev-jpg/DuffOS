@@ -49,7 +49,7 @@ use duffos_abi::{Error, TlsTable};
 pub use duffos_fetch::{Done, FetchError, Trouble, Wire, WireError};
 use duffos_fetch::{About, Network, PatientWire, PlainWire, Sink, Stop, Store, Wanted};
 use duffos_lang::{Said, said};
-use duffos_net::Ipv4;
+use duffos_net::IpAddress;
 use duffos_tls::{Computer, Library, Seconds, SecureWire, TlsError};
 
 use crate::net::{self, Tcp};
@@ -348,12 +348,12 @@ impl Network for Sockets {
         (!status.is_connected()).then(|| status.sentence())
     }
 
-    fn resolve(&mut self, name: &str, port: u16, ms: u64) -> Result<Vec<Ipv4>, WireError> {
-        self.wait(ms, |ms| net::resolve_for(name, port, ms)).map_err(wire_error)
+    fn resolve(&mut self, name: &str, port: u16, ms: u64) -> Result<Vec<IpAddress>, WireError> {
+        self.wait(ms, |ms| net::resolve_all(name, port, ms)).map_err(wire_error)
     }
 
-    fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<Tcp, WireError> {
-        self.wait(ms, |ms| Tcp::connect(address, port, ms)).map_err(wire_error)
+    fn connect(&mut self, address: IpAddress, port: u16, ms: u64) -> Result<Tcp, WireError> {
+        self.wait(ms, |ms| Tcp::connect_any(address, port, ms)).map_err(wire_error)
     }
 
     fn send(&mut self, socket: &mut Tcp, bytes: &[u8], ms: u64) -> Result<usize, WireError> {

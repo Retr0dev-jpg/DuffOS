@@ -20,6 +20,10 @@ pub(super) const NETSTAT: Command = Command {
     run: netstat,
 };
 
+/// The widths of the columns with the kind of a socket and with each of its ends.
+const KIND: usize = 6;
+const END: usize = 23;
+
 fn netstat(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
     if !no_arguments(arguments, output) {
         return Outcome::Continue;
@@ -43,7 +47,7 @@ fn netstat(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outc
     // What the rows say of a socket is the same in every language, as its
     // address is: a script can look for "listening".
     output.line(&format!(
-        "{:<6}{:<23}{:<23}{:<12}{}",
+        "{:<KIND$}{:<END$}{:<END$}{:<12}{}",
         tr("Kind"),
         tr("Local"),
         tr("Remote"),
@@ -51,12 +55,18 @@ fn netstat(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outc
         tr("Program")
     ));
     for socket in sockets {
+        let local = End(socket.local.0, socket.local.1).to_string();
         let remote = socket.remote.map_or(String::from("-"), |(address, port)| End(address, port).to_string());
+        // Two ends that have sixteen bytes each do not fit in a line of the window. Where one is too long for its column the
+        // other one stands under it, and what follows is where it is in every other row.
+        let ends = if local.len().max(remote.len()) < END {
+            format!("{local:<END$}{remote:<END$}")
+        } else {
+            format!("{local}\n{:<KIND$}{remote:<width$}", "", width = 2 * END)
+        };
         output.text(&format!(
-            "{:<6}{:<23}{:<23}{:<12}{} ({})\n",
+            "{:<KIND$}{ends}{:<12}{} ({})\n",
             socket.kind.words(),
-            End(socket.local.0, socket.local.1).to_string(),
-            remote,
             socket.state.words(),
             socket.name,
             socket.program
