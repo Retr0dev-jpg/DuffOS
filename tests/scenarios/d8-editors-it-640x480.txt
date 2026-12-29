@@ -120,15 +120,34 @@ wait-idle
 shot d8-ed-small-it-12-search
 key esc
 
-# In the dark.
+# In the dark. And what the user has set for himself: it is said beside the setting of the computer
+# whose place it takes, one with a long name, and beside itself.
 key alt-tab
 wait-serial "desktop| focus 1" 10
+line "reg set user/touchpad/ignore while typing = no"
+wait-serial "shell? /> " 20
 line "reg set system/appearance/theme = dark"
 wait-serial "shell? /> " 20
 key alt-tab
 wait-serial "desktop| focus 4" 10
 wait-idle
 shot d8-ed-small-it-13-dark-registry
+key ctrl-f
+type "ignore"
+wait-serial "regedit| search \"ignore\": 2 found; chosen system/touchpad/ignore while typing = yes (Yes or no, default); " 10
+wait-idle
+shot d8-ed-small-it-13-of-the-computer
+key ret
+key down
+wait-serial "chosen user/touchpad/ignore while typing = no (Yes or no); keyboard on Values" 10
+wait-idle
+shot d8-ed-small-it-13-of-the-user
+key delete
+wait-serial "dialog| Eliminare il valore?: Vuoi eliminare user/touchpad/ignore while typing? Per te tornerà a valere system/touchpad/ignore while typing. [Elimina | Annulla]" 10
+wait-idle
+shot d8-ed-small-it-13-delete-of-the-user
+key esc
+wait-serial "dialog| answer: Annulla" 10
 key alt-f4
 wait-serial "desktop| focus 1" 10
 line "notepad"

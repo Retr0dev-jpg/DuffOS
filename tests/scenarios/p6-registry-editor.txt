@@ -168,6 +168,11 @@ wait-serial "regedit| apps: 0 values; nothing chosen; said: Deleted apps/regedit
 # second value, chosen there, changes by itself.
 key up
 wait-serial "regedit| types: 0 values; nothing chosen; keyboard on Folders" 10
+# The branch of what the user has for himself is there as well, also with nothing in it.
+key up
+wait-serial "regedit| user: 0 values; nothing chosen; keyboard on Folders" 10
+wait-idle
+shot p6-registry-editor-user
 key up
 wait-serial "regedit| system/windows: 1 value; chosen system/windows/snap = yes (Yes or no, default); keyboard on Folders" 10
 key up
