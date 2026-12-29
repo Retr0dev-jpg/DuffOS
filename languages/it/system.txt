@@ -81,6 +81,9 @@
 "There is nothing on it that DuffOS can open." = "Non contiene niente che DuffOS possa aprire."
 "{name} can be taken out now." = "Ora si può togliere {name}."
 "{name} was taken out while it was being changed" = "{name} è stato tolto mentre veniva modificato"
+# A program had the disk for itself, for example to divide it, and was ended in the middle of that.
+"{name} stays closed" = "{name} resta chiuso"
+"{program} has ended while it was changing the disk. What is on it may be damaged." = "{program} è terminato mentre modificava il disco. Quello che contiene può essere danneggiato."
 "What was saved on it last may be missing. It is checked when it is connected again." = "Può mancare quello che vi è stato salvato per ultimo. Verrà controllato quando lo ricolleghi."
 "Copy them to another disk." = "Copiali su un altro disco."
 "The disk was made by a newer version of DuffOS" = "Il disco è stato creato da una versione più recente di DuffOS"

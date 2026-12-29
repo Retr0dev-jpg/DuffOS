@@ -69,9 +69,7 @@ fn program_as_tasks(now: &Snapshot, program: u32, name: &str, icon: Icon) -> Opt
     } else {
         doing(first.activity)
     };
-    if level::is_low(program) {
-        record.flags |= flag::LOW_PRIORITY;
-    }
+    record.flags |= level::flags(program);
     Some(record)
 }
 

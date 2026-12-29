@@ -1,0 +1,228 @@
+# A program has a part of a disk for itself, to write to it past the file system. The volume there
+# cannot be opened meanwhile, and one that was open is closed for it if the program asks for that.
+# When nobody has a part of it any more the volume is open again, however the program has ended:
+# also one that can only be read because it is damaged, and one that is encrypted, without its password.
+# It stays closed as long as another program has a part of it, if something was written to it, and
+# if its disk was pulled out.
+option features test-mirror,crash-test,start-windows
+option disk-bus sata
+option target-disk 48 duff:Data
+option target-disk 48 duff:Old
+option zero-sector 7104 target2
+option target-disk 48 fat32:STICK usb later
+option target-disk 48 duff:SAFE:Quark-7-Zebra usb later
+wait-serial "shell? /> " 180
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+
+# The volume was closed, and nobody gets in before the program is through.
+line "crash disks hold 1 4096 8"
+wait-serial "shell| They are this program's until it ends." 20
+wait-serial "shell? /> " 20
+line "disks -o Data; echo $?; cat /Volumes/Data/hello.txt"
+wait-serial "shell| disks: Data: it is in use" 20
+wait-serial "shell| 1" 5
+wait-serial "shell| cat: /Volumes/Data/hello.txt: " 5
+wait-serial "shell? /> " 20
+reject-serial "as /Volumes/Data (disk 1"
+line "exit"
+wait-serial "has given back sectors 4096 to 4103 of disk 1 (0 KiB written)" 20
+wait-idle
+# Nobody had opened it before, so nobody does now.
+reject-serial "as /Volumes/Data (disk 1"
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 20
+line "disks -o Data; cat /Volumes/Data/hello.txt; echo Hello Anna > /Volumes/Data/new.txt"
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 1; " 20
+wait-serial "shell| Hello from Data." 20
+wait-serial "shell? /> " 20
+
+# One that is open is in the way of a program that does not ask for it to be closed. It is closed for
+# one that does, and open again when that one has crashed.
+line "crash disks hold 1 4096 8"
+wait-serial "shell| crash disks: it is in use" 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks take 1 4096 8"
+wait-aside "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+line "crash program"
+wait-serial "has given back sectors 4096 to 4103 of disk 1 (0 KiB written)" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 1; " 20
+wait-idle
+# The same when it has ended as it should, and has only not given it back.
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks take 1 4096 8"
+wait-aside "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+line "exit"
+wait-serial "has given back sectors 4096 to 4103 of disk 1 (0 KiB written)" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 1; " 20
+wait-idle
+line "cat /Volumes/Data/new.txt"
+wait-serial "shell| Hello Anna" 20
+wait-serial "shell? /> " 20
+
+# Another program has claimed a part of it since. It is not opened before that one is through as well.
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks take 1 4096 8"
+wait-aside "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "crash disks hold 1 8192 8"
+wait-serial "shell| They are this program's until it ends." 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "crash program"
+wait-serial "has given back sectors 4096 to 4103 of disk 1 (0 KiB written)" 20
+wait-idle
+line "disks -o Data"
+wait-serial "shell| disks: Data: it is in use" 20
+wait-serial "shell? /> " 20
+line "exit"
+wait-serial "has given back sectors 8192 to 8199 of disk 1 (0 KiB written)" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 1; " 20
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 20
+
+# Something was written to the disk, but not to the volume: it is looked at anew, and is still there.
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks scratch 1 100 4000"
+wait-aside "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and one was written to." 20
+wait-serial "shell? /> " 20
+line "crash program"
+wait-serial "has given back sectors 100 to 4099 of disk 1 (1 KiB written)" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 1; " 20
+wait-idle
+
+# A damaged one can only be read, and that is so again.
+line "disks -o Old; ls /Volumes/Old/Letters"
+wait-log "[ WARN ] /Volumes/Old — it is damaged (folder): nothing can be changed on it until it was repaired" 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks take 2 4096 8"
+wait-aside "[ WARN ] Closed /Volumes/Old — the volume stays marked for checking" 20
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+line "crash program"
+wait-serial "has given back sectors 4096 to 4103 of disk 2 (0 KiB written)" 20
+wait-serial "[ WARN ] /Volumes/Old — it is damaged (the volume needs a check); it can only be read until it was repaired" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"Old\" as /Volumes/Old (disk 2, partition 1; " 20
+wait-idle
+line "cat /Volumes/Old/hello.txt"
+wait-serial "shell| Hello from Old." 20
+wait-serial "shell? /> " 20
+
+# An encrypted one is open again without its password, for nobody has gone who knows it.
+usb-plug target4
+wait-serial "[ INFO ] /Volumes/SAFE is encrypted; it stays closed until somebody opens it with its password" 30
+line "disks -o SAFE"
+wait-serial "guard| volume: SAFE, field empty" 20
+type "Quark-7-Zebra"
+sleep 1500
+key ret
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 30
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks take 3 4096 8"
+wait-aside "[  OK  ] Closed /Volumes/SAFE (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+line "crash program"
+wait-serial "has given back sectors 4096 to 4103 of disk 3 (0 KiB written)" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"SAFE\" as /Volumes/SAFE (disk 3, partition 1; " 20
+wait-idle
+line "cat /Volumes/SAFE/Letters/anna.txt; eject SAFE"
+wait-serial "shell| Dear Anna, this one is from Bruno." 20
+wait-serial "[  OK  ] Disk 3 can be taken out (" 20
+wait-serial "shell? /> " 20
+usb-unplug target4
+wait-serial "was removed: " 20
+
+# The stick is pulled out while the program has it. Nothing is opened then, and nobody hears of it. When it
+# is plugged in again it is opened as ever, and the end of the program is nothing to it.
+usb-plug target3
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 3, partition 1; " 30
+wait-idle
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks take 3 4096 8"
+wait-aside "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+usb-unplug target3
+wait-serial "was removed: " 20
+usb-plug target3
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk {n:again}, partition 1; " 30
+wait-idle
+line "crash program"
+wait-serial "has given back sectors 4096 to 4103 of disk 3 (0 KiB written)" 20
+wait-idle
+line "cat /Volumes/STICK/hello.txt"
+wait-serial "shell| Hello from STICK." 20
+wait-serial "shell? /> " 20
+
+# Something was written to the volume itself. It stays closed, a notice says why, and whoever
+# wants to see what is left opens it.
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks scratch {n:again} 95000 8"
+wait-aside "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and one was written to." 20
+wait-serial "shell? /> " 20
+line "crash program"
+wait-serial "[ WARN ] Volume STICK stays closed: Command Prompt has ended while it was changing disk {n:again}" 20
+wait-serial "desktop| notice: STICK stays closed. Command Prompt has ended while it was changing the disk. What is on it may be damaged." 10
+wait-idle
+shot s2-vol-claimed
+line "disks -o STICK; cat /Volumes/STICK/hello.txt"
+wait-serial "shell| STICK is open: /Volumes/STICK" 20
+wait-serial "shell| Hello from STICK." 20
+wait-serial "shell? /> " 20
+
+# The end of the program is the shutdown here, and nothing is opened for it any more.
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks take 1 4096 8"
+wait-aside "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "Quark-7"
+reject-serial "kernel panic"
+host-on target "Data"
+host-file "/new.txt" "Hello Anna"

@@ -1,0 +1,85 @@
+# As s2-vol-claimed-sign-out, but the disk is slow: the first of the two volumes is still being opened
+# again when Anna has signed out. The encrypted one would be next, and by then nobody has its key any
+# more.
+option file-system duff
+option users Anna:Quark-7-Zebra Bruno::standard
+option disk-bus sata
+option target-disk 96 fat32:OPEN+duff:SAFE:Raven-9-Stairs
+option features test-mirror,crash-test
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 90
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "disks -o OPEN; disks -o SAFE"
+wait-serial "shell| OPEN is open: /Volumes/OPEN" 40
+wait-serial "guard| volume: SAFE, field empty" 40
+type "Raven-9-Stairs"
+sleep 1500
+key ret
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 40
+wait-serial "shell? /> " 20
+line "admin"
+wait-serial "guard| administrator: Command Prompt" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "shell? /> " 30
+line "crash disks take 1 4096 100000"
+wait-aside "[  OK  ] Closed /Volumes/OPEN (volume marked clean)" 30
+wait-aside "[  OK  ] Closed /Volumes/SAFE (volume marked clean)" 30
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+wait-idle
+# One request in a second from here on.
+monitor "block_set_io_throttle target 0 0 0 1 0 0"
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key up
+key up
+key ret
+wait-serial "has given back sectors 4096 to 104095 of disk 1 (0 KiB written)" 30
+wait-serial "[  OK  ] Signed out Anna (" 60
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+wait-serial "[  OK  ] Opened FAT32 volume \"OPEN\" as /Volumes/OPEN (disk 1, partition 1; " 60
+wait-serial "[ INFO ] /Volumes/SAFE is encrypted, and whoever has opened it has signed out; it stays closed" 60
+wait-log "guard| sign in: Anna, field empty" 40
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 20
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "disks; cat /Volumes/OPEN/hello.txt; cat /Volumes/SAFE/Letters/anna.txt"
+wait-serial "shell| SAFE" 40
+wait-serial "(locked)" 5
+wait-serial "shell| Hello from OPEN." 20
+wait-serial "shell| cat: /Volumes/SAFE/Letters/anna.txt: " 20
+wait-serial "shell? /> " 20
+line "disks -o SAFE"
+wait-serial "guard| volume: SAFE, field empty" 40
+type "Raven-9-Stairs"
+sleep 1500
+key ret
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 40
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 90
+reject-serial "Raven-9"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

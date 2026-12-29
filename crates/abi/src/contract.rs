@@ -320,6 +320,7 @@ pub const NUMBERS: &[Number] = numbers! {
         test::PANIC_IN_A_LINE, test::LEND_REGISTERS, test::REFUSE_MEMORY,
         test::TAKE_THE_MOST, test::TAKE_TOO_MUCH,
         test::WAYS_TO_THE_SCREEN, task::LOW_PRIORITY, level::BACKGROUND, level::NORMAL, level::FRONT, level::SYSTEM, level::URGENT,
+        task::LOWERED_ITSELF,
         thread::WITH_LEVEL, thread::LEAST_STACK_BYTES, window::OPEN_TOOL,
     ],
     // Libraries, and what is said about an encrypted connection.
@@ -429,7 +430,7 @@ pub const LIMITS: &[Number] = numbers! {
     // What keeps programs apart, in builds for tests.
     2 => [test::GATE_PLACE_COUNT, test::GATE_HIDDEN],
     // Installing and starting the system.
-    2 => [disk::MAX_BYTES, disk::MAX_CLAIMS],
+    2 => [disk::MAX_BYTES, disk::MAX_CLAIMS, disk::CLOSE_VOLUMES],
     // Disks and file systems.
     2 => [volume::MAX_REPORT_BYTES],
     // Random numbers.
@@ -489,7 +490,7 @@ pub const RECORDS: &[Record] = records! {
     2 => SystemState {
         processors: u32, processors_in_use: u32, memory_bytes: u64, memory_free: u64, kept_back: u64, kernel_heap: u64,
         programs_ended_for_memory: u32, swap_off: u32, swap_bytes: u64, swap_free: u64, swapped_out: u64, swapped_in: u64,
-        touchpads: u32, reserved_behind: u32,
+        touchpads: u32, threads: u32, most_threads: u32, reserved_behind: u32,
     },
     2 => ThreadSpec {
         entry: u64, argument: u64, stack_bytes: u64, base: u64, name: u64, name_len: u32, level: u32, flags: u32,

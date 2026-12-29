@@ -3763,9 +3763,7 @@ it gets, and then go on without it.
   where something is really wrong: a screen that cannot be read, a driver of
   the network that brings the system down. The scenarios choose what safe mode
   has to leave out; nothing in them is broken.
-- Disks as such on real disks. That a volume with a claimed part in it cannot
-  be mounted has only been tried the other way round, because nothing mounts a
-  volume while the system runs.
+- Disks as such on real disks.
 - Threads on processors that do not keep what is written in the order that x86
   gives, because DuffOS runs on no other; and more than four processors at once
   with programs that have several threads.

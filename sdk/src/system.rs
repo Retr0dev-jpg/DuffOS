@@ -125,6 +125,14 @@ pub fn touchpads() -> usize {
     state().map_or(0, |state| state.touchpads as usize)
 }
 
+/// How many threads all programs have together, and how many they can have. Beyond that no
+/// program gets another one, nor is another program started. Both are zero on a system that is too
+/// old to say it.
+pub fn threads() -> (u32, u32) {
+    let state = state().unwrap_or_default();
+    (state.threads, state.most_threads)
+}
+
 /// How the memory of the computer is used, in bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MemoryUse {
@@ -264,6 +272,8 @@ pub struct Task {
     pub unsaved: bool,
     /// A program that has only what the others leave ([`Level::Background`]).
     pub low_priority: bool,
+    /// It has said so of itself. Then [`set_program_level`] does not give it another one.
+    pub lowered_itself: bool,
     /// How long the program has left what happened to its window waiting,
     /// in milliseconds.
     pub unanswered_ms: u32,
@@ -327,6 +337,7 @@ pub fn tasks() -> Result<Tasks, Error> {
             ending: has(task::ENDING),
             unsaved: has(task::UNSAVED),
             low_priority: has(task::LOW_PRIORITY),
+            lowered_itself: has(task::LOWERED_ITSELF),
             unanswered_ms: record.unanswered_ms,
             cpu_time: record.cpu_time,
             memory_bytes: record.memory_bytes,

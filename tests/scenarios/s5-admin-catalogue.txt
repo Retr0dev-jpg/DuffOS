@@ -92,7 +92,8 @@ key shift-tab
 wait-serial "keyboard on Install" 10
 key ret
 wait-serial "update| pressed Install" 10
-wait-serial "update| versions: runs {n:old}, before none, next {n:old}" 20
+# Two of its threads say a line each, in no order.
+wait-aside "update| versions: runs {n:old}, before none, next {n:old}" 20
 wait-serial "update| fetches http://updates.lab/duffos/DuffOS-next.dsu" 20
 wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
 wait-serial "update| versions: runs {n:old}, before none, next {n:new}, waits {n:new}" 20

@@ -24,13 +24,14 @@ line "crash detached /samples/faults.app loop-low"
 wait-serial "[  OK  ] Started Faults (program {n:low}, /samples/faults.app; " 20
 wait-serial "shell? /> " 20
 
-# The Task Manager says so, and ends it like every other one, although others have the
-# processor all the time.
+# The Task Manager says so in its list, where the state of the others stands, and that nobody
+# else can give it a normal one: the item is grey and says why. It ends it like every other one,
+# although others have the processor all the time.
 key ctrl-shift-esc
 wait-serial "Desktop (no window), Faults (no window, low priority); system: " 20
 mouse-to 180 315
 mouse-right-click
-wait-serial "desktop| menu at " 10
+wait-serial "Switch to | End task | Low priority | Normal priority (the program itself wants a low one)" 10
 sleep 300
 shot k-levels-menu-low
 key down
@@ -66,8 +67,14 @@ line "reg set system/language = it"
 wait-log "[  OK  ] Changed the language of the desktop (Italiano, " 20
 key ctrl-shift-esc
 wait-serial "desktop| focus 3" 10
-mouse-to 180 315
-mouse-right-click
+# (And without the mouse. The programs are the first rows, and Faults is the last of them.)
+key home
+key down
+key down
+key down
+key down
+wait-serial "on Faults (no window, low priority); keyboard on List" 10
+key shift-f10
 wait-serial "Passa a | Termina attività | Priorità bassa | Priorità normale" 10
 sleep 300
 shot k-levels-menu-it

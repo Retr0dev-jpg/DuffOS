@@ -1,0 +1,104 @@
+# What a user has set for himself, in the Registry Editor. Bruno is no administrator. In the branch
+# `user` he sees what `reg` shows him there, and what he makes, changes and deletes in it is
+# his own affair: nobody is asked. What holds for the whole computer takes an administrator. And
+# beside a setting of the computer it is said that his own one holds in its place.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 180
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "reg set user/appearance/accent = Teal"
+wait-log "[  OK  ] Changed registry (user/appearance/accent; saved to /System/Users/2/Registry/user.txt)" 20
+wait-serial "shell? /> " 20
+line "reg user"
+wait-serial "shell| user/appearance/accent = Teal" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/regedit.app"
+wait-serial "regedit| system: 1 value; chosen system/language = en (Text, default); keyboard on Folders" 60
+wait-idle
+
+# The setting of the computer says that it is not the one that holds for him.
+key down
+wait-serial "regedit| system/appearance: 2 values; chosen system/appearance/accent = Blue (Text, default); keyboard on Folders" 10
+wait-idle
+shot p6-registry-user-1-of-the-computer
+key right
+key ret
+wait-serial "keyboard on Value holding \"Blue\"" 10
+type "Rose"
+key ret
+wait-serial "guard| administrator: Registry Editor (Change system/appearance/accent), Anna, field empty" 30
+sleep 1500
+key esc
+wait-serial "wrong: No administrator has allowed it.; " 20
+key esc
+
+# His own branch: what is there he changes, without a question.
+key ctrl-f
+type "user/"
+wait-serial "regedit| search \"user/\": 1 found; chosen user/appearance/accent = Teal (Text); keyboard on Search" 10
+key esc
+key tab
+key tab
+wait-serial "keyboard on Folders" 10
+key end
+key up
+key up
+wait-serial "regedit| user/appearance: 1 value; chosen user/appearance/accent = Teal (Text); keyboard on Folders" 10
+wait-idle
+shot p6-registry-user-2-of-the-user
+key right
+key ret
+wait-serial "keyboard on Value holding \"Teal\"" 10
+type "Violet"
+key ret
+wait-serial "said: Saved to /System/Users/2/Registry/user.txt.; " 20
+wait-log "in how things are to look: light, Violet, " 20
+wait-idle
+shot p6-registry-user-3-saved
+key shift-tab
+wait-serial "keyboard on Values" 10
+key delete
+wait-serial "dialog| Delete value: Delete user/appearance/accent? What system/appearance/accent says holds for you again. [Delete | Cancel]" 10
+wait-idle
+shot p6-registry-user-4-delete
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-serial "regedit| user: 0 values; nothing chosen; said: Deleted user/appearance/accent.; keyboard on Folders" 10
+
+# The settings that only a user has are explained as well. A new value is made by the keyboard.
+key shift-tab
+wait-serial "keyboard on NewValue" 10
+key ret
+wait-serial "dialog| New value: A new value in user, written as name = value." 10
+type "security/lock after = 15"
+key ret
+wait-serial "regedit| user/security: 1 value; chosen user/security/lock after = 15 (Number); said: Made user/security/lock after.; keyboard on NewValue" 10
+key tab
+key tab
+key up
+key down
+wait-serial "regedit| user/security: 1 value; chosen user/security/lock after = 15 (Number); keyboard on Folders" 10
+wait-idle
+shot p6-registry-user-5-only-his
+reject-serial "guard| administrator: Registry Editor (Change user/"
+reject-serial "guard| administrator: Registry Editor (Delete "
+key alt-f4
+wait-serial "shell? /> " 20
+line "reg user"
+wait-serial "shell| user/security/lock after = 15" 20
+quit
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

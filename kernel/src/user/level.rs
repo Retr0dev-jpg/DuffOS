@@ -6,7 +6,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use duffos_abi::{Error, level as numbers};
+use duffos_abi::{Error, level as numbers, task as flag};
 use duffos_kcore::sched::Program;
 
 use super::{BY_TASK, PROCESSES, Process, Thread};
@@ -97,11 +97,23 @@ pub fn set_front(window: Option<u32>) {
     }
 }
 
-/// Whether the program with the number `program` has a low priority: none of its threads has
-/// another one.
-pub(super) fn is_low(program: u32) -> bool {
+/// What the flags say about the priority of the program with the number `program`: whether it
+/// has a low one, which is so if none of its threads has another, and whether each of them has
+/// said so of itself. Nothing is said about one whose threads are all over by now.
+pub(super) fn flags(program: u32) -> u32 {
     let found = PROCESSES.lock().iter().find(|process| process.id == program).cloned();
-    found.is_some_and(|process| process.threads.lock().levels().all(|own| said(&process, own).is_low()))
+    let Some(process) = found else {
+        return 0;
+    };
+    let threads = process.threads.lock();
+    if threads.levels().next().is_none() {
+        return 0;
+    }
+    let is_so_of_all = |of_one: fn(Program) -> bool| threads.levels().all(|own| of_one(said(&process, own)));
+    [(flag::LOW_PRIORITY, is_so_of_all(Program::is_low)), (flag::LOWERED_ITSELF, is_so_of_all(Program::has_lowered_itself))]
+        .iter()
+        .filter(|(_, is_so)| *is_so)
+        .fold(0, |flags, (flag, _)| flags | flag)
 }
 
 /// Gives the program with the number `program` another level. Returns the one before.

@@ -1,0 +1,58 @@
+# The volume the system runs from is checked by Disks as well, when the computer starts. The
+# window says that before it does anything, and leaves it to the user whether that is now
+# or whenever he starts the computer the next time. It is this one start in both cases, and it leaves a
+# report.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU " 60
+key tab
+key tab
+key down
+wait-serial "disks| marked: DUFFOS [(Format...) | (Delete...) | Check...] " 10
+key tab
+key ret
+wait-serial "dialog| Check DUFFOS for errors?: DuffOS runs from this disk, so it is checked when the computer starts the next time. [Restart now | At the next start | Cancel]" 10
+wait-idle
+shot a9-disks-check-root-1-question
+key esc
+wait-serial "dialog| answer: Cancel" 10
+reject-serial "The next start was asked for"
+key ret
+wait-serial "dialog| Check DUFFOS for errors?: " 10
+key right
+key ret
+wait-serial "dialog| answer: At the next start" 10
+wait-serial "[  OK  ] The next start was asked for a check of the volume (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 20
+wait-serial "disks| says: The disk is checked when the computer starts the next time." 10
+wait-idle
+shot a9-disks-check-root-2-later
+key alt-f4
+wait-serial "disks| closed" 10
+line "reboot"
+wait-serial "[  OK  ] This start was asked for a check of the volume, and only this one (\\DUFFOS\\NEXT.TXT)" 180
+wait-serial "[  OK  ] Checked root file system (" 60
+wait-serial "[  OK  ] Wrote the report of the check (/System/Logs/check.txt)" 60
+wait-serial "shell? /> " 180
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU " 60
+key tab
+key tab
+key down
+wait-serial "disks| marked: DUFFOS [(Format...) | (Delete...) | Check...] " 10
+key tab
+key ret
+wait-serial "dialog| Check DUFFOS for errors?: " 10
+key ret
+wait-serial "dialog| answer: Restart now" 10
+wait-serial "[  OK  ] The next start was asked for a check of the volume (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 20
+wait-serial "[  OK  ] This start was asked for a check of the volume, and only this one (\\DUFFOS\\NEXT.TXT)" 180
+wait-serial "[  OK  ] Wrote the report of the check (/System/Logs/check.txt)" 60
+wait-serial "shell? /> " 180
+line "cat /System/Logs/check.txt; shutdown"
+wait-serial "No errors were found" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

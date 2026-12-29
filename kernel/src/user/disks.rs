@@ -13,6 +13,11 @@
 //! about, so that a wrong number in a program that divides disks costs an error and
 //! not somebody's files.
 //!
+//! The system opens the volumes of a stick by itself. A program that wants to write to the
+//! stick can have those closed that are in its way ([`abi::CLOSE_VOLUMES`]). They
+//! are opened again when the claim goes back, if they are still what they were
+//! ([`volumes::open_again`]).
+//!
 //! A claim is made of whole sectors of the disk. On one with sectors of 4096 bytes a
 //! smaller piece could only be written together with what is beside it, and that may
 //! be the volume.
@@ -51,6 +56,9 @@ use crate::volumes;
 /// get their turn after each.
 const PIECE_BYTES: usize = 128 * 1024;
 
+/// How often it is tried to get a part of a disk that volumes have to be closed for.
+const TRIES: u32 = 3;
+
 /// A part of a disk that a program may write to.
 struct Claim {
     disk: DiskRef,
@@ -58,8 +66,27 @@ struct Claim {
     sectors: u64,
     /// What was written there, for the log.
     written: AtomicU64,
-    /// Keeps everybody else away.
-    _in_use: InUse,
+    /// What the program is called, if it has ended without giving the part back.
+    ended: Mutex<Option<String>>,
+    /// Keeps everybody else away. Is there until the claim goes.
+    in_use: Option<InUse>,
+}
+
+/// Nobody writes to the part any more: the program has given it back, or has ended, and what it
+/// had asked for last is done.
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.in_use = None;
+        let disk = self.disk.clone();
+        // Not in the line of the `match`: the lock would be held until the volumes are open.
+        let ended = self.ended.lock().take();
+        match ended {
+            // Whoever gives it back finds the volumes open after that.
+            None => volumes::open_again(&disk, None),
+            // Here the end of a program would wait for the disk.
+            Some(name) => volumes::run_aside(move || volumes::open_again(&disk, Some(&name))),
+        }
+    }
 }
 
 impl Claim {
@@ -182,8 +209,11 @@ pub(super) fn read(process: &Process, number: u64, first: u64, buffer: u64, byte
     Ok(0)
 }
 
-pub(super) fn claim(process: &Process, number: u64, first: u64, sectors: u64) -> Result<u64, Error> {
+pub(super) fn claim(process: &Process, number: u64, first: u64, sectors: u64, flags: u64) -> Result<u64, Error> {
     allowed(process)?;
+    if flags & !abi::CLOSE_VOLUMES != 0 {
+        return Err(Error::BadArgument);
+    }
     let disk = disk_of(process, number)?;
     let whole = (disk.native_sector_bytes() as usize / SECTOR_SIZE) as u64;
     if sectors == 0 || !first.is_multiple_of(whole) || !sectors.is_multiple_of(whole) {
@@ -195,16 +225,21 @@ pub(super) fn claim(process: &Process, number: u64, first: u64, sectors: u64) ->
     if disk.is_gone() {
         return Err(Error::DiskRemoved);
     }
-    let in_use = disk.set_in_use(first, sectors).ok_or_else(|| {
-        process.set_detail(format_args!("{}", who_has(&disk, first, sectors)));
-        Error::InUse
-    })?;
+    let in_use = match take(process, &disk, first, sectors, flags & abi::CLOSE_VOLUMES != 0) {
+        Ok(in_use) => in_use,
+        Err(error) => {
+            // Nothing comes of it, so those that were closed for it are opened again.
+            volumes::open_again(&disk, None);
+            return Err(error);
+        }
+    };
     let claim = Arc::new(Claim {
         disk,
         first,
         sectors,
         written: AtomicU64::new(0),
-        _in_use: in_use,
+        ended: Mutex::new("disk-claim-ended", None),
+        in_use: Some(in_use),
     });
     let entry = Entry {
         number: NEXT_NUMBER.fetch_add(1, Ordering::Relaxed),
@@ -229,6 +264,26 @@ pub(super) fn claim(process: &Process, number: u64, first: u64, sectors: u64) ->
         claim.disk.number()
     );
     Ok(number)
+}
+
+/// Takes these sectors from everybody else, and with `closes_volumes` from the volumes that are
+/// open there as well.
+fn take(process: &Process, disk: &DiskRef, first: u64, sectors: u64, closes_volumes: bool) -> Result<InUse, Error> {
+    let mut tries = if closes_volumes { TRIES } else { 0 };
+    loop {
+        if let Some(in_use) = disk.set_in_use(first, sectors) {
+            return Ok(in_use);
+        }
+        let program = who_has(disk, first, sectors);
+        if tries == 0 || !program.is_empty() || process.is_killed() {
+            process.set_detail(format_args!("{program}"));
+            return Err(Error::InUse);
+        }
+        // Somebody may open one of them once more before the next look, so there are more tries.
+        tries -= 1;
+        volumes::make_room(disk, first, sectors)
+            .map_err(|why| rights::refused_by(process, why.error, why.program))?;
+    }
 }
 
 /// The program that has claimed some of these sectors, by the name it gives itself. Empty if
@@ -266,7 +321,14 @@ pub(super) fn write(process: &Process, number: u64, first: u64, data: u64, bytes
         }
         let piece = &mut piece[..(bytes - done).min(PIECE_BYTES)];
         copy_in(process, data + done as u64, piece)?;
-        disk.write(first + (done / SECTOR_SIZE) as u64, piece).map_err(|error| disk_failed(process, error))?;
+        let first = first + (done / SECTOR_SIZE) as u64;
+        let written = disk.write(first, piece);
+        // One that fails may have changed something as well, unless the disk takes nothing. Nobody opens
+        // a volume there before this is told: the claim is kept until then.
+        if written != Err(BlockError::WriteProtected) {
+            volumes::is_written_to(&claim.disk, first, (piece.len() / SECTOR_SIZE) as u64);
+        }
+        written.map_err(|error| disk_failed(process, error))?;
         claim.written.fetch_add(piece.len() as u64, Ordering::Relaxed);
     }
     Ok(0)
@@ -288,12 +350,12 @@ pub(super) fn release(process: &Process, number: u64) -> Result<u64, Error> {
         cpu::speculation_barrier();
         claims.swap_remove(place)
     };
-    give_back(process, entry);
+    give_back(process, &entry);
     Ok(0)
 }
 
-/// Makes the part of the disk free, and says so in the log.
-fn give_back(process: &Process, entry: Entry) {
+/// Says in the log that the part of the disk is free as soon as the entry is gone.
+fn give_back(process: &Process, entry: &Entry) {
     let Claim { disk, first, sectors, written, .. } = &*entry.claim;
     log_info!(
         "{} (program {}) has given back sectors {first} to {} of disk {} ({} KiB written)",
@@ -313,6 +375,7 @@ fn give_back(process: &Process, entry: Entry) {
 pub(super) fn closed(process: &Process) {
     let own: Vec<Entry> = CLAIMS.lock().extract_if(.., |entry| entry.program == process.id()).collect();
     for entry in own {
-        give_back(process, entry);
+        *entry.claim.ended.lock() = Some(entry.name.clone());
+        give_back(process, &entry);
     }
 }

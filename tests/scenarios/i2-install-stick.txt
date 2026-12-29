@@ -27,7 +27,7 @@ wait-idle
 shot i2-install-stick-01-ready
 key backspace
 wait-aside "has given back sectors 0 to 1228799 of disk 1 (0 KiB written)" 10
-wait-serial "[  OK  ] Opened DuffFS volume \"OTHER\" as /Volumes/OTHER (disk 1; " 20
+wait-aside "[  OK  ] Opened DuffFS volume \"OTHER\" as /Volumes/OTHER (disk 1; " 20
 wait-serial "setup| chosen: the whole disk" 10
 key ret
 wait-serial "[  OK  ] Closed /Volumes/OTHER (volume marked clean)" 20

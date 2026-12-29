@@ -1,0 +1,60 @@
+# Two volumes on a stick, and a program that has a file open on the second of them. Whoever wants the place
+# of both for himself does not get it and is told which program that is, and the first one, which
+# was closed for him by then, is open again. When the file is closed he gets both. One of them the user
+# ejects meanwhile: that one stays closed afterwards, and only the other one is opened again.
+option features test-mirror,crash-test,start-windows
+option disk-bus sata
+option target-disk 96 fat32:ONE+duff:TWO usb later
+wait-serial "shell? /> " 180
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "[  OK  ] Opened FAT32 volume \"ONE\" as /Volumes/ONE (disk 1, partition 1; " 30
+wait-serial "[  OK  ] Opened DuffFS volume \"TWO\" as /Volumes/TWO (disk 1, partition 2; " 30
+wait-idle
+line "crash files hold /Volumes/TWO/hello.txt"
+wait-serial "shell| /Volumes/TWO/hello.txt is open." 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus {n} Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash disks take 1 4096 100000"
+wait-serial "[  OK  ] Closed /Volumes/ONE (volume marked clean)" 20
+wait-serial "[  OK  ] Opened FAT32 volume \"ONE\" as /Volumes/ONE (disk 1, partition 1; " 20
+wait-serial "shell| crash disks: Command Prompt is using it" 20
+wait-serial "shell? /> " 20
+reject-serial "Closed /Volumes/TWO"
+line "cat /Volumes/ONE/hello.txt"
+wait-serial "shell| Hello from ONE." 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "crash files free"
+wait-serial "shell| It is closed." 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "crash disks take 1 4096 100000"
+wait-serial "[  OK  ] Closed /Volumes/ONE (volume marked clean)" 20
+wait-serial "[  OK  ] Closed /Volumes/TWO (volume marked clean)" 20
+wait-serial "shell| They are this program's until it ends, and nothing was written." 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "eject ONE"
+wait-serial "shell| ONE is closed." 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "exit"
+wait-serial "has given back sectors 4096 to 104095 of disk 1 (0 KiB written)" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"TWO\" as /Volumes/TWO (disk 1, partition 2; " 20
+line "cat /Volumes/ONE/hello.txt; cat /Volumes/TWO/hello.txt; disks -o ONE; cat /Volumes/ONE/hello.txt"
+wait-serial "shell| cat: /Volumes/ONE/hello.txt: " 20
+wait-serial "shell| Hello from TWO." 20
+wait-serial "shell| ONE is open: /Volumes/ONE" 20
+wait-serial "shell| Hello from ONE." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
