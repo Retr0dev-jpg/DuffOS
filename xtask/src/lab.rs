@@ -186,6 +186,8 @@ pub enum Order {
     NameServer(bool),
     /// The printers have paper, or have not.
     Paper(bool),
+    /// The printers take so many milliseconds for every answer.
+    Thinks(u64),
     /// Connect to a port of the guest, send a line, say what came back.
     Connect(Hello),
     /// Knock at the guest.
@@ -319,7 +321,8 @@ impl Order {
             "printer" => match (word(1)?, word(2)?) {
                 ("paper", "in") => Order::Paper(true),
                 ("paper", "out") => Order::Paper(false),
-                _ => return Err("lab: the paper of a printer is in or out".into()),
+                ("thinks", ms) => Order::Thinks(ms.parse()?),
+                _ => return Err("lab: the paper of a printer is in or out, or it thinks for some milliseconds".into()),
             },
             "connect" => Order::Connect(Hello::parse(&words[1..])?),
             "knock" | "heard" | "flood" => Order::Knock(Wish::parse(words, GATEWAY.into())?),
@@ -478,6 +481,7 @@ impl Shared {
             Order::TimeServer(on) => self.time_server = on,
             Order::NameServer(on) => self.name_server = on,
             Order::Paper(is_in) => self.print.paper(is_in),
+            Order::Thinks(ms) => self.print.think(ms),
             Order::Connect(hello) => self.calls.push_back(hello),
             Order::Knock(wish) => self.knocks.push_back(wish),
             Order::Echo(text) => self.echoes.push_back(text),
@@ -1765,6 +1769,7 @@ mod tests {
         assert_eq!(order(&["time", "2026-12-10", "12:34:56"]).unwrap(), Order::Time(1_796_906_096));
         assert_eq!(order(&["time", "off"]).unwrap(), Order::TimeServer(false));
         assert_eq!(order(&["names", "off"]).unwrap(), Order::NameServer(false));
+        assert_eq!(order(&["printer", "thinks", "700"]).unwrap(), Order::Thinks(700));
         let good = Shown::named("good").unwrap();
         assert_eq!(order(&["https", "good"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: false })));
         assert_eq!(order(&["https", "good", "1.2"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: true })));
@@ -1780,6 +1785,7 @@ mod tests {
             &["dhcp"][..],
             &["dhcp", "maybe"],
             &["names", "gone"],
+            &["printer", "thinks", "hard"],
             &["lease", "0"],
             &["lease", "long"],
             &["name", "a.lab", "10.77.0"],

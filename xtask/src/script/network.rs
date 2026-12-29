@@ -57,6 +57,7 @@
 //! lab time off | on             the time server stops answering, answers again
 //! lab printer paper out | in    the printers of the lab have no paper any more, have some again
 //!                               (`lab_printer.rs` says which printers there are)
+//! lab printer thinks <ms>       they take so long for every answer from now on
 //! lab connect <port> "<text>"   the lab connects to a port of the machine, sends the
 //!                               text as a line, and says what came back; without a text
 //!                               ("") it says nothing and waits

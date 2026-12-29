@@ -1,0 +1,52 @@
+# Thought better of when the printer has all of the document already. "Cancel" ends everything that is
+# asked of the printer, but that nobody wants the document any more it is still told: otherwise it
+# prints it as soon as somebody puts paper in. It takes its time for every answer, as many a real one
+# does. One that does not say in time that it has forgotten the job is not waited for.
+option features test-mirror,start-windows
+option network lab
+option add-file tests/files/registry-printers.txt /System/Registry/system.txt
+option add-file tests/files/pdf/guide.pdf /Home/Documents/Guide.pdf
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "mkdir /tmp/print"
+wait-serial "shell? /> " 20
+lab printer paper out
+lab printer thinks 700
+
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 1 --title Guide.pdf"
+wait-lab "print: /ipp/print got \"Guide.pdf\" from 10.77.0.50" 60
+wait-serial "print| says: The printer is out of paper. Put some in; printing goes on by itself. [Cancel]" 60
+key esc
+wait-serial "print| says: Printing is being cancelled... [Close]" 10
+wait-lab "print: /ipp/print was told to cancel \"Guide.pdf\"" 20
+wait-serial "[ INFO ] Print — Office: the printer has cancelled the job" 20
+wait-serial "Print — \"Guide.pdf\" was given up: cancelled" 10
+wait-serial "desktop| focus 2" 10
+
+# The next one has nobody who answers any more, once the document is there.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 1 --title Guide.pdf"
+wait-lab "print: /ipp/print got \"Guide.pdf\" from 10.77.0.50" 60
+wait-serial "print| says: The printer is out of paper. Put some in; printing goes on by itself. [Cancel]" 60
+lab printer thinks 600000
+key esc
+wait-serial "print| says: Printing is being cancelled... [Close]" 10
+wait-serial "[ INFO ] Print — Office: the printer was asked to cancel the job, and has not said that it did" 20
+wait-serial "Print — \"Guide.pdf\" was given up: cancelled" 10
+wait-serial "desktop| focus 2" 10
+
+# There is paper again, and nothing to be printed.
+lab printer thinks 0
+lab printer paper in
+sleep 2000
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+line "shutdown"
+wait-exit 60
+reject-lab "print: /ipp/print has printed"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

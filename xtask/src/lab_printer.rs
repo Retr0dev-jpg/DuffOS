@@ -20,7 +20,8 @@
 //!
 //! With `lab https <name>` they encrypt for whoever wants it, on the same port. A step of the
 //! scenario takes the paper out of all of them and puts it in again. Without paper a printer
-//! still answers, but takes no more than [`WITHOUT_PAPER`] bytes of a document.
+//! still answers, but takes no more than [`WITHOUT_PAPER`] bytes of a document. Another step
+//! has them think for a while before each answer, as many a real one does.
 //!
 //! What they have got they keep. `lab-pages` reads it: with the reader of the crate `print` what
 //! is PWG raster or PDF, and with those of its tests, which know nothing of the writers, what is
@@ -133,6 +134,8 @@ pub struct Stock {
     documents: Vec<Vec<u8>>,
     /// How often the busy one still says that it is.
     busy: u32,
+    /// How long all of them take for an answer.
+    thinks_ms: u64,
     /// Up to when the jobs were printed.
     now_ms: u64,
     /// What they have to say for the log of the lab.
@@ -162,13 +165,19 @@ fn whole(status: &str, body: &[u8]) -> Reply {
 
 impl Stock {
     pub fn new() -> Self {
-        Self { has_paper: true, jobs: Vec::new(), documents: Vec::new(), busy: 2, now_ms: 0, said: Vec::new() }
+        Self { has_paper: true, jobs: Vec::new(), documents: Vec::new(), busy: 2, thinks_ms: 0, now_ms: 0, said: Vec::new() }
     }
 
     /// Takes the paper out of every printer, or puts it in.
     pub fn paper(&mut self, is_in: bool) {
         self.has_paper = is_in;
         self.said.push(format!("print: the paper is {}", if is_in { "in" } else { "out" }));
+    }
+
+    /// Has every printer take so long for an answer from now on.
+    pub fn think(&mut self, thinks_ms: u64) {
+        self.thinks_ms = thinks_ms;
+        self.said.push(format!("print: an answer takes {thinks_ms} ms"));
     }
 
     /// The document that came as the so-manyth, counted from 1.
@@ -558,6 +567,8 @@ struct Visit {
     vanishes: bool,
     outgoing: Vec<u8>,
     sent: usize,
+    /// When the answer was ready, and when all of it was sent.
+    ready_ms: Option<u64>,
     done_ms: Option<u64>,
 }
 
@@ -769,6 +780,9 @@ impl Line {
                 }
                 socket.close();
             }
+            return;
+        }
+        if visit.is_over && !has_ended && now_ms < *visit.ready_ms.get_or_insert(now_ms) + stock.thinks_ms {
             return;
         }
         if visit.is_endless && visit.outgoing.len() - visit.sent < PIECE {
