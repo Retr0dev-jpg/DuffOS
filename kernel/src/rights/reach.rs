@@ -58,6 +58,7 @@ use crate::gui::desktop::{self, FIREWALL_PAGE, Notification, guard};
 use crate::gui::icons::Icon;
 use crate::klog::{log_info, log_warn};
 use crate::net::firewall::{self, Attempt, Program};
+use crate::net::six::Subnets;
 use crate::room::{self, NoMemory};
 use crate::sync::Mutex;
 use crate::user::Process;
@@ -458,9 +459,8 @@ impl Way {
 }
 
 /// The networks that the computer is in.
-fn networks() -> Vec<Subnet> {
-    let now = net::info();
-    now.address.map(|address| Subnet { address: IpAddress::V4(address), prefix: now.prefix }).into_iter().collect()
+fn networks() -> Subnets {
+    net::info().subnets
 }
 
 /// Whether nobody has to be asked for these permissions, because the firewall asks about the network whenever the program

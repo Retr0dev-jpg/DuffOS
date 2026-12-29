@@ -308,11 +308,18 @@ pub const IVAR_ALL_FIRST: u32 = 1 << 3 | 1 << 11 | 1 << 19;
 pub mod rctl {
     /// Receive.
     pub const EN: u32 = 1 << 1;
+    /// Take frames to every group of machines.
+    pub const MPE: u32 = 1 << 4;
     /// Take frames to everybody.
     pub const BAM: u32 = 1 << 15;
     /// Leave the checksum at the end of a frame out.
     pub const SECRC: u32 = 1 << 26;
     // Buffers of 2048 bytes are what the size bits say when they are zero.
+
+    /// The same settings, with the frames to groups or without them.
+    pub const fn with_groups(held: u32, on: bool) -> u32 {
+        if on { held | MPE } else { held & !MPE }
+    }
 }
 
 /// Bits of `TCTL`.
@@ -611,6 +618,12 @@ mod tests {
             // Programs are told the name in a field of 48 bytes.
             assert!(model.name.starts_with("Intel ") && model.name.len() <= 48, "{}", model.name);
         }
+    }
+
+    #[test]
+    fn frames_to_groups_change_nothing_else() {
+        let held = rctl::EN | rctl::BAM | rctl::SECRC;
+        assert_eq!((rctl::with_groups(held, true), rctl::with_groups(held | rctl::MPE, false)), (0x0400_8012, held));
     }
 
     #[test]

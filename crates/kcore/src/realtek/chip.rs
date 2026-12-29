@@ -377,6 +377,15 @@ impl<R: Registers> Chip<R> {
         regs.write32(reg::RCR, receive);
     }
 
+    /// Has the adapter take the frames to groups of machines from now on, whatever group it is, or leave them.
+    pub fn hear_groups(&self, on: bool) {
+        // The adapter takes the first half when it gets it, and both with it.
+        for half in [reg::MAR4, reg::MAR0] {
+            self.regs.write32(half, if on { u32::MAX } else { 0 });
+        }
+        self.regs.write32(reg::RCR, rcr::with_groups(self.regs.read32(reg::RCR), on));
+    }
+
     /// Makes the settings that only an 8125 needs. They are unlocked.
     fn set_up_8125(&self, kind: Kind) {
         use rtl8125::reg;
@@ -712,7 +721,7 @@ mod tests {
                 reg::CLOCK => (4, true),
                 own::INTERRUPTS_MORE => (2, self.number == 0x641),
                 reg::PHY_STATUS if self.is_8125() => (2, true),
-                reg::IDR0 | reg::IDR4 | reg::TCR | reg::RCR => (4, true),
+                reg::IDR0 | reg::IDR4 | reg::MAR0 | reg::MAR4 | reg::TCR | reg::RCR => (4, true),
                 reg::TALLY | reg::TNPDS | reg::RDSAR | 0x14 | 0x24 | 0xE8 => (4, true),
                 reg::CR | reg::LOCK => (1, true),
                 reg::IMR | reg::ISR | reg::RMS | reg::CPCR => (2, true),
@@ -1112,6 +1121,24 @@ mod tests {
             let made_with = if family == Family::Multi8125 { &[ADDRESS][..] } else { &[] };
             assert_eq!(addresses, [made_with, &[[0x02, 0x11, 0x22, 0x33, 0x44, 0x55]]].concat(), "{number:03x}");
             assert!(!chip.regs.borrow().is_unlocked(), "{number:03x}");
+        }
+    }
+
+    #[test]
+    fn an_adapter_hears_groups_if_it_is_told_to() {
+        for (family, number) in CHIPS {
+            let chip = chip(family, number, Fault::None);
+            assert!(chip.take_over() && chip.wake_cable());
+            chip.run(RECEIVE, TRANSMIT);
+            let held = chip.regs.borrow().get(reg::RCR, 4);
+            for on in [true, false] {
+                chip.hear_groups(on);
+                let fake = chip.regs.borrow();
+                assert_eq!(fake.get(reg::RCR, 4), if on { held | 1 << 2 } else { held }, "{number:03x}");
+                let groups = [reg::MAR0, reg::MAR4].map(|register| fake.get(register, 4));
+                assert_eq!(groups, [if on { u32::MAX } else { 0 }; 2], "{number:03x}");
+            }
+            assert!(chip.regs.borrow().receives());
         }
     }
 

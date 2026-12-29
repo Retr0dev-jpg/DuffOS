@@ -45,7 +45,6 @@ use smoltcp::time::Duration;
 use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
 
 use super::firewall::{Attempt, Program};
-use super::names::v4_of;
 use super::whereabouts::Whereabouts;
 use super::{Net, WAITERS, firewall, kick, kick_soon, micros, millis, with};
 use crate::arch::cpu;
@@ -305,8 +304,13 @@ fn to_v4(address: Ipv4) -> IpAddress {
     IpAddress::Ipv4(Ipv4Addr::from(address.0))
 }
 
-fn end_of(endpoint: IpEndpoint) -> (Ipv4, u16) {
-    (v4_of(endpoint.addr), endpoint.port)
+/// The other end of a socket of a program. The calls for sockets know addresses of four bytes only, and the firewall lets
+/// nobody with another one come to them ([`Port::hears_both`]).
+fn end_of(endpoint: IpEndpoint) -> Option<(Ipv4, u16)> {
+    match endpoint.addr {
+        IpAddress::Ipv4(address) => Some((Ipv4(address.octets()), endpoint.port)),
+        IpAddress::Ipv6(_) => None,
+    }
 }
 
 /// Whether a socket of the stack has this port: one for connections, or
@@ -391,12 +395,14 @@ impl Table {
             number: entry.local_port(sockets),
             owner: entry.owner(),
             open: entry.door.map(|door| door.open),
+            hears_both: false,
         });
         let leaving = self.leaving.iter().map(|leaving| Port {
             protocol: if matches!(leaving.how, Left::Draining { .. }) { Protocol::Udp } else { Protocol::Tcp },
             number: local_port_of(sockets, leaving.handle),
             owner: leaving.owner,
             open: None,
+            hears_both: false,
         });
         open.chain(leaving).filter(|port| port.number != 0)
     }
@@ -783,9 +789,9 @@ pub fn listen(program: u32, id: u32, port: u16, door: Door) -> Result<(), Error>
 
 /// The machine that has connected to a socket that listens on `port`, if one has that may come. `open` says who may, and
 /// `here` where the computer is.
-fn who_has_come(socket: &mut tcp::Socket<'static>, port: u16, open: Open, here: &Whereabouts) -> Option<IpEndpoint> {
-    let remote = socket.remote_endpoint();
-    let may_stay = remote.is_some_and(|remote| here.lets_in(open, v4_of(remote.addr).into()));
+fn who_has_come(socket: &mut tcp::Socket<'static>, port: u16, open: Open, here: &Whereabouts) -> Option<(Ipv4, u16)> {
+    let remote = socket.remote_endpoint().and_then(end_of);
+    let may_stay = remote.is_some_and(|(address, _)| here.lets_in(open, address.into()));
     match socket.state() {
         // The stack does not know of the program.
         tcp::State::Closed if open == Open::default() => None,
@@ -822,7 +828,7 @@ pub fn accept(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) -
             return Err(entry.line.ended.unwrap_or(Error::BadArgument));
         }
         let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
-        let Some(remote) = who_has_come(socket, entry.port, entry.open(), &net.whereabouts).map(end_of) else {
+        let Some(remote) = who_has_come(socket, entry.port, entry.open(), &net.whereabouts) else {
             return Ok(None);
         };
         socket.set_timeout(Some(TCP_PATIENCE));
@@ -1029,10 +1035,12 @@ pub fn receive(
                 }
                 match net.sockets.get_mut::<udp::Socket>(entry.handle).recv() {
                     Ok((datagram, from)) => {
+                        let Some(from) = end_of(from.endpoint) else {
+                            return Ok(None);
+                        };
                         let taken = datagram.len().min(buffer.len());
                         buffer[..taken].copy_from_slice(&datagram[..taken]);
                         entry.line.received += taken as u64;
-                        let from = end_of(from.endpoint);
                         entry.heard.hears(from);
                         Ok(Some((taken, Some(from))))
                     }
@@ -1339,7 +1347,7 @@ impl Net {
                 address: Some(from),
                 port,
                 kind: if protocol == Protocol::Tcp { abi::TCP } else { abi::UDP } as u8,
-                is_local: scope_of_guest(from, self.whereabouts.subnets()) == Scope::Local,
+                is_local: scope_of_guest(from, &self.whereabouts.own) == Scope::Local,
                 has_come_in: true,
             };
             let _ = room::push(&mut list, (entry.way.own().program().clone(), attempt, times));
@@ -1449,7 +1457,7 @@ pub fn connections(mut tell: impl FnMut(ConnectionRecord, [&str; 3]) -> Result<(
             let line = &entry.line;
             let to = line.to.map(|(address, port)| (duffos_net::IpAddress::V4(address), port));
             let scope_of = if line.has_come_in { scope_of_guest } else { scope_of };
-            let is_local = to.is_some_and(|(address, _)| scope_of(address, net.whereabouts.subnets()) == Scope::Local);
+            let is_local = to.is_some_and(|(address, _)| scope_of(address, &net.whereabouts.own) == Scope::Local);
             let door = entry.door.map_or(0, |Door { open, .. }| {
                 WAITS | if open.local { OPEN_TO_LOCAL } else { 0 } | if open.internet { OPEN_TO_INTERNET } else { 0 }
             });
@@ -1504,7 +1512,7 @@ pub fn list() -> Vec<SocketRecord> {
                 Kind::Tcp => {
                     let socket = net.sockets.get::<tcp::Socket>(entry.handle);
                     record.kind = abi::TCP as u8;
-                    if let Some((address, port)) = socket.remote_endpoint().map(end_of) {
+                    if let Some((address, port)) = socket.remote_endpoint().and_then(end_of) {
                         record.remote = address.0;
                         record.remote_port = port;
                     }

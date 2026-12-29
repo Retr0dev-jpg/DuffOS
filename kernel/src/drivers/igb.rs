@@ -427,6 +427,10 @@ impl Adapter for Igb {
         true
     }
 
+    fn hear_groups(&mut self, on: bool) {
+        self.regs.write32(reg::RCTL, rctl::with_groups(self.regs.read32(reg::RCTL), on));
+    }
+
     fn counters(&mut self) -> Counters {
         // What the adapter had no room for while nobody looked.
         self.rings.counters.dropped += self.regs.read32(reg::MPC) as u64;

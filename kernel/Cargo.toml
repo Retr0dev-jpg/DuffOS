@@ -52,6 +52,9 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
     "alloc",
     "medium-ethernet",
     "proto-ipv4",
+    # The addresses are made by `duffos_net::slaac`, so without the feature
+    # that has the stack make them.
+    "proto-ipv6",
     "proto-dhcpv4",
     "proto-dns",
     "socket-icmp",
@@ -61,9 +64,14 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
     "socket-dns",
     # Answers echo requests, so that the computer can be pinged.
     "auto-icmp-echo-reply",
-    # Up to four addresses for a name, and two name servers to ask.
+    # Up to four addresses for a name, and four name servers to ask: two of
+    # each kind.
     "dns-max-result-count-4",
-    "dns-max-server-count-2",
+    "dns-max-server-count-4",
+    # One address of four bytes, that of the cable and four of sixteen bytes
+    # more; and the neighbours have two addresses each.
+    "iface-max-addr-count-8",
+    "iface-neighbor-cache-count-16",
 ] }
 
 [features]

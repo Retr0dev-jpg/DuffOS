@@ -2,7 +2,9 @@
 //! open to them ([`crate::rights::entrance`]).
 //!
 //! The router says which one it is, by the address of its adapter ([`Place`]). It is asked for that as soon as the
-//! computer has an address, and again now and then: another router is another network. An administrator has said in the
+//! computer has an address, and again now and then: another router is another network. Where it gives out addresses of
+//! IPv6 it says who it is with them. Those can be others every day, and it is the same network all the same; it is known by them
+//! only where the computer has no other address. An administrator has said in the
 //! registry what each network is. One that nobody has said anything about is public, and so is every one until the registry
 //! was read, which is not done while the lock on the network is held ([`super::look_again`]).
 
@@ -10,6 +12,7 @@ use duffos_guard::firewall::{ANSWER_PINGS, Network, Place, read_network};
 use duffos_guard::reach::{IpAddress, Subnet, scope_of_guest};
 use duffos_registry::Value;
 
+use super::six::Subnets;
 use super::{Net, firewall, millis, with};
 use crate::klog::log_info;
 use crate::{registry, room, task};
@@ -26,8 +29,8 @@ const MOST_LINES: u32 = 8;
 /// Where the computer is.
 #[derive(Default)]
 pub(super) struct Whereabouts {
-    /// Its address and its network, if it has one.
-    own: Option<Subnet>,
+    /// Its addresses and their networks.
+    pub own: Subnets,
     /// What the network is known by, if its router can be told.
     pub place: Option<Place>,
     pub kind: Network,
@@ -43,6 +46,7 @@ pub(super) struct Whereabouts {
 /// The network as whoever asks about it knows it.
 #[derive(Clone, Copy)]
 pub struct Here {
+    /// The first of its addresses, one of four bytes if it has one.
     pub own: Subnet,
     pub place: Option<Place>,
     pub kind: Network,
@@ -74,14 +78,9 @@ impl Said {
 }
 
 impl Whereabouts {
-    /// The own network, for whoever wants to know where an address is.
-    pub fn subnets(&self) -> &[Subnet] {
-        self.own.as_slice()
-    }
-
     /// Whether somebody who is there may come to a port that is open to these.
     pub fn lets_in(&self, open: firewall::Open, from: IpAddress) -> bool {
-        self.kind == Network::Home && open.to(scope_of_guest(from, self.subnets()))
+        self.kind == Network::Home && open.to(scope_of_guest(from, &self.own))
     }
 
     /// The cable is out: whoever puts it back in may read again where he is.
@@ -95,11 +94,14 @@ impl Net {
     /// registry has said something else. Returns whether that is to be read now.
     pub(super) fn find_out_where(&mut self, now_ms: u64) -> bool {
         let lease = self.lease.as_ref().filter(|_| self.link.up);
-        let own = lease.map(|lease| Subnet { address: IpAddress::V4(lease.address), prefix: lease.prefix });
+        let own = if self.link.up { self.subnets() } else { Subnets::NONE };
         let gateway = lease.and_then(|lease| Some((lease.gateway?, lease.address)));
         self.port.seen.watch(gateway.map(|(gateway, _)| gateway));
         let router = self.port.seen.router();
-        let place = lease.zip(router).and_then(|(lease, router)| Place::new(router, lease.address, lease.prefix));
+        let place = match lease.filter(|_| gateway.is_some()) {
+            Some(lease) => router.and_then(|router| Place::new(router, lease.address, lease.prefix)),
+            None => self.place_of_six().filter(|_| !own.is_empty()),
+        };
         let here = &mut self.whereabouts;
         if let Some((gateway, address)) = gateway {
             let is_seldom = router.is_some() || here.questions >= MOST_QUESTIONS;
@@ -113,18 +115,34 @@ impl Net {
         if (here.own, here.place) == (own, place) {
             return false;
         }
-        if here.own != own {
+        // An address of IPv6 that comes or goes is no reason to ask the router anew.
+        if here.own.first() != own.first() {
             (here.asked_ms, here.questions) = (None, 0);
         }
-        if own.is_none() {
+        if own.is_empty() {
             // The next one is a public one at first, as after the start, until its router has said who it is. The log says
             // so of none: with the cable back in at home it would not be true.
             here.told = Network::Public;
         }
-        (here.own, here.place, here.is_said) = (own, place, false);
-        self.is_in(Network::Public);
+        let is_the_same = place.is_some() && here.place == place;
+        here.own = own;
+        if is_the_same {
+            // Only what is in the own network is another question now, and it is judged again.
+            self.is_in(self.whereabouts.kind);
+        } else {
+            (here.place, here.is_said) = (place, false);
+            self.is_in(Network::Public);
+        }
         firewall::is_in_another_network();
         true
+    }
+
+    /// What the network is known by if the computer has no address of four bytes there with a router. While a DHCP server may
+    /// still give it one it is not known: the network would be one thing now and another in a second.
+    fn place_of_six(&self) -> Option<Place> {
+        let may_come = self.dhcp.is_some() && self.lease.is_none() && !self.told_no_answer;
+        let (_, router) = self.port.six.as_ref()?.router().filter(|_| !may_come)?;
+        Place::of_router(router)
     }
 
     /// The network is of this kind.
@@ -132,7 +150,7 @@ impl Net {
         self.whereabouts.kind = kind;
         // Without memory for the list what comes from the own network is taken for something of the Internet, which is no
         // more than that may do.
-        let own = room::gather(self.whereabouts.own).unwrap_or_default();
+        let own = room::gather(self.whereabouts.own.iter().copied()).unwrap_or_default();
         self.port.firewall.set_network(kind, own);
     }
 
@@ -149,7 +167,7 @@ impl Net {
         }
         let here = &mut self.whereabouts;
         // Without a network there is nothing to say.
-        if here.own.is_some() && here.told != kind {
+        if !here.own.is_empty() && here.told != kind {
             here.told = kind;
             here.lines += 1;
             match kind {
@@ -165,7 +183,7 @@ impl Net {
 pub fn here() -> Option<Here> {
     with(|net| {
         let Whereabouts { own, place, kind, is_said, .. } = net.whereabouts;
-        Some(Here { own: own?, place, kind, is_said })
+        Some(Here { own: *own.first()?, place, kind, is_said })
     })
     .flatten()
 }
