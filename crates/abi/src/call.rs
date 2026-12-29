@@ -640,13 +640,19 @@ pub const DISK_LIST: u64 = 208;
 /// What a file system has not written yet is not on the disk, so what is read of a
 /// volume that is mounted need not fit together.
 pub const DISK_READ: u64 = 209;
-/// `(disk, first sector, sectors)`: takes a part of a disk to write to. It begins and
+/// `(disk, first sector, sectors, flags)`: takes a part of a disk to write to. It begins and
 /// ends with a sector of the disk's own ([`super::DiskRecord::sector_bytes`]). Answers
 /// the number of the claim, which ends with the program.
 /// [`super::Error::InUse`] if a volume that is mounted lies there, or if
 /// somebody else has some of it: [`ERROR_DETAIL`] has the name of the program then, and
 /// nothing if it is a volume. [`super::Error::TooManyOpen`] if the program has
 /// [`super::disk::MAX_CLAIMS`] already.
+///
+/// With the flag [`super::disk::CLOSE_VOLUMES`] the volumes that are in the way are closed
+/// first, but for the one that the system runs from. If that fails with one of them, so does this,
+/// and all are as they were. The system opens them again when nobody has claimed their places any
+/// more, however the program has ended, unless something was written to them. What was written beside
+/// them does not matter if they are still there.
 pub const DISK_CLAIM: u64 = 210;
 /// `(claim)`: gives a part of a disk back. What was written there is on the medium
 /// only if [`DISK_FLUSH`] has said so.

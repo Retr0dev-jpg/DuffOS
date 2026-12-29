@@ -430,7 +430,7 @@ pub const LIMITS: &[Number] = numbers! {
     // What keeps programs apart, in builds for tests.
     2 => [test::GATE_PLACE_COUNT, test::GATE_HIDDEN],
     // Installing and starting the system.
-    2 => [disk::MAX_BYTES, disk::MAX_CLAIMS],
+    2 => [disk::MAX_BYTES, disk::MAX_CLAIMS, disk::CLOSE_VOLUMES],
     // Disks and file systems.
     2 => [volume::MAX_REPORT_BYTES],
     // Random numbers.

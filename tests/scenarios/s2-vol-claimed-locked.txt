@@ -1,0 +1,33 @@
+# A card whose reader does not say that it is write-protected. A program has the volume on it closed
+# and writes to it, and hears then that it cannot. What it wanted to write is nowhere, so that is no
+# reason for the volume to stay closed: it is open again as soon as the program has given it back,
+# and can only be read from here on.
+option features test-mirror,crash-test,start-windows
+option target-disk 48 fat32:FIRST card
+option usb-lab card-reader target locked-silently
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o FIRST; cat /Volumes/FIRST/hello.txt"
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 30
+wait-serial "shell| Hello from FIRST." 20
+wait-serial "shell? /> " 20
+reject-serial "is write-protected"
+line "crash disks scratch 1 60000 8"
+wait-usb "slot 1: a write to target is refused" 20
+wait-serial "has given back sectors 60000 to 60007 of disk 1 (0 KiB written)" 20
+wait-serial "[ INFO ] /Volumes/FIRST — its disk is write-protected: " 20
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 20
+wait-serial "shell| crash disks: " 20
+wait-serial "shell? /> " 20
+line "cat /Volumes/FIRST/hello.txt; echo new > /Volumes/FIRST/new.txt; disks"
+wait-serial "shell| Hello from FIRST." 20
+wait-serial "shell| echo: /Volumes/FIRST/new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "/Volumes/FIRST (write-protected)" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "stays closed"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-same

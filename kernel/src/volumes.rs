@@ -69,6 +69,7 @@
 //! what is left in its journal.
 
 pub mod check;
+mod parked;
 mod unlock;
 mod volume;
 
@@ -88,10 +89,11 @@ use duffos_lang::{shown, tf, tr};
 
 pub use check::{check, report};
 pub use duffos_fs::path::VOLUMES as FOLDER;
+pub use parked::{is_written_to, make_room, open_again};
 pub use unlock::unlock;
 pub use volume::{Info, Volume, tell_that_it_is_still_open};
 
-use unlock::Unlocked;
+use parked::{Parked, Ready};
 
 use crate::boot::origin;
 use crate::drivers::disk::{self, DiskRef, StopError};
@@ -124,6 +126,10 @@ struct Table {
     /// The volumes that were open when their disks were pulled out, the last ones, and none
     /// whose name has another one by now.
     pulled_out: Vec<PulledOut>,
+    /// The volumes that were closed for a program which writes to their disk by itself.
+    parked: Vec<Parked>,
+    /// How often a user has signed out.
+    sign_outs: u64,
     /// The system is being shut down.
     is_over: bool,
 }
@@ -143,6 +149,8 @@ static TABLE: Mutex<Table> = Mutex::new(
         volumes: Vec::new(),
         looked_at: Vec::new(),
         pulled_out: Vec::new(),
+        parked: Vec::new(),
+        sign_outs: 0,
         is_over: false,
     },
 );
@@ -193,6 +201,11 @@ impl Table {
     /// Nobody has looked at the disk from here on.
     fn forget(&mut self, disk: &DiskRef) {
         self.looked_at.retain(|(serial, _)| *serial != disk.serial());
+    }
+
+    /// Nobody opens this volume again without its password.
+    fn forget_key(&mut self, volume: &Volume) {
+        self.parked.iter_mut().filter(|parked| parked.is_place_of(volume)).for_each(Parked::forget_key);
     }
 }
 
@@ -501,6 +514,7 @@ fn disk_went(disk: &DiskRef) {
     let (volumes, is_any_open) = {
         let mut table = TABLE.lock();
         table.forget(disk);
+        table.parked.retain(|parked| !parked.is_on(disk));
         // The shutdown closes what is open, whatever the disk does.
         if table.is_over {
             return;
@@ -556,7 +570,8 @@ pub fn open(id: u32) -> Result<(), FsError> {
     open_volume(&by_id(id)?, None)
 }
 
-fn open_volume(volume: &Arc<Volume>, unlocked: Option<Unlocked>) -> Result<(), FsError> {
+/// Opens a volume, with what is `ready` for that if somebody has taken its place before.
+fn open_volume(volume: &Arc<Volume>, ready: Option<Ready>) -> Result<(), FsError> {
     if volume.part.is_system {
         return Err(FsError::NotAllowed(words::NOT_FOR_FILES));
     }
@@ -576,7 +591,7 @@ fn open_volume(volume: &Arc<Volume>, unlocked: Option<Unlocked>) -> Result<(), F
         if mounted.is_some() {
             return Ok(());
         }
-        if volume.is_encrypted() && unlocked.is_none() {
+        if volume.is_encrypted() && ready.as_ref().is_none_or(|ready| ready.encryption.is_none()) {
             return Err(FsError::Locked);
         }
         {
@@ -584,9 +599,17 @@ fn open_volume(volume: &Arc<Volume>, unlocked: Option<Unlocked>) -> Result<(), F
             if table.is_over || !table.has(volume) {
                 return Err(if volume.disk.is_gone() { PULLED_OUT } else { FsError::NotFound });
             }
+            // Whoever has said the password has gone since.
+            if volume.is_encrypted() && ready.as_ref().is_some_and(|ready| ready.sign_outs != table.sign_outs) {
+                return Err(FsError::Locked);
+            }
             volume.is_held.store(true, Ordering::Release);
         }
-        match volume.mount(unlocked) {
+        let opened = match ready {
+            Some(Ready { encryption, in_use, .. }) => volume.mount(encryption, in_use),
+            None => volume.claim().and_then(|in_use| volume.mount(None, in_use)),
+        };
+        match opened {
             Ok(opened) => *mounted = Some(opened),
             Err(error) => {
                 volume.leave();
@@ -604,6 +627,7 @@ fn open_volume(volume: &Arc<Volume>, unlocked: Option<Unlocked>) -> Result<(), F
                 volume.is_open.store(true, Ordering::Release);
                 OPEN.fetch_add(1, Ordering::Release);
                 table.pulled_out.retain(|gone| !names_equal(&gone.name, &volume.name));
+                table.parked.retain(|parked| !parked.is_place_of(volume));
             }
             (table.is_over, is_there)
         };
@@ -654,9 +678,10 @@ fn closed(id: u32) -> Result<Arc<Volume>, FsError> {
             by_id(id)?;
         }
         volume.close(&mut mounted, false)?;
+        // Nor is it opened again for whoever had it closed for a program.
+        TABLE.lock().parked.retain(|parked| !parked.is_place_of(&volume));
     }
-    // What a check has found says nothing about the volume when it is opened the next time.
-    *volume.report.lock() = None;
+    volume.forget_report();
     fs::note_change();
     Ok(volume)
 }
@@ -669,8 +694,13 @@ fn closed(id: u32) -> Result<Arc<Volume>, FsError> {
 /// Every volume is closed by a task of its own, and all together are waited for as long as one
 /// disk may take for an answer. The answer has the names of those that are open all the same.
 pub fn lock_all() -> Vec<String> {
-    let encrypted: Vec<_> =
-        TABLE.lock().volumes.iter().filter(|volume| volume.is_encrypted() && volume.is_held()).cloned().collect();
+    let encrypted: Vec<_> = {
+        let mut table = TABLE.lock();
+        // Nor is one opened from here on that a program had closed.
+        table.sign_outs += 1;
+        table.parked.iter_mut().for_each(Parked::forget_key);
+        table.volumes.iter().filter(|volume| volume.is_encrypted() && volume.is_held()).cloned().collect()
+    };
     CLOSERS.lock().retain(|task| !task::join(*task, 0));
     let end = time::uptime_ms() + CLOSE_TIMEOUT_MS;
     let mut closing = Vec::new();
@@ -717,6 +747,7 @@ fn stop_disk(disk: &DiskRef) -> Result<bool, FsError> {
         let _on_it: Vec<_> = {
             let mut table = TABLE.lock();
             table.forget(disk);
+            table.parked.retain(|parked| !parked.is_on(disk));
             table.volumes.extract_if(.., |volume| volume.disk.number() == number).collect()
         };
     }
@@ -803,6 +834,7 @@ pub fn stop() {
     let held: Vec<_> = {
         let mut table = TABLE.lock();
         table.is_over = true;
+        table.parked.clear();
         table.volumes.iter().filter(|volume| volume.is_held()).cloned().collect()
     };
     wake_task();

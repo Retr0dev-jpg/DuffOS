@@ -15,7 +15,6 @@ use duffos_fs::{FsError, VolumeKind};
 use duffos_lang::{shown, tf, tr};
 
 use super::check::Report;
-use super::unlock::Unlocked;
 use super::{FOLDER, NEXT_ID, OPEN, PULLED_OUT, SETTLES, SYNCS, TABLE, note_work_on, wake_task};
 use crate::drivers::disk::{DiskRef, InUse};
 use crate::fs::open::{self as opening, Called, Encryption};
@@ -161,13 +160,9 @@ impl Volume {
         self.disk.set_in_use(self.part.first, self.part.sectors).ok_or(FsError::InUse)
     }
 
-    /// Opens what is on the disk. Of an encrypted volume that is `unlocked`.
-    pub(super) fn mount(&self, unlocked: Option<Unlocked>) -> Result<Mounted, FsError> {
-        let (encryption, in_use) = match unlocked {
-            Some(Unlocked { encryption, in_use }) => (Some(encryption), in_use),
-            None if self.is_encrypted() => return Err(FsError::Locked),
-            None => (None, self.claim()?),
-        };
+    /// Opens what is on the disk, whose place is `in_use` already. Of a volume that is encrypted the
+    /// `encryption` has to be there.
+    pub(super) fn mount(&self, encryption: Option<Encryption>, in_use: InUse) -> Result<Mounted, FsError> {
         let was_known = self.disk.is_write_protected();
         let opened = self.open_on_disk(encryption.as_ref(), in_use);
         if was_known || !self.disk.is_write_protected() {
@@ -374,8 +369,7 @@ impl Volume {
         // Its sectors are free for that only when nobody has them. Whoever has said the password of an
         // encrypted one is not asked for it again.
         let encryption = mounted.take().and_then(|open| open.encryption);
-        let unlocked = encryption.map(|encryption| self.claim().map(|in_use| Unlocked { encryption, in_use }));
-        match unlocked.transpose().and_then(|unlocked| self.mount(unlocked)) {
+        match self.claim().and_then(|in_use| self.mount(encryption, in_use)) {
             Ok(opened) => {
                 *mounted = Some(opened);
                 let title = tf!("{name} is write-protected", name = self.name);
@@ -443,11 +437,18 @@ impl Volume {
         }
         // What goes wrong is in the log.
         if self.close(&mut self.mounted.lock(), false).is_ok() {
+            // It may have been closed already, for a program that wants to write to the disk.
+            TABLE.lock().forget_key(self);
             // The next one is not to read what was found for somebody else.
-            *self.report.lock() = None;
+            self.forget_report();
             fs::note_change();
         }
         self.is_held()
+    }
+
+    /// What a check has found says nothing about the volume when it is opened the next time.
+    pub(super) fn forget_report(&self) {
+        *self.report.lock() = None;
     }
 
     /// Waits until nobody else uses the volume, but not for a check: that takes minutes, and

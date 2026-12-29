@@ -23,7 +23,7 @@ pub(super) fn call(process: &Process, number: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
         call::DISK_LIST => unused(&a[2..]).and_then(|()| disks::list(process, a[0], a[1])),
         call::DISK_READ => unused(&a[4..]).and_then(|()| disks::read(process, a[0], a[1], a[2], a[3])),
-        call::DISK_CLAIM => unused(&a[3..]).and_then(|()| disks::claim(process, a[0], a[1], a[2])),
+        call::DISK_CLAIM => unused(&a[4..]).and_then(|()| disks::claim(process, a[0], a[1], a[2], a[3])),
         call::DISK_RELEASE => unused(&a[1..]).and_then(|()| disks::release(process, a[0])),
         call::DISK_WRITE => unused(&a[4..]).and_then(|()| disks::write(process, a[0], a[1], a[2], a[3])),
         call::DISK_FLUSH => unused(&a[1..]).and_then(|()| disks::flush(process, a[0])),

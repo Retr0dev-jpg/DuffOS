@@ -1,0 +1,101 @@
+# Disks is ended in the Task Manager while it is at work on a stick, whose volume it has had closed
+# for that. The stick is slow, so the program does not end by itself in the time that it is given, and
+# is ended by the system. As long as nothing was written to the volume that is no reason for it to
+# stay closed: it is open again as it was before. If the program was in the middle of writing over it,
+# nobody knows what is there now: it stays closed, and a notice says why.
+option features test-mirror,start-windows
+option target-disk 40 fat32:STICK usb later
+option target-disk 48 duff:Data usb later
+wait-serial "shell? /> " 180
+usb-plug target
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 30
+usb-plug target2
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 2, partition 1; " 30
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (40.0 MB) | QEMU QEMU HARDDISK (48.0 MB)" 60
+key down
+wait-serial "disks| disk 1: 1 STICK, FAT32, " 10
+
+# An image is made of it, and the reading takes a while.
+monitor "block_set_io_throttle target 0 50000 0 0 0 0"
+key shift-f10
+wait-serial "disks| menu: New partition table... | Write an image to this disk... | Make an image of this disk... | Safely remove" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key down
+key ret
+wait-serial "picker| Save as in /Home/Documents: " 10
+key ctrl-a
+type "/Home/Documents/stick.img"
+key ret
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
+wait-serial "[ INFO ] Making an image of disk 1 (40.0 MB)" 10
+sleep 2000
+key ctrl-shift-esc
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Disks (window 3), Task Manager (window 4), " 30
+key home
+key down
+key down
+wait-serial "on Disks (window 3); keyboard on List" 10
+key delete
+wait-serial "dialog| End task: " 20
+key ret
+wait-serial "dialog| answer: End task" 10
+wait-serial "[ INFO ] Disks (program {n}) has given back sectors 0 to 81919 of disk 1 (0 KiB written)" 60
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 30
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+wait-idle
+shot a9-disks-ended-1-open-again
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "cat /Volumes/STICK/Letters/anna.txt"
+wait-serial "shell| Dear Anna, this one is from Bruno." 20
+wait-serial "shell? /> " 20
+
+# The other one gets a new table, and a volume where the old one was.
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (40.0 MB) | QEMU QEMU HARDDISK (48.0 MB)" 60
+key end
+wait-serial "disks| disk 2: 1 Data, DuffFS, " 10
+monitor "block_set_io_throttle target2 0 0 20000 0 0 0"
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "disks| form: FAT32, \"\"" 10
+key tab
+type "Slow"
+key ret
+wait-serial "dialog| Make a new partition table?: " 10
+type "erase"
+key ret
+wait-serial "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
+wait-serial "disks| step: Preparing the disk" 60
+sleep 5000
+key ctrl-shift-esc
+wait-serial "desktop| focus 4" 10
+key home
+key down
+key down
+key down
+wait-serial "on Disks (window 5); keyboard on List" 10
+key delete
+wait-serial "dialog| End task: " 20
+key ret
+wait-serial "dialog| answer: End task" 10
+wait-serial "has given back sectors 0 to 98303 of disk 2 (" 60
+wait-serial "[ WARN ] Volume Data stays closed: Disks has ended while it was changing disk 2" 60
+wait-serial "desktop| notice: Data stays closed. Disks has ended while it was changing the disk. What is on it may be damaged." 20
+wait-idle
+shot a9-disks-ended-2-stays-closed
+monitor "block_set_io_throttle target2 0 0 0 0 0 0"
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/hello.txt" "Hello from STICK."

@@ -26,6 +26,9 @@ pub mod disk {
     /// In the place of the number of a disk: none.
     pub const NONE: u32 = u32::MAX;
 
+    /// A flag for [`crate::call::DISK_CLAIM`]: the volumes that are open there are closed first.
+    pub const CLOSE_VOLUMES: u64 = 1 << 0;
+
     /// The most bytes one call reads or writes.
     pub const MAX_BYTES: usize = 1 << 20;
     /// How many parts of disks a program can have claimed at once.
