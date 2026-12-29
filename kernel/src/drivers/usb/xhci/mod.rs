@@ -1772,7 +1772,7 @@ pub fn control_within(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8], 
     let turn = with_host(id.host, |host| Ok(host.slot(id)?.control_turn.clone()))?;
     let result = {
         let _one_at_a_time = turn.lock();
-        control_in_turn(id, setup, out, input, limit)
+        control_in_turn(id, setup, out, input, &limit.in_turn())
     };
     after_control(id, result)
 }
@@ -2072,7 +2072,7 @@ pub fn set_interface_within(
         // input context for both.
         let _one_at_a_time = turn.lock();
         exchange_endpoints(id, Some(interface), specs)?;
-        let asked = control_in_turn(id, Setup::set_interface(interface, setting), &[], &mut [], limit);
+        let asked = control_in_turn(id, Setup::set_interface(interface, setting), &[], &mut [], &limit.in_turn());
         if asked.is_err() {
             let _ = exchange_endpoints(id, Some(interface), &[]);
         }

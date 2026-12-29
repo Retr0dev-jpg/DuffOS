@@ -103,7 +103,7 @@ fn screen_set(process: &Process, number: u64, width: u64, height: u64) -> Result
     }
     rights::key(process, SCREEN_SIZE, Need::Write)?;
     if !display::is_live() {
-        return Err(Error::Unsupported);
+        return Err(Error::NotOffered);
     }
     let chosen = match (number, u32::try_from(width), u32::try_from(height)) {
         (0, Ok(0), Ok(0)) => None,

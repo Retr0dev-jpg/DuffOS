@@ -42,6 +42,11 @@ impl Gain {
     pub const fn parts(self) -> u16 {
         self.0
     }
+
+    /// Both factors, one after the other.
+    pub const fn and(self, other: Self) -> Self {
+        Self(((self.0 as u32 * other.0 as u32) >> GAIN_BITS) as u16)
+    }
 }
 
 /// The way from one factor to another over a block: a little further with each

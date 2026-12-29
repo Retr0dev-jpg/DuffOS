@@ -316,7 +316,7 @@
 "the volume can only be read ({why})" = "il volume è di sola lettura ({why})"
 "the volume is locked" = "il volume è bloccato"
 "nothing is open under that number" = "con quel numero non è aperto nulla"
-"too many files are open" = "ci sono troppi file aperti"
+"too many are in use at once" = "ce ne sono troppi in uso insieme"
 "nobody reads from the pipe any more" = "nessuno legge più dalla pipe"
 "not a key of the registry" = "non è una chiave del Registro"
 "not a value the registry can hold" = "non è un valore che il Registro può contenere"

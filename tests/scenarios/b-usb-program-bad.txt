@@ -48,7 +48,7 @@ wait-serial "shell? /> " 20
 usb-lab plug many
 wait-serial "[ INFO ] USB device on port 5 is not used: Lab Echo" 20
 line "crash usb many 4"
-wait-serial "shell| 8 of 10 interfaces, and then: too many files are open" 20
+wait-serial "shell| 8 of 10 interfaces, and then: too many are in use at once" 20
 wait-serial "shell? /> " 20
 
 line "shutdown"

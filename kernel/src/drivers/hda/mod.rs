@@ -349,7 +349,7 @@ impl Output for Card {
         self.choose()
     }
 
-    fn begin(&mut self) -> Result<(), Fault> {
+    fn begin(&mut self) -> Result<bool, Fault> {
         self.playing.begin()?;
         if !self.has_played {
             self.has_played = true;
@@ -359,7 +359,7 @@ impl Output for Card {
                 self.playing.taken_early()
             );
         }
-        Ok(())
+        Ok(true)
     }
 
     fn played(&mut self) -> Result<u64, Fault> {
@@ -402,7 +402,7 @@ impl Output for Card {
         match self.used {
             Some(_) => Ok(is_elsewhere || plugged(&self.ways) != before),
             None if self.controller.is_gone() => Err(HdaError::Gone.into()),
-            None => Err(Fault { words: String::from("none of its codecs answers any more"), is_final: true }),
+            None => Err(Fault { words: String::from("none of its codecs answers any more"), is_final: true, has_no_room: false }),
         }
     }
 

@@ -47,6 +47,10 @@ struct Engine {
     goes_to: String,
     has_headphones: bool,
     is_running: bool,
+    /// The one that is used was asked to begin, and is not ready yet.
+    is_waited_for: bool,
+    /// The sound is to go to another one, and stays where it is until that one is ready.
+    is_turning: bool,
     mixer: Mixer,
     streams: Copy,
     /// What the mixer does for the volume.
@@ -144,6 +148,8 @@ pub(super) fn run() {
         nowhere: Nowhere::new(),
         has_headphones: false,
         is_running: false,
+        is_waited_for: false,
+        is_turning: false,
         mixer: Mixer::new(),
         streams: Copy::new(),
         level: Gain::SILENT,
@@ -166,7 +172,8 @@ pub(super) fn run() {
         }
         let was_running = engine.is_running;
         if let Err(fault) = engine.look() {
-            engine.recover(&fault);
+            let used = engine.used;
+            engine.recover(used, &fault);
             continue;
         }
         match (engine.is_running, was_running) {
@@ -227,14 +234,20 @@ impl Engine {
     /// Has the sound go where it should go now, as loud as it should be, and says to everybody
     /// else what it comes out of.
     fn direct(&mut self) {
-        let used = direct(&mut self.outputs);
-        if used != self.used {
-            self.end();
-            self.used = used;
-            // The one before may have had the same name.
-            self.goes_to.clear();
+        let wanted = direct(&mut self.outputs);
+        let result = self.turn_to(wanted);
+        // One of them may have been getting ready for nothing.
+        for (at, output) in self.outputs.iter_mut().enumerate() {
+            if at != self.used && !(self.is_turning && at == wanted) {
+                output.end();
+            }
         }
-        let devices: Vec<Device> = devices(&self.outputs, used).into_iter().map(|(_, _, device)| device).collect();
+        if let Err(fault) = result {
+            // Which comes back here.
+            self.recover(wanted, &fault);
+            return;
+        }
+        let devices: Vec<Device> = devices(&self.outputs, self.used).into_iter().map(|(_, _, device)| device).collect();
         let in_use = devices.iter().find(|device| device.is_in_use);
         self.has_headphones = in_use.is_some_and(|device| device.is_headphones);
         if let Some(device) = in_use
@@ -249,9 +262,54 @@ impl Engine {
         desktop::signs_changed();
     }
 
+    /// Has the sound go to the output `wanted`. What plays goes on where it is until that one is
+    /// ready to begin: a device can take seconds for that.
+    fn turn_to(&mut self, wanted: usize) -> Result<(), Fault> {
+        self.is_turning = false;
+        if wanted == self.used {
+            return Ok(());
+        }
+        let mut is_ready = false;
+        if self.is_running && wanted < self.outputs.len() {
+            // Before it begins: what is heard first is as loud as it should be.
+            let device = device_in_use(&self.outputs, wanted);
+            self.tell_level(wanted, device.is_some_and(|device| device.is_headphones));
+            match self.outputs[wanted].begin() {
+                Ok(true) => is_ready = true,
+                Ok(false) => {
+                    self.is_turning = true;
+                    return Ok(());
+                }
+                // What plays may be in its way: it takes a part of the bus, and both can belong to the
+                // same device. Before it is given up it is tried once more while nothing else plays.
+                Err(fault) if fault.has_no_room => {}
+                Err(fault) => return Err(fault),
+            }
+        }
+        self.end();
+        self.used = wanted;
+        // The one before may have had the same name.
+        self.goes_to.clear();
+        if is_ready {
+            self.has_begun();
+        } else {
+            // It may have been getting ready already. The next look sees whether it is wanted.
+            self.is_waited_for = true;
+        }
+        Ok(())
+    }
+
     fn set_level(&mut self) {
-        let (sound, has_headphones) = (settings::get().sound, self.has_headphones);
-        self.level = self.output().set_level(sound.level(has_headphones), sound.muted);
+        self.level = self.tell_level(self.used, self.has_headphones);
+    }
+
+    /// Tells the output `at` how loud it should be. Returns what the mixer has to do for that.
+    fn tell_level(&mut self, at: usize, has_headphones: bool) -> Gain {
+        let sound = settings::get().sound;
+        // At the shutdown it stays quiet, whatever a device has to say.
+        let is_muted = sound.muted || STOPPING.load(Ordering::Acquire);
+        let output = self.outputs.get_mut(at).map_or(&mut self.nowhere as &mut dyn Output, |output| &mut **output);
+        output.set_level(sound.level(has_headphones), is_muted)
     }
 
     /// Looks whether anything was plugged in or pulled out, also where the sound does not
@@ -292,8 +350,13 @@ impl Engine {
         if is_busy {
             self.busy_until = self.mixed + STEP as u64;
             if !self.is_running {
-                self.begin()?;
+                self.is_waited_for = true;
+                if self.output().begin()? {
+                    self.has_begun();
+                }
             }
+        } else if core::mem::take(&mut self.is_waited_for) {
+            self.output().end();
         }
         if self.is_running {
             self.heard = self.began + self.output().played()?;
@@ -313,20 +376,23 @@ impl Engine {
         let linger = if self.outputs.is_empty() { AHEAD } else { LINGER };
         if self.is_running && self.heard >= self.busy_until + linger {
             self.end();
+            if self.is_turning {
+                self.direct();
+            }
         }
         self.dry.tell();
         Ok(())
     }
 
-    fn begin(&mut self) -> Result<(), Fault> {
-        self.output().begin()?;
+    /// The output that is used now has begun to play.
+    fn has_begun(&mut self) {
+        self.is_waited_for = false;
         self.is_running = true;
         IS_RUNNING.store(true, Ordering::SeqCst);
         // It has begun with silence, and is on its way: what is mixed first comes a step
         // later.
         self.began = self.mixed;
         self.mixed += STEP as u64;
-        Ok(())
     }
 
     fn mix(&mut self) {
@@ -353,30 +419,40 @@ impl Engine {
         }
     }
 
-    /// Something is wrong with the device. It is begun again, if that has not helped too
-    /// often already. The streams go on either way.
-    fn recover(&mut self, fault: &Fault) {
-        if self.output().is_gone() {
+    /// Something is wrong with the output `at`, which plays or was to begin. It is begun again,
+    /// if that has not helped too often already. The streams go on either way.
+    fn recover(&mut self, at: usize, fault: &Fault) {
+        let Some(output) = self.outputs.get_mut(at) else {
+            return;
+        };
+        if output.is_gone() {
             HAS_CHANGED.store(true, Ordering::Release);
             return;
         }
-        self.end();
+        let name = output.name();
+        let is_used = at == self.used;
+        if is_used {
+            self.end();
+        }
         let now = time::ticks();
         self.faults.retain(|&then| time::ms_of(now - then) < FAULTS_WITHIN_MS);
         self.faults.push(now);
-        let name = self.output().name();
         if !fault.is_final && self.faults.len() <= MOST_FAULTS {
             log_warn!("Sound — {name}: {fault}; it begins again");
+            if !is_used {
+                self.direct();
+            }
             return;
         }
         log_warn!("Sound — {name}: {fault}; it is not used any more");
-        if self.used < self.outputs.len() {
-            self.outputs.remove(self.used);
+        self.outputs.remove(at);
+        if is_used {
+            // None of them, until it is said below which.
+            self.used = self.outputs.len();
+        } else {
+            self.used -= usize::from(at < self.used);
         }
-        self.used = 0;
         self.faults.clear();
-        // The one that takes its place may have the same name.
-        self.goes_to.clear();
         self.direct();
         self.say_if_none_is_left();
     }

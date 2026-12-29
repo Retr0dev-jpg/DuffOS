@@ -99,7 +99,7 @@ impl fmt::Display for HdaError {
 
 impl From<HdaError> for Fault {
     fn from(error: HdaError) -> Self {
-        Self { words: error.to_string(), is_final: error == HdaError::Gone }
+        Self { words: error.to_string(), is_final: error == HdaError::Gone, has_no_room: false }
     }
 }
 

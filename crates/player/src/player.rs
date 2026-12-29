@@ -6,7 +6,9 @@
 //!
 //! A song that the user asked for and that cannot be played is where it ends: he is told why,
 //! and not given another one in its place. One that would only have followed is passed
-//! over.
+//! over. When the disk is gone, what was read already is heard to its end, and nothing else is
+//! tried: the first song that could not be read is the one that is named, and none of them is
+//! marked as one that cannot be played.
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
@@ -31,6 +33,9 @@ pub trait Files {
     /// Whether that was the disk and not the song: it may be there again when the user asks
     /// the next time, and all the others with it.
     fn may_be_over(why: &Self::Why) -> bool;
+
+    /// Whether the whole disk is gone: then none of the other songs can be read either.
+    fn is_gone(why: &Self::Why) -> bool;
 }
 
 /// Whether something is heard.
@@ -73,6 +78,17 @@ impl<W: PartialEq, E: PartialEq> Shown<W, E> {
     pub fn is_same_but_time(&self, other: &Self) -> bool {
         self.now == other.now && self.path == other.path && self.info == other.info && self.wrong == other.wrong
     }
+}
+
+/// Why a song was not opened.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shut {
+    /// Something else is wanted by now.
+    CalledOff,
+    /// It cannot be played.
+    Bad,
+    /// The disk is gone.
+    Gone,
 }
 
 /// A song on its way to the ear.
@@ -180,11 +196,14 @@ where
         self.songs.clear();
         self.list.go_to(at);
         let Some(path) = self.list.path(at).map(String::from) else { return };
-        let Some(source) = self.open(at) else {
-            // Something else was wanted meanwhile. That may come to nothing, as the next song
-            // does behind the last one, and then this one is wanted still.
-            self.wanted = (!self.list.is_bad(at)).then_some((path, ms));
-            return;
+        let source = match self.open(at) {
+            Ok(source) => source,
+            Err(shut) => {
+                // Something else was wanted meanwhile. That may come to nothing, as the next song
+                // does behind the last one, and then this one is wanted still.
+                self.wanted = (shut == Shut::CalledOff).then_some((path, ms));
+                return;
+            }
         };
         self.asked = self.count;
         let result = self.deck.play(self.count, source, ms).and_then(|()| Ok(self.deck.go_on()?));
@@ -287,6 +306,9 @@ where
                     self.behind = Some(path.clone());
                 }
                 self.fails(path, Trouble::File(error));
+                if matches!(&self.wrong, Some(Wrong::File { why, .. }) if F::is_gone(why)) {
+                    self.behind = None;
+                }
             }
             Ok(Step::Over(_)) => self.stop(),
             Err(error) => {
@@ -316,32 +338,41 @@ where
     fn follow(&mut self, path: String) {
         let Some(next) = self.list.find(&path).or(self.list.current()).and_then(|at| self.list.follows(at)) else { return };
         match self.open(next) {
-            Some(source) => {
+            Ok(source) => {
                 let result = self.deck.append(self.count, source);
                 self.note(result);
             }
             // The one behind that, the next time.
-            None if self.list.is_bad(next) => self.behind = self.list.path(next).map(String::from),
-            // It was called off. If the user wants nothing that ends the music, it is
-            // tried again.
-            None => self.behind = Some(path),
+            Err(Shut::Bad) => self.behind = self.list.path(next).map(String::from),
+            // None of them can be opened.
+            Err(Shut::Gone) => {}
+            // If the user wants nothing that ends the music, it is tried again.
+            Err(Shut::CalledOff) => self.behind = Some(path),
         }
     }
 
     /// Opens a file of the list, and puts it among the songs.
-    fn open(&mut self, at: usize) -> Option<Box<dyn Source>> {
-        let path = String::from(self.list.path(at)?);
+    fn open(&mut self, at: usize) -> Result<Box<dyn Source>, Shut> {
+        let path = String::from(self.list.path(at).ok_or(Shut::Bad)?);
         match self.files.open(&path) {
             Ok(source) => {
+                // The disk may be back before anybody has noticed that it was gone.
+                if matches!(&self.wrong, Some(Wrong::File { path: other, .. }) if *other == path) {
+                    self.wrong = None;
+                }
                 self.count += 1;
                 self.songs.push_back(Song { number: self.count, path, info: source.info().clone() });
-                Some(source)
+                Ok(source)
             }
-            Err(None) => None,
+            Err(None) => Err(Shut::CalledOff),
             Err(Some(why)) => {
-                self.list.set_bad(at, true);
-                self.wrong = Some(Wrong::File { path, why });
-                None
+                let shut = if F::is_gone(&why) { Shut::Gone } else { Shut::Bad };
+                self.list.set_bad(at, shut == Shut::Bad);
+                // One song is named for a disk that is gone: the first that could not be read.
+                if shut == Shut::Bad || !matches!(&self.wrong, Some(Wrong::File { why, .. }) if F::is_gone(why)) {
+                    self.wrong = Some(Wrong::File { path, why });
+                }
+                Err(shut)
             }
         }
     }
@@ -350,10 +381,11 @@ where
     fn fails(&mut self, path: String, trouble: Trouble<S::Error>) {
         match trouble {
             Trouble::File(error) => {
+                let why = self.files.why(error);
                 if let Some(at) = self.list.find(&path) {
-                    self.list.set_bad(at, true);
+                    self.list.set_bad(at, !F::is_gone(&why));
                 }
-                self.wrong = Some(Wrong::File { path, why: self.files.why(error) });
+                self.wrong = Some(Wrong::File { path, why });
             }
             Trouble::Sound(error) => self.wrong = Some(Wrong::Sound(error)),
         }

@@ -267,7 +267,7 @@ impl Error {
             Error::ReadOnlyVolume => t!("the volume can only be read"),
             Error::VolumeLocked => t!("the volume is locked"),
             Error::BadHandle => t!("nothing is open under that number"),
-            Error::TooManyOpen => t!("too many files are open"),
+            Error::TooManyOpen => t!("too many are in use at once"),
             Error::BrokenPipe => t!("nobody reads from the pipe any more"),
             Error::BadKey => t!("not a key of the registry"),
             Error::BadValue => t!("not a value the registry can hold"),
@@ -341,5 +341,25 @@ mod tests {
             }
         }
         assert_eq!(Error::from_code(0), Error::Unknown);
+    }
+
+    /// Some errors are the answer for things of several kinds. A user who wants to hear a ninth
+    /// sound is not to be told of files.
+    #[test]
+    fn an_error_names_no_thing_that_it_may_not_be_about() {
+        const THINGS: [&str; 10] =
+            ["file", "folder", "pipe", "lock", "library", "libraries", "interface", "sound", "disk", "volume"];
+        let used_for_many = [
+            // Files, pipes, libraries, locks, interfaces of USB devices, parts of disks, sounds.
+            Error::TooManyOpen,
+            Error::BadHandle,
+            Error::Busy,
+            Error::NotOffered,
+            Error::NotAllowed,
+        ];
+        for error in used_for_many {
+            let words = error.message();
+            assert!(!THINGS.iter().any(|thing| words.contains(thing)), "{error:?}: {words}");
+        }
     }
 }

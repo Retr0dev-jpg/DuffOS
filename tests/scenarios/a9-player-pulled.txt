@@ -1,0 +1,58 @@
+# The stick with the songs is pulled out while the first of them plays, and the one behind it may
+# be read already. What was read is heard to its end, one song is named, and none of the others is
+# tried or marked. Then nothing plays, and what the user asks for is not there either, also when it
+# is long since the stick was pulled out. The same stick again: all of them are played.
+option sound hda
+option features test-mirror,start-windows
+option target-disk 96 fat32:STICK usb later
+option add-file tests/files/sounds/morning.wav /Home/Music/1-Morning.wav
+option add-file tests/files/sounds/noon.flac /Home/Music/2-Noon.flac
+option add-file tests/files/sounds/evening.mp3 /Home/Music/3-Evening.mp3
+option add-file tests/files/sounds/night.ogg /Home/Music/4-Night.ogg
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+usb-plug target
+wait-log "desktop| notice: STICK was opened. " 30
+line "cp -r /Home/Music /Volumes/STICK/Songs; sync /Volumes/STICK"
+wait-serial "shell? /> " 30
+line "/System/Apps/player.app /Volumes/STICK/Songs/1-Morning.wav"
+wait-serial "player| playing /Volumes/STICK/Songs/1-Morning.wav, WAV, " 30
+wait-serial "player| file 1 of 4" 10
+sleep 2500
+usb-unplug target
+wait-serial "player| cannot play /Volumes/STICK/Songs/{n:first}-" 20
+wait-serial ": The disk did not answer. It may have been taken out." 5
+wait-serial "player| stopped, /Volumes/STICK/Songs/" 20
+wait-idle
+shot a9-player-pulled-1
+reject-serial "player| cannot play /Volumes/STICK/Songs/3-"
+reject-serial "player| cannot play /Volumes/STICK/Songs/4-"
+
+# Longer than the system remembers whose disk it was.
+sleep 6000
+key end
+key ret
+wait-serial "player| cannot play /Volumes/STICK/Songs/4-Night.ogg: The disk did not answer. It may have been taken out." 20
+reject-serial "player| cannot play /Volumes/STICK/Songs/3-"
+
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+key home
+key ret
+wait-serial "player| playing /Volumes/STICK/Songs/1-Morning.wav, WAV, " 20
+wait-serial "player| file 1 of 4" 10
+wait-serial "player| playing /Volumes/STICK/Songs/2-Noon.flac, FLAC, " 30
+wait-serial "player| playing /Volumes/STICK/Songs/3-Evening.mp3, MP3, " 30
+wait-serial "player| playing /Volumes/STICK/Songs/4-Night.ogg, Ogg Vorbis, " 30
+wait-idle
+shot a9-player-pulled-2
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+host-sound 440 2000 alone
+host-sound 440 3000 alone
+host-sound 550 3000 alone
+host-sound 660 3000 alone
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

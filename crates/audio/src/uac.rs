@@ -769,6 +769,8 @@ pub struct Speaker {
     /// Whether the device has done what it was told about how loud it should be.
     has_obeyed: bool,
     ways: Vec<Way>,
+    /// Which of them it is to play in.
+    chosen: usize,
 }
 
 impl Speaker {
@@ -782,6 +784,7 @@ impl Speaker {
             range: None,
             has_obeyed: false,
             ways: Vec::new(),
+            chosen: 0,
         };
         speaker.ways = speaker.find_ways();
         if speaker.ways.is_empty() {
@@ -821,9 +824,15 @@ impl Speaker {
         ways.into_iter().map(|(_, way)| way).collect()
     }
 
-    /// The best form in which it can play.
+    /// The form in which it is to play: the best one, unless the bus had no room for that.
     pub fn way(&self) -> Way {
-        self.ways[0]
+        self.ways[self.chosen]
+    }
+
+    /// Goes back to the best form. Whoever begins to play tries that first: what else was on the
+    /// bus the last time may be gone.
+    pub fn want_best(&mut self) {
+        self.chosen = 0;
     }
 
     /// Goes over to a form that needs less of the bus. `false` if there is none.
@@ -832,16 +841,14 @@ impl Speaker {
             let setting = &self.path.settings[way.setting];
             u32::from(setting.packet_bytes) * setting.packets_per_second
         };
-        let now = bytes(&self.ways[0]);
-        let next = self.ways.iter().position(|way| bytes(way) < now);
-        if let Some(next) = next {
-            self.ways.drain(..next);
-        }
+        let now = bytes(&self.way());
+        let next = (self.chosen..self.ways.len()).find(|&at| bytes(&self.ways[at]) < now);
+        self.chosen = next.unwrap_or(self.chosen);
         next.is_some()
     }
 
     pub fn setting(&self) -> &Setting {
-        &self.path.settings[self.ways[0].setting]
+        &self.path.settings[self.way().setting]
     }
 
     pub fn path(&self) -> &Path {
@@ -1259,9 +1266,14 @@ mod tests {
         let function = found(&mono, Speed::Full).unwrap();
         let mut speaker = Speaker::new(&function, &function.outputs[0], &mut Made::default()).unwrap();
         assert_eq!((speaker.setting().number, speaker.setting().channels), (1, 2));
+        let best = speaker.way();
         assert!(speaker.need_less());
         assert_eq!((speaker.setting().number, speaker.setting().channels), (2, 1));
-        assert!(!speaker.need_less());
+        assert!(!speaker.need_less() && speaker.setting().number == 2);
+        // The next time there may be room for the best one again.
+        speaker.want_best();
+        assert_eq!((speaker.way(), speaker.setting().number), (best, 1));
+        assert!(speaker.need_less() && speaker.way() != best);
     }
 
     #[test]

@@ -23,6 +23,11 @@ pub const RATE: u32 = 48_000;
 /// length of the file is only right if QEMU ended by itself, so it is not looked at.
 const HEAD: usize = 44;
 
+/// For how many milliseconds a file with so many bytes plays.
+pub fn ms_of(bytes: u64) -> u64 {
+    bytes.saturating_sub(HEAD as u64) / size_of::<Frame>() as u64 * 1000 / u64::from(RATE)
+}
+
 /// How many frames are looked at together, and how long they last.
 const PIECE: usize = 2400;
 const PIECE_MS: u32 = 1000 * PIECE as u32 / RATE;

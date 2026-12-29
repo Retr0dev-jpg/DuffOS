@@ -15,18 +15,27 @@
 //! - `cd`: it takes 44,100 frames a second and nothing else;
 //! - `nonsense`: what it says about its clock cannot be. That itself is right;
 //! - `stalls`: it refuses whatever it is asked or told about its sound;
-//! - `silent`: it does not answer that at all.
+//! - `silent`: it does not answer that at all;
+//! - `late`: while it plays it takes its time ([`LATE_MS`]) for whatever it is asked or told about
+//!   its sound;
+//! - `keys`: it has keys as well, like a keyboard (`key a`), and does not say a word when it is
+//!   told which lights are on. Until the machine has had enough of that it can ask nothing else of it.
+//!
+//! If nothing comes for a while in the middle of its stream, whoever wears it hears nothing. That
+//! is in what it has played, by the clock of this computer, and it says for how long it was
+//! ([`UNHEARD_MS`]).
 //!
 //! What it has played it hands over when its stream ends, for the step `usb-sound`.
 
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::Result;
 use crate::sound;
 
 use super::Device;
-use super::descriptors::{Answer, Descriptors, Setup, configuration, device};
+use super::descriptors::{Answer, Descriptors, INTERRUPT, REPORTS, Setup, configuration, device, endpoint, hid, interface as hid_interface};
+use super::keyboard::{self, Keyboard};
 
 pub const NAME: &str = "headset";
 const HEADSET: u16 = 5;
@@ -43,6 +52,9 @@ const PACE: u8 = 0x83;
 const VOICE: u8 = 0x84;
 /// The interface with the ears.
 const STREAM: u8 = 1;
+/// The interface with the keys, and the request that tells it its lights.
+const KEYS: u8 = 3;
+const TELL_LIGHTS: (u8, u8) = (0x21, 0x09);
 /// Its units: what sets the volume, and in version 2.0 what chooses the clock, and the clocks.
 const VOLUME: u8 = 5;
 const CHOICE: u8 = 10;
@@ -53,6 +65,12 @@ const WRONG: i64 = 2_000;
 /// It begins to play when it has so much, and can keep so much, in milliseconds.
 const BEGINS_AT_MS: u32 = 4;
 const ROOM_MS: u32 = 12;
+/// So long one takes for an answer that is `late`.
+const LATE_MS: u64 = 800;
+/// A pause of so many milliseconds between two packets is one that the machine has made. This
+/// computer and QEMU make some as well when they are busy, and those are shorter: the machine
+/// hands its packets over some 30 ms before their turn.
+const UNHEARD_MS: u64 = 200;
 /// The volumes it has, in parts of a decibel of which there are 256.
 const LEAST: i16 = -50 * 256;
 const MOST: i16 = 0;
@@ -64,6 +82,7 @@ enum Manner {
     Good,
     Stalls,
     Silent,
+    Late,
 }
 
 pub struct Headset {
@@ -73,6 +92,7 @@ pub struct Headset {
     /// How wrong its clock is, in millionths.
     wrong: i64,
     talks_nonsense: bool,
+    keys: Option<Keyboard>,
     /// The frames a second that it was told to play.
     rate: u32,
     /// How many bytes a sample has in the setting it is in.
@@ -99,6 +119,9 @@ struct Playing {
     dry: usize,
     too_much: usize,
     packets: u64,
+    /// When the last one came, and for how many milliseconds none did in all.
+    last: Option<Instant>,
+    unheard_ms: u64,
     /// The packets about its pace that were sent.
     told: u64,
 }
@@ -116,6 +139,8 @@ impl Playing {
             dry: 0,
             too_much: 0,
             packets: 0,
+            last: None,
+            unheard_ms: 0,
             told: 0,
         }
     }
@@ -124,9 +149,17 @@ impl Playing {
         (self.rate * ms / 1000) as usize
     }
 
-    /// A packet comes, and the time until the next one passes.
-    fn hear(&mut self, frames: impl Iterator<Item = [i16; 2]>) {
+    /// A packet comes at this moment, and the time until the next one passes.
+    fn hear(&mut self, frames: impl Iterator<Item = [i16; 2]>, now: Instant) {
         self.packets += 1;
+        let pause = self.last.replace(now).map_or(Duration::ZERO, |last| now.duration_since(last));
+        if pause >= Duration::from_millis(UNHEARD_MS) {
+            let ms = pause.as_millis() as u32;
+            self.unheard_ms += u64::from(ms);
+            self.heard.extend(self.kept.drain(..));
+            self.heard.extend(std::iter::repeat_n([0; 2], self.frames_in(ms)));
+            self.has_begun = false;
+        }
         self.kept.extend(frames);
         if self.kept.len() > self.frames_in(ROOM_MS) {
             self.kept.truncate(self.frames_in(ROOM_MS));
@@ -176,8 +209,9 @@ impl Playing {
     fn describe(&self) -> String {
         let ms = self.heard.len() as u64 * 1000 / u64::from(self.rate);
         let times = |count: usize| if count == 0 { "never".to_string() } else { format!("{count} times") };
+        let unheard = if self.unheard_ms == 0 { "never".to_string() } else { format!("for {} ms", self.unheard_ms) };
         format!(
-            "played for {ms} ms with {} frames a second; it ran dry: {}; it had too much: {}",
+            "played for {ms} ms with {} frames a second; it ran dry: {}; it had too much: {}; nothing came: {unheard}",
             self.rate,
             times(self.dry),
             times(self.too_much)
@@ -203,6 +237,7 @@ impl Headset {
             is_converter: false,
             wrong: 0,
             talks_nonsense: false,
+            keys: None,
             rate: 44_100,
             sample_bytes: 0,
             playing: None,
@@ -220,10 +255,15 @@ impl Headset {
                 // Nobody could tell them which of two they should have.
                 "stalls" => (headset.manner, headset.rate, rates) = (Manner::Stalls, 48_000, &[48_000]),
                 "silent" => (headset.manner, headset.rate, rates) = (Manner::Silent, 48_000, &[48_000]),
+                "late" => headset.manner = Manner::Late,
+                "keys" => headset.keys = Some(Keyboard::new()),
                 _ => return Err(format!("{NAME} cannot be plugged in as: {}", words.join(" ")).into()),
             }
         }
-        headset.descriptors.configurations = vec![if headset.is_converter { of_a_converter() } else { of_a_headset(rates) }];
+        headset.descriptors.configurations = vec![if headset.is_converter { of_a_converter() } else { of_a_headset(rates, headset.keys.is_some()) }];
+        if headset.keys.is_some() {
+            headset.descriptors.report = Some(keyboard::REPORTS.to_vec());
+        }
         if headset.is_converter {
             headset.descriptors.device = device(CONVERTER, 1);
             headset.descriptors.product = "Lab Converter";
@@ -273,6 +313,17 @@ impl Headset {
         }
     }
 
+    /// The answer to a request about its sound that it does not think about for long.
+    fn answer_now(&mut self, setup: Setup, data: &[u8], said: &mut Vec<String>) -> Answer {
+        match self.answer(setup, data, said) {
+            Some(mut answer) => {
+                answer.truncate(setup.length.into());
+                Answer::Data(answer)
+            }
+            None => Answer::Stall,
+        }
+    }
+
     fn play_at(&mut self, rate: u32, said: &mut Vec<String>) -> Option<Vec<u8>> {
         said.push(format!("{rate} frames a second"));
         self.rate = rate;
@@ -298,8 +349,8 @@ fn interface(number: u8, setting: u8, subclass: u8, protocol: u8, endpoints: u8)
 }
 
 /// Its units of version 1.0: from the computer over the volume to the ears, and from the
-/// microphone to the computer.
-fn of_a_headset(rates: &[u32]) -> Vec<u8> {
+/// microphone to the computer. Behind them come the keys, if it has any.
+fn of_a_headset(rates: &[u32], has_keys: bool) -> Vec<u8> {
     let rates_in_bytes: Vec<u8> = rates.iter().flat_map(|rate| rate.to_le_bytes()[..3].to_vec()).collect();
     let stream = |setting: u8, bytes: u8| {
         let format = [&[8 + rates_in_bytes.len() as u8, 0x24, 2, 1, 2, bytes, 8 * bytes, rates.len() as u8], &rates_in_bytes[..]].concat();
@@ -335,7 +386,11 @@ fn of_a_headset(rates: &[u32]) -> Vec<u8> {
         &[7, 0x25, 1, 0, 0, 0, 0],
     ]
     .concat();
-    configuration(1, 3, &body)
+    let keys = [hid_interface(KEYS, 0, 0, 1), hid(keyboard::REPORTS.len() as u16), endpoint(REPORTS, INTERRUPT, 64, 4)].concat();
+    match has_keys {
+        true => configuration(1, 4, &[body, keys].concat()),
+        false => configuration(1, 3, &body),
+    }
 }
 
 /// Its units of version 2.0: from the computer over the volume to the socket, and two
@@ -387,18 +442,23 @@ impl Device for Headset {
     }
 
     fn control(&mut self, setup: Setup, data: &[u8], said: &mut Vec<String>) -> Answer {
+        if let Some(keys) = self.keys.as_mut().filter(|_| setup.index == KEYS.into()) {
+            return if setup.what() == TELL_LIGHTS { Answer::Nothing } else { keys.control(setup, data, said) };
+        }
         match self.manner {
             Manner::Stalls => return Answer::Stall,
             Manner::Silent => return Answer::Nothing,
-            Manner::Good => {}
+            Manner::Late if self.playing.is_some() => return Answer::Nothing,
+            Manner::Late | Manner::Good => {}
         }
-        match self.answer(setup, data, said) {
-            Some(mut answer) => {
-                answer.truncate(setup.length.into());
-                Answer::Data(answer)
-            }
-            None => Answer::Stall,
+        self.answer_now(setup, data, said)
+    }
+
+    fn answer_later(&mut self, setup: Setup, data: &[u8], waits_for: Duration, said: &mut Vec<String>) -> Answer {
+        if self.manner != Manner::Late || setup.index == KEYS.into() || waits_for < Duration::from_millis(LATE_MS) {
+            return Answer::Nothing;
         }
+        self.answer_now(setup, data, said)
     }
 
     fn choose(&mut self, interface: u8, setting: u8) {
@@ -419,7 +479,7 @@ impl Device for Headset {
         // The upper 16 bits of each.
         let sample = |sample: &[u8]| i16::from_le_bytes([sample[bytes - 2], sample[bytes - 1]]);
         if let Some(playing) = &mut self.playing {
-            playing.hear(packet.chunks_exact(2 * bytes).map(|frame| [sample(frame), sample(&frame[bytes..])]));
+            playing.hear(packet.chunks_exact(2 * bytes).map(|frame| [sample(frame), sample(&frame[bytes..])]), Instant::now());
         }
     }
 
@@ -453,15 +513,18 @@ impl Device for Headset {
     }
 
     fn order(&mut self, words: &[String]) -> Result<()> {
+        if let Some(keys) = &mut self.keys {
+            return keys.order(words);
+        }
         Err(format!("{NAME} does not know what to do with: {}", words.join(" ")).into())
     }
 
-    fn report(&mut self, _now: Instant) -> Option<Vec<u8>> {
-        None
+    fn report(&mut self, now: Instant) -> Option<Vec<u8>> {
+        self.keys.as_mut()?.report(now)
     }
 
     fn is_at_rest(&self) -> bool {
-        true
+        self.keys.as_ref().is_none_or(Keyboard::is_at_rest)
     }
 }
 
@@ -512,6 +575,7 @@ mod tests {
             ("cd slow", Speed::Full, 44_100, 16, true),
             ("stalls", Speed::Full, 48_000, 16, false),
             ("silent", Speed::Full, 48_000, 16, false),
+            ("keys", Speed::Full, 48_000, 16, true),
             ("converter", Speed::High, 48_000, 24, true),
         ] {
             let mut headset = plugged(words);
@@ -555,9 +619,51 @@ mod tests {
             headset.said.pop().unwrap()
         };
         let nothing_wrong = "with 48000 frames a second; it ran dry: never; it had too much: never";
-        assert!(end("").ends_with(nothing_wrong) && end("nonsense").ends_with(nothing_wrong));
+        assert!(end("").contains(nothing_wrong) && end("nonsense").contains(nothing_wrong));
         assert!(end("slow").contains("had too much: 576 times"), "{}", end("slow"));
         assert!(end("fast").contains("ran dry: 6 times"), "{}", end("fast"));
+    }
+
+    /// Whoever sends nothing for a while is found out: it is silent for as long.
+    #[test]
+    fn it_notices_when_nothing_comes() {
+        let mut playing = Playing::new(48_000, 1000, 0);
+        let start = Instant::now();
+        let mut hear = |from_ms: u64, to_ms: u64| {
+            (from_ms..to_ms).for_each(|ms| playing.hear([[9; 2]; 48].into_iter(), start + Duration::from_millis(ms)));
+        };
+        hear(0, 100);
+        // This computer was busy, and then the machine.
+        hear(100 + UNHEARD_MS - 2, 400);
+        hear(1000, 1100);
+        assert!(playing.describe().ends_with("it had too much: never; nothing came: for 601 ms"), "{}", playing.describe());
+        let silent = playing.heard.iter().filter(|frame| **frame == [0; 2]).count();
+        assert_eq!(silent, 601 * 48);
+        assert!(!playing.heard[..150 * 48].contains(&[0; 2]) && playing.heard.ends_with(&[[9; 2]; 90 * 48]));
+    }
+
+    /// One takes its time while it plays, and one says nothing about its lights.
+    #[test]
+    fn it_can_be_slow_to_answer() {
+        let volume = Setup { request_type: 0x21, request: 1, value: 0x0201, index: u16::from(VOLUME) << 8, length: 2 };
+        let lights = Setup { request_type: 0x21, request: 9, value: 0x0201, index: KEYS.into(), length: 2 };
+        let mut said = Vec::new();
+        let mut headset = plugged("late keys");
+        assert_eq!(headset.control(volume, &[0, 0], &mut said), Answer::DONE);
+        headset.choose(STREAM, 1);
+        assert_eq!(headset.control(volume, &[0, 0], &mut said), Answer::Nothing);
+        let (soon, late) = (Duration::from_millis(LATE_MS - 1), Duration::from_millis(LATE_MS));
+        assert_eq!(headset.answer_later(volume, &[0, 0], soon, &mut said), Answer::Nothing);
+        assert_eq!((said.len(), headset.answer_later(volume, &[0, 0], late, &mut said), said.len()), (1, Answer::DONE, 2));
+        assert_eq!(headset.control(lights, &[1, 2], &mut said), Answer::Nothing);
+        assert_eq!(headset.answer_later(lights, &[1, 2], late, &mut said), Answer::Nothing);
+        assert_eq!(headset.control(Setup { request: 0x0A, ..lights }, &[], &mut said), Answer::DONE);
+        assert_eq!(headset.descriptors.answer(Setup { request_type: 0x81, request: 6, value: 0x2200, index: KEYS.into(), length: 9 }),
+            Some(Answer::Data(keyboard::REPORTS[..9].to_vec())));
+        headset.order(&["key".into(), "a".into()]).unwrap();
+        assert!(headset.report(Instant::now()).is_some());
+        let mut without = plugged("");
+        assert!(without.control(lights, &[1, 2], &mut said) == Answer::Stall && without.order(&["key".into(), "a".into()]).is_err());
     }
 
     /// What it says about its pace, and what it plays at another rate.

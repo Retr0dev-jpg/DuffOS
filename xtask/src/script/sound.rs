@@ -13,6 +13,10 @@
 //!                               loudspeaker can be plugged in later, or be on a port
 //!                               that `option usb` names
 //!
+//! wait-sound <ms> [secs]        wait until the machine has played for so much longer, for 30 s at
+//!                               most: a pause as long as `sleep`, but by the time of the machine
+//!                               and not of this computer. While no device plays nothing is
+//!                               written, and it goes on to wait
 //! host-sound <Hz> <ms> [alone] [left | right]
 //!                               fail unless the machine has played this tone (after
 //!                               exit) for at least so long, on both sides; of ten
@@ -34,16 +38,22 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::Result;
 use crate::qemu::{sound, usb};
-use crate::sound::{Recording, Side, Wanted};
+use crate::sound::{Recording, Side, Wanted, ms_of as sound_ms};
 
 use super::{Area, Runner, ScriptOptions, Words};
 
 pub(super) const AREA: Area = Area {
     options: &[("sound", option)],
-    steps: &[("host-sound", host_sound), ("host-silence", host_silence), ("host-played-at-most", host_played_at_most)],
+    steps: &[
+        ("wait-sound", wait_sound),
+        ("host-sound", host_sound),
+        ("host-silence", host_silence),
+        ("host-played-at-most", host_played_at_most),
+    ],
     check_options,
     check_step,
 };
@@ -129,6 +139,25 @@ fn silent_for(words: &Words) -> Result<Option<u32>> {
     }
 }
 
+fn wait_sound(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (ms, timeout) = (words.number::<u64>(0)?, runner.time_to_wait(words, 1, 30)?);
+    let deadline = Instant::now() + timeout;
+    // Before anything is played there is no file.
+    let played = |runner: &Runner| fs::metadata(&runner.heard.file).map_or(0, |file| sound_ms(file.len()));
+    let before = played(runner);
+    while played(runner) < before + ms {
+        if runner.vm.has_exited() {
+            return Err("QEMU has exited".into());
+        }
+        if Instant::now() >= deadline {
+            let heard = played(runner) - before;
+            return Err(format!("the machine has played for {heard} ms of {ms} within {} s", timeout.as_secs()).into());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
 /// What the machine has played. It must have ended: QEMU keeps the last moments for
 /// itself until then.
 fn recording(runner: &mut Runner) -> Result<Recording> {
@@ -169,7 +198,7 @@ mod tests {
     fn a_machine_has_the_sound_devices_its_script_names() {
         let machine = |script: &str| parse(script).unwrap().0.config;
         assert!(!machine("sleep 5\n").sound.recorded);
-        let two = machine("option sound hda-empty\noption sound hda\nquit\nhost-sound 440 2000\nhost-silence 50\nhost-silence\nhost-played-at-most 9000\n");
+        let two = machine("option sound hda-empty\noption sound hda\nquit\nhost-sound 440 2000\nhost-silence 50\nhost-silence\nhost-played-at-most 9000\nwait-sound 500\nwait-sound 500 90\n");
         assert!(two.sound.recorded);
         assert_eq!(two.sound.controllers, ["hda-empty", "hda"]);
         assert_eq!(two.usb.devices, None);
@@ -186,6 +215,8 @@ mod tests {
             "option sound hda hda\n",
             "host-silence\n",
             "host-sound 440 2000\n",
+            "wait-sound 500\n",
+            "option sound hda\nwait-sound\n",
             "option sound hda\nhost-sound\n",
             "option sound hda\nhost-sound 440\n",
             "option sound hda\nhost-sound A 2000\n",
