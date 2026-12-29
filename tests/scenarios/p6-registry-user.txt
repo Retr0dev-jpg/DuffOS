@@ -95,8 +95,8 @@ wait-idle
 shot p6-registry-user-5-only-his
 reject-serial "guard| administrator: Registry Editor (Change user/"
 reject-serial "guard| administrator: Registry Editor (Delete "
-key alt-tab
-wait-serial "desktop| focus {n} Command Prompt" 10
+key alt-f4
+wait-serial "shell? /> " 20
 line "reg user"
 wait-serial "shell| user/security/lock after = 15" 20
 quit
