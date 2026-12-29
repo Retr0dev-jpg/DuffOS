@@ -204,13 +204,21 @@ mod tests {
         // Without a router that can be told there is no such network, and what nobody knows is public.
         for nobody in [Mac([0; 6]), Mac::BROADCAST] {
             assert_eq!(Place::new(nobody, Ipv4::new(10, 0, 2, 15), 24), None);
+            assert_eq!(Place::of_router(nobody), None);
         }
+        // Where there are only addresses of sixteen bytes, and it is another one than with those of four.
+        let alone = Place::of_router(router).unwrap();
+        assert_eq!((alone.key().as_str(), alone.shown().as_str()), ("system/firewall/networks/52-55-0a-00-02-02 ipv6", "IPv6"));
+        assert_eq!(key::normalize(&alone.key()).as_ref(), Ok(&alone.key()));
+        assert_eq!(Place::of_key(&alone.key()), Some(alone));
+        assert_ne!(alone, place);
         assert_eq!(Place::of_key(&place.key()), Some(place));
         assert_eq!(Place::of_key("System/Firewall/Networks/52-55-0A-00-02-02 10.0.2.0-24"), Some(place));
         for wrong in [
             "", "system/firewall/networks", "system/firewall/networks/", "system/firewall/networks/52-55-0a-00-02-02",
             "system/firewall/networks/52-55-0a-00-02 10.0.2.0-24", "system/firewall/networks/52-55-0a-00-02-02-03 10.0.2.0-24",
             "system/firewall/networks/52-55-0a-00-02-02 10.0.2.1-24", "system/firewall/networks/52-55-0a-00-02-02 10.0.2.0-99",
+            "system/firewall/networks/52-55-0a-00-02-02 ipv4", "system/firewall/networks/52-55-0a-00-02-02 ",
             "system/firewall/networks/+2-55-0a-00-02-02 10.0.2.0-24", "user/firewall/networks/52-55-0a-00-02-02 10.0.2.0-24",
         ] {
             assert_eq!(Place::of_key(wrong), None, "{wrong:?}");

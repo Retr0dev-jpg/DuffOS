@@ -69,6 +69,20 @@ impl Ipv6 {
         self.0[0] == 0xFF
     }
 
+    pub const fn is_unspecified(self) -> bool {
+        self.to_bits() == 0
+    }
+
+    /// An address that is good on one cable only: `fe80::/10`.
+    pub const fn is_link_local(self) -> bool {
+        self.0[0] == 0xFE && self.0[1] >> 6 == 0b10
+    }
+
+    /// One that somebody gives out in a network of his own, as those of RFC 1918 are among the short ones: `fc00::/7`.
+    pub const fn is_unique_local(self) -> bool {
+        self.0[0] >> 1 == 0xFC >> 1
+    }
+
     /// The address of four bytes in the last four of this one.
     pub const fn last_four(self) -> Ipv4 {
         Ipv4([self.0[12], self.0[13], self.0[14], self.0[15]])
@@ -185,6 +199,12 @@ impl IpAddress {
 impl From<Ipv4> for IpAddress {
     fn from(address: Ipv4) -> Self {
         IpAddress::V4(address)
+    }
+}
+
+impl From<Ipv6> for IpAddress {
+    fn from(address: Ipv6) -> Self {
+        IpAddress::V6(address)
     }
 }
 
