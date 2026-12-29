@@ -571,13 +571,17 @@ impl Output for Speaker {
     fn end(&mut self) {
         self.is_silent = true;
         let mut state = self.talk.state.lock();
+        // Why it could not begin says nothing about the next time.
+        let begun = state.begun.take();
         if state.wish == Wish::Rest {
+            // What was taken is given back outside the lock.
+            drop(state);
             return;
         }
         state.wish = Wish::Rest;
         // It may have been ready before anybody took it. If it was not, the one before may still
         // wait to be taken down.
-        let unused = state.begun.take().and_then(Result::ok);
+        let unused = begun.and_then(Result::ok);
         if let Some(playing) = self.playing.take().or(unused) {
             state.over = Some(playing);
         }
