@@ -32,9 +32,10 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use duffos_abi::{BatteryInfo, Error, PowerInfo};
+use duffos_abi::{BatteryInfo, Error, PowerInfo, energy};
 use duffos_aml::{Happened, Machine, NodeId, Role};
-use duffos_power::Status;
+use duffos_kcore::settings::Pace;
+use duffos_power::{Speed, Status};
 
 use self::batteries::Batteries;
 use self::heat::Heat;
@@ -48,7 +49,7 @@ use crate::gui::desktop;
 use crate::klog::{log_info, log_ok};
 use crate::sync::SpinLock;
 use crate::time::{self, Deadline};
-use crate::{settings, task};
+use crate::{economy, settings, task};
 
 /// How long somebody waits for a wish of theirs to be fulfilled. The methods behind it are
 /// done in a moment, unless one of them hangs.
@@ -91,7 +92,21 @@ fn readings() -> Option<Arc<Readings>> {
 
 /// How things stand with the power. Never waits.
 pub fn info() -> PowerInfo {
-    readings().map_or(PowerInfo::UNKNOWN, |readings| readings.info)
+    let info = readings().map_or(PowerInfo::UNKNOWN, |readings| readings.info);
+    // Not from the tables, and there without them.
+    match economy::pace() {
+        Some(pace) => PowerInfo { flags: info.flags | energy::HAS_SPEED, speed: speed_of(pace).number(), ..info },
+        None => info,
+    }
+}
+
+/// What programs are told of a pace.
+fn speed_of(pace: Pace) -> Speed {
+    match pace {
+        Pace::Saving => Speed::Saving,
+        Pace::Balanced => Speed::Balanced,
+        Pace::Fast => Speed::Fast,
+    }
 }
 
 /// The same in the terms that have words.
@@ -381,6 +396,7 @@ impl Devices {
             critical,
             ..self.batteries.status()
         };
+        economy::power_is(status.percent.filter(|_| status.has_battery && !status.is_plugged_in), self.heat.wants_less());
         let new = Readings { info: PowerInfo::from(&status), batteries: self.batteries.records() };
         if readings().as_deref() == Some(&new) {
             return;

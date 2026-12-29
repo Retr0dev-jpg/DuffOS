@@ -8,7 +8,7 @@ use duffos_lang::{Word, t, tr};
 
 use super::{Command, More, ended};
 use crate::Shell;
-use crate::options::{Options, Told, failed, unexpected, wrong};
+use crate::options::{Options, Told, failed, refused, unexpected, wrong};
 use crate::output::Output;
 use crate::volumes::{all, called};
 
@@ -45,7 +45,7 @@ fn check(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Re
     if volume.path.is_none() {
         output.env().open_volume(volume.id).map_err(|error| failed(output, word, &error))?;
     }
-    output.env().check_volume(volume.id, repair).map_err(|error| failed(output, word, &error))?;
+    output.env().check_volume(volume.id, repair).map_err(|error| refused(output, word, error))?;
     loop {
         let now = all(output)?.into_iter().find(|other| other.id == volume.id);
         let Some(now) = now else {

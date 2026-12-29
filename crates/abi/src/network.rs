@@ -16,13 +16,26 @@ pub mod net {
     /// Not a socket of a program: an echo request that waits for its
     /// answer. Only in a [`crate::SocketRecord`].
     pub const PING: u64 = 3;
+    /// Added to [`TCP`] or [`UDP`]: the program knows what to make of addresses of sixteen bytes. Without it nobody who has one
+    /// comes to the socket: the program could not be told who that is. Such a socket is asked with the calls that know both
+    /// kinds, [`crate::call::SOCKET_ACCEPT_FROM`], [`crate::call::SOCKET_SEND_TO`] and [`crate::call::SOCKET_RECEIVE_FROM`].
+    pub const BOTH: u64 = 1 << 8;
+
+    /// The lists of [`crate::call::NET_PEERS`]: the machines on the cable, and the sockets.
+    pub const NEIGHBOURS: u64 = 1;
+    pub const SOCKETS: u64 = 2;
 
     /// How many sockets a program can have.
     pub const MAX_SOCKETS: usize = 8;
     /// The most bytes one datagram carries.
     pub const MAX_DATAGRAM: usize = 1472;
+    /// The most bytes one carries to an address of sixteen bytes. So much gets through every network on the way: no router cuts
+    /// what is longer into pieces, as they do with the others.
+    pub const MAX_DATAGRAM_SIX: usize = 1232;
     /// The most addresses [`crate::call::NET_RESOLVE`] gives for a name.
     pub const MAX_ADDRESSES: usize = 4;
+    /// The most addresses [`crate::call::NET_RESOLVE_ALL`] gives for a name, of both kinds together.
+    pub const MAX_ADDRESSES_OF_BOTH: usize = 8;
     /// The bytes an echo request carries.
     pub const PING_BYTES: usize = 32;
 
@@ -60,12 +73,38 @@ pub mod net {
     /// in safe mode. Who does not know this one takes it for a computer without an
     /// adapter.
     pub const STATE_SAFE_MODE: u32 = 4;
+    /// A state of a [`crate::NetInfo`]: the computer has the adapter the record names, and it is not
+    /// used. `speed` says why: 1 there is no driver for it, 2 its registers are not where one looks for
+    /// them, 3 or cannot be mapped, 4 it sleeps and does not wake, 5 it does not answer in memory or use the
+    /// bus, 6 it does not come out of its reset, 7 it has no address, 8 there is no memory for its rings, 9 it
+    /// does not use them, 10 nobody could be made to look after it. Who does not know this state takes it for
+    /// a computer without an adapter.
+    pub const STATE_ADAPTER_UNUSED: u32 = 5;
+    /// A state of a [`crate::NetInfo`]: the firewall blocks everything, and nothing goes over the cable. Who does not
+    /// know this one takes it for a computer without an adapter.
+    pub const STATE_BLOCKED: u32 = 6;
 
     /// The clock of a [`crate::NetInfo`]: the time from the network is
     /// switched off, no server has answered yet, or it is set.
     pub const CLOCK_OFF: u32 = 0;
     pub const CLOCK_WAITING: u32 = 1;
     pub const CLOCK_SET: u32 = 2;
+
+    /// Flags of a [`crate::NetInfo6`]: the computer has such addresses where a router offers them. Without this one that is
+    /// switched off, or there is no network.
+    pub const SIX_ON: u32 = 1 << 0;
+    /// There is a router that hands on what goes out of the own network. It is the one in the record.
+    pub const SIX_ROUTER: u32 = 1 << 1;
+    /// The router gives out no addresses by itself, and would have them asked for from a DHCP server, which the system does
+    /// not do.
+    pub const SIX_WANTS_DHCP: u32 = 1 << 2;
+
+    /// What an [`crate::Address6`] says of its address: it is being found out whether somebody else has it, it is in use,
+    /// others have it, or it is in use only for what has begun with it.
+    pub const SIX_CHECKED: u8 = 0;
+    pub const SIX_USED: u8 = 1;
+    pub const SIX_TAKEN: u8 = 2;
+    pub const SIX_OLD: u8 = 3;
 }
 
 /// The state of the network, as [`crate::call::NET_INFO`] writes it.
@@ -80,11 +119,12 @@ pub struct NetInfo {
     /// Frames that could not be taken or sent.
     pub dropped: u64,
     /// How far the network has come: 0 no adapter, 1 no cable, 2 no
-    /// address, 3 connected, or [`net::STATE_SAFE_MODE`].
+    /// address, 3 connected, [`net::STATE_SAFE_MODE`], [`net::STATE_ADAPTER_UNUSED`] or
+    /// [`net::STATE_BLOCKED`].
     pub state: u32,
     /// Who gave the address: 0 nobody, 1 a DHCP server, 2 the user.
     pub source: u32,
-    /// Megabits a second.
+    /// Megabits a second. In the state [`net::STATE_ADAPTER_UNUSED`] why it is not used.
     pub speed: u32,
     /// How long the address was given for, and how much of that is left,
     /// in seconds; zero where that does not apply.
@@ -189,6 +229,43 @@ impl NetInfo {
     }
 }
 
+/// An address of sixteen bytes that the computer has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Address6 {
+    pub address: [u8; 16],
+    /// For how many seconds more it is good; `u32::MAX` if there is no end.
+    pub valid_left: u32,
+    /// The mask, as the number of bits it leaves standing.
+    pub prefix: u8,
+    /// One of [`net::SIX_CHECKED`], [`net::SIX_USED`], [`net::SIX_TAKEN`], [`net::SIX_OLD`].
+    pub state: u8,
+    pub reserved: [u8; 2],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for Address6 {}
+
+/// The state of the network where addresses have sixteen bytes, as [`crate::call::NET_INFO6`] writes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct NetInfo6 {
+    /// Flags of [`net`]: [`net::SIX_ON`] and the ones after it.
+    pub flags: u32,
+    /// How many of `addresses` and of `dns` there are.
+    pub address_count: u32,
+    pub dns_count: u32,
+    pub reserved: u32,
+    pub router: [u8; 16],
+    /// The name servers that routers have named.
+    pub dns: [[u8; 16]; 2],
+    /// The address that is good on this cable only comes first, and then those in use.
+    pub addresses: [Address6; 6],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for NetInfo6 {}
+
 /// A machine and a port of it, as the calls for sockets write it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -201,6 +278,20 @@ pub struct Endpoint {
 // SAFETY: as above.
 unsafe impl Plain for Endpoint {}
 
+/// A machine and a port of it, with an address of either kind. One of four bytes has its usual form in it,
+/// `::ffff:a.b.c.d`, and is the same machine as with the calls that know no other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Endpoint6 {
+    pub address: [u8; 16],
+    pub port: u16,
+    /// Zeros.
+    pub reserved: [u8; 6],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for Endpoint6 {}
+
 /// The answer to an echo request, as [`crate::call::NET_PING`] writes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -211,7 +302,7 @@ pub struct PingReply {
     pub ttl: u32,
     /// How many bytes came back.
     pub bytes: u32,
-    /// Who answered.
+    /// Who answered. Zeros if he has an address of sixteen bytes: it is the one that was asked.
     pub from: [u8; 4],
 }
 
@@ -287,5 +378,62 @@ impl SocketRecord {
     /// Puts a name into the record, cut where the field ends.
     pub fn set_name(&mut self, name: &str) {
         self.name_len = SystemInfo::put_text(&mut self.name, name) as u8;
+    }
+}
+
+/// A machine on the cable or a socket, as [`crate::call::NET_PEERS`] tells of it.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct PeerRecord {
+    /// The end on this computer. Zeros for a machine on the cable, and for a socket that was opened with [`net::BOTH`] as long as
+    /// it has no other end.
+    pub local: [u8; 16],
+    /// The machine, or the other end of the socket; zeros where there is none.
+    pub remote: [u8; 16],
+    pub local_port: u16,
+    pub remote_port: u16,
+    /// The number of the program that the socket belongs to.
+    pub program: u32,
+    /// [`net::TCP`], [`net::UDP`] or [`net::PING`]. Zero for a machine on the cable.
+    pub kind: u8,
+    /// One of [`net::state`].
+    pub state: u8,
+    /// Length of the name at the end, in bytes.
+    pub name_len: u8,
+    /// The address of the adapter of a machine on the cable.
+    pub mac: [u8; 6],
+    pub reserved: [u8; 3],
+    /// How long ago the system last heard from that machine, in seconds.
+    pub age_seconds: u32,
+    /// What the program is called.
+    pub name: [u8; SocketRecord::NAME_BYTES],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for PeerRecord {}
+
+impl PeerRecord {
+    /// A record with nothing in it, for the kernel to fill.
+    pub const fn empty() -> Self {
+        Self {
+            local: [0; 16],
+            remote: [0; 16],
+            local_port: 0,
+            remote_port: 0,
+            program: 0,
+            kind: 0,
+            state: 0,
+            name_len: 0,
+            mac: [0; 6],
+            reserved: [0; 3],
+            age_seconds: 0,
+            name: [0; SocketRecord::NAME_BYTES],
+        }
+    }
+
+    /// The name as text.
+    pub fn name(&self) -> &str {
+        let len = (self.name_len as usize).min(self.name.len());
+        core::str::from_utf8(&self.name[..len]).unwrap_or("")
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! It is the language of POSIX shells, without some of its corners:
 //!
-//! * `a; b`, `a && b`, `a || b`, `! a`, `a | b`, `( a )`, `{ a; }`;
+//! * `a; b`, `a && b`, `a || b`, `! a`, `a | b`, `a &`, `( a )`, `{ a; }`;
 //! * `if`, `while`, `until`, `for`, `case` and functions;
 //! * `> >> < 2> 2>> 2>&1 &>` and texts behind `<<`.
 //!
@@ -48,6 +48,9 @@ pub(crate) enum Kind {
     /// next one. With `not`, an end that is good counts as a bad one, and
     /// the other way round.
     Pipe { stages: Vec<Node>, not: bool },
+    /// `a &`: nobody waits for it. The text is what was written there, for the
+    /// list of the jobs.
+    Background { body: Box<Node>, text: Rc<str> },
     If {
         /// The conditions behind `if` and `elif`, each with what is done.
         arms: Vec<(Node, Node)>,
@@ -123,6 +126,24 @@ impl Move {
             Move::BothTo(_) => None,
         }
     }
+
+    /// The name of the file, or the text.
+    fn word(&self) -> Option<&Word> {
+        match self {
+            Move::From(file) | Move::BothTo(file) | Move::To { file, .. } => Some(file),
+            Move::Here(text) => text.get(),
+            Move::SameAs { .. } => None,
+        }
+    }
+}
+
+impl Simple {
+    /// Whether all its words are harmless ([`Word::is_harmless`]).
+    pub fn is_harmless(&self) -> bool {
+        let sets = self.sets.iter().map(|(_, value)| value);
+        let moves = self.moves.iter().filter_map(Move::word);
+        self.words.iter().chain(sets).chain(moves).all(Word::is_harmless)
+    }
 }
 
 /// Why a text is no command, and in which line of it that was found.
@@ -164,8 +185,6 @@ pub(crate) enum What {
     NoBody,
     /// A number in front of `<` or `>` that names no stream.
     Stream(String),
-    /// `&` behind a command.
-    Background,
     TooDeep,
     /// The tree would not fit into the memory there is.
     NoMemory,
@@ -202,7 +221,6 @@ impl Say for What {
             What::Stream(number) => {
                 say!(to, "only 0, 1 and 2 can stand in front of < and >, not {number}", number = Plain(number))
             }
-            What::Background => say!(to, "nothing can run in the background yet"),
             What::TooDeep => TOO_DEEP.say(to),
             What::NoMemory => NO_MEMORY.say(to),
             What::Inside(what) => what.say(to),
@@ -416,6 +434,8 @@ impl<'a> Parser<'a> {
                 break;
             }
             let mut join = Join::Then;
+            // Where the commands begin that a `&` behind them is about.
+            let (first, at) = (list.len(), self.token_at);
             loop {
                 let node = self.pipeline()?;
                 list.push((join, node));
@@ -432,21 +452,24 @@ impl<'a> Parser<'a> {
             }
             match self.peek()? {
                 Token::Semicolon | Token::Newline => self.peeked = None,
-                Token::Ampersand => return Err(self.error(What::Background)),
+                Token::Ampersand => {
+                    self.peeked = None;
+                    let text = self.text[at..self.token_at].trim_end().replace('\n', " ");
+                    self.charge(WORD_BYTES + text.len())?;
+                    let body = one_of(list.split_off(first)).ok_or_else(|| self.unexpected())?;
+                    let node = Node {
+                        line: body.line,
+                        kind: Kind::Background {
+                            body: Box::new(body),
+                            text: text.into(),
+                        },
+                    };
+                    list.push((Join::Then, node));
+                }
                 _ => return Err(self.unexpected()),
             }
         }
-        Ok(match list.pop() {
-            None => None,
-            Some((_, only)) if list.is_empty() => Some(only),
-            Some(last) => {
-                list.push(last);
-                Some(Node {
-                    line: list[0].1.line,
-                    kind: Kind::List(list),
-                })
-            }
-        })
+        Ok(one_of(list))
     }
 
     /// Takes a sign that needs a command behind it, which may stand in a
@@ -855,6 +878,17 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Commands one after the other as one, if there are any.
+fn one_of(mut list: Vec<(Join, Node)>) -> Option<Node> {
+    if list.len() < 2 {
+        return list.pop().map(|(_, only)| only);
+    }
+    Some(Node {
+        line: list[0].1.line,
+        kind: Kind::List(list),
+    })
+}
+
 /// What closes something that began with this word or sign.
 fn closing_of(open: &str) -> &'static str {
     match open {
@@ -895,6 +929,7 @@ mod tests {
                 let stages: Vec<_> = stages.iter().map(outline).collect();
                 return format!("{}<{}>", if *not { "!" } else { "" }, stages.join("|"));
             }
+            Kind::Background { body, text } => return format!("{}&{text}&", outline(body)),
             Kind::If { arms, other } => {
                 let arms: String = arms.iter().map(|(asks, does)| format!("{}?{}:", outline(asks), outline(does))).collect();
                 format!("if({arms}{})", other.as_ref().map_or(String::new(), |node| outline(node)))
@@ -931,6 +966,10 @@ mod tests {
             ("a | b && c | d", "[<a|b> && <c|d>]"),
             ("! a | b", "!<a|b>"),
             ("! a && b", "[!<a> && b]"),
+            ("a &", "a&a&"),
+            ("a b  | c& d; e & # f", "[<a b|c>&a b  | c&; d; e&e&]"),
+            ("a; b &&\nc &\n(d &)", "[a; [b && c@2]&b && c&; (d@3&d&)@3]"),
+            ("if a & then b & fi", "if(a&a&?b&b&:)"),
             ("(a; b) | c", "<([a; b])|c>"),
             ("{ a; b; }; c", "[[a; b]; c]"),
             ("{ a; b; } > x 2> y", "{[a; b]}>>"),
@@ -978,8 +1017,8 @@ mod tests {
         }
         // No further line helps these.
         for text in [
-            "fi", "a)", "a;;", "if a; fi", "if a then b; fi", "echo 'a", "echo \"a", "echo ${a", "a \\", "a >", "a <", "a &",
-            "for 1", "case x y", "f() a", "a | | b", "{ }", "( )", "(a) b", "a > b > c",
+            "fi", "a)", "a;;", "if a; fi", "if a then b; fi", "echo 'a", "echo \"a", "echo ${a", "a \\", "a >", "a <", "&", "a & &", "a &;", "a && &",
+            "a | & b", "for 1", "case x y", "f() a", "a | | b", "{ }", "( )", "(a) b", "a > b > c",
             // What is not finished in them is over all the same.
             "echo `if a`", "echo `a |`", "echo `echo \\`b`", "echo $(cat <<b)", "cat <<b\n$(c\nb\n", "cat <<b\n`if`\nb\n",
         ] {

@@ -285,7 +285,7 @@ impl Error {
             Error::TooManySockets => t!("too many connections are open"),
             Error::NoSuchSocket => t!("no such connection"),
             Error::NotConnected => t!("not connected"),
-            Error::Blocked => t!("the firewall does not let this program use the network"),
+            Error::Blocked => t!("the firewall does not let this program connect there"),
             Error::NoSuchDevice => t!("no such device"),
             Error::DeviceGone => t!("the device is no longer connected"),
             Error::DeviceRefused => t!("the device refused"),

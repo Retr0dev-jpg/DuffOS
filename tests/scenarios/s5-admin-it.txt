@@ -57,25 +57,25 @@ wait-serial "explorer| /samples: " 20
 type "clock-2"
 wait-serial "search \"clock-2\"" 10
 key down
-wait-serial "selected clock-2.0.0.duff" 10
+wait-serial "selected clock-2.2.0.duff" 10
 key f2
 wait-idle
 type "a name that is far too long for the panel of the system to have room for it.duff"
 key ret
-wait-serial "guard| administrator: Esplora file (Rinominare clock-2.0.0.duff), Anna, field empty" 20
+wait-serial "guard| administrator: Esplora file (Rinominare clock-2.2.0.duff), Anna, field empty" 20
 sleep 1500
 key esc
 wait-serial "explorer| no administrator has allowed it" 20
 wait-idle
 shot s5-admin-it-05-explorer-left
 key delete
-wait-serial "guard| administrator: Esplora file (Eliminare clock-2.0.0.duff), Anna, field empty" 20
+wait-serial "guard| administrator: Esplora file (Eliminare clock-2.2.0.duff), Anna, field empty" 20
 wait-idle
 shot s5-admin-it-06-explorer
 sleep 1500
 line "Quark-7-Zebra"
-wait-serial "[ INFO ] File Explorer has administrator rights (allowed by Anna: Delete clock-2.0.0.duff)" 30
-wait-serial "explorer| binned /samples/clock-2.0.0.duff" 20
+wait-serial "[ INFO ] File Explorer has administrator rights (allowed by Anna: Delete clock-2.2.0.duff)" 30
+wait-serial "explorer| binned /samples/clock-2.2.0.duff" 20
 wait-idle
 shot s5-admin-it-07-explorer-done
 key alt-f4
@@ -103,7 +103,7 @@ shot s5-admin-it-09-registry-left
 key alt-f4
 wait-idle
 
-line "crash detached /System/Apps/installer.app /samples/clock-2.1.0.duff"
+line "crash detached /System/Apps/installer.app /samples/clock-2.3.0.duff"
 wait-aside "shell? /> " 20
 wait-serial "installer| asks: " 30
 wait-idle
@@ -113,7 +113,7 @@ wait-idle
 shot s5-admin-it-10-installer
 sleep 1500
 line "Quark-7-Zebra"
-wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 60
+wait-serial "installer| installed clock 2.3.0 in /Apps/Clock" 60
 wait-serial "installer| says: " 20
 wait-idle
 key ret

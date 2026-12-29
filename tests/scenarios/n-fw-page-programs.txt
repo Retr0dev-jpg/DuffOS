@@ -1,0 +1,150 @@
+# Phase 7, step 7.11: the page Firewall of Settings, with programs that were asked about before. One has servers with long
+# names, one the sixty-four rules that a program can have, one may not use the network at all. The keyboard goes into a program,
+# turns a rule round, takes one away, adds a server, says no to another one and turns the wide switches; then the mouse
+# does the same in its places. What the page says is what the registry has.
+option features test-mirror,start-windows
+option add-file tests/files/registry-firewall.txt /System/Registry/user.txt
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "chat=user/permissions/files/$(for i in $(seq 48); do printf a; done)/reaches; /System/Apps/settings.app firewall &"
+wait-serial "settings| Firewall: mode ask, network 10.77.0.0/24 public (unsaid); programs: A program with a name that is far too long for any list there is, Chat, Newsreader, Photo Album, Weather, curl, Programs and Updates; marked A program" 30
+wait-idle
+shot n-fw-page-programs-1-all
+key tab
+key down
+wait-serial "marked Chat, keyboard on List" 10
+key ret
+wait-serial "settings| Firewall: Chat: Internet unsaid, home unsaid; rules: api.chat.example:443 yes, *.media-servers.chat.example:web yes, tracker.advertisements-and-statistics.european-region.measurements.example no, 203.0.113.7:7 yes, printer.lan:631 local yes, in 5000/tcp from local yes, in 6000-6010/udp from anywhere no; marked api.chat.example:443 yes, keyboard on List" 10
+wait-idle
+shot n-fw-page-programs-2-chat
+# No to the first one, and the second one goes.
+key spc
+wait-serial "marked api.chat.example:443 no, keyboard on List" 10
+key ret
+wait-serial "marked api.chat.example:443 yes, keyboard on List" 10
+key spc
+wait-serial "marked api.chat.example:443 no, keyboard on List" 10
+key down
+wait-serial "marked *.media-servers.chat.example:web yes, keyboard on List" 10
+key delete
+wait-serial "settings| Firewall: Chat: Internet unsaid, home unsaid; rules: api.chat.example:443 no, tracker.advertisements-and-statistics.european-region.measurements.example no, 203.0.113.7:7 yes, printer.lan:631 local yes, in 5000/tcp from local yes, in 6000-6010/udp from anywhere no; marked tracker." 10
+# A server more, one that is to stay out, and something that is none.
+key tab
+wait-serial "keyboard on Server" 10
+type "https://New.chat.example/page"
+wait-idle
+shot n-fw-page-programs-3-field
+key ret
+wait-serial "marked new.chat.example yes, keyboard on Server" 10
+type "*.ads.example:web"
+key tab
+key tab
+wait-serial "keyboard on Block" 10
+key ret
+wait-serial "marked *.ads.example:web no, keyboard on Block" 10
+wait-idle
+shot n-fw-page-programs-4-added
+key shift-tab
+key shift-tab
+type "no server"
+key ret
+wait-serial "dialog| Chat: This is no server. " 10
+wait-idle
+shot n-fw-page-programs-5-none
+key ret
+key esc
+# The wide ones: the Internet on and off again, the home on.
+key tab
+key tab
+key tab
+wait-serial "keyboard on Wide(Internet)" 10
+key spc
+wait-serial "settings| Firewall: Chat: Internet yes, home unsaid; rules: " 10
+key spc
+wait-serial "settings| Firewall: Chat: Internet unsaid, home unsaid; rules: " 10
+key tab
+key spc
+wait-serial "settings| Firewall: Chat: Internet unsaid, home yes; rules: " 10
+wait-idle
+shot n-fw-page-programs-6-home
+key esc
+wait-serial "marked Chat, keyboard on List" 10
+
+# There is no room for the sixty-fifth.
+key down
+wait-serial "marked Newsreader, keyboard on List" 10
+key right
+wait-serial "settings| Firewall: Newsreader: " 10
+key end
+wait-serial "marked feed-64.news.example yes, keyboard on List" 10
+wait-idle
+shot n-fw-page-programs-7-sixty-four
+key tab
+type "one.more.example"
+key ret
+wait-serial "settings| no room for another rule of Newsreader" 10
+wait-idle
+shot n-fw-page-programs-8-no-room
+key ret
+key esc
+key esc
+wait-serial "marked Newsreader, keyboard on List" 10
+key down
+key ret
+wait-serial "settings| Firewall: Photo Album: Internet unsaid, home unsaid; rules: none; marked nothing, keyboard on List" 10
+wait-idle
+shot n-fw-page-programs-9-may-not
+key backspace
+
+# The programs of the system may go where nobody has said no.
+key end
+key up
+wait-serial "marked curl, keyboard on List" 10
+key ret
+wait-serial "settings| Firewall: curl: Internet unsaid, home unsaid; rules: none" 10
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Wide(Internet)" 10
+key spc
+wait-serial "settings| Firewall: curl: Internet no, home unsaid; rules: none" 10
+wait-idle
+shot n-fw-page-programs-10-curl
+key esc
+wait-serial "marked curl, keyboard on List" 10
+
+# With the mouse: into the second row, its switch, and the cross of the row below that.
+key home
+mouse-to 420 360
+mouse-click
+wait-serial "settings| Firewall: Chat: " 10
+wait-serial "marked api.chat.example:443 no, keyboard on List" 10
+mouse-to 610 341
+mouse-click
+wait-serial "marked tracker.advertisements-and-statistics.european-region.measurements.example yes, keyboard on List" 10
+mouse-to 652 387
+wait-idle
+shot n-fw-page-programs-11-mouse
+mouse-click
+wait-serial "settings| Firewall: Chat: Internet unsaid, home yes; rules: api.chat.example:443 no, tracker.advertisements-and-statistics.european-region.measurements.example yes, printer.lan:631 local yes, " 10
+mouse-to 280 179
+mouse-click
+wait-serial "marked Chat, keyboard on List" 10
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "clear; reg $chat"
+wait-serial "/reaches = [block api.chat.example:443, allow tracker." 20
+wait-serial "shell? /> " 20
+line "curl http://files.lab/"
+wait-serial "curl: files.lab: the firewall does not let this program connect there" 20
+wait-serial "shell? /> " 30
+line "reg user/firewall"
+wait-serial "user/firewall/system/curl.app = [block internet]" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

@@ -1,0 +1,75 @@
+# Step 10.1: the folders where the system looks for something by itself stay where they are, whoever wants to give
+# them another name: the prompt with a command, the File Explorer with F2, and a program. The
+# home folder of a computer without accounts was moved with one command before, and nobody got in afterwards.
+# What is in them is the user's, as it was.
+option features test-mirror,start-windows,crash-test
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "echo a letter of Anna > /Home/Documents/letter.txt"
+wait-serial "shell? /> " 20
+
+# A folder of this name is nothing in particular as long as there are no accounts.
+line "mkdir /Users"
+wait-serial "shell? /> " 20
+line "mv /Home /Users/x || echo not moved"
+wait-serial "the system looks for this folder where it is" 20
+wait-serial "shell| not moved" 20
+wait-serial "shell? /> " 20
+line "mv /Home /tmp/Home || echo not moved"
+wait-serial "shell| not moved" 20
+wait-serial "shell? /> " 20
+line "rm -r -f /home/ || echo not removed"
+wait-serial "the system looks for this folder where it is" 20
+wait-serial "shell| not removed" 20
+wait-serial "shell? /> " 20
+line "mv /System /tmp/s || echo not moved"
+wait-serial "shell| not moved" 20
+wait-serial "shell? /> " 20
+line "mv /Volumes /tmp/v || echo not moved"
+wait-serial "shell| not moved" 20
+wait-serial "shell? /> " 20
+line "cat /Home/Documents/letter.txt"
+wait-serial "shell| a letter of Anna\nshell? /> " 20
+
+# In the File Explorer.
+line "crash detached /System/Apps/explorer.app /Home"
+wait-aside "shell? /> " 20
+wait-serial "explorer| /Home: 3 items" 20
+key backspace
+wait-serial "explorer| /: {n} items, selected Home" 10
+wait-idle
+key f2
+wait-serial "dialog| Rename" 10
+type "Elsewhere"
+key ret
+wait-serial "dialog| The name was not changed: Home could not be renamed." 20
+wait-idle
+shot s5-home-stays-1-explorer
+key ret
+wait-serial "dialog| answer: " 10
+wait-idle
+key delete
+wait-serial "dialog| Not everything was deleted: Home could not be moved to the Recycle Bin." 20
+wait-idle
+shot s5-home-stays-2-delete
+key ret
+wait-serial "dialog| answer: " 10
+wait-idle
+key alt-f4
+wait-idle
+line "cat /Home/Documents/letter.txt"
+wait-serial "shell| a letter of Anna\nshell? /> " 20
+
+# And after the next start.
+line "reboot"
+wait-serial "[  OK  ] Loaded users (none: this computer is used without accounts)" 120
+wait-serial "shell? /> " 120
+line "cat /Home/Documents/letter.txt"
+wait-serial "shell| a letter of Anna\nshell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Home/Documents/letter.txt" "a letter of Anna"
+host-missing "/Users/x"

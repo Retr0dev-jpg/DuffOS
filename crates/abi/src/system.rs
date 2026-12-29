@@ -382,4 +382,22 @@ pub mod test {
     /// times on the disk. With milliseconds it does not: the change stands still there for so
     /// long. No changes takes either back.
     pub const POWER_CUT: u64 = 20;
+    /// `(which)`: something about how the processors save power.
+    pub const PROCESSORS: u64 = 21;
+    /// For [`PROCESSORS`]: from now on it is as if they could be told what matters more to
+    /// them. Nothing is done about it: no emulator has a processor that can.
+    pub const PROCESSORS_PRETEND: u64 = 0;
+    /// For [`PROCESSORS`]: answers how often the timers of all of them have interrupted.
+    pub const PROCESSORS_TIMERS: u64 = 1;
+    /// For [`PROCESSORS`]: answers what the time-stamp counter says, in milliseconds.
+    /// [`crate::Error::Busy`] while its speed is still being measured.
+    pub const PROCESSORS_COUNTER: u64 = 2;
+    /// `(milliseconds)`: the kernel takes the largest piece of memory that anybody could have of it at this
+    /// moment, the way it takes one for the file of a program, and gives it back after so long. Answers
+    /// how many pages that were.
+    pub const TAKE_THE_MOST: u64 = 22;
+    /// `(pages, milliseconds)`: the kernel takes so much of its memory at once that so many pages are missing
+    /// from what it has to have left, or a program goes, and gives it back after so long.
+    /// Answers how many pages it has taken.
+    pub const TAKE_TOO_MUCH: u64 = 23;
 }

@@ -6,9 +6,9 @@
 //! DuffFS, encrypted from its first byte to its last ([`duffos_crypt`]): whoever has the disk and
 //! no password sees how large it is, what it is called, and that DuffOS has made it.
 //!
-//! [`Locked`] is a volume that nobody has opened. What comes of opening it is a [`Device`] like
-//! any other, which both file systems work on. The key is in the memory as long as that device
-//! is there, and is wiped with it.
+//! [`Locked`] is a volume that nobody has opened. What comes of opening it is an [`Encryption`],
+//! with which there is a device like any other ([`crate::fs::open::device`]) that both file systems
+//! work on. The key is in the memory as long as one of the two is there, and is wiped with the last.
 //!
 //! The volume of the system is opened at the start ([`unlock_root`]), others when somebody wants
 //! to see what is on them ([`crate::volumes`]).
@@ -32,7 +32,7 @@ use duffos_secrets::password::PasswordError;
 use duffos_secrets::recovery::{self, BadKey};
 
 use crate::drivers::disk::DiskRef;
-use crate::fs::open::Device;
+use crate::fs::open::Encryption;
 use crate::klog::{log_ok, log_warn};
 use crate::password::{self, Trouble};
 use crate::sync::Mutex;
@@ -51,7 +51,7 @@ pub struct Locked {
 
 /// One that was opened.
 pub struct Opened {
-    pub device: Device,
+    pub encryption: Encryption,
     /// The slot of the key area that has opened it.
     slot: usize,
 }
@@ -189,8 +189,8 @@ pub fn root_opens_with() -> Option<(usize, bool)> {
     Some((of(Kind::Password), of(Kind::RecoveryKey) > 0))
 }
 
-fn note_root(device: &Device) {
-    *ROOT.lock() = device.encryption().map(|encryption| Arc::downgrade(&encryption.cipher));
+fn note_root(encryption: &Encryption) {
+    *ROOT.lock() = Some(Arc::downgrade(&encryption.cipher));
 }
 
 /// What an error of the key area is for whoever wants to open the volume.
@@ -248,7 +248,8 @@ impl Locked {
         if self.area.has_to_be_written() {
             self.put_in_order();
         }
-        Ok(Opened { device: Device::Encrypted(device), slot })
+        let (first, sectors) = device.place();
+        Ok(Opened { encryption: Encryption { cipher: device.cipher(), first, sectors }, slot })
     }
 
     /// Looks which slot this opens, and what key is in it.

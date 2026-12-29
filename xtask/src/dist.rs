@@ -17,13 +17,17 @@
 //! that is left to the tools of whoever publishes them (see
 //! `.github/workflows/release.yml`), so that this tool needs no code for an
 //! archive format.
+//!
+//! The packages among the samples have versions of their own. If one of them was
+//! published before with something else in it, nothing is made: it needs a higher number
+//! first (`duffos_pack::published`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use duffos_pack::system;
 
-use crate::{Paths, Result, update, vmware};
+use crate::{Paths, Result, programs, update, vmware};
 
 /// The version of DuffOS: the one of the workspace, which this tool shares
 /// with the kernel.
@@ -63,6 +67,7 @@ fn copy_script(from: &Path, to: &Path) -> Result<()> {
 /// Builds the release files into `build/dist`, which is emptied first, and
 /// returns that directory.
 pub fn write_dist(paths: &Paths) -> Result<PathBuf> {
+    programs::check_numbers(paths, &programs::build(paths)?)?;
     let image = crate::make_image(paths, None, crate::image::MadeFor::USUAL)?;
     let iso = crate::make_iso(paths, None)?;
     let update = crate::make_update(paths, None, update::About::default())?;

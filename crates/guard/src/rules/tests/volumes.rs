@@ -14,7 +14,7 @@ use crate::testing::MADE;
 const OTHER: &str = "/Volumes/STICK";
 /// What is on it. Its folders are called like those that matter on the first one, and mean
 /// nothing there.
-const ON_THE_OTHER: [&str; 8] = [
+const ON_THE_OTHER: [&str; 9] = [
     "/System/random seed",
     "/System/Registry/system.txt",
     "/Users/bruno/a letter to nobody.txt",
@@ -22,12 +22,13 @@ const ON_THE_OTHER: [&str; 8] = [
     "/tmp/x.txt",
     "/docs/index.txt",
     "/\u{c8} gi\u{e0} qui.txt",
+    "/a letter.link",
     "/readme.txt",
 ];
 
 /// For each place: what the programs of [`PROGRAMS`] may do there, `R` to read and `C` to change
 /// as well. The first line that fits counts.
-const PLACES: [(&str, [&str; 6]); 19] = [
+const PLACES: [(&str, [&str; 6]); 23] = [
     // The program: system, administrator, files, files-read, documents, none
     ("/System/random seed", ["", "", "", "", "", ""]),
     ("/System/network secret", ["", "", "", "", "", ""]),
@@ -37,6 +38,11 @@ const PLACES: [(&str, [&str; 6]); 19] = [
     ("/System/Users", ["", "RC", "", "", "", ""]),
     ("/System", ["R", "RC", "R", "R", "R", "R"]),
     ("/Apps", ["R", "RC", "R", "R", "R", "R"]),
+    // The first commands of the prompt, and shortcuts wherever they lie.
+    ("/Users/anna/.profile", ["RC", "RC", "R", "R", "", ""]),
+    ("/Users/anna/Desktop/Notepad.link", ["RC", "RC", "R", "R", "", ""]),
+    ("/tmp/x.link", ["RC", "RC", "R", "R", "R", "R"]),
+    ("/Volumes/STICK/a letter.link", ["RC", "RC", "R", "R", "", ""]),
     ("/Users/anna/AppData/knock", ["RC", "RC", "RC", "RC", "RC", "RC"]),
     ("/Users/anna/Documents", ["RC", "RC", "RC", "R", "RC", ""]),
     ("/Users/anna", ["RC", "RC", "RC", "R", "", ""]),

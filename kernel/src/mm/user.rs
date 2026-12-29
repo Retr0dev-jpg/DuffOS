@@ -48,6 +48,7 @@ use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use duffos_kcore::swap::{self as rules, ACCESSED, decode};
 use duffos_lang::{Say, Speaker, say};
 
+use super::aside::{self, SetAside};
 use super::cushion;
 use super::memmap::PAGE_SIZE;
 use super::paging::{
@@ -57,7 +58,6 @@ use super::paging::{
 use super::phys;
 use super::shared::Shared;
 use super::split;
-pub use super::swap::Booked;
 use super::swap::{self, Waiting};
 use super::tlb::{self, SpaceId};
 use crate::arch::cpu;
@@ -109,41 +109,40 @@ pub(super) fn reserved_frames() -> usize {
 }
 
 /// Sets `frames` frames aside that the kernel is about to take for something that a program has asked
-/// for: programs leave them free as long as what this returns is there. If what is kept back for the
-/// kernel would not stay whole, this waits until memory of programs is on the disk, if there is swap.
-/// `None` if there is not enough.
-pub fn set_aside(frames: usize) -> Option<Booked> {
-    let (booked, is_enough) = book(frames);
-    is_enough.then_some(booked)
+/// for: programs leave them free until the caller has taken them, or until what this returns is gone, and
+/// nobody else is told that they are there. If what is kept back for the kernel would not stay whole, this
+/// waits until memory of programs is on the disk, if there is swap. `None` if there is not enough.
+pub fn set_aside(frames: usize) -> Option<SetAside> {
+    let (aside, is_enough) = wait_for(frames);
+    is_enough.then_some(aside)
 }
 
 /// The same for somebody who asks for the memory even if that leaves less than is kept back for the kernel, and is
 /// told then whether he may have it (`room.rs`). The frames are set aside in any case: if programs went on taking
 /// them between that answer and the last frame, he would take what is missing from the kernel, and a program would
 /// have to go for it.
-pub fn set_aside_anyhow(frames: usize) -> Booked {
-    book(frames).0
+pub fn set_aside_anyhow(frames: usize) -> SetAside {
+    wait_for(frames).0
 }
 
 /// Sets frames aside and waits for them. Returns whether they are there.
-fn book(frames: usize) -> (Booked, bool) {
-    let booked = Booked::new(frames);
-    // Others may have booked some as well.
-    let is_enough = || phys::frame_counts().0.saturating_sub(swap::booked().max(frames)) >= reserved_frames();
+fn wait_for(frames: usize) -> (SetAside, bool) {
+    let aside = SetAside::new(frames);
+    let is_enough = || aside.promise(reserved_frames(), || phys::frame_counts().0);
     let is_enough = or_wait(|| is_enough().then_some(())).is_some();
-    (booked, is_enough)
+    (aside, is_enough)
 }
 
 /// A frame for a program, filled with zeros, unless that would eat into what is
 /// kept back for the kernel, or is set aside for somebody ([`set_aside`]).
 fn alloc_user_frame() -> Option<u64> {
-    phys::alloc_zeroed_frame_beyond(reserved_frames().saturating_add(swap::booked()))
+    phys::alloc_zeroed_frame_beyond(reserved_frames().saturating_add(aside::left_by_programs()))
 }
 
 /// The same as long as another page may go for it: then a little more stays free.
 fn alloc_user_frame_beyond_spare() -> Option<u64> {
     match swap::spare() {
-        Some(spare) => phys::alloc_zeroed_frame_beyond(spare.saturating_add(swap::booked())),
+        Some(spare) => phys::alloc_zeroed_frame_beyond(spare.saturating_add(aside::left_by_programs())),
         None => alloc_user_frame(),
     }
 }
@@ -157,8 +156,9 @@ pub(super) fn wait_for_user_frame() -> Option<u64> {
 /// The same for a table at the top of an address space, with a second one behind it if `split`
 /// says so.
 fn alloc_top_table(split: bool) -> Option<u64> {
-    let _booked = Booked::new(2);
-    or_wait(|| phys::alloc_zeroed_even_beyond(reserved_frames(), split))
+    let _aside = SetAside::new(2);
+    // What others have only asked for does not count: two that wait here would both leave it to the other one.
+    or_wait(|| phys::alloc_zeroed_even_beyond(reserved_frames().saturating_add(aside::promised()), split))
 }
 
 /// Tries `alloc` until it finds something or waiting for it is in vain.
@@ -331,6 +331,11 @@ impl AddressSpace {
     /// Pages that the program has, those on the disk included.
     pub fn pages(&self) -> usize {
         self.pages
+    }
+
+    /// Those among them that are on the disk.
+    pub fn pages_on_the_disk(&self) -> usize {
+        self.away
     }
 
     /// The most pages the program may have.

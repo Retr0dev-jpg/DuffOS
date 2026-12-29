@@ -58,8 +58,9 @@ Disks
   nothing else that is done with a disk here. The disk DuffOS runs from is
   not checked this way.
 
-  Take a disk out only after "Safely remove". When one goes that a window
-  shows, the window goes back to "Computer" and says so.
+  Take a disk out only after "Safely remove". If a program still has a file
+  on it open, that says which one: close it and try again. When a disk goes
+  that a window shows, the window goes back to "Computer" and says so.
 
   To divide a disk or to format one, start Disks: "Manage disks..." in the
   menu of "Computer", or in the Menu (see disks.txt).
@@ -211,6 +212,14 @@ The Recycle Bin
   lies under /System and /Apps never goes to the bin, and neither does
   what is on another disk than the one DuffOS runs from: there the menu
   says "Delete...", and deleting asks and is final. See desktop.txt.
+
+What stays where it is
+
+  The system looks for some folders where they are, /Home, /Apps, /tmp
+  and those in /System among them, and for the homes in /Users on a
+  computer with users. They keep their names and their places, whoever
+  asks, so that the next start finds them. A user's home comes and goes
+  with him, on the page "Users" of Settings.
 
 Keyboard
 

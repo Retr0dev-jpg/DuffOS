@@ -4,7 +4,8 @@
 //! code that was written against the file system itself and moved out of
 //! the kernel later, such as the logic of the File Explorer and of the
 //! command prompt: the same calls, with the paths, the entries and the
-//! errors of that crate.
+//! errors of that crate. [`File`] is the one of the other module, with the errors of the
+//! system.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -13,6 +14,7 @@ use duffos_abi::{DateTime, Error, user};
 use duffos_fs::block::BlockError;
 pub use duffos_fs::{Access, FsError, Listing, Metadata, Timestamp, VolumeInfo, WriteMode, path};
 
+pub use crate::fs::File;
 use crate::sync::Mutex;
 use crate::{fs, time};
 
@@ -56,6 +58,7 @@ pub fn error(error: Error) -> FsError {
         Error::FileTooLarge => FsError::FileTooLarge,
         Error::Corrupt => FsError::Corrupt(detail()),
         Error::Unsupported => FsError::Unsupported(detail()),
+        Error::ReadOnlyVolume => FsError::ReadOnly(detail()),
         Error::NotMounted => FsError::NotMounted,
         Error::OtherVolume => FsError::OtherVolume,
         Error::InUse => FsError::InUse,
@@ -157,11 +160,6 @@ pub fn write(path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
     .map_err(error)
 }
 
-/// Writes over what is in a file, which has to reach that far ([`fs::overwrite`]).
-pub fn overwrite(path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
-    fs::overwrite(path, offset, data).map_err(error)
-}
-
 /// Creates an empty folder.
 pub fn create_dir(path: &str) -> Result<(), FsError> {
     fs::create_dir(path).map_err(error)
@@ -203,6 +201,12 @@ pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
 /// Puts the file at `from` in the place of the one at `to`, in one step.
 pub fn replace(from: &str, to: &str) -> Result<(), FsError> {
     fs::replace(from, to).map_err(error)
+}
+
+/// Changes when a file or a folder is said to have been changed last.
+pub fn set_modified(path: &str, time: Timestamp) -> Result<(), FsError> {
+    let Timestamp { year, month, day, hour, minute, second } = time;
+    fs::set_modified(path, DateTime { year, month, day, hour, minute, second, valid: 1 }).map_err(error)
 }
 
 /// Waits until every change made so far on the volume that holds `path` is on

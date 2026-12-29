@@ -3,6 +3,8 @@
 //! functions that take and return what Rust code works with; a program has
 //! no need to come here.
 
+use alloc::vec::Vec;
+
 use duffos_abi::{Error, decode};
 
 /// Makes a system call and returns what the kernel answered, undecoded.
@@ -54,6 +56,27 @@ pub unsafe fn ask(number: u64, arguments: [u64; 6]) -> Result<u64, Error> {
 pub fn ask_plain(number: u64, arguments: [u64; 6]) -> Result<u64, Error> {
     // SAFETY: the callers pass no addresses.
     unsafe { ask(number, arguments) }
+}
+
+/// Makes a call that writes to a buffer, with one that grows until all of it fits. `ahead`
+/// is what the call takes before the buffer.
+pub(crate) fn with_buffer(number: u64, ahead: &[u64]) -> Result<Vec<u8>, Error> {
+    let mut buffer = alloc::vec![0u8; 1024];
+    loop {
+        let (buffer_at, buffer_len) = span_mut(&mut buffer);
+        let mut arguments = [0; 6];
+        arguments[..ahead.len()].copy_from_slice(ahead);
+        arguments[ahead.len()..ahead.len() + 2].copy_from_slice(&[buffer_at, buffer_len]);
+        // SAFETY: the kernel writes at most `buffer_len` bytes to the buffer, which is this
+        // function's, and reads what `ahead` names, which the caller has lent.
+        let needed = unsafe { ask(number, arguments) }? as usize;
+        if needed <= buffer.len() {
+            buffer.truncate(needed);
+            return Ok(buffer);
+        }
+        // There may be more by the next call: ask again as often as it takes.
+        buffer.resize(needed, 0);
+    }
 }
 
 /// The number for a call that is about a window of the program: about the one with the number

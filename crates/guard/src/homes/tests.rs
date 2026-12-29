@@ -515,6 +515,32 @@ fn the_log_is_told_what_happened() {
     assert_eq!(files(&mut volume), expected);
 }
 
+/// While the many files of somebody are deleted the others go on: one types a wrong password, one comes. Neither
+/// is lost when the one who goes is out of the list.
+#[test]
+fn the_list_can_change_while_files_are_deleted() {
+    let mut volume = with_both();
+    let mut users = start(&mut volume).unwrap();
+    assert_eq!(users.going().count(), 0);
+    change(&mut volume, &mut users, |users| users.leave(2, Files::Delete)).unwrap();
+    // The kernel has a copy of the list for the deletion.
+    let copy = users.clone();
+    let going: Vec<&User> = copy.going().collect();
+    assert_eq!(going.iter().map(|user| user.number).collect::<Vec<_>>(), [2]);
+    let folder = going[0].folder.clone();
+    change(&mut volume, &mut users, |users| users.set_wrong(1, 3)).unwrap();
+    assert_eq!(take_files(&mut volume, &copy, going[0]), Ok(Did::Removed { name: going[0].name.clone(), kept: None }));
+    let number = change(&mut volume, &mut users, |users| users.add(new(&copy.going().next().unwrap().name), |_| false)).unwrap();
+    forget(&mut volume, &mut users, 2).unwrap();
+    // The new one is called like the one who goes, and has neither his number nor his folder.
+    let users = start(&mut volume).unwrap();
+    assert_eq!(users.iter().map(|user| user.number).collect::<Vec<_>>(), [1, number]);
+    assert_eq!(users.get(1).unwrap().wrong, 3);
+    assert!(number > 2);
+    assert_ne!(users.get(number).unwrap().folder, folder);
+    assert!(BRUNOS.iter().all(|file| !everything(&mut volume).contains_key(*file)));
+}
+
 /// What somebody is called need not be the name of a folder, and there may be
 /// one already.
 #[test]

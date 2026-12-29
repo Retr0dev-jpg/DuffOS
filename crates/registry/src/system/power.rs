@@ -1,7 +1,7 @@
 //! The power: what the computer does when its button is pressed or its lid is closed, the
-//! sign of the battery, and how bright the screen is.
+//! sign of the battery, how bright the screen is, and how fast the processors are to be.
 
-use super::{AUTOMATIC, PowerAction, Setting};
+use super::{AUTOMATIC, Pace, PowerAction, Setting};
 use crate::Value;
 
 /// What the power button does: `shut down`, or `nothing`.
@@ -13,6 +13,9 @@ pub const BATTERY_PERCENTAGE: &str = "system/power/battery percentage";
 /// How bright the screen is, in per cent of the brightest, as the user has chosen it;
 /// `automatic` leaves it to the firmware.
 pub const BRIGHTNESS: &str = "system/power/brightness";
+/// What matters more in the processors, where that can be chosen: `saving`, `balanced`, or
+/// `fast`.
+pub const PROCESSOR: &str = "system/power/processor";
 
 /// What a value says is to be done.
 fn action(value: &Value) -> Option<PowerAction> {
@@ -70,6 +73,15 @@ pub(super) const SETTINGS: &[Setting] = &[
             None => Value::from(AUTOMATIC),
         },
     },
+    Setting {
+        key: PROCESSOR,
+        wanted: "a way for the processors to work (saving, balanced, fast)",
+        take: |value, settings| {
+            settings.pace = Pace::parse(value.as_text()?)?;
+            Some(())
+        },
+        give: |settings| Value::from(settings.pace.name()),
+    },
 ];
 
 #[cfg(test)]
@@ -109,6 +121,13 @@ mod tests {
                     does: |settings| settings.brightness = Some(60),
                     wrong: "101",
                     told: "system/power/brightness = 101 is not a number from 0 to 100 or automatic",
+                },
+                Example {
+                    key: "system/power/processor",
+                    value: "fast",
+                    does: |settings| settings.pace = Pace::Fast,
+                    wrong: "slow",
+                    told: "system/power/processor = slow is not a way for the processors to work (saving, balanced, fast)",
                 },
             ],
         );

@@ -31,6 +31,14 @@
 //! - printers on port 631 (`lab_printer.rs`), which are also what is behind the
 //!   address 10.77.0.9.
 //!
+//! It is also a small Internet: behind the gateway there are two servers,
+//! 203.0.113.7 and 203.0.113.8, which run the same as the machine itself. Nobody has
+//! them in the real one. They are for what is not the same for a server as for a
+//! device in the own network. They have no names before a scenario gives them some.
+//!
+//! Whoever knocks at the guest, to find out what it lets in, is in `lab_knocks.rs`. A scenario can have it be a router for
+//! IPv6 as well (`lab_six.rs`): then all of this is there for these addresses too.
+//!
 //! What happens there, the lab says in lines that begin with what said it
 //! (`DHCP:`, `DNS:`, `time:`, `web:`, `https:`, `echo:`, `print:`, `connect`). A scenario waits
 //! for them with `wait-lab` and changes the lab with `lab ...`; the steps
@@ -38,7 +46,7 @@
 
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -59,7 +67,9 @@ use smoltcp::wire::{
     HardwareAddress, IpAddress, IpCidr, IpEndpoint,
 };
 
+use crate::lab_knocks::{Ends, Knocks, Wish};
 use crate::lab_printer::{self, Printers, Stock};
+use crate::lab_six::{self, Six};
 use crate::lab_tls::{self, Shown};
 use crate::{Output, Result, catalogue, signing};
 
@@ -68,12 +78,16 @@ pub const GATEWAY: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 1);
 /// The mask of its network.
 const MASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 const PREFIX: u8 = 24;
+/// The servers on its Internet, from the addresses that are kept free for examples.
+const ELSEWHERE: [Ipv4Addr; 2] = [Ipv4Addr::new(203, 0, 113, 7), Ipv4Addr::new(203, 0, 113, 8)];
 /// The last part of the first address its DHCP server gives.
 const FIRST_LEASE: u8 = 50;
 /// An address of the network that nobody has.
 pub const NOBODY: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 99);
 /// The address of its adapter: one that no maker has ("LAB").
 const MAC: EthernetAddress = EthernetAddress([0x02, 0x4C, 0x41, 0x42, 0x00, 0x01]);
+/// The one of the other adapter that a scenario can give it: for the guest that is another router.
+const OTHER_MAC: EthernetAddress = EthernetAddress([0x02, 0x4C, 0x41, 0x42, 0x00, 0x02]);
 /// How long its leases are unless a scenario says otherwise, in seconds.
 const LEASE_SECONDS: u32 = 7200;
 
@@ -91,8 +105,9 @@ const TALKERS: usize = 4;
 const SERVERS: usize = 4;
 /// How long a file of the web server is sent in pieces of.
 const CHUNK: usize = 7;
-/// How long `lab connect` waits for the guest, in milliseconds.
+/// How long `lab connect` waits for the guest, in milliseconds, and how long one that stays does.
 const CALL_MS: u64 = 5000;
+const STAY_MS: u64 = 300_000;
 /// How long the web server waits for the other side to close after it has
 /// sent everything, before it closes itself.
 const LINGER_MS: u64 = 1000;
@@ -138,8 +153,8 @@ pub enum Order {
     Dhcp(bool),
     /// The length of the leases from now on, in seconds.
     Lease(u32),
-    /// A name the name server knows.
-    Name(String, Ipv4Addr),
+    /// A name the name server knows. It can have one address of each kind.
+    Name(String, IpAddr),
     /// A file of the web server.
     File(String, Vec<u8>),
     /// A file of that many bytes, whose content is [`known_bytes`].
@@ -170,7 +185,51 @@ pub enum Order {
     /// The printers have paper, or have not.
     Paper(bool),
     /// Connect to a port of the guest, send a line, say what came back.
-    Connect(u16, String),
+    Connect(Hello),
+    /// Knock at the guest.
+    Knock(Wish),
+    /// The echo sends this to whoever has spoken to it last over UDP.
+    Echo(String),
+    /// The machine has its other adapter from now on, or its own one again.
+    Router(bool),
+    /// The router for IPv6 does something.
+    Router6(lab_six::Wish),
+}
+
+/// What the lab says to a port of the guest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hello {
+    port: u16,
+    /// Nothing, if this is empty.
+    text: String,
+    /// Nothing comes after it: the lab closes its side of the connection at once, and still hears
+    /// what the guest says.
+    is_last: bool,
+    /// The lab says when the connection stands, and stays until the guest ends it.
+    stays: bool,
+    /// Which of its addresses the lab connects from.
+    from: IpAddr,
+}
+
+impl Hello {
+    /// Reads what is behind `connect`.
+    fn parse(words: &[String]) -> Result<Hello> {
+        let [port, text, how @ ..] = words else {
+            return Err("lab: a word is missing".into());
+        };
+        let how: Vec<&str> = how.iter().map(String::as_str).collect();
+        let (how, from) = match how[..] {
+            [ref how @ .., "from", address] => (how, address.parse().map_err(|_| format!("lab: {address:?} is not an address"))?),
+            ref how => (how, GATEWAY.into()),
+        };
+        let (is_last, stays) = match how {
+            [] => (false, false),
+            ["last"] => (true, false),
+            ["stay"] => (false, true),
+            other => return Err(format!("lab: a text can be the last one, or the lab can stay, not {other:?}").into()),
+        };
+        Ok(Hello { port: port.parse()?, text: text.clone(), is_last, stays, from })
+    }
 }
 
 /// How the web server encrypts.
@@ -259,7 +318,15 @@ impl Order {
                 ("paper", "out") => Order::Paper(false),
                 _ => return Err("lab: the paper of a printer is in or out".into()),
             },
-            "connect" => Order::Connect(word(1)?.parse()?, word(2)?.to_string()),
+            "connect" => Order::Connect(Hello::parse(&words[1..])?),
+            "knock" | "heard" | "flood" => Order::Knock(Wish::parse(words, GATEWAY.into())?),
+            "echo" => Order::Echo(word(1)?.to_string()),
+            "router6" => Order::Router6(lab_six::Wish::parse(&words[1..])?),
+            "router" => match word(1)? {
+                "other" => Order::Router(true),
+                "own" => Order::Router(false),
+                other => return Err(format!("lab: the router can be the other or its own one, not {other:?}").into()),
+            },
             other => return Err(format!("lab: unknown step {other:?}").into()),
         })
     }
@@ -310,7 +377,7 @@ struct Shared {
     mute: bool,
     dhcp: bool,
     lease: u32,
-    names: Vec<(String, Ipv4Addr)>,
+    names: Vec<(String, IpAddr)>,
     pages: Vec<(String, Page)>,
     /// How the web server encrypts, if it does.
     https: Option<Arc<ServerConfig>>,
@@ -320,7 +387,13 @@ struct Shared {
     time_server: bool,
     print: Stock,
     /// The connections `lab connect` asks for, in their order.
-    calls: VecDeque<(u16, String)>,
+    calls: VecDeque<Hello>,
+    knocks: VecDeque<Wish>,
+    /// What the echo says of its own accord.
+    echoes: VecDeque<String>,
+    /// The machine has its other adapter.
+    is_other: bool,
+    routers: VecDeque<lab_six::Wish>,
     /// What the lab has said, a line each.
     said: Vec<String>,
     /// Where what it says is shown: with the lines of its scenario.
@@ -334,20 +407,26 @@ impl Shared {
             mute,
             dhcp: true,
             lease: LEASE_SECONDS,
-            names: vec![
-                ("gateway.lab".into(), GATEWAY),
-                ("files.lab".into(), GATEWAY),
-                ("time.lab".into(), GATEWAY),
-                ("silent.lab".into(), NOBODY),
-                ("printer.lab".into(), GATEWAY),
-                ("old-printer.lab".into(), lab_printer::LISTENER),
-            ],
+            names: [
+                ("gateway.lab", GATEWAY),
+                ("files.lab", GATEWAY),
+                ("time.lab", GATEWAY),
+                ("silent.lab", NOBODY),
+                ("printer.lab", GATEWAY),
+                ("old-printer.lab", lab_printer::LISTENER),
+            ]
+            .map(|(name, address)| (name.into(), address.into()))
+            .into(),
             pages: Vec::new(),
             https: None,
             clock: None,
             time_server: true,
             print: Stock::new(),
             calls: VecDeque::new(),
+            knocks: VecDeque::new(),
+            echoes: VecDeque::new(),
+            is_other: false,
+            routers: VecDeque::new(),
             said: Vec::new(),
         }
     }
@@ -363,7 +442,7 @@ impl Shared {
             Order::Dhcp(on) => self.dhcp = on,
             Order::Lease(seconds) => self.lease = seconds,
             Order::Name(name, address) => {
-                self.names.retain(|(known, _)| *known != name);
+                self.names.retain(|(known, other)| *known != name || other.is_ipv4() != address.is_ipv4());
                 self.names.push((name, address));
             }
             Order::File(path, body) => page(&mut self.pages, path, file(body, false)),
@@ -393,7 +472,11 @@ impl Shared {
             Order::Time(seconds) => self.clock = Some((seconds * 1000, Instant::now())),
             Order::TimeServer(on) => self.time_server = on,
             Order::Paper(is_in) => self.print.paper(is_in),
-            Order::Connect(port, text) => self.calls.push_back((port, text)),
+            Order::Connect(hello) => self.calls.push_back(hello),
+            Order::Knock(wish) => self.knocks.push_back(wish),
+            Order::Echo(text) => self.echoes.push_back(text),
+            Order::Router(is_other) => self.is_other = is_other,
+            Order::Router6(wish) => self.routers.push_back(wish),
         }
         Ok(())
     }
@@ -555,7 +638,7 @@ fn split_frames(pending: &mut Vec<u8>) -> Option<Vec<Vec<u8>>> {
 struct Talker {
     handle: SocketHandle,
     /// Who is connected, once somebody is.
-    peer: Option<Ipv4Addr>,
+    peer: Option<IpAddress>,
     /// What still has to be sent back.
     pending: Vec<u8>,
 }
@@ -592,10 +675,11 @@ struct Talk {
 /// A connection the lab makes to the guest.
 struct Call {
     handle: SocketHandle,
-    port: u16,
-    text: String,
+    hello: Hello,
     since_ms: u64,
     sent: bool,
+    /// The connection has stood.
+    stands: bool,
     got: Vec<u8>,
     /// Since when what there was to say has been said, and the connection
     /// is closing.
@@ -618,12 +702,25 @@ struct Machine {
     servers: Vec<Server>,
     printers: Printers,
     call: Option<Call>,
+    knocks: Knocks,
+    six: Six,
+    /// Who has spoken to the echo over UDP last.
+    spoke: Option<udp::UdpMetadata>,
     /// Who has which address.
     leases: Vec<(EthernetAddress, Ipv4Addr)>,
     /// The address last given: where `lab connect` connects to.
     guest: Option<Ipv4Addr>,
     /// The port the last connection to the guest was made from.
     last_port: u16,
+}
+
+/// Whether a frame is not too long for the way it goes.
+fn gets_through(shared: &Mutex<Shared>, frame: &[u8]) -> bool {
+    let lost = lab_six::lost_in_the_tunnel(frame);
+    if let Some(bytes) = lost {
+        say(shared, format!("router6: a packet of {bytes} bytes is lost in the tunnel"));
+    }
+    lost.is_none()
 }
 
 fn udp_socket(port: u16) -> udp::Socket<'static> {
@@ -643,17 +740,26 @@ fn tcp_socket() -> tcp::Socket<'static> {
     socket
 }
 
+/// Gives the lab's machine its addresses: those it always has, and those of the router for IPv6.
+fn set_addresses(iface: &mut Interface, six: &Six) {
+    let own = [GATEWAY, lab_printer::LISTENER].map(|address| (address, PREFIX));
+    let four = own.into_iter().chain(ELSEWHERE.map(|address| (address, 32)));
+    let four = four.map(|(address, prefix)| IpCidr::new(IpAddress::Ipv4(address), prefix));
+    let six = six.addresses().into_iter().map(|(address, prefix)| IpCidr::new(IpAddress::Ipv6(address), prefix));
+    iface.update_ip_addrs(|addresses| {
+        addresses.clear();
+        four.chain(six).for_each(|address| addresses.push(address).expect("room for eight addresses"));
+    });
+}
+
 impl Machine {
     fn new(shared: Arc<Mutex<Shared>>) -> Self {
         let mut cable = Cable::default();
         let mut config = Config::new(HardwareAddress::Ethernet(MAC));
         config.random_seed = 0x4C41_4221_D0FF_0506;
         let mut iface = Interface::new(config, &mut cable, Moment::from_millis(0));
-        iface.update_ip_addrs(|addresses| {
-            for address in [GATEWAY, lab_printer::LISTENER] {
-                addresses.push(IpCidr::new(IpAddress::Ipv4(address), PREFIX)).expect("room for two addresses");
-            }
-        });
+        let six = Six::new();
+        set_addresses(&mut iface, &six);
         let mut sockets = SocketSet::new(Vec::new());
         let dhcp = sockets.add(udp_socket(DHCP_SERVER_PORT));
         let dns = sockets.add(udp_socket(DNS_PORT));
@@ -688,6 +794,9 @@ impl Machine {
             servers,
             printers,
             call: None,
+            knocks: Knocks::new(),
+            six,
+            spoke: None,
             leases: Vec::new(),
             guest: None,
             last_port: 40000,
@@ -696,12 +805,41 @@ impl Machine {
 
     /// A frame from the guest.
     fn frame_in(&mut self, frame: Vec<u8>) {
-        self.waiting.push_back(frame);
+        if let Some(line) = self.knocks.look(&frame) {
+            say(&self.shared, line);
+        }
+        if !locked(&self.shared).mute {
+            let done = self.six.look(&frame, self.mac());
+            self.six_has_done(done);
+        }
+        if gets_through(&self.shared, &frame) {
+            self.waiting.push_back(frame);
+        }
+    }
+
+    /// The address of its adapter.
+    fn mac(&self) -> EthernetAddress {
+        if locked(&self.shared).is_other { OTHER_MAC } else { MAC }
+    }
+
+    fn six_has_done(&mut self, done: lab_six::Done) {
+        done.said.into_iter().for_each(|line| say(&self.shared, line));
+        self.cable.outgoing.extend(done.frames);
+    }
+
+    /// Does what the scenario wants of the router for IPv6.
+    fn serve_router(&mut self, own: EthernetAddress) {
+        let wishes = std::mem::take(&mut locked(&self.shared).routers);
+        for wish in wishes {
+            let done = self.six.take(wish, own);
+            set_addresses(&mut self.iface, &self.six);
+            self.six_has_done(done);
+        }
     }
 
     /// The frames for the guest.
     fn frames_out(&mut self) -> impl Iterator<Item = Vec<u8>> + '_ {
-        self.cable.outgoing.drain(..)
+        self.cable.outgoing.drain(..).filter(|frame| gets_through(&self.shared, frame))
     }
 
     /// One look: takes what came in, serves, and leaves what goes out.
@@ -714,6 +852,12 @@ impl Machine {
         }
         let mut busy = !self.waiting.is_empty();
         let now = Moment::from_millis(now_ms as i64);
+        let mac = self.mac();
+        if self.iface.hardware_addr() != HardwareAddress::Ethernet(mac) {
+            self.iface.set_hardware_addr(HardwareAddress::Ethernet(mac));
+        }
+        self.serve_router(mac);
+        self.serve_knocks(mac, now_ms);
         // One frame at a time, with a look at every socket after each: a
         // connection that comes with one frame and is cut off with the
         // next is seen in between, and so the lab can say that it was.
@@ -742,6 +886,28 @@ impl Machine {
         }
         busy |= !self.cable.outgoing.is_empty();
         busy
+    }
+
+    fn serve_knocks(&mut self, own: EthernetAddress, now_ms: u64) {
+        // Without an address nobody can be knocked at. The scenario waits for that itself.
+        let (six, adapter) = self.six.guest();
+        let leased = self.leases.iter().find(|(_, address)| Some(*address) == self.guest).map(|(guest, _)| *guest);
+        let Some(guest) = leased.or(adapter.filter(|_| six.is_some())) else {
+            return;
+        };
+        let ends = Ends { own, guest, four: self.guest, six };
+        let outgoing = &mut self.cable.outgoing;
+        let said = self.knocks.poll(ends, now_ms, |frame| outgoing.push_back(frame));
+        said.into_iter().for_each(|line| say(&self.shared, line));
+        if !self.knocks.is_free() {
+            return;
+        }
+        let Some(wish) = locked(&self.shared).knocks.pop_front() else {
+            return;
+        };
+        let (said, frames) = self.knocks.take(wish, ends, now_ms);
+        said.into_iter().for_each(|line| say(&self.shared, line));
+        self.cable.outgoing.extend(frames);
     }
 
     fn serve_printers(&mut self, now_ms: u64) {
@@ -893,43 +1059,55 @@ impl Machine {
 
     fn serve_echo(&mut self) {
         while let Ok((said, from)) = self.sockets.get_mut::<udp::Socket>(self.echo).recv() {
-            let (said, from) = (said.to_vec(), from.endpoint);
-            say(&self.shared, format!("echo: {} said \"{}\" over UDP", from.addr, shown(&said)));
+            let said = said.to_vec();
+            say(&self.shared, format!("echo: {} said \"{}\" over UDP", from.endpoint.addr, shown(&said)));
+            // Whom it was sent to answers: `from` has that address as well.
             let _ = self.sockets.get_mut::<udp::Socket>(self.echo).send_slice(&said, from);
+            self.spoke = Some(from);
+        }
+        if let Some(to) = self.spoke
+            && let Some(text) = locked(&self.shared).echoes.pop_front()
+        {
+            let _ = self.sockets.get_mut::<udp::Socket>(self.echo).send_slice(text.as_bytes(), to);
         }
     }
 
     // --- A connection to the guest ----------------------------------------------
 
+    /// Without a text the lab connects and says nothing.
     fn serve_call(&mut self, now_ms: u64) {
         let Some(call) = &mut self.call else {
-            let Some((port, text)) = locked(&self.shared).calls.pop_front() else {
+            let Some(hello) = locked(&self.shared).calls.pop_front() else {
                 return;
             };
-            let Some(guest) = self.guest else {
+            let port = hello.port;
+            let (six, _) = self.six.guest();
+            let guest = if hello.from.is_ipv4() { self.guest.map(IpAddr::from) } else { six.map(IpAddr::from) };
+            let Some(guest) = guest else {
                 say(&self.shared, format!("connect {port}: the guest has no address from here"));
                 return;
             };
             self.last_port += 1;
             let mut socket = tcp_socket();
-            let to = IpEndpoint::new(IpAddress::Ipv4(guest), port);
-            if socket.connect(self.iface.context(), to, self.last_port).is_err() {
+            let to = IpEndpoint::new(guest.into(), port);
+            let own = IpEndpoint::new(hello.from.into(), self.last_port);
+            if socket.connect(self.iface.context(), to, own).is_err() {
                 say(&self.shared, format!("connect {port}: {guest} cannot be connected to"));
                 return;
             }
             self.call = Some(Call {
                 handle: self.sockets.add(socket),
-                port,
-                text,
+                hello,
                 since_ms: now_ms,
                 sent: false,
+                stands: false,
                 got: Vec::new(),
                 over_ms: None,
             });
             return;
         };
         let socket = self.sockets.get_mut::<tcp::Socket>(call.handle);
-        let port = call.port;
+        let port = call.hello.port;
         if let Some(over_ms) = call.over_ms {
             if socket.state() == tcp::State::Closed {
                 self.sockets.remove(call.handle);
@@ -943,9 +1121,26 @@ impl Machine {
             return;
         }
         match socket.state() {
-            tcp::State::Established | tcp::State::CloseWait => {
-                if !call.sent && socket.send_slice(format!("{}\n", call.text).as_bytes()).is_ok() {
+            tcp::State::Closed => {
+                let how = if call.sent || call.hello.stays && call.stands { "the guest ended the connection" } else { "refused" };
+                say(&self.shared, format!("connect {port}: {how}"));
+                call.over_ms = Some(now_ms);
+            }
+            tcp::State::Listen | tcp::State::SynSent | tcp::State::SynReceived => {}
+            state => {
+                if !std::mem::replace(&mut call.stands, true) && call.hello.stays {
+                    // It is the guest that ends it. With `lab router` nothing that the guest says gets to the lab until it
+                    // has found the other adapter, and the lab is not to lose its patience meanwhile.
+                    socket.set_keep_alive(None);
+                    socket.set_timeout(None);
+                    say(&self.shared, format!("connect {port}: connected"));
+                }
+                let text = &call.hello.text;
+                if !call.sent && !text.is_empty() && socket.send_slice(format!("{text}\n").as_bytes()).is_ok() {
                     call.sent = true;
+                    if call.hello.is_last {
+                        socket.close();
+                    }
                 }
                 let mut buffer = [0u8; 2048];
                 while let Ok(length) = socket.recv_slice(&mut buffer)
@@ -953,24 +1148,21 @@ impl Machine {
                 {
                     call.got.extend_from_slice(&buffer[..length]);
                 }
-                if let Some(end) = call.got.iter().position(|&byte| byte == b'\n') {
+                if let Some(end) = call.got.iter().position(|&byte| byte == b'\n')
+                    && !call.hello.stays
+                {
                     say(&self.shared, format!("connect {port}: the guest answered \"{}\"", shown(&call.got[..end])));
                     socket.close();
                     call.over_ms = Some(now_ms);
-                } else if socket.state() == tcp::State::CloseWait {
+                } else if !matches!(state, tcp::State::Established | tcp::State::FinWait1 | tcp::State::FinWait2) {
                     say(&self.shared, format!("connect {port}: the guest closed the connection without an answer"));
                     socket.close();
                     call.over_ms = Some(now_ms);
                 }
             }
-            tcp::State::Closed => {
-                let how = if call.sent { "the guest ended the connection" } else { "refused" };
-                say(&self.shared, format!("connect {port}: {how}"));
-                call.over_ms = Some(now_ms);
-            }
-            _ => {}
         }
-        if call.over_ms.is_none() && now_ms >= call.since_ms + CALL_MS {
+        let patience_ms = if call.hello.stays && call.stands { STAY_MS } else { CALL_MS };
+        if call.over_ms.is_none() && now_ms >= call.since_ms + patience_ms {
             say(&self.shared, format!("connect {port}: no answer"));
             socket.abort();
             call.over_ms = Some(now_ms);
@@ -982,6 +1174,7 @@ impl Machine {
 fn name_answer(shared: &Mutex<Shared>, question: &[u8], from: IpAddress) -> Option<Vec<u8>> {
     const HEADER: usize = 12;
     const A: u16 = 1;
+    const AAAA: u16 = 28;
     const INTERNET: u16 = 1;
     const NO_SUCH_NAME: u8 = 3;
     // An answer, or more or fewer questions than one.
@@ -1009,15 +1202,19 @@ fn name_answer(shared: &Mutex<Shared>, question: &[u8], from: IpAddress) -> Opti
     let kind = u16::from_be_bytes([*question.get(at)?, *question.get(at + 1)?]);
     let class = u16::from_be_bytes([*question.get(at + 2)?, *question.get(at + 3)?]);
     at += 4;
-    let known = locked(shared).names.iter().find(|(known, _)| known.eq_ignore_ascii_case(&name)).map(|(_, address)| *address);
-    let address = known.filter(|_| kind == A && class == INTERNET);
+    let known: Vec<IpAddr> = {
+        let shared = locked(shared);
+        shared.names.iter().filter(|(known, _)| known.eq_ignore_ascii_case(&name)).map(|(_, address)| *address).collect()
+    };
+    let is_wanted = |address: &IpAddr| class == INTERNET && kind == if address.is_ipv4() { A } else { AAAA };
+    let address = known.iter().copied().find(is_wanted);
 
     let mut answer = Vec::with_capacity(at + 16);
     answer.extend_from_slice(&question[..2]);
     // An answer, from the server that keeps the names; "recursion desired"
     // as the question had it, and available.
     answer.push(0x84 | (question[2] & 0x01));
-    answer.push(0x80 | if known.is_some() { 0 } else { NO_SUCH_NAME });
+    answer.push(0x80 | if known.is_empty() { NO_SUCH_NAME } else { 0 });
     answer.extend_from_slice(&1u16.to_be_bytes());
     answer.extend_from_slice(&(address.is_some() as u16).to_be_bytes());
     answer.extend_from_slice(&[0; 4]);
@@ -1025,16 +1222,20 @@ fn name_answer(shared: &Mutex<Shared>, question: &[u8], from: IpAddress) -> Opti
     if let Some(address) = address {
         // The name: a pointer to the one in the question.
         answer.extend_from_slice(&[0xC0, HEADER as u8]);
-        answer.extend_from_slice(&A.to_be_bytes());
+        answer.extend_from_slice(&kind.to_be_bytes());
         answer.extend_from_slice(&INTERNET.to_be_bytes());
         answer.extend_from_slice(&60u32.to_be_bytes());
-        answer.extend_from_slice(&4u16.to_be_bytes());
-        answer.extend_from_slice(&address.octets());
+        let bytes = match address {
+            IpAddr::V4(address) => address.octets().to_vec(),
+            IpAddr::V6(address) => address.octets().to_vec(),
+        };
+        answer.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
+        answer.extend_from_slice(&bytes);
     }
-    let what = match (known, address) {
-        (None, _) => String::from("no such name"),
-        (Some(_), None) => String::from("nothing of the kind that was asked for"),
-        (_, Some(address)) => address.to_string(),
+    let what = match address {
+        _ if known.is_empty() => String::from("no such name"),
+        None => String::from("nothing of the kind that was asked for"),
+        Some(address) => address.to_string(),
     };
     say(shared, format!("DNS: {from} asked for {name}: {what}"));
     Some(answer)
@@ -1049,11 +1250,7 @@ fn serve_talker(sockets: &mut SocketSet<'static>, shared: &Mutex<Shared>, talker
                 let _ = socket.listen(ECHO_PORT);
             }
             tcp::State::Established | tcp::State::CloseWait => {
-                if let Some(IpEndpoint {
-                    addr: IpAddress::Ipv4(peer),
-                    ..
-                }) = socket.remote_endpoint()
-                {
+                if let Some(IpEndpoint { addr: peer, .. }) = socket.remote_endpoint() {
                     talker.peer = Some(peer);
                     say(shared, format!("echo: {peer} connected"));
                 }
@@ -1535,6 +1732,10 @@ mod tests {
         words.iter().map(|word| word.to_string()).collect()
     }
 
+    fn connect(port: u16, text: &str, is_last: bool) -> Order {
+        Order::Connect(Hello { port, text: text.into(), is_last, stays: false, from: GATEWAY.into() })
+    }
+
     #[test]
     fn the_steps_of_a_scenario_are_read() {
         let order = |words: &[&str]| Order::parse(&strings(words));
@@ -1543,7 +1744,7 @@ mod tests {
         assert_eq!(order(&["lease", "20"]).unwrap(), Order::Lease(20));
         assert_eq!(
             order(&["name", "Printer.Lab.", "10.77.0.7"]).unwrap(),
-            Order::Name("printer.lab".into(), Ipv4Addr::new(10, 77, 0, 7))
+            Order::Name("printer.lab".into(), Ipv4Addr::new(10, 77, 0, 7).into())
         );
         assert_eq!(order(&["file", "/a.txt", "hello"]).unwrap(), Order::File("/a.txt".into(), b"hello".to_vec()));
         assert_eq!(order(&["bytes", "/big", "4096"]).unwrap(), Order::Bytes("/big".into(), 4096));
@@ -1557,7 +1758,13 @@ mod tests {
         assert_eq!(order(&["https", "good"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: false })));
         assert_eq!(order(&["https", "good", "1.2"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: true })));
         assert_eq!(order(&["https", "off"]).unwrap(), Order::Https(None));
-        assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), Order::Connect(5000, "hello there".into()));
+        assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), connect(5000, "hello there", false));
+        assert_eq!(order(&["connect", "5000", "that was all", "last"]).unwrap(), connect(5000, "that was all", true));
+        let stays = Hello { port: 5000, text: String::new(), is_last: false, stays: true, from: ELSEWHERE[0].into() };
+        assert_eq!(order(&["connect", "5000", "", "stay", "from", "203.0.113.7"]).unwrap(), Order::Connect(stays));
+        assert_eq!(order(&["echo", "late"]).unwrap(), Order::Echo("late".into()));
+        assert_eq!((order(&["router", "other"]).unwrap(), order(&["router", "own"]).unwrap()), (Order::Router(true), Order::Router(false)));
+        assert_eq!(order(&["flood", "10"]).unwrap(), Order::Knock(Wish::Flood(10)));
         for wrong in [
             &["dhcp"][..],
             &["dhcp", "maybe"],
@@ -1572,6 +1779,11 @@ mod tests {
             &["https", "better"],
             &["https", "good", "1.1"],
             &["connect", "port", "x"],
+            &["connect", "5000", "x", "first"],
+            &["connect", "5000", "x", "from", "somewhere"],
+            &["router"],
+            &["router", "new"],
+            &["knock", "sctp", "5000"],
             &["dance"],
             &[],
         ] {
@@ -2100,6 +2312,12 @@ mod tests {
         let time = sntp::read_answer(&answer, 42).unwrap();
         assert_eq!(time.date().unwrap().to_string(), "2026-12-10 12:34:56");
         assert_eq!(exchange(&mut guest, ECHO_PORT, b"hello over UDP\n").as_deref(), Some(&b"hello over UDP\n"[..]));
+        // A server on the Internet answers from there.
+        for server in ELSEWHERE.map(IpAddress::Ipv4) {
+            guest.sockets.get_mut::<udp::Socket>(datagrams).send_slice(b"far", (server, ECHO_PORT)).unwrap();
+            let from = guest.until(3, |guest| guest.sockets.get_mut::<udp::Socket>(datagrams).recv().ok().map(|(_, from)| from.endpoint.addr));
+            assert_eq!(from, Some(server));
+        }
         locked(&shared).take(Order::TimeServer(false)).unwrap();
         assert_eq!(exchange(&mut guest, sntp::PORT, &sntp::request(43)), None);
 
@@ -2229,36 +2447,40 @@ mod tests {
         let shared = Arc::new(Mutex::new(Shared::new(false)));
         let mut guest = Guest::new(&shared);
         // Before the guest has an address there is nowhere to connect to.
-        locked(&shared).take(Order::Connect(5000, "too early".into())).unwrap();
+        locked(&shared).take(connect(5000, "too early", false)).unwrap();
         guest.step();
         assert_eq!(said(&shared), "connect 5000: the guest has no address from here");
         let client = guest.sockets.add(client());
         assert!(guest.address(client, 5).is_some());
 
-        // A port somebody listens on, who answers a line.
-        let mut socket = tcp_socket();
-        socket.listen(5000).unwrap();
-        let listening = guest.sockets.add(socket);
-        locked(&shared).take(Order::Connect(5000, "hello guest".into())).unwrap();
-        let mut heard = Vec::new();
-        guest
-            .until(5, |guest| {
-                let socket = guest.sockets.get_mut::<tcp::Socket>(listening);
-                let mut buffer = [0u8; 64];
-                if let Ok(length) = socket.recv_slice(&mut buffer) {
-                    heard.extend_from_slice(&buffer[..length]);
-                }
-                if heard.ends_with(b"\n") && socket.send_queue() == 0 {
-                    socket.send_slice(b"knock heard: hello guest\n").unwrap();
-                    heard.clear();
-                }
-                said(&shared).contains("the guest answered").then_some(())
-            })
-            .expect("the lab says what came back");
-        assert!(said(&shared).ends_with("connect 5000: the guest answered \"knock heard: hello guest\""));
+        // A port somebody listens on, who answers a line. The second time the lab has closed its side by
+        // then, and the answer reaches it all the same.
+        for (port, is_last) in [(5000, false), (5002, true)] {
+            let mut socket = tcp_socket();
+            socket.listen(port).unwrap();
+            let listening = guest.sockets.add(socket);
+            locked(&shared).take(connect(port, "hello guest", is_last)).unwrap();
+            let mut heard = Vec::new();
+            guest
+                .until(5, |guest| {
+                    let socket = guest.sockets.get_mut::<tcp::Socket>(listening);
+                    let mut buffer = [0u8; 64];
+                    if let Ok(length) = socket.recv_slice(&mut buffer) {
+                        heard.extend_from_slice(&buffer[..length]);
+                    }
+                    let has_heard_all = !is_last || socket.state() == tcp::State::CloseWait;
+                    if heard.ends_with(b"\n") && has_heard_all && socket.send_queue() == 0 {
+                        socket.send_slice(b"knock heard: hello guest\n").unwrap();
+                        heard.clear();
+                    }
+                    said(&shared).contains(&format!("connect {port}: the guest answered")).then_some(())
+                })
+                .expect("the lab says what came back");
+            assert!(said(&shared).ends_with(&format!("connect {port}: the guest answered \"knock heard: hello guest\"")));
+        }
 
         // A port nobody listens on.
-        locked(&shared).take(Order::Connect(5001, "anybody?".into())).unwrap();
+        locked(&shared).take(connect(5001, "anybody?", false)).unwrap();
         guest.until(5, |_| said(&shared).ends_with("connect 5001: refused").then_some(())).expect("refused");
     }
 

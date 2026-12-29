@@ -23,7 +23,7 @@
 //!   it has. If there are none that could go, it waits for the task, as long as that gets anywhere
 //!   ([`Waiting`]).
 //! * Whoever wants many frames at once, for a window or for the file of a program, waits for the task
-//!   as well. The others leave them free until he has them ([`Booked`]), and make do with exchanging
+//!   as well. The others leave them free until he has them ([`super::aside`]), and make do with exchanging
 //!   pages of their own.
 //! * Whoever wants a page that is on the disk brings it back, with those that were moved together with
 //!   it. It needs a frame for that. If there is no free place on the disk to exchange it for one of the
@@ -38,9 +38,9 @@
 //! moment (`swap-slots`), so whoever gives memory back does not wait for a disk.
 //!
 //! The task waits for the memory of a program for a moment only, and then goes to the next: somebody
-//! may have it who waits for the task. And the kernel never waits for the task, nor does the memory
-//! keeper ([`super::keeper`]): a disk that takes long, or does not answer any more, must not be what
-//! the last bit of memory depends on.
+//! may have it who waits for the task. And the kernel never waits for the task: a disk that takes long, or
+//! does not answer any more, must not be what the last bit of memory depends on. The memory keeper
+//! ([`super::keeper`]) does before it ends a program, as long as that is not yet at stake.
 //!
 //! # If the disk fails
 //!
@@ -58,7 +58,7 @@ use duffos_fs::block::{BlockError, Partition};
 use duffos_kcore::swap::{LOST, Marks, Patience, SlotMap};
 
 use super::memmap::PAGE_SIZE;
-use super::{keeper, phys, user as programs};
+use super::{aside, keeper, phys, user as programs};
 use crate::drivers::disk::{DiskRef, InUse};
 use crate::klog::log_warn;
 use crate::random;
@@ -106,10 +106,10 @@ static MOVED_OUT: AtomicU64 = AtomicU64::new(0);
 static MOVED_IN: AtomicU64 = AtomicU64::new(0);
 /// How many of those that went out were moved by the task, for others than the program they belong to.
 static MOVED_FOR_OTHERS: AtomicU64 = AtomicU64::new(0);
+/// How many pages are being written at this moment. Their frames are free as soon as the disk has them.
+static ON_THEIR_WAY: AtomicUsize = AtomicUsize::new(0);
 /// How many places the disk does not give back what was there from. Nobody gets them any more.
 static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
-/// How many frames are set aside ([`Booked`]).
-static BOOKED: AtomicUsize = AtomicUsize::new(0);
 /// How often the task has found no page that could go.
 static FRUITLESS: AtomicU64 = AtomicU64::new(0);
 
@@ -259,8 +259,35 @@ pub(super) enum Wish {
 }
 
 /// Whether pages can be moved out at all.
-fn is_on() -> bool {
+pub fn is_on() -> bool {
     IS_ON.load(Ordering::Acquire)
+}
+
+/// Whether pages could be moved out if there were room for them on the disk. Whoever gives back places there makes
+/// room in memory, too.
+pub fn is_full() -> bool {
+    is_on() && !has_slots(Wish::Room)
+}
+
+/// How many pages are being written at this moment.
+pub(super) fn on_their_way() -> usize {
+    ON_THEIR_WAY.load(Ordering::Acquire)
+}
+
+/// So many pages are on their way to the disk, as long as this is there.
+pub(super) struct Leaving(usize);
+
+impl Leaving {
+    pub(super) fn new(pages: usize) -> Self {
+        ON_THEIR_WAY.fetch_add(pages, Ordering::AcqRel);
+        Self(pages)
+    }
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        ON_THEIR_WAY.fetch_sub(self.0, Ordering::AcqRel);
+    }
 }
 
 /// How many places are free for that.
@@ -372,39 +399,13 @@ pub fn is_tight() -> bool {
 
 /// Until how many frames are free the task goes on.
 fn enough() -> usize {
-    marks().high.saturating_add(booked())
+    marks().high.saturating_add(aside::asked())
 }
 
 /// How many frames programs leave free as long as other pages can go for the ones they want, those that are
 /// set aside not counted. `None` without swap.
 pub(super) fn spare() -> Option<usize> {
     is_on().then(|| marks().spare)
-}
-
-/// How many frames are set aside: programs leave so many more free.
-pub(super) fn booked() -> usize {
-    BOOKED.load(Ordering::Acquire)
-}
-
-/// Frames that programs leave free as long as this is there, for somebody who takes many at once.
-/// Without that he would wait for them in vain, since whoever wants one is always faster. And if he had
-/// found them, they would be gone before he takes them, and he would take what is kept back for the kernel.
-///
-/// Without swap there is nobody to wait for, and none are set aside.
-pub struct Booked(usize);
-
-impl Booked {
-    pub(super) fn new(frames: usize) -> Self {
-        let frames = if is_on() { frames } else { 0 };
-        BOOKED.fetch_add(frames, Ordering::AcqRel);
-        Self(frames)
-    }
-}
-
-impl Drop for Booked {
-    fn drop(&mut self) {
-        BOOKED.fetch_sub(self.0, Ordering::AcqRel);
-    }
 }
 
 /// Called by the timer of the first processor, with the number of ticks since the start.
@@ -496,22 +497,30 @@ impl Waiting {
     /// Waits a moment. Returns whether it is worth looking for memory again: not if nothing has gone
     /// for a while, if the caller cannot wait, or if his program is to end.
     pub(super) fn wait_for_room(&mut self) -> bool {
-        let Some(id) = swapper().filter(|&id| is_on() && id != task::current()) else {
-            return false;
-        };
         if !keeper::can_wait() || swapping::is_ending_here() {
             return false;
         }
-        let now = time::ticks();
-        let (moved, fruitless) = (MOVED_FOR_OTHERS.load(Ordering::Acquire), FRUITLESS.load(Ordering::Acquire));
-        if !self.0.lasts(now, PATIENCE_MS.div_ceil(time::MS_PER_TICK), moved, fruitless) {
+        let _passed_by = PassedBy::if_mine();
+        if !self.goes_on(PATIENCE_MS) {
             return false;
         }
-        let _passed_by = PassedBy::if_mine();
-        task::wake(id);
         // The caller may be about to wait for something else, and the wake-up for that may come
         // just now. It is not used up here.
-        task::hold(now + 1);
+        task::hold(time::ticks() + 1);
         true
+    }
+
+    /// Has the task go on, and returns whether that is of any use: not if nothing has gone for so long, or
+    /// if the task has found nothing that could go. Does not wait itself.
+    pub(super) fn goes_on(&mut self, longest_ms: u64) -> bool {
+        let Some(id) = swapper().filter(|&id| is_on() && id != task::current()) else {
+            return false;
+        };
+        let (moved, fruitless) = (MOVED_FOR_OTHERS.load(Ordering::Acquire), FRUITLESS.load(Ordering::Acquire));
+        let lasts = self.0.lasts(time::ticks(), longest_ms.div_ceil(time::MS_PER_TICK), moved, fruitless);
+        if lasts {
+            task::wake(id);
+        }
+        lasts
     }
 }

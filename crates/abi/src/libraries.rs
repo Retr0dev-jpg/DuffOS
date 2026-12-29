@@ -82,6 +82,11 @@ pub mod library {
         pub const TROUBLE_CUT_OFF: u32 = 17;
         /// Somebody does not keep to the rules. The text is for a programmer.
         pub const TROUBLE_BROKEN: u32 = 18;
+        /// Whoever has signed for the server is known by a certificate that was added to the list, and
+        /// that one has run out. The numbers: until when it was good, and what time it is.
+        pub const TROUBLE_SIGNER_EXPIRED: u32 = 19;
+        /// The same, and it is not good yet. The numbers: from when on it is, and what time it is.
+        pub const TROUBLE_SIGNER_NOT_YET: u32 = 20;
     }
 }
 

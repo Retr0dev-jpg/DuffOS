@@ -18,13 +18,16 @@ use duffos_guard::view::{KEPT_REGISTRY, View, home_of, kept_of};
 use duffos_registry::Value;
 use duffos_registry::system::security::LAST_USER;
 
-use super::{CHANGE, Checked, STATE, Session, all, check, count, finish, is_password_of, leave, session, set_session, set_users, signed_in};
+use super::{
+    CHANGE, Checked, FILES, STATE, Session, all, check, count, finish, is_password_of, leave, session, set_session, set_users,
+    signed_in,
+};
 use crate::apps::{self, Purpose};
 use crate::gui::desktop::{self, guard};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::start::storage::prepare_folders;
 use crate::task::{self, TaskId};
-use crate::{clipboard, disklock, first_start, installer, lang, power, registry, settings, time, user, volumes};
+use crate::{clipboard, disklock, first_start, installer, lang, net, power, registry, settings, time, user, volumes};
 
 /// The user is to be signed out. Taken back when that is done, or when he goes on working.
 static SIGN_OUT: AtomicBool = AtomicBool::new(false);
@@ -124,14 +127,16 @@ fn enter(number: u16) -> bool {
         return false;
     };
     let view = View::of_user(number, &user.folder);
+    if STATE.lock().is_unfinished {
+        let _files = FILES.lock();
+        let _change = CHANGE.lock();
+        let (mut users, _) = all();
+        let is_unfinished = !finish(&mut users);
+        set_users(users);
+        STATE.lock().is_unfinished = is_unfinished;
+    }
     {
         let _change = CHANGE.lock();
-        if STATE.lock().is_unfinished {
-            let (mut users, _) = all();
-            let is_unfinished = !finish(&mut users);
-            set_users(users);
-            STATE.lock().is_unfinished = is_unfinished;
-        }
         // A folder that is made now would take the place of the one that is to move there.
         if !all().0.is_moving() {
             prepare_folders(&view);
@@ -223,6 +228,7 @@ fn sign_out(number: u16, user: &User) {
     settings::keep_sound(true);
     desktop::keep_answer();
     desktop::forget_the_user();
+    net::firewall::forget_the_user();
     registry::unload_user();
     set_session(Session::SignedOut, View::of_nobody());
     lang::refresh();

@@ -17,6 +17,7 @@ wait-serial "guard| recovery key, field empty" 10
 wait-idle
 shot s5-guard-alone-2-recovery-key
 # And back to the password.
+sleep 1500
 key tab
 key tab
 key tab
@@ -37,6 +38,7 @@ wait-serial "(feature ask-alone)" 120
 wait-serial "guard| disk: DuffOS, field empty" 20
 wait-idle
 shot s5-guard-alone-4-italian
+sleep 1500
 key tab
 key tab
 key tab
@@ -45,6 +47,7 @@ key ret
 wait-serial "[ INFO ] Restart requested; shutting down" 60
 wait-serial "(feature ask-alone)" 120
 wait-serial "guard| disk: DuffOS, field empty" 20
+sleep 1500
 key shift-tab
 key ret
 wait-serial "[ INFO ] Power-off requested; shutting down" 60

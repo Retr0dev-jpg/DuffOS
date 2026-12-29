@@ -1,0 +1,76 @@
+# Phase 7, step 7.11: the servers that were allowed with "Install", on a computer without accounts. They are written down for
+# everybody, and the user, who is everybody, changes them on the page Firewall like his own: he switches one off, the program is
+# kept out there, and "Allow" lets it through again. The field does the same. Nobody speaks of an administrator.
+option features test-mirror,start-windows
+option network lab
+option lab name server.example 203.0.113.7
+option signed-package /samples/knock.app nobody /Home/now.duff asks-network@server.example:7+other.example
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "/System/Apps/installer.app /Home/now.duff"
+wait-serial "installer| asks: Install Knock " 60
+wait-idle
+key ret
+wait-serial "[ INFO ] Allowed Knock: use the network, 2 servers (when it was installed)" 60
+wait-serial "is installed." 10
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app firewall &"
+wait-serial "; programs: Knock, curl, Programs and Updates; marked Knock, keyboard on Pages" 30
+key tab
+key ret
+wait-serial "settings| Firewall: Knock: Internet unsaid, home unsaid; rules: server.example:7 yes, other.example yes; marked server.example:7 yes, keyboard on List" 10
+key spc
+wait-serial "rules: server.example:7 no, other.example yes; marked" 10
+wait-idle
+shot n-fw-page-installed-1-off
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "clear; Apps/Knock/knock.app tcp server.example 7 hello"
+wait-serial "knock: server.example: the firewall does not let this program connect there" 30
+wait-serial "shell? /> " 20
+key alt-tab
+wait-aside "desktop| focus {n:settings} Settings" 10
+key esc
+wait-serial "marked Knock, keyboard on List" 10
+key tab
+key right
+key right
+wait-serial "; kept out: Knock to server.example:7 x1; " 10
+key shift-tab
+key ret
+wait-serial "marked Knock to server.example:7 x1 (allowed now), keyboard on List" 10
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "clear; Apps/Knock/knock.app tcp server.example 7 hello"
+wait-serial "answered over TCP: hello" 30
+wait-serial "shell? /> " 20
+
+# Switched off once more, and allowed in the field.
+key alt-tab
+wait-aside "desktop| focus {n:settings} Settings" 10
+key tab
+key left
+key left
+wait-serial "marked Knock, keyboard on Views" 10
+key shift-tab
+key ret
+wait-serial "marked server.example:7 yes, keyboard on List" 10
+key spc
+wait-serial "marked server.example:7 no" 10
+key tab
+type "server.example:7"
+key ret
+wait-serial "marked server.example:7 yes, keyboard on Server" 10
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "clear; Apps/Knock/knock.app tcp server.example 7 hello again"
+wait-serial "answered over TCP: hello again" 30
+wait-serial "shell? /> " 20
+reject-serial "An administrator"
+reject-serial "guard| "
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

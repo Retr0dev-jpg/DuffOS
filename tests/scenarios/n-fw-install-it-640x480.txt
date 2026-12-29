@@ -1,0 +1,49 @@
+# Phase 7, step 7.11: the Installer in Italian, at the smallest size, with a program that names as many servers as one can,
+# some of them with long names. They do not fit into the window, which says how many there are and shows all of them. The next
+# version names one that is new, and one goes to each server that the user says yes to.
+option features test-mirror,start-windows,small-screen
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option signed-package /samples/knock.app nobody /Home/before.duff before-network+network-listen@api.chat.example:443+*.chat.example:443+tracker.advertisements-and-statistics.european-region.measurements.example+203.0.113.7:7+a5.example+a6.example+a7.example+a8.example+a9.example+a10.example+a11.example+a12.example+a13.example+a14.example+a15.example+a16.example
+option signed-package /samples/knock.app nobody /Home/now.duff asks-network+network-listen@api.chat.example:443+new.chat.example:80
+option signed-package /samples/peek.app nobody /Home/each.duff asks-files-read+network
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480" 20
+line "/System/Apps/installer.app /Home/before.duff"
+wait-serial "installer| the program names servers; new are: api.chat.example:443, *.chat.example:443, " 60
+wait-serial "installer| asks: " 10
+wait-idle
+shot n-fw-install-it-1-many
+key pgdn
+key pgdn
+key pgdn
+wait-idle
+shot n-fw-install-it-2-more
+mouse-to 320 300
+mouse-wheel 20
+wait-idle
+shot n-fw-install-it-3-end
+key ret
+wait-serial "[ INFO ] Allowed Knock: use the network, accept connections from the network, 16 servers (when it was installed)" 60
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/now.duff"
+wait-serial "installer| the program names servers; new are: new.chat.example:80\n" 60
+wait-serial "installer| asks: " 10
+wait-idle
+shot n-fw-install-it-4-new
+key esc
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/each.duff"
+wait-serial "installer| the program asks for: files-read, network; new are: files-read, network" 60
+wait-serial "installer| asks: " 10
+wait-idle
+shot n-fw-install-it-5-each
+key esc
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

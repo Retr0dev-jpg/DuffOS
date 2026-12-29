@@ -91,6 +91,37 @@ fn a_server_that_has_signed_for_itself_can_be_added() {
 }
 
 #[test]
+fn whoever_signs_is_believed_only_between_the_days_of_its_certificate() {
+    let past = include_bytes!("../../../../tests/certificates/past-root.der");
+    let coming = include_bytes!("../../../../tests/certificates/coming-root.der");
+    let mut trust = Trust::mozilla(Library::built_in::<Dice>());
+    for signer in [&past[..], coming, ROOT] {
+        trust.add(signer).unwrap();
+    }
+    let trust = Arc::new(trust);
+    let connect_at = |name, utc| {
+        let mut line = Line::open(showing(name, BOTH), Answer::Echo);
+        Session::connect(&mut line, "files.lab", &trust, utc, 1000).map(drop).map_err(|error| error.to_string())
+    };
+    let said = |words: &str| Err(format!("the certificate on this computer that vouches for the server {words}"));
+    // Their servers show certificates that are good themselves.
+    assert_eq!(connect_at("under-past", NOW), said("was good until 1 Jan 2021 (it is 22 Dec 2026)"));
+    assert_eq!(connect_at("under-coming", NOW), said("is not good before 1 Jan 2048 (it is 22 Dec 2026)"));
+    // Beside them the one that is good is believed as ever.
+    assert_eq!(connect_at("good", NOW), Ok(()));
+    // From the first second of its first day to the last one: 1 January 2048 and 31 December 2049.
+    let (first, last) = (2_461_449_600, 2_524_607_999);
+    assert_eq!(connect_at("under-coming", first - 1), said("is not good before 1 Jan 2048 (it is 31 Dec 2047)"));
+    assert_eq!(connect_at("under-coming", first), Ok(()));
+    assert_eq!(connect_at("under-coming", last), Ok(()));
+    // That was the last second of the server's own as well, which is what is looked at first.
+    let words = "the certificate was good until 31 Dec 2049 (it is 1 Jan 2050)";
+    assert_eq!(connect_at("under-coming", last + 1), Err(words.into()));
+    // Whoever is called by another name is told that nobody knows it, not that a date is wrong.
+    assert_eq!(connect_at("unknown", NOW), Err("the certificate is not signed by anybody this computer trusts".into()));
+}
+
+#[test]
 fn whoever_is_added_has_to_have_a_certificate_and_a_good_key() {
     let mut trust = Trust::nobody(Library::built_in::<Dice>());
     assert_eq!(trust.add(b"-----BEGIN CERTIFICATE-----"), Err(CertificateError::Unreadable));

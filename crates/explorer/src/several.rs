@@ -15,6 +15,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_fs::Timestamp;
 use duffos_lang::{Plain, Said, said, t, tf, tr};
 
 use duffos_fs::path;
@@ -371,6 +372,15 @@ pub fn restore_taken(name: &str, place: &str, other: &str) -> Words {
             other = other
         ),
     )
+}
+
+/// Whether something newer may be lost when a file takes the place of the one that is
+/// `there`: that one is newer, or as old, or nobody knows. A question about the two
+/// then begins with the answer that keeps both, so that Enter alone does no harm.
+/// FAT and archives keep a time in steps of two seconds, so nothing finer counts.
+pub fn may_lose_newer(there: Option<Timestamp>, new: Option<Timestamp>) -> bool {
+    let step = |time: Timestamp| Timestamp { second: time.second / 2 * 2, ..time };
+    there.zip(new).is_none_or(|(there, new)| step(there) >= step(new))
 }
 
 /// What is said when one of the things could not be brought back.

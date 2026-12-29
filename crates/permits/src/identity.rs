@@ -18,12 +18,18 @@
 //! user/permissions/files/<48 digits>/may = "network"
 //! user/permissions/files/<48 digits>/asks = "network, documents"
 //! user/permissions/files/<48 digits>/name = "Knock"
-//! user/permissions/files/<48 digits>/from = "/Home/knock.app"
+//! user/permissions/files/<48 digits>/from = "/Apps/Knock/knock.app"
+//! user/permissions/files/<48 digits>/id = "knock"
+//! user/permissions/files/<48 digits>/reaches = ["allow api.chat.com:443", "block tracker.example"]
 //! user/permissions/makers/<48 digits>/clock/may = "none"
 //! ```
 //!
-//! `asks` is what the answer was about, and `may` what of that it allows; the other
-//! two are for people who read it. The digits are the first ones of the SHA-256 sum of
+//! `asks` is what the answer was about, and `may` what of that it allows. `reaches` are the rules of the firewall
+//! ([`crate::reach`]): which servers it may reach, once it may use the network. They can be there without an answer:
+//! whoever says no to one server has not said that the program may never use the network. `name` is for people who
+//! read it. `from` and `id` are there for a program that nobody has signed: with them its next version is
+//! found, which is another file ([`crate::records::taken_over`]). An `id` has only one that was
+//! installed, for nobody else has a right to it. The digits are the first ones of the SHA-256 sum of
 //! the file, or of the key: as many as a name in the registry can have, and far more than
 //! anybody can try out to get the answer of another program. With the key of the maker in
 //! the place, nothing that was allowed to a program is there for one of another maker, and
@@ -38,8 +44,10 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_fs::path::{self, LeadsTo};
+use duffos_registry::Value;
 
 use crate::asks::{Answered, Asks};
+use crate::reach::Rules;
 
 /// What the records of all programs lie below, in the branch of the user and in that of the
 /// computer.
@@ -54,9 +62,12 @@ pub(crate) const MAY: &str = "may";
 pub(crate) const ASKS: &str = "asks";
 pub(crate) const NAME: &str = "name";
 pub(crate) const FROM: &str = "from";
+pub(crate) const ID: &str = "id";
+pub(crate) const REACHES: &str = "reaches";
 /// So many files the registry remembers an answer about. Whoever builds programs has a new
-/// one each time, and there is no end to them.
-pub const MOST_FILES: usize = 64;
+/// one each time, and there is no end to them. All of them together leave room for the rest that is in the branch of
+/// a user: it has 512 values at the most, and a program has six of them.
+pub const MOST_FILES: usize = 52;
 /// As much of what the program calls itself, and of the path of its file, is written down. A program chooses
 /// its name itself: one that is too long for the registry would keep the answer out of it, and
 /// the user would be asked at every start.
@@ -73,12 +84,21 @@ pub enum Whose {
 }
 
 impl Whose {
-    pub(crate) fn branch(self) -> &'static str {
+    pub fn branch(self) -> &'static str {
         match self {
             Whose::User => "user",
             Whose::Computer => "system",
         }
     }
+}
+
+/// What is written down of a program that nobody has signed, beside what is said about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsigned<'a> {
+    /// Where its file is.
+    pub file: &'a str,
+    /// The id that it was installed with. Empty for one that was not.
+    pub id: &'a str,
 }
 
 /// Who a program is.
@@ -107,18 +127,43 @@ pub(crate) fn kept(text: &str, most: usize) -> String {
     kept
 }
 
+/// What is written into a record. What is `None` stays as it is there.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Written<'a> {
+    /// What was said about the permissions.
+    pub answered: Option<Answered>,
+    /// All rules of the firewall, not only a new one.
+    pub rules: Option<&'a Rules>,
+}
+
 /// The values of the record at this place, each with its key, in the order in which they are written:
-/// without the last one nothing is said. `file` is where the program is, if that is what it is known by.
-pub(crate) fn values_at(whose: Whose, place: &str, answered: Answered, name: &str, file: Option<&str>) -> Vec<(String, String)> {
+/// without the last ones nothing is said. `unsigned` is there if its file is what the program is known by.
+pub(crate) fn values_at(
+    whose: Whose,
+    place: &str,
+    written: Written<'_>,
+    name: &str,
+    unsigned: Option<Unsigned<'_>>,
+) -> Vec<(String, Value)> {
     let record = format!("{}/{place}", whose.branch());
-    let mut values = Vec::from([
-        (format!("{record}/{ASKS}"), answered.about.to_string()),
-        (format!("{record}/{NAME}"), kept(name, MOST_NAME_BYTES)),
-    ]);
-    if let Some(file) = file {
-        values.push((format!("{record}/{FROM}"), kept(file, MOST_PATH_BYTES)));
+    let text = |what: &str, text: String| (format!("{record}/{what}"), Value::Text(text));
+    let mut values = Vec::new();
+    if let Some(answered) = written.answered {
+        values.push(text(ASKS, answered.about.to_string()));
     }
-    values.push((format!("{record}/{MAY}"), answered.may.to_string()));
+    values.push(text(NAME, kept(name, MOST_NAME_BYTES)));
+    if let Some(Unsigned { file, id }) = unsigned {
+        values.push(text(FROM, kept(file, MOST_PATH_BYTES)));
+        if !id.is_empty() {
+            values.push(text(ID, kept(id, MOST_NAME_BYTES)));
+        }
+    }
+    if let Some(rules) = written.rules {
+        values.push((format!("{record}/{REACHES}"), Value::List(rules.lines())));
+    }
+    if let Some(answered) = written.answered {
+        values.push(text(MAY, answered.may.to_string()));
+    }
     values
 }
 
@@ -154,19 +199,26 @@ impl Identity {
         }
     }
 
+    /// The rules of one of the two, for the firewall. `list` answers the list that the registry has at a key, and
+    /// `unread` is told of each line of it that is no rule.
+    pub fn rules_of(&self, whose: Whose, list: impl Fn(&str) -> Option<Vec<String>>, unread: impl FnMut(&str)) -> Rules {
+        let lines = list(&format!("{}/{REACHES}", self.record(whose))).unwrap_or_default();
+        Rules::read(lines.iter().map(String::as_str), unread)
+    }
+
     /// The values of the record with an answer of the user, each with its key. `name` is what the
-    /// program calls itself, `file` where it was when he was asked.
-    pub fn values(&self, answered: Answered, name: &str, file: &str) -> Vec<(String, String)> {
-        values_at(Whose::User, &self.place(), answered, name, matches!(self, Identity::File(_)).then_some(file))
+    /// program calls itself, and `here` where it was when he was asked.
+    pub fn values(&self, written: Written<'_>, name: &str, here: Unsigned<'_>) -> Vec<(String, Value)> {
+        values_at(Whose::User, &self.place(), written, name, matches!(self, Identity::File(_)).then_some(here))
     }
 
     /// The keys that go when the user has answered about the program in this `file`, so that the
-    /// registry does not fill up with files that are no more. `held` has the keys and texts of all
+    /// registry does not fill up with files that are no more. `held` has the keys and values of all
     /// files the registry remembers of the user ([`files_of_user`]).
     ///
     /// These are the records of what was in this file before: that program is gone. If there are as
     /// many as there may be all the same, one more goes, and its program asks again.
-    pub fn to_forget(&self, file: &str, held: &[(String, String)]) -> Vec<String> {
+    pub fn to_forget(&self, file: &str, held: &[(String, Value)]) -> Vec<String> {
         let Identity::File(_) = self else {
             return Vec::new();
         };
@@ -176,12 +228,17 @@ impl Identity {
             let rest = key.get(folder.len()..)?.strip_prefix('/')?;
             key.get(..folder.len() + 1 + rest.find('/')?).map(String::from)
         };
-        let mut records: Vec<String> = held.iter().filter_map(|(key, _)| record_of(key)).collect();
-        records.dedup();
-        records.retain(|record| !record.eq_ignore_ascii_case(&own));
+        // Of the values of one record only the first one counts, before they are in a list: that would have as many
+        // places as the registry has values.
+        let mut records: Vec<String> = Vec::new();
+        for record in held.iter().filter_map(|(key, _)| record_of(key)) {
+            if !record.eq_ignore_ascii_case(&own) && records.last() != Some(&record) {
+                records.push(record);
+            }
+        }
         let was_here = |record: &String| {
             let from = format!("{record}/{FROM}");
-            held.iter().any(|(key, text)| key.eq_ignore_ascii_case(&from) && *text == file)
+            held.iter().any(|(key, value)| key.eq_ignore_ascii_case(&from) && value.as_text() == Some(&file))
         };
         let (mut gone, others): (Vec<String>, Vec<String>) = records.into_iter().partition(was_here);
         let too_many = (others.len() + 1).saturating_sub(MOST_FILES);

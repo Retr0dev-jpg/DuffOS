@@ -547,6 +547,8 @@ fn what_the_firmware_reports_depends_on_the_device() {
         ("LCD0", Role::Backlight, 0x85, BrightnessCycle),
         ("LCD0", Role::Backlight, 0x86, BrighterKey),
         ("LCD0", Role::Backlight, 0x87, DarkerKey),
+        ("CPU0", Role::Processor, 0x81, RestsChanged),
+        ("CPU0", Role::Processor, 0x80, Nothing),
         ("CARD", Role::Other, 0, DeviceCheck),
         ("CARD", Role::Other, 0x80, Nothing),
     ];

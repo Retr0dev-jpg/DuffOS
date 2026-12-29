@@ -15,7 +15,7 @@ use alloc::vec::Vec;
 
 use duffos_pack::install::INSTALLED;
 use duffos_registry::system::LAST_USER;
-use duffos_registry::{Line, Value, clock, first_start, key, programs, split_line};
+use duffos_registry::{Line, Value, clock, first_start, key, programs, split_line, updates};
 
 /// The names of the two in a backup.
 pub const SETTINGS: &str = "settings.txt";
@@ -33,8 +33,11 @@ const SECRET_WORDS: [&str; 13] = [
 /// now: put back, they would say something that is not so.
 ///
 /// What the user has allowed the programs is among them. A backup is on a disk that others can write
-/// to, and nobody should be able to allow a program something there. The programs ask again.
-const OF_THE_MOMENT: [&str; 12] = [
+/// to, and nobody should be able to allow a program something there. The programs ask again. The same goes for the
+/// firewall: which network is at home, what it does without a rule, and where the programs of the system may go. For the
+/// same reason the date of the newest catalogue that was seen is one of them: with an older date, a
+/// catalogue from before could be taken for a new one.
+const OF_THE_MOMENT: [&str; 17] = [
     INSTALLED,
     programs::BRANCH,
     LAST_USER,
@@ -43,10 +46,15 @@ const OF_THE_MOMENT: [&str; 12] = [
     clock::AHEAD,
     "system/permissions",
     "user/permissions",
+    "system/firewall",
+    "user/firewall",
     "system/backup/last",
     "system/backup/told",
     "user/backup/last",
     "user/backup/told",
+    updates::LAST_CATALOGUE,
+    updates::LAST_CHECK,
+    updates::TOLD,
 ];
 
 /// Whether a word, in whatever letters, is one of [`SECRET_WORDS`].
@@ -145,6 +153,7 @@ mod tests {
             "apps/mail/keyboardLayout",
             "apps/maze/spinning",
             "system/backup/target",
+            updates::SOURCE,
         ] {
             assert!(is_kept(kept), "{kept}");
         }
@@ -165,7 +174,22 @@ mod tests {
         ] {
             assert!(!is_kept(secret), "{secret}");
         }
-        for of_the_moment in ["system/programs/peek", "system/installed/peek/version", LAST_USER, "user/backup/last", "system/Backup/Last", first_start::KEY, clock::AHEAD, "user/Permissions/files/1/may"] {
+        for of_the_moment in [
+            "system/programs/peek",
+            "system/installed/peek/version",
+            LAST_USER,
+            "user/backup/last",
+            "system/Backup/Last",
+            first_start::KEY,
+            clock::AHEAD,
+            "user/Permissions/files/1/may",
+            "system/permissions/files/1/reaches",
+            "system/firewall/mode",
+            "system/firewall/networks/52-55-0a-00-02-02 10.0.2.0-24",
+            "user/firewall/system/curl.app",
+            "apps/update/Last Catalogue",
+            updates::TOLD,
+        ] {
             assert!(!is_kept(of_the_moment), "{of_the_moment}");
         }
     }

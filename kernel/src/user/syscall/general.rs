@@ -7,7 +7,7 @@ use alloc::sync::Arc;
 use duffos_abi::{DateTime, Error, SystemState, call, library as abi, random as limits};
 use duffos_secrets::Zeroizing;
 
-use super::Outcome;
+use super::{Outcome, programs};
 use crate::arch::percpu;
 use crate::drivers::rtc;
 use crate::mm::memmap::PAGE_SIZE;
@@ -35,6 +35,8 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         }),
         call::CLOCK_SET => unused(&a[1..]).and_then(|()| set_clock(process, a[0])),
         call::LIBRARY_OPEN => unused(&a[3..]).and_then(|()| open_library(process, a[0], a[1], a[2])),
+        call::PROGRAM_START => unused(&a[2..]).and_then(|()| programs::start(process, a[0], a[1])),
+        call::PROGRAM_ENVIRONMENT => unused(&a[2..]).and_then(|()| environment_out(process, a[0], a[1])),
         _ => Err(Error::BadCall),
     };
     result.into()
@@ -71,6 +73,16 @@ fn open_library(process: &Process, name: u64, name_len: u64, interface: u64) -> 
     // Nothing from an earlier call is to be taken for the reason of this one.
     process.set_detail(format_args!(""));
     library::open(process, &name, u32::try_from(interface).map_err(|_| Error::WrongVersion)?)
+}
+
+/// Hands the program the environment that it was started with, if its buffer holds all of it. Answers how long
+/// that is.
+fn environment_out(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let environment = process.environment.as_ref().map_or(&[][..], |environment| environment.as_slice());
+    if environment.len() as u64 <= buffer_len {
+        copy_out(process, buffer, environment)?;
+    }
+    Ok(environment.len() as u64)
 }
 
 /// What the system does its work with.

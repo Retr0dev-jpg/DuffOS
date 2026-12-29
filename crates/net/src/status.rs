@@ -5,9 +5,10 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_lang::{Plain, Say, Speaker, Word, say, t, tf, tr};
+use duffos_lang::{Plain, Said, Say, Speaker, Word, said, say, t, tf, tr};
 
 use crate::addr::{Ipv4, Mac, mask_of};
+use crate::addr6::Ipv6;
 
 /// How far the network has come.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,6 +71,73 @@ impl State {
 /// Why an adapter for Wi-Fi is not used. The log says it, and so does
 /// whatever shows a computer that has no other adapter, in the language in use.
 pub const NO_WIFI: &str = t!("DuffOS has no driver for Wi-Fi; it reaches a network over a cable only");
+
+/// Why the adapter that a computer has is not used. The log says it, and so does whatever
+/// shows how the network stands, in the same words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unused {
+    /// DuffOS has no driver for it.
+    NoDriver = 1,
+    /// It does not have its registers where the driver expects them.
+    NoRegisters,
+    /// The registers could not be mapped.
+    Map,
+    /// It sleeps and could not be woken.
+    Asleep,
+    /// It would not let its memory be reached or its bus be used.
+    Command,
+    /// It did not come out of its reset.
+    ResetTimeout,
+    /// No address of it could be read.
+    NoAddress,
+    /// No memory for the rings and their buffers.
+    NoMemory,
+    /// It did not say that it uses the rings it was given.
+    Rings,
+    /// The task that looks after it could not be started.
+    NoTask,
+}
+
+impl Unused {
+    const ALL: [Unused; 10] = [
+        Unused::NoDriver,
+        Unused::NoRegisters,
+        Unused::Map,
+        Unused::Asleep,
+        Unused::Command,
+        Unused::ResetTimeout,
+        Unused::NoAddress,
+        Unused::NoMemory,
+        Unused::Rings,
+        Unused::NoTask,
+    ];
+
+    /// The number that stands for it where it crosses the border between the kernel and
+    /// a program.
+    pub const fn number(self) -> u32 {
+        self as u32
+    }
+
+    pub fn from_number(number: u32) -> Option<Unused> {
+        Self::ALL.into_iter().find(|why| why.number() == number)
+    }
+
+    /// The reason in words, about "it", marked for translation.
+    pub const fn words(self) -> &'static str {
+        match self {
+            Unused::NoDriver => t!("DuffOS has no driver for it"),
+            Unused::NoRegisters => t!("it has no block of registers in memory where one belongs"),
+            Unused::Map => t!("its registers could not be mapped"),
+            Unused::Asleep => t!("it sleeps and does not wake"),
+            Unused::Command => t!("it does not take the command to answer in memory and to use the bus"),
+            Unused::ResetTimeout => t!("it did not come out of its reset"),
+            Unused::NoAddress => t!("it has no address (MAC) that can be used"),
+            Unused::NoMemory => t!("there is no memory for its rings below 4 GiB"),
+            Unused::Rings => t!("it does not take the rings it was given into use"),
+            Unused::NoTask => t!("the task of the network could not be started"),
+        }
+    }
+}
 
 /// Who gave the computer its address.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -194,9 +262,72 @@ pub struct Status {
     /// The computer has an adapter for Wi-Fi, which is not used: see
     /// [`NO_WIFI`].
     pub wifi_unused: bool,
+    /// Why the adapter is not used, which `adapter` and `place` are about then. The state is
+    /// [`State::NoAdapter`], for the computer has no other.
+    pub unused: Option<Unused>,
     /// Nobody has looked for an adapter, because the system is in safe mode. The
     /// state is [`State::NoAdapter`] then.
     pub safe_mode: bool,
+    /// The firewall blocks everything. It is as if the cable was not there, and the state is
+    /// [`State::NoCable`].
+    pub blocked: bool,
+}
+
+/// An address of sixteen bytes that the computer has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Address6 {
+    pub address: Ipv6,
+    /// The mask, as the number of bits it leaves standing.
+    pub prefix: u8,
+    pub state: State6,
+    /// For how many seconds more it is good. `None` if there is no end.
+    pub valid_left: Option<u32>,
+}
+
+/// How far it is with such an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State6 {
+    /// Others are being asked whether one of them has it.
+    Checked,
+    Used,
+    /// Somebody else has it.
+    Taken,
+    /// It is good for what has begun with it, and for nothing new.
+    Old,
+}
+
+/// The state of the network where addresses have sixteen bytes. Without a router that offers them there is nothing to say
+/// about it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Status6 {
+    /// The computer has such addresses where a router offers them.
+    pub is_on: bool,
+    pub addresses: Vec<Address6>,
+    pub router: Option<Ipv6>,
+    pub dns: Vec<Ipv6>,
+    /// The router wants addresses to be asked for from a DHCP server.
+    pub wants_dhcp: bool,
+}
+
+impl Status6 {
+    /// The addresses in use with which the computer can be reached from beyond its cable.
+    pub fn given(&self) -> impl Iterator<Item = &Address6> {
+        self.in_use().filter(|own| !own.address.is_link_local())
+    }
+
+    /// The address in use that is good on this cable only.
+    pub fn of_the_cable(&self) -> Option<&Address6> {
+        self.in_use().find(|own| own.address.is_link_local())
+    }
+
+    /// Whether programs can reach other machines with them, wherever those are.
+    pub fn leads_out(&self) -> bool {
+        self.router.is_some() && self.given().any(|own| own.state == State6::Used)
+    }
+
+    fn in_use(&self) -> impl Iterator<Item = &Address6> {
+        self.addresses.iter().filter(|own| matches!(own.state, State6::Used | State6::Old))
+    }
 }
 
 impl Status {
@@ -210,10 +341,35 @@ impl Status {
         self.state == State::Connected
     }
 
+    /// Whether the computer has an adapter that DuffOS has a driver for, and it could not be started.
+    pub fn has_failed(&self) -> bool {
+        self.unused.is_some_and(|why| why != Unused::NoDriver)
+    }
+
     /// How the network stands, in a sentence without the stop at its end, for somebody who asked for it and cannot
     /// have it.
     pub fn sentence(&self) -> &'static str {
-        if self.safe_mode { t!("The network is not started in safe mode") } else { self.state.sentence() }
+        if self.safe_mode {
+            t!("The network is not started in safe mode")
+        } else if self.blocked {
+            t!("The network is blocked by the firewall")
+        } else if self.has_failed() {
+            t!("The network adapter of this computer could not be started")
+        } else {
+            self.state.sentence()
+        }
+    }
+
+    /// Which adapter the computer has that is not used, and why, without a stop at the end. `None` if it has none,
+    /// and where one is used.
+    pub fn why_unused(&self) -> Option<Said> {
+        let adapter = Plain(self.adapter_words());
+        match self.unused {
+            Some(Unused::NoDriver) => Some(said!("DuffOS has no driver for {adapter}", adapter = adapter)),
+            Some(why) => Some(said!("{adapter}: {why}", adapter = adapter, why = Word(why.words()))),
+            None if self.state == State::NoAdapter && self.wifi_unused => Some(Said::of(&Word(NO_WIFI))),
+            None => None,
+        }
     }
 
     /// The adapter and where it is: "Intel 82540EM Gigabit Ethernet (PCI
@@ -228,16 +384,24 @@ impl Status {
 
     /// One line for the sign in the taskbar, in the language in use.
     pub fn hint(&self) -> String {
-        let words = match (self.state, self.address) {
-            (State::Connected, Some(address)) => return tf!("Connected: {address}", address = address),
-            (State::Connected, None) => t!("Connected"),
-            (State::NoAddress, _) if self.released => t!("No address: it was given back"),
-            (State::NoAddress, _) if self.automatic => t!("No address yet: asking a DHCP server"),
-            (State::NoAddress, _) => t!("No address yet"),
-            (State::NoCable, _) => t!("The network cable is out"),
-            (State::NoAdapter, _) if self.safe_mode => t!("No network in safe mode"),
-            (State::NoAdapter, _) if self.wifi_unused => t!("No network: DuffOS has no driver for Wi-Fi"),
-            (State::NoAdapter, _) => t!("No network adapter"),
+        let adapter = &self.adapter;
+        let words = match (self.state, self.address, self.unused) {
+            (State::Connected, Some(address), _) => return tf!("Connected: {address}", address = address),
+            (State::Connected, ..) => t!("Connected"),
+            (State::NoAddress, ..) if self.released => t!("No address: it was given back"),
+            (State::NoAddress, ..) if self.automatic => t!("No address yet: asking a DHCP server"),
+            (State::NoAddress, ..) => t!("No address yet"),
+            (State::NoCable, ..) if self.blocked => t!("Blocked by the firewall"),
+            (State::NoCable, ..) => t!("The network cable is out"),
+            (State::NoAdapter, ..) if self.safe_mode => t!("No network in safe mode"),
+            (State::NoAdapter, _, Some(Unused::NoDriver)) => {
+                return tf!("No network: DuffOS has no driver for {adapter}", adapter = adapter);
+            }
+            (State::NoAdapter, _, Some(why)) => {
+                return tf!("{adapter} could not be started: {why}", adapter = adapter, why = tr(why.words()));
+            }
+            (State::NoAdapter, ..) if self.wifi_unused => t!("No network: DuffOS has no driver for Wi-Fi"),
+            (State::NoAdapter, ..) => t!("No network adapter"),
         };
         String::from(tr(words))
     }
@@ -261,6 +425,47 @@ mod tests {
     }
 
     #[test]
+    fn why_an_adapter_is_not_used() {
+        for why in Unused::ALL {
+            assert_eq!(Unused::from_number(why.number()), Some(why));
+            assert!(!why.words().is_empty() && !why.words().ends_with('.'));
+        }
+        // Zero is what stands there if nothing is said, and what comes later is not known here.
+        assert_eq!((Unused::from_number(0), Unused::from_number(11)), (None, None));
+
+        let adapter = |unused| Status {
+            adapter: String::from("Intel 82540EM Gigabit Ethernet"),
+            place: String::from("00:02.0"),
+            unused,
+            // It is not Wi-Fi that this computer would need.
+            wifi_unused: true,
+            ..Status::default()
+        };
+        let why = |status: &Status| status.why_unused().map(|why| why.to_string());
+        let failed = adapter(Some(Unused::NoAddress));
+        assert!(failed.has_failed());
+        assert_eq!(failed.sentence(), "The network adapter of this computer could not be started");
+        assert_eq!(
+            why(&failed).as_deref(),
+            Some("Intel 82540EM Gigabit Ethernet (PCI 00:02.0): it has no address (MAC) that can be used")
+        );
+        assert_eq!(
+            failed.hint(),
+            "Intel 82540EM Gigabit Ethernet could not be started: it has no address (MAC) that can be used"
+        );
+
+        let undriven = adapter(Some(Unused::NoDriver));
+        assert!(!undriven.has_failed());
+        assert_eq!(undriven.sentence(), "This computer has no network adapter that DuffOS knows");
+        assert_eq!(why(&undriven).as_deref(), Some("DuffOS has no driver for Intel 82540EM Gigabit Ethernet (PCI 00:02.0)"));
+        assert_eq!(undriven.hint(), "No network: DuffOS has no driver for Intel 82540EM Gigabit Ethernet");
+
+        assert_eq!(why(&Status { wifi_unused: true, ..Status::default() }).as_deref(), Some(NO_WIFI));
+        assert_eq!(why(&Status::default()), None);
+        assert_eq!(why(&Status { state: State::NoCable, ..adapter(None) }), None);
+    }
+
+    #[test]
     fn the_link_in_words() {
         let link = |up, speed, full_duplex| Link { up, speed, full_duplex }.to_string();
         assert_eq!(link(false, 1000, true), "down");
@@ -277,6 +482,8 @@ mod tests {
         assert_eq!(status.sentence(), "This computer has no network adapter that DuffOS knows");
         let safe = Status { safe_mode: true, ..Status::default() };
         assert_eq!((safe.hint().as_str(), safe.sentence()), ("No network in safe mode", "The network is not started in safe mode"));
+        let blocked = Status { blocked: true, state: State::NoCable, ..Status::default() };
+        assert_eq!((blocked.hint().as_str(), blocked.sentence()), ("Blocked by the firewall", "The network is blocked by the firewall"));
         // A laptop without a socket for a cable. An adapter with a cable
         // that is used says all there is to say, whatever stands beside it.
         status.wifi_unused = true;

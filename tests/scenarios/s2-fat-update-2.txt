@@ -11,7 +11,7 @@ wait-serial "Starting DuffOS {n:new} (duffos manager root=" 60
 wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 60
 wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; " 60
 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 20
-wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 2 values)" 60
+wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 1 value)" 60
 wait-serial "shell? /> " 120
 line "cat \"/Home/before the storm/note.txt\""
 wait-serial "shell| written before the power failed" 10

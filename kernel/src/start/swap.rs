@@ -58,7 +58,9 @@ fn is_of_this_computer(disk: &DiskRef) -> bool {
 
 /// The partitions of a disk that say they are for swap. What is wrong with its table is in the log already.
 fn partitions(disk: &DiskRef) -> impl Iterator<Item = GptPartition> + use<> {
-    let table = gpt::read(&mut disk.clone());
+    let mut device = disk.clone();
+    // Where another system has divided the disk anew, somebody else has that room by now.
+    let table = gpt::read(&mut device).ok().filter(|table| !table.is_left_over(&mut device).unwrap_or(true));
     let partitions = table.map(|table| table.partitions).unwrap_or_default();
     partitions.into_iter().filter(|partition| partition.type_guid == PARTITION_TYPE)
 }

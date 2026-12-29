@@ -571,7 +571,10 @@ dependencies = [
  "duffos-gfx",
  "duffos-kcore",
  "duffos-lang",
+ "duffos-pack",
  "duffos-permits",
+ "duffos-registry",
+ "duffos-shell",
  "zeroize",
 ]
 
@@ -621,6 +624,10 @@ name = "duffos-lang"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-licences"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-media"
 version = "0.6.0"
 dependencies = [
@@ -654,6 +661,7 @@ dependencies = [
  "duffos-fs",
  "duffos-gfx",
  "duffos-lang",
+ "duffos-net",
  "duffos-pack",
  "duffos-registry",
 ]
@@ -1929,6 +1937,7 @@ dependencies = [
  "duffos-hid",
  "duffos-kcore",
  "duffos-lang",
+ "duffos-licences",
  "duffos-net",
  "duffos-pack",
  "duffos-print",

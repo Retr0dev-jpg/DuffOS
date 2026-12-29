@@ -84,12 +84,15 @@ wait-serial "desktop| window 2 frame 598 282 413 339" 10
 line "notepad"
 wait-serial "Started notepad (window 3)" 10
 wait-log "notepad| title: Untitled - Notepad" 10
+# It can have its title before its window is there. What is pressed until then goes to the prompt.
+wait-log "desktop| focus 3 " 10
 key alt-f4
 wait-serial "desktop| window 3 closed" 10
 wait-serial "desktop| focus 2" 10
 line "notepad /readme.txt"
 wait-serial "Started notepad (window 4, opening /readme.txt)" 10
 wait-serial "notepad| opened /readme.txt" 10
+wait-log "desktop| focus 4 " 10
 key alt-f4
 wait-serial "desktop| window 4 closed" 10
 wait-serial "desktop| focus 2" 10

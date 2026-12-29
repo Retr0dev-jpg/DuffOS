@@ -21,6 +21,7 @@ use duffos_exe::{ExeError, LIBRARY_ENDING, LIBRARY_FOLDER};
 use duffos_lang::{Say, Speaker, say, shown};
 
 use super::loader::{map_parts, read};
+use super::telling::About;
 use super::{Process, StartError, shared};
 use crate::klog::log_info;
 use crate::mm::memmap::PAGE_SIZE;
@@ -161,13 +162,15 @@ pub(super) fn open(process: &Process, name: &str, interface: u32) -> Result<u64,
         }
     };
     if !process.quiet {
-        log_info!(
-            "{} (program {}) has opened the library {name} (version {version} of its table, {} KiB in {} parts{known})",
-            process.name,
-            process.id,
-            parts.pages() * PAGE_SIZE / 1024,
-            parts.segments().len()
-        );
+        process.tells(About::Programs, || {
+            log_info!(
+                "{} (program {}) has opened the library {name} (version {version} of its table, {} KiB in {} parts{known})",
+                process.name,
+                process.id,
+                parts.pages() * PAGE_SIZE / 1024,
+                parts.segments().len()
+            );
+        });
     }
     Ok(table)
 }

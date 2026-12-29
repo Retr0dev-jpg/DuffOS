@@ -18,9 +18,9 @@ mod volumes;
 
 use common::{Step, TestEnv, writes};
 use duffos_boot::next::NextStart;
-use duffos_fs::{FileSystem, FsError, Metadata, WriteMode};
+use duffos_fs::FileSystem;
 use duffos_registry::Value;
-use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
+use duffos_shell::{Outcome, ProgramEnd, Shell};
 
 /// Text of a given length whose every part is recognizable.
 fn numbered_lines(bytes: usize) -> Vec<u8> {
@@ -41,8 +41,8 @@ fn help_lists_every_command() {
     for name in [
         "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "sync", "disks", "eject", "check", "echo", "notepad", "clear",
         "dmesg", "reg", "admin", "ipconfig",
-        "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
-        "set", "shift", "export", "unset", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
+        "ping", "nslookup", "arp", "netstat", "firewall", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
+        "set", "shift", "export", "unset", "env", "jobs", "fg", "wait", "kill", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
         "mv", "touch", "rights", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
         "seq", "calc", "date", "sleep", "which", "type", "zip", "unzip", "uninstall",
     ] {
@@ -54,7 +54,7 @@ fn help_lists_every_command() {
     // The usual ones are what the window shows when it is over.
     let (_, last) = help.split_once("\nCommands:\n").unwrap();
     assert!(last.starts_with("  help ") && last.ends_with("  shutdown             turn the computer off\n"));
-    assert!(last.lines().count() <= 30, "{last}");
+    assert!(last.lines().count() <= 31, "{last}");
     assert!(help.contains("  rm [-rf] <path>...   remove files"));
     assert!(help.contains("  help [command]       list the commands"));
     // A call that is too long for its column stands on a line of its own.
@@ -715,7 +715,7 @@ fn a_program_is_started_by_the_path_of_its_file() {
     // A name alone is a command, and there is none of that name.
     assert_eq!(env.run(&mut shell, "plain"), "plain: unknown command (type \"help\" for the list)\n");
     assert_eq!(env.started.len(), 4);
-    assert_eq!(env.asked_to_end, 0);
+    assert_eq!(env.machine.asked_to_end, 0);
     env.check();
 }
 
@@ -777,8 +777,8 @@ fn the_output_of_a_program_can_go_to_a_file() {
     env.writes_left = Some(0);
     assert_eq!(env.run(&mut shell, "a.app > full.txt"), "a.app: full.txt: no space left\n");
     env.writes_left = None;
-    assert_eq!(env.asked_to_end, 1);
-    assert!(env.running.is_none());
+    assert_eq!(env.machine.asked_to_end, 1);
+    assert_eq!(env.machine.runs(), 0);
 
     // A name that starts nothing does not empty the file.
     assert_eq!(env.run(&mut shell, "b.app > out.txt"), "b.app: no such file or folder\n");
@@ -793,8 +793,8 @@ fn ctrl_c_ends_a_program() {
     env.script = vec![Step::Write(b"working\n".to_vec()), Step::Hang];
     env.interrupt_after = Some(5);
     assert_eq!(env.run(&mut shell, "loop.app"), "working\n^C\n");
-    assert_eq!(env.asked_to_end, 1);
-    assert!(env.running.is_none());
+    assert_eq!(env.machine.asked_to_end, 1);
+    assert_eq!(env.machine.runs(), 0);
     // In the middle of a line.
     env.script = vec![Step::Write(b"half a li".to_vec()), Step::Hang];
     env.interrupt_after = Some(0);
@@ -803,88 +803,33 @@ fn ctrl_c_ends_a_program() {
     // writes is shown.
     env.script = vec![Step::Hang];
     env.interrupt_after = Some(2);
-    env.asked_to_end = 0;
-    assert_eq!(shell.execute("loop.app", &mut SlowToEnd(&mut env)), Outcome::Continue);
-    assert_eq!(std::mem::take(&mut env.screen), "last words\n^C\n");
-    assert_eq!(env.asked_to_end, 1);
+    env.machine.asked_to_end = 0;
+    env.machine.last_steps = vec![Step::Write(b"last words\n".to_vec()), Step::Quiet, Step::Quiet];
+    assert_eq!(env.run(&mut shell, "loop.app"), "last words\n^C\n");
+    assert_eq!(env.machine.asked_to_end, 1);
     // The next command runs as always.
     assert_eq!(env.run(&mut shell, "echo next"), "next\n");
 }
 
-/// A system whose programs write a last line and take three more reads
-/// before they are over after they were asked to end.
-struct SlowToEnd<'a>(&'a mut TestEnv);
-
-impl Env for SlowToEnd<'_> {
-    fn print(&mut self, text: &str) {
-        self.0.print(text);
-    }
-    fn clear_screen(&mut self) {
-        self.0.clear_screen();
-    }
-    fn interrupted(&mut self) -> bool {
-        self.0.interrupted()
-    }
-    fn kernel_log(&mut self) -> String {
-        self.0.kernel_log()
-    }
-    fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String> {
-        self.0.open_notepad(path)
-    }
-    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
-        self.0.list(path)
-    }
-    fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
-        self.0.metadata(path)
-    }
-    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
-        self.0.read_at(path, offset, buffer)
-    }
-    fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
-        Env::write(self.0, path, data, mode)
-    }
-    fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
-        self.0.create_dir(path)
-    }
-    fn remove(&mut self, path: &str) -> Result<(), FsError> {
-        self.0.remove(path)
-    }
-    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
-        self.0.replace(from, to)
-    }
-    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
-        self.0.rename(from, to)
-    }
-    fn sync(&mut self, path: &str) -> Result<(), FsError> {
-        self.0.sync(path)
-    }
-    fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
-        self.0.start_program(path, arguments, folder)
-    }
-    fn read_program(&mut self, buffer: &mut [u8]) -> ProgramRead {
-        self.0.read_program(buffer)
-    }
-    fn end_program(&mut self) {
-        self.0.asked_to_end += 1;
-        self.0.running = Some(
-            [
-                Step::Write(b"last words\n".to_vec()),
-                Step::Quiet,
-                Step::Quiet,
-                Step::End(ProgramEnd::Killed),
-            ]
-            .into(),
-        );
-    }
-    fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String> {
-        self.0.registry_list(key)
-    }
-    fn registry_set(&mut self, key: &str, value: &str) -> Result<(), String> {
-        self.0.registry_set(key, value)
-    }
-    fn registry_remove(&mut self, key: &str) -> Result<bool, String> {
-        self.0.registry_remove(key)
-    }
+/// What the user types for a program ends with a new line in the terminal, which the program knows
+/// nothing of. The shell does not begin another one.
+#[test]
+fn a_line_that_is_typed_for_a_program_ends_the_line_in_the_terminal() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    env.put("/ask.app", EXECUTABLE);
+    let asks = || Step::Write(b"Your name? ".to_vec());
+    let end = |code| Step::End(ProgramEnd::Exited(code));
+    env.script = vec![asks(), Step::Reads("Anna"), end(0)];
+    assert_eq!(env.run(&mut shell, "ask.app"), "Your name? Anna\n");
+    env.script = vec![asks(), Step::Reads("Anna"), end(1)];
+    assert_eq!(env.run(&mut shell, "ask.app"), "Your name? Anna\nask.app: ended with code 1\n");
+    // Without an answer the question is a line that nobody has ended.
+    env.script = vec![asks(), end(0)];
+    assert_eq!(env.run(&mut shell, "ask.app"), "Your name? \n");
+    // Ctrl+C while the line was being typed.
+    env.script = vec![asks(), Step::Reads("Anna"), Step::Hang];
+    env.interrupt_after = Some(3);
+    assert_eq!(env.run(&mut shell, "ask.app"), "Your name? Anna\n^C\n");
 }
 
 #[test]
@@ -908,7 +853,7 @@ fn the_end_of_a_program_is_told_when_it_is_not_a_good_one() {
     // Ended by somebody else, the Task Manager for one.
     env.script = vec![Step::Quiet, Step::End(ProgramEnd::Killed)];
     assert_eq!(env.run(&mut shell, "a.app"), "a.app: was ended from outside\n");
-    assert_eq!(env.asked_to_end, 0);
+    assert_eq!(env.machine.asked_to_end, 0);
 }
 
 #[test]
@@ -933,7 +878,7 @@ fn what_is_no_program_is_not_started() {
         );
     }
     assert!(env.started.is_empty());
-    assert!(env.running.is_none());
+    assert_eq!(env.machine.runs(), 0);
     env.check();
 }
 

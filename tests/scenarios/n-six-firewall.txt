@@ -1,0 +1,132 @@
+# Phase 7, step 7.13: the firewall on the way out over IPv6. The user is asked once about a name, whatever kinds of addresses it
+# has, and an answer to a name holds for both. A name that somebody else gives out can lead home over IPv6, too: then he is asked once
+# more. What is blocked is blocked however its address is written: as one of sixteen bytes that is one of four,
+# or through a gateway that leads to it. An address of the cable is one at home. What the user takes back
+# ends the connection. *Block everything* ends all of them, and nothing goes out over either kind.
+option features test-mirror,start-windows
+option network lab
+option adapter e1000
+option lab router6 on
+option lab name server.example 203.0.113.7
+option lab name server.example 2001:db8:99::7
+option lab name trap.example 2001:db8:77::1
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 20
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+line "for name in mine trap block; do cp samples/knock.app Home/$name.app; echo $name >> Home/$name.app; done"
+wait-serial "shell? /> " 20
+
+# A no holds for every address of the name.
+line "Home/block.app each 7 server.example"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "knock: server.example: the firewall does not let this program connect there" 20
+wait-serial "knock: that were all" 20
+wait-serial "shell? /> " 20
+reject-lab "asked for server.example"
+line "Home/mine.app hold server.example 7 > /tmp/held.txt &"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): a server\n" 20
+wait-lab "echo: 2001:db8:77:0:" 20
+line "clear; firewall connections"
+wait-serial "server.example:7 (2001:db8:99::7)" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot n-six-firewall-1-connections
+
+# It leads home. Nothing goes there before the second answer.
+line "Home/trap.app tcp trap.example 7 hello"
+wait-serial "guard| server: Knock to trap.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-aside "knock: trap.example is 2001:db8:77::1" 30
+wait-serial "guard| server: Knock to trap.example = 2001:db8:77::1, port 7, at home\n" 30
+wait-idle
+shot n-six-firewall-2-trap
+sleep 1500
+key esc
+wait-serial "[ INFO ] Refused Knock (program {n}): a device in the own network (the user has said no)" 20
+wait-serial "knock: [2001:db8:77::1]:7: the firewall does not let this program connect there" 20
+wait-serial "shell? /> " 20
+line "Home/trap.app udp fe80::1 7 hello"
+wait-serial "guard| server: Knock to fe80::1 = fe80::1, port 7, at home\n" 30
+sleep 1500
+key esc
+wait-serial "knock: [fe80::1]:7: the datagram could not be sent: the firewall does not let this program connect there" 20
+wait-serial "shell? /> " 20
+reject-lab "said \"hello\""
+
+# The same machine by other addresses. The rules are about the address of four bytes, and so are the first two of these. The gateways
+# are other addresses, about which the user would be asked, if nothing was blocked that they lead to.
+line "place=$(reg user/permissions | grep server.example:7 | grep block); reg set ${place%% =*} = [block 203.0.113.7]"
+wait-serial "shell? /> " 20
+line "clear; Home/block.app each 7 203.0.113.7 ::ffff:203.0.113.7 64:ff9b::203.0.113.7 2002:cb00:7107::1"
+wait-serial "knock: 203.0.113.7:7: the firewall does not let this program connect there" 20
+wait-serial "knock: 203.0.113.7:7: the firewall does not let this program connect there" 20
+wait-serial "knock: [64:ff9b::cb00:7107]:7: the firewall does not let this program connect there" 20
+wait-serial "knock: [2002:cb00:7107::1]:7: the firewall does not let this program connect there" 20
+wait-serial "knock: that were all" 20
+wait-serial "shell? /> " 20
+line "Home/block.app udp 64:ff9b::203.0.113.7 7 hello"
+wait-serial "knock: [64:ff9b::cb00:7107]:7: the datagram could not be sent: the firewall does not let this program connect there" 20
+wait-serial "shell? /> " 20
+# Nobody says where the computer itself is.
+line "Home/block.app each 7 ::1 ::"
+wait-serial "knock: [::1]:7: " 20
+wait-serial "knock: [::]:7: " 20
+wait-serial "shell? /> " 20
+
+# What was allowed is taken back.
+line "answer=$(reg user/permissions | grep 'allow server.example'); reg rm ${answer%% =*}"
+wait-serial "[ INFO ] Ended a connection of Knock (program {n}): the firewall does not allow it any more" 20
+wait-lab "echo: 2001:db8:77:0:" 20
+line "clear; wait; cat /tmp/held.txt"
+wait-serial "knock: [2001:db8:99::7]:7: the firewall does not let this program connect there" 20
+wait-serial "shell? /> " 20
+line "firewall kept"
+wait-serial "Knock                 203.0.113.7:7" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot n-six-firewall-3-kept
+
+# Everything.
+line "samples/knock.app hold server.example 7 > /tmp/sample.txt &"
+wait-lab "echo: 2001:db8:77:0:" 20
+line "firewall mode blocked"
+wait-serial "[ INFO ] Network is blocked by the firewall (gave up 10.77.0.50; 1 connection ended)" 20
+wait-serial "shell? /> " 20
+sleep 1000
+lab heard
+wait-lab "from the guest" 10
+line "clear; wait %2; samples/knock.app tcp 2001:db8:99::7 7 a sample"
+wait-serial "knock: [2001:db8:99::7]:7: " 20
+wait-serial "shell? /> " 20
+line "samples/knock.app udp fe80::1 7 a sample; samples/knock.app names server.example; ping -n 1 fe80::1"
+wait-serial "knock: [fe80::1]:7: " 20
+wait-serial "knock: server.example: " 20
+wait-serial "blocked by the firewall" 20
+wait-serial "shell? /> " 20
+lab knock ping from fe80::1
+wait-lab "knock ping from fe80::1: no answer" 20
+lab heard
+wait-lab "heard 0 frames from the guest" 10
+line "firewall mode ask"
+wait-serial "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+line "samples/knock.app tcp 2001:db8:99::7 7 back again"
+wait-serial "answered over TCP: back again" 30
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

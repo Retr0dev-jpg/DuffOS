@@ -14,7 +14,10 @@
 //! memory and finds none wakes the keeper and waits for it, if it can ([`Request`]).
 //!
 //! Before it comes to that, memory of programs is moved to the disk where there is a partition for it
-//! ([`super::swap`]). Another task does that, because a disk may take long.
+//! ([`super::swap`]). Another task does that, because a disk may take long. It is always a little behind: the
+//! kernel can take some megabytes in a moment, and to write as many takes much longer. So before a
+//! program goes the keeper waits for what is on its way to the disk, and for what can go there
+//! ([`wait_for_the_disk`]).
 //!
 //! # Nobody is waited for who may be waiting for the keeper
 //!
@@ -24,19 +27,25 @@
 //! that only a moment: if it does not get it, another program goes. It looks at the
 //! programs without the list of them, which has a mutex. It wants no memory itself except for
 //! the line in the log, and for that there is a part of the cushion that nobody else gets.
+//!
+//! The task that moves memory to the disk needs the disk, and whoever has that may be waiting for the keeper.
+//! So the keeper waits for that task only as long as enough is left for the kernel to go on with, and no longer
+//! than a moment once anybody waits for the keeper himself.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_kcore::memory;
 
+use super::aside::SetAside;
 use super::memmap::PAGE_SIZE;
-use super::{cushion, large, phys, user as programs};
+use super::{cushion, large, phys, swap, user as programs};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::klog::log_warn;
 use crate::sync;
 use crate::task::{self, Level, TaskError, TaskId};
 use crate::time::{self, Deadline};
-use crate::user::{shortage, swapping};
+use crate::user::shortage;
+use crate::user::swapping::{self, PassedBy};
 use crate::util::Mib;
 
 /// How long somebody who finds no memory waits for some, before it is taken for sure that
@@ -53,6 +62,12 @@ const LOCK_MS: u64 = 500;
 /// How long it waits for a program to be over that has given its memory already, before another
 /// one goes: what it was loaded into and its stacks come back only then.
 const OVER_MS: u64 = 300;
+
+/// How long it waits until enough memory of programs is on the disk, before one of them goes. That is longer
+/// than a driver waits for its disk: by then the disk has answered, or it is not used any more.
+const DISK_MS: u64 = 12_000;
+/// The same as soon as somebody waits for the keeper, whose own patience is [`PATIENCE_MS`].
+const DISK_MS_FOR_OTHERS: u64 = 1_000;
 
 /// The number of the keeper's task plus one; zero while there is none.
 static KEEPER: AtomicUsize = AtomicUsize::new(0);
@@ -118,7 +133,7 @@ fn run() {
 }
 
 /// How many pages the kernel can still have: the free ones, and those of the cushion.
-fn pages_left() -> usize {
+pub(super) fn pages_left() -> usize {
     phys::frame_counts().0 + cushion::free_bytes() / PAGE_SIZE as usize
 }
 
@@ -126,6 +141,18 @@ fn pages_left() -> usize {
 /// or would have with `pages` more.
 pub fn is_short_after(pages: usize) -> bool {
     memory::is_short(pages_left().saturating_sub(pages) as u64, programs::kept_back() as u64)
+}
+
+/// Sets `pages` pages aside for the calling task, which is about to take them in one piece. `None` if a program might
+/// have to go for it, now or while the task has them.
+pub fn set_aside(pages: usize) -> Option<SetAside> {
+    let least = memory::least_beside_a_large_piece(programs::kept_back() as u64) as usize;
+    // However much somebody wants: what there will not be nobody else has to leave free, not even for a moment.
+    if pages_left() < pages.saturating_add(least) {
+        return None;
+    }
+    let aside = SetAside::new(pages);
+    aside.promise(least, pages_left).then_some(aside)
 }
 
 /// Called by the timer of the first processor, with the number of ticks since the start.
@@ -170,7 +197,9 @@ fn end_programs() {
     for count in 0..MOST_AT_ONCE {
         // What a program has that is over already is on its way.
         wait_while(shortage::is_any_ended);
-        if !is_short_after(0) || round.expired() {
+        // Also after one has gone: with it have gone its places on the disk, where others have room now.
+        wait_for_the_disk();
+        if !is_short_after(0) || count != 0 && round.expired() {
             return;
         }
         let Some(program) = shortage::next_to_go(&tried[..count]) else {
@@ -181,16 +210,47 @@ fn end_programs() {
         // One that is ending already needs no second word.
         if program.end() {
             note_ended();
-            log_warn!(
-                "Memory — {} are left; ending {} (program {}), which has {}",
-                Mib(left),
-                program.name(),
-                program.id(),
-                Mib(has)
-            );
+            program.tells(|| {
+                log_warn!(
+                    "Memory — {} are left; ending {} (program {}), which has {}",
+                    Mib(left),
+                    program.name(),
+                    program.id(),
+                    Mib(has)
+                );
+            });
         }
         program.take_memory(LOCK_MS);
         wait_while(|| !program.is_gone());
+    }
+}
+
+/// Waits as long as there is a hope that memory of programs which goes to the disk is what is missing. To end one of
+/// them takes all it has, and a shortage that is over after a few writes is no reason for that.
+///
+/// The hope is over if so little is left that nobody can wait, if nothing goes any more (there is no swap, its
+/// disk is full or broken, or the programs have only what they need to go on), or if it
+/// takes too long.
+fn wait_for_the_disk() {
+    let mut until = Deadline::after_ms(DISK_MS);
+    let mut disk = swap::Waiting::new();
+    let mut is_awaited = false;
+    while is_short_after(0) && !STOP.load(Ordering::Acquire) {
+        let (left, kept_back) = (pages_left(), programs::kept_back() as u64);
+        if !is_awaited && ANSWERED.load(Ordering::Acquire) < ASKED.load(Ordering::Acquire) {
+            is_awaited = true;
+            until = Deadline::after_ms(DISK_MS_FOR_OTHERS);
+        }
+        // What programs exchange among their own pages is no memory for others, but the few that are being written
+        // at this moment are free in a moment, whoever writes them.
+        let is_enough_on_its_way = !memory::is_short((left + swap::on_their_way()) as u64, kept_back);
+        let is_any_hope = disk.goes_on(DISK_MS) || is_enough_on_its_way;
+        if !is_any_hope || !memory::can_wait(left as u64, kept_back) || until.expired() {
+            return;
+        }
+        task::sleep_ms(time::MS_PER_TICK);
+        large::unmap_waiting();
+        fill_the_cushion();
     }
 }
 
@@ -255,6 +315,9 @@ impl Request {
         if !is_worth_it || now >= until {
             return false;
         }
+        // The keeper may wait for the task that moves memory to the disk, and that one is not to wait for the
+        // memory of this program.
+        let _passed_by = if self.is_for_a_program { PassedBy::if_mine() } else { None };
         let ticket = ASKED.fetch_add(1, Ordering::AcqRel) + 1;
         task::wake(keeper);
         while ANSWERED.load(Ordering::Acquire) < ticket {

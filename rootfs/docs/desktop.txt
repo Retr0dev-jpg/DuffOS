@@ -328,8 +328,11 @@ Dragging
 
 Settings
 
-  Display                 the size of the screen; another size is used
-                          after a restart
+  Display                 the size of the screen; in a virtual machine
+                          another size is there at once, and the old one
+                          comes back unless you say "Keep" within 15
+                          seconds; on other computers it is used after a
+                          restart
   Desktop                 the icons, on or off; the colour of the
                           desktop; "Put the standard icons back", for
                           those of the seven that are gone
@@ -344,6 +347,9 @@ Settings
   Network                 how the network stands, an address by hand,
                           the name of the computer, the time (see
                           network.txt)
+  Firewall                where the programs go on the network, who gets
+                          in, and what was kept out: see "The page
+                          Firewall of Settings" in network.txt
   Apps                    the programs that were installed;
                           "Uninstall" takes one off the system, "Put on
                           the desktop" makes a shortcut to it (see
@@ -351,7 +357,9 @@ Settings
   About                   the system and the computer it runs on; whose
                           cryptography it uses; how many of its
                           processors are used after a restart, and
-                          whether memory is moved to the disk (swap)
+                          whether memory is moved to the disk (swap);
+                          "Licences..." opens what others have written
+                          in it, with their licences
   Appearance              light or dark, and the colour that stands out
   Language                the language of the system and its programs.
                           The log of the system is English in any
@@ -367,7 +375,8 @@ Settings
                           right
   Power                   the battery and how much it still holds; the
                           brightness of the screen; what the power
-                          button does, and closing the lid; the per
+                          button does, and closing the lid; whether the
+                          processor saves power or is fast; the per
                           cent beside the sign of the battery; the
                           temperature. Each only where the computer has
                           it
@@ -524,14 +533,15 @@ An encrypted disk
   large it is, and how many passwords and recovery keys open it. And
   everything that is on the small partition the computer starts from (EFI
   partition): the kernel, your language, your keyboard layout, the size
-  of the screen. Not your files, not their names, not how many there are,
+  of the screen. And if the disk was new, about how many files there have
+  been: what was never written is empty. Not your files, not their names,
   not the names of the users, not the programs you have installed.
 
   What the encryption does not do:
 
-  -  While the computer is switched on, or asleep, the disk is open, also
-     when the screen is locked: the key is in the memory. Shut the
-     computer down if it could be stolen.
+  -  While the computer is switched on the disk is open, also when the
+     screen is locked: the key is in the memory. Shut the computer down
+     if it could be stolen.
   -  Whoever has had the computer in his hands without you knowing can
      have put another kernel on the EFI partition, one that writes down
      the password. Secure Boot, with a key of your own, is against another
@@ -689,6 +699,11 @@ Shutting down
   question about work that is not saved; at 1 per cent it does not wait
   for the answer any more. A computer that is too hot is shut down in the
   same way.
+
+  Below 20 per cent, and before the computer gets too hot, the processor
+  saves power by itself where it can be told to, whatever is chosen for it
+  on the page "Power". What was chosen holds again when the computer is
+  plugged in, or has cooled down.
 
 When the system stops with an error
 

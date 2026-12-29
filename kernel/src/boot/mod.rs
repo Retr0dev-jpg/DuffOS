@@ -547,10 +547,13 @@ const LIVE_IMAGE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 #[derive(Clone, Copy, Debug)]
 pub struct LiveImage {
     /// Physical address of a table with the physical address of each piece
-    /// of the image, as 64-bit numbers.
+    /// of the image, as 64-bit numbers. Zero for one with nothing but zeros in
+    /// it, which takes no memory.
     chunk_table: u64,
     /// Number of pieces.
-    pub chunks: usize,
+    chunks: usize,
+    /// How many of them are in memory.
+    pub loaded_chunks: usize,
     /// Size of each piece in bytes. The last one is this large as well; what
     /// follows the end of the image in it is zero.
     pub chunk_bytes: u64,
@@ -559,7 +562,7 @@ pub struct LiveImage {
 }
 
 impl LiveImage {
-    /// The addresses of the pieces of the image, in their order.
+    /// The addresses of the pieces of the image, in their order; zero for an empty one.
     pub fn chunk_addresses(&self) -> &'static [u64] {
         // SAFETY: `load_live_image` filled a table of `chunks` entries at
         // this page-aligned address, in memory that is never given back to
@@ -582,7 +585,7 @@ pub enum LiveImageError {
     /// The file is empty, too large or not a whole number of sectors.
     BadSize(u64),
     /// Loading the image would leave the kernel too little memory.
-    NotEnoughMemory { needed: u64, free: u64 },
+    NotEnoughMemory { loaded: u64, bytes: u64, free: u64 },
     /// The firmware did not hand out the memory it reports as free.
     Allocate(Status),
     /// Reading the file failed.
@@ -602,12 +605,13 @@ impl fmt::Display for LiveImageError {
             LiveImageError::BadSize(bytes) => {
                 write!(f, "{LIVE_IMAGE_NAME} is {bytes} bytes long, which is not the size of a disk image")
             }
-            LiveImageError::NotEnoughMemory { needed, free } => write!(
+            LiveImageError::NotEnoughMemory { loaded, bytes, free } => write!(
                 f,
-                "not enough memory: the image takes {} and the system needs {} more, but {} are free",
-                Mib(needed),
-                Mib(LIVE_IMAGE_HEADROOM),
-                Mib(free)
+                "not enough memory: {} of the {} of the image are read, {} are left, and the system needs {} for itself",
+                Mib(loaded),
+                Mib(bytes),
+                Mib(free),
+                Mib(LIVE_IMAGE_HEADROOM)
             ),
             LiveImageError::Allocate(status) => {
                 write!(f, "the firmware did not provide the memory for the image ({status:?})")
@@ -675,11 +679,6 @@ pub fn load_live_image() -> Result<Option<LiveImage>, LiveImageError> {
     if bytes == 0 || !bytes.is_multiple_of(LIVE_IMAGE_SECTOR) || bytes > LIVE_IMAGE_MAX_BYTES {
         return Err(LiveImageError::BadSize(bytes));
     }
-    let free = free_memory();
-    if free < bytes + LIVE_IMAGE_HEADROOM {
-        return Err(LiveImageError::NotEnoughMemory { needed: bytes, free });
-    }
-
     let chunks = bytes.div_ceil(LIVE_IMAGE_CHUNK) as usize;
     let table_pages = (chunks * size_of::<u64>()).div_ceil(PAGE_SIZE as usize);
     let table_memory = allocate_zeroed(table_pages)?;
@@ -691,6 +690,12 @@ pub fn load_live_image() -> Result<Option<LiveImage>, LiveImageError> {
     let mut loaded = 0;
     let mut outcome = Ok(());
     for slot in table.iter_mut() {
+        // How much of the image is empty, and takes no memory, shows only when it is read.
+        let free = free_memory();
+        if free < LIVE_IMAGE_CHUNK + LIVE_IMAGE_HEADROOM {
+            outcome = Err(LiveImageError::NotEnoughMemory { loaded, bytes, free });
+            break;
+        }
         match load_chunk(&mut file, loaded, bytes) {
             Ok((address, read)) => {
                 *slot = address;
@@ -704,7 +709,7 @@ pub fn load_live_image() -> Result<Option<LiveImage>, LiveImageError> {
     }
     if let Err(error) = outcome {
         // Everything goes back to the firmware; a zero in the table is a
-        // piece that was never loaded.
+        // piece that was never loaded, or an empty one.
         for &address in table.iter() {
             if let Some(memory) = NonNull::new(address as *mut u8) {
                 // SAFETY: the address is that of a piece `load_chunk`
@@ -720,6 +725,7 @@ pub fn load_live_image() -> Result<Option<LiveImage>, LiveImageError> {
     Ok(Some(LiveImage {
         chunk_table: table_memory.as_ptr() as u64,
         chunks,
+        loaded_chunks: table.iter().filter(|&&address| address != 0).count(),
         chunk_bytes: LIVE_IMAGE_CHUNK,
         bytes,
     }))
@@ -738,7 +744,8 @@ fn allocate_zeroed(pages: usize) -> Result<NonNull<u8>, LiveImageError> {
 
 /// Reads the next piece of the live image, of which `loaded` of `bytes`
 /// bytes have been read so far, into memory of its own. Returns the address
-/// of the piece and the number of bytes read into it.
+/// of the piece, or zero if there are only zeros in it, and the number of bytes
+/// that were read.
 fn load_chunk(file: &mut RegularFile, loaded: u64, bytes: u64) -> Result<(u64, u64), LiveImageError> {
     let wanted = (bytes - loaded).min(LIVE_IMAGE_CHUNK) as usize;
     let memory = allocate_zeroed(LIVE_IMAGE_CHUNK_PAGES)?;
@@ -746,14 +753,17 @@ fn load_chunk(file: &mut RegularFile, loaded: u64, bytes: u64) -> Result<(u64, u
     // that belongs to this program alone, and `wanted` does not exceed it.
     let buffer = unsafe { core::slice::from_raw_parts_mut(memory.as_ptr(), wanted) };
     let outcome = match file.read(buffer) {
-        Ok(read) if read == wanted => Ok((memory.as_ptr() as u64, wanted as u64)),
+        Ok(read) if read == wanted => {
+            let is_empty = buffer.iter().all(|&byte| byte == 0);
+            Ok((if is_empty { 0 } else { memory.as_ptr() as u64 }, wanted as u64))
+        }
         Ok(read) => Err(LiveImageError::Truncated {
             read: loaded + read as u64,
             bytes,
         }),
         Err(error) => Err(LiveImageError::Read(error.status())),
     };
-    if outcome.is_err() {
+    if matches!(outcome, Err(_) | Ok((0, _))) {
         // SAFETY: the pages come from `allocate_zeroed` above, and `buffer`,
         // the only reference into them, is not used again.
         let _ = unsafe { boot::free_pages(memory, LIVE_IMAGE_CHUNK_PAGES) };

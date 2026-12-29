@@ -11,24 +11,29 @@
 //! programs know paths as they are shown, and those stay the same. For the moment of the move
 //! nobody writes to the registry, and whoever does not find a file looks again
 //! ([`super::with_view`]). The way back, when the last one goes, is the same.
+//!
+//! Only a file that a program has open stays where it is, and the folder it is in with it. So
+//! there is no first user, and the last one does not go, before it is closed ([`can_move`]).
 
 use alloc::string::String;
 use core::fmt;
 use core::sync::atomic::Ordering;
 
 use duffos_abi::Error;
-use duffos_fs::path;
+use duffos_fs::{FsError, path};
 use duffos_gfx::icons::PEOPLE;
 use duffos_guard::delay::Delay;
 use duffos_guard::homes::{self, Failure};
 use duffos_guard::panel::{Answer, Question, Secret as Typed, Verdict, Whose};
 use duffos_guard::users::{Files, Kind, New, Password, UserError, Users};
-use duffos_guard::view::{HOME, KEPT_REGISTRY, View, kept_of};
+use duffos_guard::view::{BIN, HOME, KEPT_REGISTRY, View, home_of, kept_of};
 use duffos_lang::{Plain, Say, Speaker, say, tr};
 
 use super::volume::StepByStep;
-use super::{CHANGE, Checked, MOVES, STATE, Session, all, check, finish, session, set_delay, set_session, set_users};
-use crate::fs;
+use super::{
+    CHANGE, Checked, FILES, MOVES, STATE, Session, all, check, clear_away, finish, session, set_delay, set_session, set_users,
+};
+use crate::fs::{self, opened};
 use crate::gui::desktop::guard;
 use crate::klog::{log_ok, log_warn};
 use crate::registry;
@@ -90,6 +95,21 @@ fn cancelled(process: &Process) -> Error {
     if process.is_killed() { Error::Interrupted } else { Error::Cancelled }
 }
 
+/// Fails if a program has a file open in one of these folders, which are about to move, and tells
+/// `process` which one it is.
+fn can_move(process: &Process, folders: [&str; 2]) -> Result<(), Error> {
+    match folders.into_iter().find_map(|folder| opened::who_has(folder, process.id())) {
+        Some(program) => Err(rights::refused_by(process, FsError::InUse, Some(program))),
+        None => Ok(()),
+    }
+}
+
+/// The same for what the only user has, before it is that of the computer again.
+fn can_leave(process: &Process, users: &Users, number: u16) -> Result<(), Error> {
+    let user = users.get(number).ok_or_else(|| no(process, UserError::NoSuchUser))?;
+    can_move(process, [&home_of(&user.folder), &kept_of(number)])
+}
+
 /// The picture of a user, if there is one with this number.
 pub fn picture(number: u64) -> Result<u8, Error> {
     u8::try_from(number).ok().filter(|&number| usize::from(number) < PEOPLE.len()).ok_or(Error::BadArgument)
@@ -135,9 +155,13 @@ pub fn create(process: &Process, name: &str, kind: Kind, picture: u8) -> Result<
     let user = |password| New { name: String::from(name), kind, picture, password };
     // Nobody types a password twice for a user there cannot be.
     all().0.add(user(Password::None), |_| false).map_err(|error| no(process, error))?;
+    if session() == Session::NoUsers {
+        can_move(process, [HOME, BIN])?;
+    }
     let allowed_by = rights::allow_for_users(process, &Wish::Create(name))?;
     let (password, _) = new_password(process, name, None)?;
 
+    let _files = FILES.lock();
     let _change = CHANGE.lock();
     // Without accounts nobody had to allow this. Another program may have made the first user
     // since then. (A yes for this one change gives the program no rights, so it is not looked for
@@ -167,7 +191,7 @@ pub fn create(process: &Process, name: &str, kind: Kind, picture: u8) -> Result<
 struct Moving;
 
 impl Moving {
-    /// For whoever holds [`CHANGE`]. Fails if somebody is signing out: his programs end, and the
+    /// For whoever holds [`FILES`] and [`CHANGE`]. Fails if somebody is signing out: his programs end, and the
     /// one that wants this is among them. From here on nobody signs out until it has moved.
     fn begin() -> Result<Self, Error> {
         let state = STATE.lock();
@@ -199,6 +223,9 @@ fn are_at_home() -> bool {
 
 /// Makes the first user. Accounts are on afterwards.
 fn create_first(process: &Process, users: &mut Users, new: New) -> Result<u16, Error> {
+    // Once more: the user has typed a password since it was asked. Until he is in the list there
+    // is nothing to put right.
+    can_move(process, [HOME, BIN])?;
     let moving = Moving::begin()?;
     let name = new.name.clone();
     let number = registry::while_moving(|_| {
@@ -301,7 +328,9 @@ fn may_go(process: &Process, users: &Users, signed_in: Option<u16>, number: u16)
 pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     let (mut users, signed_in) = all();
     let name = users.get(number).ok_or_else(|| no(process, UserError::NoSuchUser))?.name.clone();
-    may_go(process, &users, signed_in, number)?;
+    if may_go(process, &users, signed_in, number)? {
+        can_leave(process, &users, number)?;
+    }
     let files = |users: &Users, by: Option<u16>| match users.heir(number, by).filter(|_| keep) {
         Some(heir) => Files::KeepFor(heir),
         None => Files::Delete,
@@ -310,7 +339,8 @@ pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     users.leave(number, as_it_seems).map_err(|error| no(process, error))?;
     let allowed_by = rights::allow_for_users(process, &Wish::Remove(&name))?;
 
-    let _change = CHANGE.lock();
+    let _files = FILES.lock();
+    let change = CHANGE.lock();
     // While the administrator was asked, others may have come. The files of somebody who is
     // signed in and not the only one any more are not to go.
     let (mut users, signed_in) = all();
@@ -324,15 +354,18 @@ pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     }
     homes::change(&mut StepByStep, &mut users, |users| users.leave(number, files))
         .map_err(|failure| refused(process, failure))?;
-    // What cannot be done now the next start does.
-    let _ = finish(&mut users);
+    // He is no user any more, also after a power cut. His files may take a while, and nobody is to wait
+    // for them.
     set_users(users);
+    drop(change);
+    clear_away(number);
     log_ok!("Removed the user {name}");
     Ok(())
 }
 
 /// The last user goes: his files become those of the computer.
 fn remove_last(process: &Process, users: &mut Users, number: u16, name: &str) -> Result<(), Error> {
+    can_leave(process, users, number)?;
     {
         let _moving = Moving::begin()?;
         registry::while_moving(|whose| {

@@ -1,0 +1,87 @@
+# Phase 7, step 7.10: the devices at home are not part of the Internet. A name that somebody else gives out can lead to one
+# of them: the user who has allowed the name is asked once more when it does, and told where it leads. An address at home
+# is asked about as such, and *All devices at home* is about those and about no server. A name that is allowed
+# does not open an address that another name was refused for.
+option features test-mirror,start-windows
+option network lab
+option lab name trap.example 10.77.0.1
+option lab name good.example 203.0.113.7
+option lab name bad.example 203.0.113.7
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "for name in trap home two; do cp samples/knock.app Home/$name.app; echo $name >> Home/$name.app; done"
+wait-serial "shell? /> " 20
+
+line "Home/trap.app tcp trap.example 7 hello"
+wait-serial "guard| server: Knock to trap.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): a server\n" 20
+wait-aside "knock: trap.example is 10.77.0.1" 30
+wait-serial "guard| server: Knock to trap.example = 10.77.0.1, port 7, at home\n" 30
+wait-idle
+shot n-fw-home-1-trap
+sleep 1500
+key esc
+wait-serial "[ INFO ] Refused Knock (program {n}): a device in the own network (the user has said no)" 20
+wait-serial "knock: 10.77.0.1:7: the firewall does not let this program connect there" 20
+wait-serial "shell? /> " 20
+reject-lab "echo: "
+
+line "Home/home.app each 7 10.77.0.1 10.77.0.99 good.example"
+wait-serial "guard| server: Knock to 10.77.0.1" 30
+wait-idle
+shot n-fw-home-2-device
+sleep 1500
+key tab
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): all devices in the own network\n" 20
+wait-aside "knock: connected to 10.77.0.1:7" 30
+wait-aside "knock: 10.77.0.99:7: no answer" 60
+wait-serial "guard| server: Knock to good.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "knock: that were all" 20
+wait-serial "shell? /> " 20
+
+# Two names for one address: one that was allowed, and one that was refused.
+line "Home/two.app each 7 good.example bad.example"
+wait-serial "guard| server: Knock to good.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-aside "knock: connected to 203.0.113.7:7" 30
+wait-serial "guard| server: Knock to bad.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "knock: connected to 203.0.113.7:7" 30
+wait-serial "shell? /> " 20
+line "place=$(reg user/permissions | grep bad.example)"
+wait-serial "shell? /> " 20
+line "reg set ${place%% =*} = [allow good.example:7, block bad.example:7, allow bad.example:9]"
+wait-serial "shell? /> " 20
+# The one that is refused here can be asked for, for another port is open there. From then on the program knows the address
+# by both names, and the connection that the first one had allowed ends.
+line "Home/two.app hold good.example 7 &"
+wait-serial "knock: holding the connection (Ctrl+C ends it)" 30
+line "Home/two.app each 9 bad.example"
+wait-serial "[ INFO ] Ended a connection of Knock (program {n}): the firewall does not allow it any more" 30
+# When both have ended nothing is known of the names any more.
+line "wait %1; Home/two.app each 7 good.example"
+wait-serial "knock: connected to 203.0.113.7:7" 30
+wait-serial "shell? /> " 20
+line "Home/two.app each 7 bad.example"
+wait-serial "knock: bad.example: the firewall does not let this program connect there" 30
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

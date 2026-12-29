@@ -30,7 +30,7 @@ wait-serial "shell? /> " 60
 line "reg set system/update/source = http://updates.lab/many"
 wait-serial "shell? /> " 20
 line "/System/Apps/update.app --programs"
-wait-serial "update| shows the programs: peek-1 0.1.0 (0.6.0 available), " 30
+wait-serial "update| shows the programs: peek-1 0.1.0 (0.7.0 available), " 30
 wait-idle
 shot i5-catalogue-many-it-1-list
 key tab
@@ -38,7 +38,7 @@ key tab
 key left
 wait-serial "keyboard on Update all" 10
 key ret
-wait-serial "update| asks about peek-1 0.6.0, peek-2 0.6.0, peek-3 0.6.0, " 10
+wait-serial "update| asks about peek-1 0.7.0, peek-2 0.7.0, peek-3 0.7.0, " 10
 wait-idle
 shot i5-catalogue-many-it-2-question
 key esc

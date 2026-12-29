@@ -10,17 +10,21 @@ use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_abi::Error;
+use duffos_abi::handle::{INPUT, OUTPUT};
 use duffos_abi::layout::STACK_BYTES;
 use duffos_exe::ExeError;
 use duffos_fs::FsError;
+use duffos_fs::opened::Program;
 use duffos_guard::rules::Need;
 use duffos_kcore::futex::Waiters;
 use duffos_kcore::threads::Threads;
 use duffos_lang::{Plain, Say, Speaker, say};
 
 use super::access::Named;
+use super::files::{Given, Handles};
 use super::picking::Picking;
 use super::process::{Children, Memory, OUTPUT_BYTES, Pipe};
+use super::telling::{About, Account, caller_tells};
 use super::thread::{self, FIRST};
 use super::windows::{self, Windows};
 use super::{Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, current_thread, level, loader, rescue, shared, syscall};
@@ -166,14 +170,15 @@ fn is_system_path(path: &str) -> bool {
 /// Starts the program in the file at `path`, a normalized absolute path.
 /// `arguments` are texts, each ended by a zero byte. With `capture`, what
 /// the program writes is kept for the caller to read. `folder`, a
-/// normalized absolute path as well, is the folder the program starts in.
-pub fn start(path: &str, arguments: &[u8], capture: bool, folder: &str) -> Result<Child, StartError> {
+/// normalized absolute path as well, is the folder the program starts in. It gets what `given` says.
+pub(super) fn start(path: &str, arguments: &[u8], capture: bool, folder: &str, given: &Given) -> Result<Child, StartError> {
     let options = Options {
         capture,
         quiet: false,
         place: Place::default(),
         sitting: Sitting::now(),
         picks_for: None,
+        given: Some(given),
     };
     let result = start_file(path, arguments, folder, options);
     match &result {
@@ -182,8 +187,10 @@ pub fn start(path: &str, arguments: &[u8], capture: bool, folder: &str) -> Resul
         // front: nothing failed.
         Err(StartError::Window(WindowError::AlreadyOpen(_))) => {}
         // A file that is no program is no failure of the system.
-        Err(error) if error.is_about_the_file() => log_warn!("Starting {} — {error}", users::in_log(path)),
-        Err(error) => log_fail!("Starting {} — {error}", users::in_log(path)),
+        Err(error) if error.is_about_the_file() => {
+            caller_tells(About::Programs, || log_warn!("Starting {} — {error}", users::in_log(path)));
+        }
+        Err(error) => caller_tells(About::Programs, || log_fail!("Starting {} — {error}", users::in_log(path))),
     }
     result
 }
@@ -199,6 +206,7 @@ pub fn start_placed(path: &str, arguments: &[u8], place: Place) -> Result<Option
         place,
         sitting: Sitting::now(),
         picks_for: None,
+        given: None,
     };
     let child = start_file(path, arguments, duffos_fs::path::ROOT, options)?;
     Ok(child.process.window_id())
@@ -221,6 +229,7 @@ pub(super) fn start_chooser(
         place: Place { size: Some(size), over, ..Place::default() },
         sitting: Sitting::now(),
         picks_for: Some(picking),
+        given: None,
     };
     start_file(path, arguments, folder, options)
 }
@@ -238,7 +247,9 @@ fn start_file(path: &str, arguments: &[u8], folder: &str, options: Options<'_>) 
     let from_file = loader::read(path).and_then(start);
     match (from_file, rescue::copy_of(path)) {
         (Err(error), Some(copy)) if error.is_about_the_file() => {
-            log_warn!("Starting {path} — {error}; the copy of it that the kernel carries is started in its place");
+            caller_tells(About::Programs, || {
+                log_warn!("Starting {path} — {error}; the copy of it that the kernel carries is started in its place");
+            });
             loader::copy(copy).and_then(start)
         }
         (result, _) => result,
@@ -258,12 +269,20 @@ pub(super) struct Options<'a> {
     pub(super) sitting: Sitting,
     /// It is the panel in which the user chooses a file for a program, which this names.
     pub(super) picks_for: Option<&'a Picking>,
+    /// What it is given by the program that starts it, if one does.
+    pub(super) given: Option<&'a Given>,
 }
 
-/// The first of the arguments a program is started with, if it has any.
-fn first_argument(arguments: &[u8]) -> Option<&str> {
-    let first = arguments.split(|&byte| byte == 0).next()?;
-    core::str::from_utf8(first).ok().filter(|first| !first.is_empty())
+impl Options<'_> {
+    /// Whether what it writes goes to somebody, or somewhere.
+    fn is_read(&self) -> bool {
+        self.capture || self.is_given(OUTPUT)
+    }
+
+    /// Whether the program that starts it says what stands behind this handle.
+    fn is_given(&self, handle: u32) -> bool {
+        self.given.is_some_and(|given| given.handles[handle as usize].is_some())
+    }
 }
 
 /// Whether a program that runs already is told what it was to open this time. What holds whoever
@@ -315,14 +334,15 @@ pub(super) fn start_image(
         Some(spec) if spec.desktop => {
             Some(apps::open_backdrop(apps::Identity::new(path, &loaded.about)).map_err(StartError::Window)?)
         }
-        Some(spec) if spec.only_unread && options.capture => None,
+        Some(spec) if spec.only_unread && options.is_read() => None,
+        Some(spec) if spec.only_alone && (options.is_read() || options.is_given(INPUT)) => None,
         Some(spec) => {
             // Its pixels are some megabytes. If there is nothing that swap can make room for them with, the
-            // window may still get them.
+            // window may still get them, unless a program would have to go for that (`room.rs`).
             let _room = set_aside_anyhow(windows::frames_for(options.place.size_for(spec.size, spec.min_size)));
             let program = apps::Identity::new(path, &loaded.about);
             let window = apps::open_window(program, spec.size, spec.min_size, options.place);
-            if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, first_argument(arguments))
+            if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, loader::first_argument(arguments))
                 && may_be_told(argument)
             {
                 give_again(*id, argument);
@@ -334,7 +354,7 @@ pub(super) fn start_image(
     };
     let started = start_loaded(loaded, id, path, folder, options, window.clone());
     match (&started, &window) {
-        (Ok(child), Some(window)) => apps::adopt(window, child.process(), first_argument(arguments)),
+        (Ok(child), Some(window)) => apps::adopt(window, child.process(), loader::first_argument(arguments)),
         (Err(_), Some(window)) => apps::forget(window),
         _ => {}
     }
@@ -383,9 +403,12 @@ fn start_loaded(
     let space = loaded.space.id();
     let (image_pages, frames, parts) = (loaded.space.pages(), loaded.space.frames_to_come_back(), loaded.parts);
     let known_pages = loaded.known_pages;
+    let handles = Handles::new(Program { number: id, name: &loaded.about.name }, options.given)
+        .map_err(|_| StartError::Memory(UserMapError::OutOfMemory))?;
     let process = Arc::new(Process {
         id,
         file: String::from(path),
+        account: Account::of(&loaded.about.name, id, system),
         name: loaded.about.name,
         registry_id: loaded.about.id,
         system,
@@ -401,6 +424,7 @@ fn start_loaded(
         is_alone: loaded.is_alone,
         memory: Mutex::new("program-memory", Some(Memory::new(loaded.space, loaded.places, loaded.moved_to))),
         pages: AtomicUsize::new(frames),
+        away: AtomicUsize::new(0),
         counted: AtomicUsize::new(image_pages),
         is_waiting_for_room: AtomicBool::new(false),
         kill: AtomicBool::new(false),
@@ -409,8 +433,11 @@ fn start_loaded(
         reaped: AtomicBool::new(false),
         released: AtomicBool::new(false),
         output,
+        is_read: options.is_read(),
+        environment: options.given.and_then(|given| given.environment.clone()),
         watchers: WaitList::new(),
         children: Mutex::new("program-children", Children::default()),
+        handles,
         folder: Mutex::new("program-folder", String::from(folder)),
         long_data: Mutex::new("program-long-data", ()),
         windows: Windows::new(window),
@@ -442,27 +469,31 @@ fn start_loaded(
                 format!("; {} KiB of it were there already", pages as u64 * PAGE_SIZE / 1024)
             }
         };
-        log_ok!(
-            "Started {} (program {id}, {}{}; {} KiB in {parts} {} and a stack of {} KiB{known})",
-            process.name,
-            users::in_log(path),
-            if system {
-                ", a program of the system"
-            } else if is_system_path(path) {
-                ", a program of the system that is held to permissions"
-            } else {
-                ""
-            },
-            (image_pages as u64 * PAGE_SIZE - STACK_BYTES) / 1024,
-            if parts == 1 { "part" } else { "parts" },
-            STACK_BYTES / 1024
-        );
-        if !is_system_path(path) && !process.registry_id.is_empty() && !process.standing.has_own_id() {
-            log_info!(
-                "{} (program {id}) has no settings and no folder of its own: \"{}\" is another program, or no id",
+        process.tells(About::Programs, || {
+            log_ok!(
+                "Started {} (program {id}, {}{}; {} KiB in {parts} {} and a stack of {} KiB{known})",
                 process.name,
-                process.registry_id
+                users::in_log(path),
+                if system {
+                    ", a program of the system"
+                } else if is_system_path(path) {
+                    ", a program of the system that is held to permissions"
+                } else {
+                    ""
+                },
+                (image_pages as u64 * PAGE_SIZE - STACK_BYTES) / 1024,
+                if parts == 1 { "part" } else { "parts" },
+                STACK_BYTES / 1024
             );
+        });
+        if !is_system_path(path) && !process.registry_id.is_empty() && !process.standing.has_own_id() {
+            process.tells(About::Programs, || {
+                log_info!(
+                    "{} (program {id}) has no settings and no folder of its own: \"{}\" is another program, or no id",
+                    process.name,
+                    process.registry_id
+                );
+            });
         }
     }
     Ok(Child { process })

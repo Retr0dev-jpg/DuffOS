@@ -143,8 +143,14 @@ impl Dialog {
 
     /// For what cannot be undone: the last button, the one that changes nothing,
     /// stands out and has the keyboard, so that Enter alone does no harm.
-    pub fn careful(mut self) -> Self {
-        self.main = self.buttons.len().saturating_sub(1);
+    pub fn careful(self) -> Self {
+        let last = self.buttons.len().saturating_sub(1);
+        self.beginning_with(last)
+    }
+
+    /// The button with this number stands out and has the keyboard, and not the first one.
+    pub fn beginning_with(mut self, button: usize) -> Self {
+        self.main = button.min(self.buttons.len().saturating_sub(1));
         self.focus = self.main;
         self
     }
@@ -382,9 +388,9 @@ impl Dialog {
                 return Handled::Done;
             }
             Key::Enter => {
-                // On the text field and on a box, Enter is the first
-                // button.
-                self.chosen = if self.focus >= self.buttons.len() { 0 } else { self.focus };
+                // On the text field and on a box, Enter is the button that
+                // stands out.
+                self.chosen = if self.focus >= self.buttons.len() { self.main } else { self.focus };
                 return Handled::Done;
             }
             Key::Tab => self.step_focus(!key.modifiers.shift),

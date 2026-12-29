@@ -76,11 +76,24 @@ fn the_shell_speaks_italian() {
     env.put("/a.app", b"\x7fELF");
     env.script = writes("done\n", 3);
     assert_eq!(env.run(&mut shell, "a.app"), "done\na.app: terminato con il codice 3\n");
+    env.script = vec![Step::Reads("Anna"), Step::End(ProgramEnd::Exited(3))];
+    assert_eq!(env.run(&mut shell, "a.app"), "Anna\na.app: terminato con il codice 3\n");
     env.script = vec![Step::Quiet, Step::End(ProgramEnd::Killed)];
     assert_eq!(env.run(&mut shell, "a.app"), "a.app: \u{e8} stato terminato dall'esterno\n");
     env.script = vec![Step::Hang];
     env.interrupt_after = Some(3);
     assert_eq!(env.run(&mut shell, "a.app"), "^C\n");
+    // In the background as well.
+    env.script = vec![Step::Hang];
+    env.run(&mut shell, "a.app &");
+    assert_eq!(env.run(&mut shell, "jobs"), "[1] in corso  a.app\n");
+    assert_eq!(env.run(&mut shell, "kill %1; fg %2"), "fg: %2: questo lavoro non esiste\n[1] \u{e8} stato terminato  a.app\n");
+    env.script = writes("", 3);
+    assert!(env.run(&mut shell, "a.app & wait").ends_with("[1] terminato con il codice 3  a.app\n"));
+    assert_eq!(
+        env.run(&mut shell, "ls &"),
+        "in secondo piano possono girare solo i programmi, non i comandi della shell\n"
+    );
 
     // What a script reads is the same as ever.
     env.quiet(&mut shell, "mkdir a; x='a b'; export y=1");

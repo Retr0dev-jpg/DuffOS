@@ -82,7 +82,13 @@ pub const REPORT: &str = "/System/Logs/check.txt";
 const REPORT_FOLDER: &str = "/System/Logs";
 
 /// Why the volume of the system could not be opened. Without it there is no file that says so.
-static NOT_OPENED: Mutex<Option<FsError>> = Mutex::new("root-trouble", None);
+static NOT_OPENED: Mutex<Option<NotOpened>> = Mutex::new("root-trouble", None);
+
+struct NotOpened {
+    error: FsError,
+    /// It is encrypted, and somebody has unlocked it.
+    was_unlocked: bool,
+}
 
 /// A block of DuffFS, in sectors.
 const BLOCK_SECTORS: u64 = 8;
@@ -137,15 +143,24 @@ fn hear(news: u8) {
     NEWS.fetch_or(news, Ordering::Relaxed);
 }
 
+/// The volume is opened once more, from the beginning: what the first time has come to does not count.
+pub fn hear_anew() {
+    NEWS.store(0, Ordering::Relaxed);
+    IS_TOO_FULL.store(false, Ordering::Relaxed);
+    *RECOVERED_IN.lock() = None;
+    *NOT_OPENED.lock() = None;
+}
+
 /// The volume, or the partition table in front of it, was damaged and is in order
 /// again.
 pub fn was_repaired() {
     hear(REPAIRED);
 }
 
-/// The volume of the system could not be opened, because of this.
-pub fn was_not_opened(error: FsError) {
-    *NOT_OPENED.lock() = Some(error);
+/// The volume of the system could not be opened, because of this. `was_unlocked`: it is an
+/// encrypted one, and its password was right.
+pub fn was_not_opened(error: FsError, was_unlocked: bool) {
+    *NOT_OPENED.lock() = Some(NotOpened { error, was_unlocked });
 }
 
 /// Tells the user what there is to know about the disk. The language they have
@@ -157,18 +172,25 @@ pub fn tell_the_user() {
     let has = |what: u8| news & what != 0;
     let read_only = tr("Your files can be read, but nothing can be saved on it.");
     let not_opened = NOT_OPENED.lock().take();
+    let is_write_protected = fs::only_to_read() == Some(words::WRITE_PROTECTED);
+    let was_unlocked = not_opened.as_ref().is_some_and(|why| why.was_unlocked);
+    let not_opened = not_opened.map(|why| why.error);
     let (title, text) = if has(NEWER_UNREADABLE) || not_opened == Some(LOCKED_BY_NEWER) {
         let text = tr("This version cannot read it. Start the newer one.");
         (tr("The disk was made by a newer version of DuffOS"), String::from(text))
     } else if has(NEWER) {
         (tr("The disk was made by a newer version of DuffOS"), String::from(read_only))
     } else if has(DAMAGED) {
-        let advice = if IS_TOO_FULL.load(Ordering::Relaxed) {
+        // On a disk that is write-protected no repair can make room.
+        let advice = if IS_TOO_FULL.load(Ordering::Relaxed) && !is_write_protected {
             tr("There is no room on it for a repair. Recovery can have the disk checked: then damaged files may be deleted to make room.")
         } else {
             tr("Copy them to another disk.")
         };
         (tr("The disk is damaged"), format!("{read_only} {advice}"))
+    } else if is_write_protected {
+        // What was repaired is so in memory alone.
+        (tr("The disk is write-protected"), String::from(read_only))
     } else if has(REPAIRED | SOME_LOST | RECOVERED | CUT_OFF | RENAMED) {
         let (folder, report) = RECOVERED_IN.lock().take().unwrap_or((String::from("/Recovered"), None));
         let report = report.unwrap_or_else(|| String::from(LOG));
@@ -194,6 +216,10 @@ pub fn tell_the_user() {
     } else if not_opened == Some(KEYS_LOST) {
         let text = tr("It is encrypted, and both copies of its keys are damaged. Nobody can read your files on it.");
         (tr("The disk with DuffOS cannot be opened"), String::from(text))
+    } else if was_unlocked {
+        // The installation repairs no DuffOS that is encrypted, so nobody is sent there for that.
+        let text = tr("It was unlocked, but your files cannot be found on it. If that stays so, install DuffOS again and restore them from a backup.");
+        (tr("The disk with DuffOS cannot be used"), String::from(text))
     } else if !fs::is_mounted() {
         // The window with the prompt is all there is, and nothing in it says why. The boot
         // manager is only where DuffOS was installed.

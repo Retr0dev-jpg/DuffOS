@@ -52,5 +52,6 @@ the bottom says that as well.
 Forms can be read, and not filled in. Films and sound in a document, and
 programs that some documents carry with them, are left out.
 
-"Licences..." in the menu shows the licences of the parts of the program
-that others have written.
+"Licences..." in the menu shows the licences of what others have written
+in the program and in the rest of the system. They are in the file
+/System/Apps/licences.txt.

@@ -10,7 +10,10 @@
 //!
 //! Every computer refuses a catalogue with one mistake in it, whoever has signed it. So
 //! everything is looked at here that is looked at there, and besides whether every
-//! program can be installed on a computer with the newest system and nothing else.
+//! program can be installed on a computer with the newest system and nothing else. And
+//! none of the packages may have the number of one that was published with something else
+//! in it: a computer that has that one would never be told of a newer version
+//! (`duffos_pack::published`).
 //!
 //! The web server of the lab has a catalogue of the same make: `lab catalogue` in a
 //! scenario.
@@ -21,13 +24,14 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use duffos_catalogue::{Catalogue, MAX_BYTES, Program, date_text, read_date, resolve};
+use duffos_guard::reach;
 use duffos_net::time::Date;
 use duffos_pack::needs::Need;
-use duffos_pack::{ENDING, File, Sha256, check_sum, compare_versions, from_memory, read_head, system};
+use duffos_pack::{ENDING, File, Sha256, check_sum, compare_versions, from_memory, published, read_head, system};
 use duffos_registry::programs;
 use duffos_registry::updates::{CATALOGUE, SIGNATURES};
 
-use crate::{Result, dist, signing, volume};
+use crate::{Paths, Result, dist, programs as built, signing, volume};
 
 /// A file of the folder: where it is, seen from there, and what is in it.
 pub type Offered = (String, Vec<u8>);
@@ -72,6 +76,8 @@ fn program<'a>(file: &'a Offered) -> Result<(String, Newest<'a>)> {
     let bytes = &file.1;
     let head = read_head(bytes.len() as u64, from_memory(bytes)).map_err(|why| why.to_string())?;
     check_sums(&head.files, bytes)?;
+    let (from, size) = (head.program().offset as usize, head.program().size as usize);
+    let code = bytes.get(from..).and_then(|rest| rest.get(..size)).ok_or("its program is not all there")?;
     let description = head.description;
     if let Some(own) = programs::of_the_system(&description.id) {
         return Err(format!("it has the id \"{}\", which is that of {} of DuffOS itself", own.id, own.name).into());
@@ -82,6 +88,14 @@ fn program<'a>(file: &'a Offered) -> Result<(String, Newest<'a>)> {
     }
     if !description.needs.is_empty() {
         lines += &format!("needs = {}\n", Need::text(&description.needs));
+    }
+    // What the program asks for its user is shown before he fetches it. Of a package with data for others there is no note.
+    if let Ok(image) = duffos_exe::parse(code) {
+        let [asks, reaches] = ["asks", "reaches"].map(|key| image.manifest.get(key));
+        reach::check_note(asks, reaches)?;
+        for (key, value) in [("asks", asks), ("reaches", reaches)] {
+            lines += &value.map(|value| format!("{key} = {value}\n")).unwrap_or_default();
+        }
     }
     Ok((description.id, Newest { version: description.version, file, lines }))
 }
@@ -162,9 +176,13 @@ fn offered(folder: &Path) -> Result<Vec<Offered>> {
 }
 
 /// Writes the catalogue of a folder into it, dated `now`, and signs it with the key in the file
-/// `key`, if there is one. Returns the catalogue as computers will read it.
-fn write(folder: &Path, now: &Date, key: Option<PathBuf>) -> Result<Catalogue> {
+/// `key`, if there is one. Returns the catalogue as computers will read it. `numbers` is what was
+/// published before.
+fn write(folder: &Path, now: &Date, key: Option<PathBuf>, numbers: &published::List) -> Result<Catalogue> {
     let files = offered(folder)?;
+    for (path, package) in files.iter().filter(|(path, _)| ends_with(path, ENDING)) {
+        numbers.check(package).map_err(|error| format!("{path}: {error}"))?;
+    }
     let text = text_of(&files, now)?;
     let catalogue = signing::read_unsigned(&text).map_err(|why| format!("no catalogue can be made of these files: {why}"))?;
     check(&catalogue)?;
@@ -197,10 +215,10 @@ fn write(folder: &Path, now: &Date, key: Option<PathBuf>) -> Result<Catalogue> {
 }
 
 /// `cargo xtask catalogue <folder> [--key <file>]`.
-pub fn run(folder: &Path, key: Option<PathBuf>) -> Result<()> {
+pub fn run(paths: &Paths, folder: &Path, key: Option<PathBuf>) -> Result<()> {
     let key = key.or_else(|| env::var_os(signing::KEY_VARIABLE).filter(|key| !key.is_empty()).map(PathBuf::from));
     let now = volume::today().ok_or("the clock of this computer says nothing that is a date")?;
-    let catalogue = write(folder, &now, key)?;
+    let catalogue = write(folder, &now, key, &published::List::read(&built::folder(paths)?)?)?;
     match &catalogue.system {
         Some(system) => println!("DuffOS {}: {}", system.version, system.file.path),
         None => println!("DuffOS: no update"),
@@ -229,6 +247,22 @@ mod tests {
             needs: Need::list(needs).unwrap(),
         };
         build(&description, &[("a.app", version.as_bytes())]).unwrap()
+    }
+
+    /// One whose program has a note with these lines.
+    fn package_with(lines: &str) -> Vec<u8> {
+        let mut program = vec![0; duffos_exe::BUILT_HEADER_BYTES + 512];
+        let note = format!("abi = 1\nid = words\nname = WORDS\nversion = 1.2.0\nprompt = yes\n{lines}");
+        let length = duffos_exe::build(&[0xc3], &note, &mut program).unwrap();
+        let description = Description {
+            id: "words".into(),
+            name: "WORDS".into(),
+            version: "1.2.0".into(),
+            program: "a.app".into(),
+            about: String::new(),
+            needs: Vec::new(),
+        };
+        build(&description, &[("a.app", &program[..length])]).unwrap()
     }
 
     fn update_to(version: &str) -> Vec<u8> {
@@ -300,6 +334,25 @@ mod tests {
     }
 
     #[test]
+    fn it_says_what_a_program_asks_for_and_where_it_goes() {
+        let text = |lines: &str| text(&[("words.duff", package_with(lines))]);
+        let said = |lines: &str| {
+            let catalogue = signing::read_unsigned(&text(lines).unwrap()).unwrap();
+            let words = catalogue.get("words").unwrap();
+            (words.asks.clone(), words.reaches.clone())
+        };
+        let some = |text: &str| Some(String::from(text));
+        let servers = "api.words.example, *.words.example:443";
+        assert_eq!(said(&format!("asks = network\nreaches = {servers}\n")), (some("network"), some(servers)));
+        // One that asks for nothing is another one than one from before there were permissions.
+        assert_eq!((said("asks = \n"), said("")), ((some(""), None), (None, None)));
+        for (lines, why) in [("asks = netwrok\n", "netwrok"), ("reaches = api.words.example\n", "network"), ("asks = network\nreaches = *\n", "*")] {
+            let error = text(lines).unwrap_err().to_string();
+            assert!(error.starts_with("words.duff: ") && error.contains(why), "{error}");
+        }
+    }
+
+    #[test]
     fn a_folder_gets_its_catalogue_and_the_signature() {
         let folder = env::temp_dir().join(format!("duffos-catalogue-{}", std::process::id()));
         fs::create_dir_all(folder.join("words-1.2.0")).unwrap();
@@ -307,16 +360,21 @@ mod tests {
         let key = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/keys/test-maker.key");
         let is_signed = || folder.join(SIGNATURES).exists();
 
-        write(&folder, &day("2027-01-15 14:30"), Some(key.clone())).unwrap();
+        let none = published::List::default();
+        write(&folder, &day("2027-01-15 14:30"), Some(key.clone()), &none).unwrap();
         assert!(is_signed());
         // The same again, and one that is later. Without a key the signature of the one before goes.
-        write(&folder, &day("2027-01-15 14:30"), None).unwrap();
+        write(&folder, &day("2027-01-15 14:30"), None, &none).unwrap();
         assert!(is_signed());
-        let catalogue = write(&folder, &day("2027-01-16"), None).unwrap();
+        let catalogue = write(&folder, &day("2027-01-16"), None, &none).unwrap();
         assert!(!is_signed());
         assert_eq!(catalogue.get("words").unwrap().file.path, "words-1.2.0/words-1.2.0.duff");
+        // One of the numbers was published with something else under it.
+        let numbers = published::List::parse(&format!("words 1.2.0 {}", "0".repeat(64))).unwrap();
+        let why = write(&folder, &day("2027-01-16"), None, &numbers).unwrap_err().to_string();
+        assert!(why.starts_with("words-1.2.0/words-1.2.0.duff: words 1.2.0 was published with something else in it"), "{why}");
         // An older one would be refused by whoever has seen this one.
-        let why = write(&folder, &day("2027-01-15"), Some(key)).unwrap_err().to_string();
+        let why = write(&folder, &day("2027-01-15"), Some(key), &none).unwrap_err().to_string();
         assert!(why.contains("2027-01-16"), "{why}");
         fs::remove_dir_all(&folder).unwrap();
     }

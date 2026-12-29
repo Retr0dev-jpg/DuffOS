@@ -79,6 +79,7 @@
 "Not opened" = "Non aperto"
 "Locked" = "Bloccato"
 "Damaged: can only be read" = "Danneggiato: si può solo leggere"
+"Write-protected" = "Protetto da scrittura"
 "Can only be read" = "Si può solo leggere"
 "Not formatted" = "Non formattato"
 "Unknown format, cannot be read" = "Formato sconosciuto, non leggibile"
@@ -87,6 +88,9 @@
 
 # Why a part of a disk cannot be written to: behind "Il disco: ".
 "{program} is using it" = "lo sta usando {program}"
+
+# Why there is no first user, or the last one stays: behind "Non è cambiato nulla: ".
+"{program} has a file in the home folder open" = "{program} ha aperto un file della cartella Home"
 
 # What the format of a volume is called where it is no other name.
 "{format}, with a password" = "{format}, con password"
@@ -252,6 +256,7 @@
 "The disk is of a kind that cannot be used." = "Il disco è di un tipo che non si può usare."
 "The disk reports an error where this is. It may be wearing out." = "Il disco segnala un errore nel punto in cui si trova. Forse si sta guastando."
 "The disk did not answer. It may have been taken out." = "Il disco non ha risposto. Forse è stato rimosso."
+"The disk is write-protected: nothing can be saved on it or changed." = "Il disco è protetto da scrittura: non vi si può salvare né modificare niente."
 "There is no disk to keep files on." = "Non c'è un disco su cui tenere i file."
 "That cannot be done from one disk to another." = "Non si può fare da un disco a un altro."
 "It is in use at the moment." = "In questo momento è in uso."
@@ -299,6 +304,7 @@
 "device did not respond" = "il dispositivo non ha risposto"
 "device is no longer connected" = "il dispositivo non è più collegato"
 "device cannot do this" = "il dispositivo non è in grado di farlo"
+"device is write-protected" = "il dispositivo è protetto da scrittura"
 
 "the system has no such call" = "il sistema non ha questa chiamata"
 "the memory named is not the program's to use" = "la memoria indicata non è del programma"
@@ -321,6 +327,7 @@
 "it is in use" = "è in uso"
 "it is on another volume" = "è su un altro volume"
 "the volume can only be read" = "il volume è di sola lettura"
+"the volume can only be read ({why})" = "il volume è di sola lettura ({why})"
 "the volume is locked" = "il volume è bloccato"
 "nothing is open under that number" = "con quel numero non è aperto nulla"
 "too many files are open" = "ci sono troppi file aperti"
@@ -337,7 +344,7 @@
 "too many connections are open" = "ci sono troppe connessioni aperte"
 "no such connection" = "la connessione non esiste"
 "not connected" = "non connesso"
-"the firewall does not let this program use the network" = "il firewall non lascia usare la rete a questo programma"
+"the firewall does not let this program connect there" = "il firewall non lascia collegare questo programma a quel computer"
 "no such device" = "il dispositivo non esiste"
 "the device is no longer connected" = "il dispositivo non è più collegato"
 "the device refused" = "il dispositivo ha rifiutato"
@@ -354,8 +361,10 @@
 "this folder is for the other volumes" = "questa cartella è per gli altri volumi"
 "this part of the disk is not for files" = "questa parte del disco non è per i file"
 "DuffOS cannot read its format" = "DuffOS non sa leggere il suo formato"
+"it has two partition tables that do not say the same" = "ha due tabelle delle partizioni che non dicono la stessa cosa"
 "the system runs from it" = "il sistema è avviato da lì"
 "its disk does not do this" = "il suo disco non lo permette"
+"its disk is write-protected" = "il suo disco è protetto da scrittura"
 "its file system does not do this" = "il suo file system non lo permette"
 "no boot sector signature" = "nel settore di avvio manca la firma"
 "not a FAT32 volume" = "non è un volume FAT32"
@@ -493,9 +502,13 @@
 "No address yet" = "Ancora nessun indirizzo"
 "The network cable is out" = "Il cavo di rete è scollegato"
 "No network: DuffOS has no driver for Wi-Fi" = "Nessuna rete: DuffOS non ha un driver per il Wi-Fi"
+"No network: DuffOS has no driver for {adapter}" = "Nessuna rete: DuffOS non ha un driver per {adapter}"
+"{adapter} could not be started: {why}" = "{adapter} non si è potuta avviare: {why}"
 "No network adapter" = "Nessuna scheda di rete"
 "No network in safe mode" = "Niente rete in modalità provvisoria"
 "The network is not started in safe mode" = "In modalità provvisoria la rete non viene avviata"
+"Blocked by the firewall" = "Bloccata dal firewall"
+"The network is blocked by the firewall" = "La rete è bloccata dal firewall"
 
 # How the cable stands: "1000 Mb/s, full duplex".
 "{speed} Mb/s, {duplex}" = "{speed} Mb/s, {duplex}"
@@ -510,6 +523,20 @@
 "no address" = "nessun indirizzo"
 "connected" = "connesso"
 "DuffOS has no driver for Wi-Fi; it reaches a network over a cable only" = "DuffOS non ha un driver per il Wi-Fi; raggiunge una rete soltanto con un cavo"
+"DuffOS has no driver for {adapter}" = "DuffOS non ha un driver per {adapter}"
+"{adapter}: {why}" = "{adapter}: {why}"
+
+# Why the network adapter is not used: "it" is the adapter.
+"DuffOS has no driver for it" = "DuffOS non ha un driver per questa scheda"
+"it has no block of registers in memory where one belongs" = "non ha i registri in memoria dove dovrebbero essere"
+"its registers could not be mapped" = "non è stato possibile raggiungerne i registri"
+"it sleeps and does not wake" = "è in risparmio energetico e non si risveglia"
+"it does not take the command to answer in memory and to use the bus" = "non accetta il comando di rispondere in memoria e di usare il bus"
+"it did not come out of its reset" = "non è uscita dal reset"
+"it has no address (MAC) that can be used" = "non ha un indirizzo (MAC) utilizzabile"
+"there is no memory for its rings below 4 GiB" = "non c'è memoria sotto i 4 GiB per le sue code"
+"it does not take the rings it was given into use" = "non prende in uso le code che le sono state date"
+"the task of the network could not be started" = "non è stato possibile avviare l'attività della rete"
 
 # --- The battery and the temperature ----------------------------------------------
 
@@ -536,6 +563,12 @@
 "Battery" = "Batteria"
 "Brightness" = "Luminosità"
 "Temperature" = "Temperatura"
+
+# What matters more in the processor: that it saves power, or that it is fast.
+"Processor" = "Processore"
+"Saving" = "Risparmio"
+"Balanced" = "Bilanciato"
+"Fast" = "Veloce"
 
 # --- The layouts of the keyboard --------------------------------------------------
 
@@ -673,7 +706,7 @@
 "the connection to this address would not be encrypted" = "la connessione a questo indirizzo non sarebbe cifrata"
 "it is longer than the {limit} that are allowed" = "è più lungo del massimo consentito ({limit})"
 "no name server answered" = "nessun server dei nomi ha risposto"
-"DuffOS does not reach addresses of IPv6" = "DuffOS non raggiunge gli indirizzi IPv6"
+"this network has no way to an address of that kind" = "da questa rete non si raggiungono indirizzi di quel tipo"
 "{address}: an encrypted connection needs the program curl.app, which is not in /System/Apps" = "{address}: per una connessione cifrata serve il programma curl.app, che non è in /System/Apps"
 "{address}: {error}" = "{address}: {error}"
 "{server}: {trouble}" = "{server}: {trouble}"
@@ -686,6 +719,8 @@
 "the certificate is not for {server}" = "il certificato non è per {server}"
 "the certificate was good until {until} (it is {now})" = "il certificato valeva fino al {until} (oggi è il {now})"
 "the certificate is not good before {from} (it is {now})" = "il certificato non vale prima del {from} (oggi è il {now})"
+"the certificate on this computer that vouches for the server was good until {until} (it is {now})" = "il certificato su questo computer che garantisce per il server valeva fino al {until} (oggi è il {now})"
+"the certificate on this computer that vouches for the server is not good before {from} (it is {now})" = "il certificato su questo computer che garantisce per il server non vale prima del {from} (oggi è il {now})"
 "the certificate rests on a key of {bits} bits, which is too short to be safe" = "il certificato si basa su una chiave di {bits} bit, troppo corta per essere sicura"
 "the server sends its certificates in the wrong order" = "il server invia i suoi certificati nell'ordine sbagliato"
 "the certificate is not meant for a server" = "il certificato non è fatto per un server"
@@ -706,6 +741,7 @@
 "something else has changed {part}" = "qualcos'altro ha modificato {part}"
 
 # Why nothing can be fetched while the computer is on no network.
+"The network adapter of this computer could not be started" = "Non è stato possibile avviare la scheda di rete di questo computer"
 "This computer has no network adapter that DuffOS knows" = "Questo computer non ha una scheda di rete che DuffOS conosca"
 "The network cable is not connected" = "Il cavo di rete non è collegato"
 "The computer has no address on the network yet" = "Il computer non ha ancora un indirizzo in rete"
@@ -837,7 +873,8 @@
 "it needs the same thing twice" = "gli serve due volte la stessa cosa"
 "it needs too many things" = "gli servono troppe cose"
 "it needs itself" = "gli serve sé stesso"
-"it has no window, and the Menu starts only programs that have one" = "non ha una finestra, e il Menu avvia solo programmi che ne hanno una"
+"what the program asks for is too long, or not text" = "ciò che il programma chiede è troppo lungo, o non è testo"
+"it has no window, and does not say that it belongs into the Command Prompt: the Menu cannot start it" = "non ha una finestra e non dice di appartenere al Prompt dei comandi: il Menu non può avviarlo"
 "its program calls itself \"{id}\", which is a program of the system" = "il suo programma si chiama \"{id}\", come un programma del sistema"
 "the system knows a program \"{id}\" already that no package installed ({file}); it has to be taken out of the registry first" = "il sistema conosce già un programma \"{id}\" non installato da un pacchetto ({file}): va prima tolto dal Registro"
 "{folder} is there already and belongs to something else" = "{folder} esiste già e appartiene a qualcos'altro"
@@ -875,6 +912,7 @@
 "Another program was installed or taken off meanwhile" = "Nel frattempo è stato installato o tolto un altro programma"
 "The package changed while it was read ({file})" = "Il pacchetto è cambiato durante la lettura ({file})"
 "{path} lies too deep in folders to be removed" = "{path} è dentro troppe cartelle per essere rimosso"
+"There are too many folders beside {folder} already" = "Accanto a {folder} ci sono già troppe cartelle"
 "{folder} is a file, and the installer needs a folder there" = "{folder} è un file, e per l'installazione lì serve una cartella"
 "{path} cannot be looked at: {error}" = "{path} non si può esaminare: {error}"
 "{path} cannot be listed: {error}" = "Il contenuto di {path} non si può leggere: {error}"
@@ -941,6 +979,8 @@
 "only the program in front may use the clipboard" = "solo il programma in primo piano può usare gli appunti"
 "only programs of the system may do this" = "possono farlo solo i programmi del sistema"
 "only programs of the system may read this folder" = "solo i programmi del sistema possono leggere questa cartella"
+"it says what is started: only programs of the system may change it" = "dice che cosa viene avviato: solo i programmi del sistema possono modificarlo"
+"the system looks for this folder where it is: it keeps its name and its place" = "il sistema cerca questa cartella dove si trova: mantiene il suo nome e il suo posto"
 "only an administrator may do this" = "può farlo solo un amministratore"
 "it belongs to another user" = "appartiene a un altro utente"
 "a program can only use the keys of its own" = "un programma può usare solo le proprie chiavi"
@@ -1163,3 +1203,23 @@
 "Secure Boot is on, and this version is not signed for it: the computer will most likely refuse it at the next start, and go on with the one that runs now." = "Secure Boot è attivo e questa versione non ha la firma necessaria: al prossimo avvio il computer molto probabilmente la rifiuterà e userà quella attuale."
 "Secure Boot is on, and this version is signed with a key that this computer may not know (\"{name}\"). If it does not, it goes on with the one that runs now." = "Secure Boot è attivo e questo computer potrebbe non conoscere la chiave con cui è firmata questa versione (\"{name}\"). In quel caso continua con quella attuale."
 "Secure Boot is on, and this version is signed with a key that this computer may not know. If it does not, it goes on with the one that runs now." = "Secure Boot è attivo e questo computer potrebbe non conoscere la chiave con cui è firmata questa versione. In quel caso continua con quella attuale."
+
+# --- What a port of a computer is for ----------------------------------------------
+# In brackets, behind the number of the port: "443 (web, cifrato)".
+
+"sending files" = "invio di file"
+"remote control" = "controllo a distanza"
+"remote control, encrypted" = "controllo a distanza, cifrato"
+"sending mail" = "invio di posta"
+"sending mail, encrypted" = "invio di posta, cifrato"
+"receiving mail" = "ricezione di posta"
+"receiving mail, encrypted" = "ricezione di posta, cifrata"
+"asking for names" = "ricerca di nomi"
+"asking for names, encrypted" = "ricerca di nomi, cifrata"
+"asking for the time" = "richiesta dell'ora"
+"web" = "web"
+"web, encrypted" = "web, cifrato"
+"shared folders" = "cartelle condivise"
+"printing" = "stampa"
+"looking for devices" = "ricerca di dispositivi"
+"the screen of another computer" = "schermo di un altro computer"

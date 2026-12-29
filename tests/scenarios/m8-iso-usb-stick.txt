@@ -11,13 +11,13 @@ option disk-bus usb
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 expect-serial "USB controller (xHCI)"
-expect-serial "[  OK  ] Loaded live image from the boot volume (\\DUFFOS\\LIVE.IMG, 46.0 MiB in 46 pieces of 1024 KiB)"
-expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 46.0 MiB, 94208 sectors)"
+expect-serial "[  OK  ] Loaded live image from the boot volume (\\DUFFOS\\LIVE.IMG, 54.0 MiB; {n} pieces of 1024 KiB are in memory, the rest is empty)"
+expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 54.0 MiB, 110592 sectors)"
 expect-serial "[  OK  ] Detected USB device on port 1: QEMU USB HARDDRIVE [46f4:0001], SuperSpeed, mass storage"
-expect-serial "[  OK  ] Detected USB disk on port 1 as disk 1 (QEMU QEMU HARDDISK, 56.0 MiB, 114784 sectors)"
+expect-serial "[  OK  ] Detected USB disk on port 1 as disk 1 (QEMU QEMU HARDDISK, 64.0 MiB, 131168 sectors)"
 expect-serial "[  OK  ] Started storage driver (USB, 1 disk)"
 expect-serial "[ INFO ] Disk 1 has no GUID partition table and is not used"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 43.3 MiB total, {n} MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 51.1 MiB total, {n} MiB free, 512-byte clusters)"
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20

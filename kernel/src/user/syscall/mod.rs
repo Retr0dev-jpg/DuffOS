@@ -49,7 +49,9 @@
 mod basic;
 mod desktop;
 mod files;
+mod firewall;
 mod general;
+mod handles;
 mod network;
 mod power;
 mod programs;
@@ -68,9 +70,8 @@ use duffos_abi::contract::LAST_CALL;
 use duffos_abi::{Error, call};
 
 pub use files::failed;
-pub(super) use basic::pipe_write;
-pub(super) use files::file_error;
-pub(super) use programs::hold;
+pub(super) use files::{date_time, file_error};
+pub(super) use programs::{child_of, hold};
 
 use super::ending::{Leaves, finish};
 use super::{Ended, Thread, current_thread};
@@ -159,7 +160,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 160: volumes, more about files.
         10 => volumes::call(process, number, a),
         // 176: handles, pipes.
-        11 => not_built(),
+        11 => handles::call(process, number, a),
         // 192: more windows, notifications, the look of things, screens.
         12 => desktop::call(process, number, window, a),
         // 208: disks, starting the system, the variables of the firmware.
@@ -169,7 +170,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 240: power, batteries.
         15 => power::call(process, number, a),
         // 256: the network with addresses of both kinds, the firewall.
-        16 => not_built(),
+        16 => firewall::call(process, number, a),
         // 272: sound.
         17 => sound::call(process, number, a),
         // 288: devices on the USB, Bluetooth.
@@ -191,7 +192,7 @@ fn is_about_a_window(number: u64) -> bool {
     )
 }
 
-/// The answer of a group whose numbers are given out and of which nothing is
+/// The answer to a number that is given out and of which nothing is
 /// built yet: to the program, there is no such call.
 fn not_built() -> Outcome {
     Err(Error::BadCall).into()

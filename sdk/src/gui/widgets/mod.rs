@@ -21,7 +21,7 @@ pub use dialog::Dialog;
 pub use duffos_gfx::controls::{
     Edited, Look, MENU_COPY, MENU_CUT, MENU_PASTE, MENU_REDO, MENU_SELECT_ALL, MENU_UNDO, SWITCH_SIZE, Scrollbar, Slider,
     TICK_BOX, TICK_LINE, TextField, Touch, button, button_rects, button_width, cells_of, edit_key, edit_menu, edit_menu_items,
-    icon_button, icon_text_button, option_ring, stepped, switch, tick_box, wrap,
+    icon_button, icon_text_button, option_ring, shortened, stepped, switch, tick_box, wrap,
 };
 pub use picker::{ChooserPanel, looks_like_text, pick_file, pick_folder, way_to};
 pub use print::{PrintPanel, show_progress};
@@ -86,6 +86,9 @@ fn plain_words(error: FsError) -> &'static str {
         FsError::Corrupt(_) => t!("The disk holds something that makes no sense. It may be damaged."),
         FsError::Unsupported(_) => t!("The disk is of a kind that cannot be used."),
         FsError::Disk(BlockError::DeviceError) => t!("The disk reports an error where this is. It may be wearing out."),
+        FsError::ReadOnly(_) | FsError::Disk(BlockError::WriteProtected) => {
+            t!("The disk is write-protected: nothing can be saved on it or changed.")
+        }
         FsError::Disk(_) => t!("The disk did not answer. It may have been taken out."),
         FsError::NotMounted => t!("There is no disk to keep files on."),
         FsError::OtherVolume => t!("That cannot be done from one disk to another."),

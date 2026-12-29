@@ -31,7 +31,7 @@
 //! [`open_backdrop`]). The system starts it with the desktop, and starts it
 //! again when it ends before the system does, a few times ([`reap`]).
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
@@ -52,11 +52,13 @@ use crate::gui::window::{BACKDROP_ID, CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::swap;
 use crate::mm::user::UserMapError;
+use crate::room::{self, Joined, NoMemory};
 use crate::{first_start, fs, registry, settings, users};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::user::loader::{self, About};
+use crate::user::loader;
+use crate::user::telling::{self, About};
 use crate::user::{self, Ended, Fault, Process, StartError, shortage};
 use crate::volumes::{self, At};
 
@@ -88,6 +90,8 @@ const BACKDROP_NAME: &str = "desktop icons";
 /// many times within [`RESTART_SPAN_MS`], and then no more.
 pub const MAX_RESTARTS: usize = 3;
 const RESTART_SPAN_MS: u64 = 60_000;
+/// How soon the programs of the Menu are listed again after there was no memory for that.
+const LIST_AGAIN_MS: u64 = 2_000;
 
 /// What the system knows of a program: what the note of its file says
 /// about it. Two of them are the same program if they are the same file.
@@ -109,6 +113,8 @@ pub struct Identity {
     single: bool,
     /// Its note asks for a window. One that does not can open some all the same.
     asks_for_window: bool,
+    /// Its note says that it belongs into a Command Prompt, and asks for no window.
+    is_for_the_prompt: bool,
 }
 
 impl PartialEq for Identity {
@@ -122,7 +128,7 @@ impl Eq for Identity {}
 impl Identity {
     /// The program in the file at `file`, a normalized absolute path, as
     /// the note of that file describes it.
-    pub fn new(file: &str, about: &About) -> Self {
+    pub fn new(file: &str, about: &loader::About) -> Self {
         // A program that asks for no picture, or for one that cannot be
         // shown, has the one of every program.
         let asked = match about.icon.as_str() {
@@ -130,7 +136,9 @@ impl Identity {
             text => match Icon::from_description(text) {
                 Ok(icon) => Some((icon, text)),
                 Err(error) => {
-                    log_warn!("{} — the picture the program asks for cannot be shown: {error}", users::in_log(file));
+                    telling::caller_tells(About::Programs, || {
+                        log_warn!("{} — the picture the program asks for cannot be shown: {error}", users::in_log(file));
+                    });
                     None
                 }
             },
@@ -144,6 +152,7 @@ impl Identity {
             icon_text: String::from(icon_text),
             single: about.single,
             asks_for_window: true,
+            is_for_the_prompt: about.is_for_the_prompt,
         }
     }
 
@@ -158,6 +167,7 @@ impl Identity {
             icon_text: String::from(own.icon),
             single: own.single,
             asks_for_window: true,
+            is_for_the_prompt: false,
         }
     }
 
@@ -175,6 +185,7 @@ impl Identity {
             icon_text: String::from(icon),
             single: false,
             asks_for_window: false,
+            is_for_the_prompt: false,
         }
     }
 
@@ -395,7 +406,6 @@ static STARTED: AtomicUsize = AtomicUsize::new(0);
 static RESTARTS: Mutex<Vec<u64>> = Mutex::new("desktop-restarts", Vec::new());
 
 /// A program the Menu lists.
-#[derive(Clone)]
 pub struct Listed {
     /// The name the registry knows the program by.
     pub id: String,
@@ -409,9 +419,11 @@ type Stamp = Option<(u64, Option<Timestamp>)>;
 /// The programs the Menu lists, and what they were made of.
 struct Listing {
     /// What the registry named when the list was made, each with the
-    /// stamp of its file; nothing before it was made for the first time.
+    /// stamp of its file; nothing before it was made for the first time, or if there was no memory
+    /// for all of it then.
     named: Option<Vec<(programs::Known, Stamp)>>,
-    programs: Vec<Listed>,
+    /// Whoever reads the list has it as it is: it is made anew only when it changes.
+    programs: Option<Arc<Vec<Listed>>>,
     /// What the log was last told about values that name no program, so
     /// that it is told once and not after every change.
     told: String,
@@ -421,7 +433,7 @@ static LISTING: Mutex<Listing> = Mutex::new(
     "listed-programs",
     Listing {
         named: None,
-        programs: Vec::new(),
+        programs: None,
         told: String::new(),
     },
 );
@@ -447,30 +459,34 @@ fn is_at_hand(file: &str) -> Result<(), StartError> {
 /// programs than it has: those of the system, and those a key names, each
 /// as the note of its file describes it. For the kernel's own task, which
 /// reads the files.
-pub fn refresh() {
-    if !LIST_STALE.swap(false, Ordering::AcqRel) {
-        return;
+///
+/// The more programs there are, the more memory that takes. If there is none, the list stays what it is; only
+/// the first one is made of what there is. Returns after how many milliseconds this is to be tried again then.
+pub fn refresh() -> Option<u64> {
+    if !LIST_STALE.swap(false, Ordering::AcqRel) || make_list().is_ok() {
+        return None;
     }
-    let Some(stored) = registry::list(programs::BRANCH) else {
-        // The list stays what it is, and the next time there may be memory.
-        LIST_STALE.store(true, Ordering::Release);
-        return;
-    };
-    let (named, unusable) = programs::list(stored.into_iter().map(|entry| (entry.key, entry.value)));
+    LIST_STALE.store(true, Ordering::Release);
+    Some(LIST_AGAIN_MS)
+}
+
+fn make_list() -> Result<(), NoMemory> {
+    let stored = registry::list(programs::BRANCH).ok_or(NoMemory)?;
+    let (named, unusable) = programs::list(stored.into_iter().map(|entry| (entry.key, entry.value)))?;
     // A program of the system that is only there to open files of one kind
     // is not in the Menu, and in safe mode only those of the system are. The
     // others are held with the stamp of their files: a newer version that was
     // installed over an older one has the same path.
-    let named: Vec<(programs::Known, Stamp)> = named
+    let named = named
         .into_iter()
         .filter(|known| programs::of_the_system(&known.id).map_or(!boot::safe_mode(), |own| own.menu))
         .map(|known| {
             let found = is_at_hand(&known.file).ok().and_then(|()| users::on_disk(&known.file, fs::metadata).ok());
             let stamp = found.map(|found| (found.size, found.modified));
             (known, stamp)
-        })
-        .collect();
-    let unusable = unusable.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+        });
+    let named: Vec<(programs::Known, Stamp)> = room::gather(named)?;
+    let unusable = room::text(|text| write!(text, "{}", Joined("; ", || unusable.iter())))?;
     let first = {
         let mut listing = LISTING.lock();
         if listing.told != unusable {
@@ -480,21 +496,30 @@ pub fn refresh() {
             listing.told = unusable;
         }
         if listing.named.as_ref() == Some(&named) {
-            return;
+            return Ok(());
         }
-        listing.named.is_none()
+        listing.programs.is_none()
     };
     // The files are read with the list let go of: the Menu opens meanwhile.
-    let mut listed = Vec::new();
+    let (mut listed, mut left_out) = (room::list(named.len())?, Vec::new());
+    let mut is_whole = true;
     for (known, _) in &named {
         let identity = is_at_hand(&known.file).and_then(|()| Identity::read(&known.file));
+        // Without memory for what its file says nobody knows whether a program belongs into the Menu. It must not be
+        // missing there until the registry changes the next time.
+        if let Err(StartError::Memory(_) | StartError::File(FsError::NoMemory)) = identity {
+            if !first {
+                return Err(NoMemory);
+            }
+            is_whole = false;
+        }
         let program = match (identity, programs::of_the_system(&known.id)) {
             (Ok(identity), _) => identity,
             // A program of the system is listed whatever became of its
             // file; starting it says what is wrong with the file.
             (Err(_), Some(own)) => Identity::of_the_system(own),
             (Err(error), None) => {
-                log_warn!("Program {} ({}) — {error}; it is not in the Menu", known.id, known.file);
+                room::push(&mut left_out, (known, error))?;
                 continue;
             }
         };
@@ -503,11 +528,15 @@ pub fn refresh() {
             program: Arc::new(program),
         });
     }
-    let names = listed.iter().map(|listed| listed.program.title()).collect::<Vec<_>>().join(", ");
+    // Not before the list is made, or the log would have it at each try.
+    for (known, error) in left_out {
+        log_warn!("Program {} ({}) — {error}; it is not in the Menu", known.id, known.file);
+    }
+    let listed = Arc::new(listed);
     {
         let mut listing = LISTING.lock();
-        listing.named = Some(named);
-        listing.programs = listed;
+        listing.named = is_whole.then_some(named);
+        listing.programs = Some(listed.clone());
     }
     if first && boot::safe_mode() {
         log_info!("Programs that do not come with the system are not in the Menu (safe mode)");
@@ -515,20 +544,21 @@ pub fn refresh() {
     // Said when it is so, and not before: whoever reads it finds the new
     // programs in the Menu.
     if !first {
-        log_ok!("Changed the programs of the Menu ({names})");
+        log_ok!("Changed the programs of the Menu ({})", Joined(", ", || listed.iter().map(|listed| listed.program.title())));
     }
     desktop::programs_changed();
+    if is_whole { Ok(()) } else { Err(NoMemory) }
 }
 
 /// The programs the Menu lists: those of the system in their order, then
-/// the others in the order of their ids.
-pub fn listed() -> Vec<Listed> {
-    LISTING.lock().programs.clone()
+/// the others in the order of their ids. As long as they are the same ones, so is the list.
+pub fn listed() -> Arc<Vec<Listed>> {
+    LISTING.lock().programs.clone().unwrap_or_default()
 }
 
 /// The program of the system with this id.
 fn own(id: &str) -> Option<Arc<Identity>> {
-    let listed = LISTING.lock().programs.iter().find(|listed| listed.id == id).map(|listed| listed.program.clone());
+    let listed = listed().iter().find(|listed| listed.id == id).map(|listed| listed.program.clone());
     // Before the list was made, and for an id that is none of the list.
     listed.or_else(|| programs::of_the_system(id).map(|own| Arc::new(Identity::of_the_system(own))))
 }
@@ -603,7 +633,8 @@ pub fn launch_own_at(id: &str, argument: Option<String>, place: Place) -> Result
 }
 
 /// Starts a program like [`launch`], in a window whose size and place are
-/// not left to the program and the desktop.
+/// not left to the program and the desktop. One that belongs into a Command Prompt is run by a
+/// new one, which stays when it is over.
 fn launch_at(program: &Identity, argument: Option<String>, place: Place) -> Result<u32, LaunchError> {
     if program.single
         && let Some(window) = open_window_of(program)
@@ -617,7 +648,10 @@ fn launch_at(program: &Identity, argument: Option<String>, place: Place) -> Resu
     }
     #[cfg(feature = "test-mirror")]
     crate::gui::timing::starting(true);
-    let result = start_file(&program.file, argument.as_deref(), place);
+    let result = match own(programs::PROMPT).filter(|_| program.is_for_the_prompt) {
+        Some(prompt) => start_file(&prompt.file, [Some(program.file.as_str()), argument.as_deref()], place),
+        None => start_file(&program.file, [argument.as_deref(), None], place),
+    };
     #[cfg(feature = "test-mirror")]
     crate::gui::timing::starting(false);
     if let Err(error) = result {
@@ -654,10 +688,10 @@ fn log_started(name: &str, id: u32, argument: Option<&str>) {
 }
 
 /// Starts the program in a file with a window of its own.
-fn start_file(file: &str, argument: Option<&str>, place: Place) -> Result<u32, LaunchError> {
-    // What the program is to open travels as its one argument.
+fn start_file(file: &str, words: [Option<&str>; 2], place: Place) -> Result<u32, LaunchError> {
+    // What the program is to open travels as its one argument, behind the program that a prompt runs.
     let mut arguments = Vec::new();
-    if let Some(argument) = argument {
+    for argument in words.into_iter().flatten() {
         arguments
             .try_reserve_exact(argument.len() + 1)
             .map_err(|_| LaunchError::Program(StartError::Memory(UserMapError::OutOfMemory)))?;
@@ -834,11 +868,11 @@ pub fn forget(window: &Window) {
 /// window on the screen. `argument` is what the program was started with,
 /// for the log.
 pub fn adopt(window: &Window, process: Arc<Process>, argument: Option<&str>) {
-    let Some((program, command)) = runs(window, process) else {
+    let Some((program, command)) = runs(window, process.clone()) else {
         return;
     };
     STARTED.fetch_add(1, Ordering::Relaxed);
-    log_started(&program.name, window.id(), argument);
+    process.tells(About::Programs, || log_started(&program.name, window.id(), argument));
     desktop::post(command);
 }
 
@@ -917,12 +951,16 @@ fn clean_up(program: Program, timeout_ms: u64) {
     if let Runner::Process(process) = &program.runner {
         match process.close_others() {
             0 => {}
-            1 => log_info!("Closed the other window of {name}"),
-            count => log_info!("Closed the {count} other windows of {name}"),
+            1 => process.tells(About::Programs, || log_info!("Closed the other window of {name}")),
+            count => process.tells(About::Programs, || log_info!("Closed the {count} other windows of {name}")),
         }
     }
     if over {
-        log_ok!("Stopped {name} (window {id})");
+        let stopped = || log_ok!("Stopped {name} (window {id})");
+        match &program.runner {
+            Runner::Starting => stopped(),
+            Runner::Process(process) => process.tells(About::Programs, stopped),
+        }
     } else {
         log_fail!("Stopping {name} (window {id}) — it is still busy after {} seconds", timeout_ms / 1000);
     }

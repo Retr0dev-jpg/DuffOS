@@ -317,9 +317,31 @@ pub fn timer_elapsed() -> u32 {
 /// Starts the timer in periodic mode: an interrupt on [`TIMER_VECTOR`] every
 /// `count` timer ticks.
 pub fn timer_start_periodic(count: u32) {
+    timer_start(TIMER_VECTOR as u32 | LVT_TIMER_PERIODIC, count);
+}
+
+/// Starts the timer so that it interrupts once, on [`TIMER_VECTOR`], after `count` timer ticks.
+pub fn timer_start_once(count: u32) {
+    timer_start(TIMER_VECTOR as u32, count);
+}
+
+/// Starts the timer with this entry in the vector table, which says how it goes.
+///
+/// It is stopped before that. Otherwise the count that is still there from the last time would
+/// hold for the new way until the new one is written. If the timer was to come once and very
+/// soon, that would be a period of some nanoseconds. A virtual machine takes it at its
+/// word: it has a timer that is due again before it is done with it, never gets to the end of
+/// that, and stands still as a whole, before the processor has written the new count.
+fn timer_start(entry: u32, count: u32) {
+    write(REG_TIMER_INITIAL, 0);
     write(REG_TIMER_DIVIDE, TIMER_DIVIDE_BY_16);
-    write(REG_LVT_TIMER, TIMER_VECTOR as u32 | LVT_TIMER_PERIODIC);
+    write(REG_LVT_TIMER, entry);
     write(REG_TIMER_INITIAL, count.max(1));
+}
+
+/// What the timer still counts down to its next interrupt.
+pub fn timer_left() -> u32 {
+    read(REG_TIMER_CURRENT)
 }
 
 /// Stops the timer and masks its interrupt.

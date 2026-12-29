@@ -452,7 +452,7 @@ fn with_two_lines_one_asks_why_the_other_goes_no_further() {
 }
 
 fn connect<'a>(network: &mut Lines<'a>) -> Option<&'a OverCable<'a>> {
-    network.connect(Ipv4::new(127, 0, 0, 1), 631, 0).ok()
+    network.connect(Ipv4::new(127, 0, 0, 1).into(), 631, 0).ok()
 }
 
 #[test]

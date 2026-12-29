@@ -404,9 +404,14 @@ impl FileSystem for Memory {
 
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.change()?;
-        let name = self.state.0.get(&key(to)).map(|node| node.name.clone());
+        let old = self.state.0.get(&key(to)).map(|node| (node.name.clone(), node.access));
         if self.state.is_folder(&key(to)) || self.state.is_folder(&key(from)) {
             return Err(FsError::AlreadyExists);
+        }
+        // Like DuffFS: what takes the place of a file has its name and its rights.
+        let (name, access) = old.unzip();
+        if let (Some(access), Some(node)) = (access, self.state.0.get_mut(&key(from))) {
+            node.access = access;
         }
         self.moved(from, to, name)
     }

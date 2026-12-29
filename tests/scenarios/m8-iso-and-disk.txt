@@ -7,12 +7,12 @@ option features test-mirror,start-windows
 option media iso+disk
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
-expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 46.0 MiB, 94208 sectors)"
+expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 54.0 MiB, 110592 sectors)"
 expect-serial "[  OK  ] Detected SATA disk on AHCI port 0 as disk 1 (QEMU HARDDISK, 128.0 MiB, 262144 sectors)"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 1 partition)"
 expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)"
 expect-serial "[ INFO ] Disk 1 partition 2 is not used: disk 0 already provides the root file system"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 43.3 MiB total, {n} MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 51.1 MiB total, {n} MiB free, 512-byte clusters)"
 line "echo on the disk in memory > tmp/where.txt"
 wait-serial "shell? /> " 20
 line "cat tmp/where.txt"

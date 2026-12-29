@@ -1,0 +1,141 @@
+# Another size while the system runs, on the display adapter of VMware, which shows only what it
+# is told about. In Italian and in the dark, on the smallest screen too, with a tablet as the pointer,
+# which is where the hand is on the new screen as well. The width of 1366 is one that the adapters of
+# the Bochs kind cannot have. In the end a panic after a change.
+option qemu -vga none -device vmware-svga
+option features test-mirror,start-windows,crash-test
+option usb tablet
+wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 120
+wait-serial "[  OK  ] Started display driver (VMware SVGA II, PCI 00:02.0, 16.0 MiB, up to 2048x1536)" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+wait-idle
+key ctrl-esc
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 28, keyboard on Pages" 20
+key tab
+wait-serial "keyboard on Sizes" 10
+wait-idle
+shot d8-screen-vmware-01-page
+key home
+key down
+key ret
+wait-serial "[ INFO ] Display — the screen has 640x480 pixels now, 640 on a scan line in memory" 10
+wait-serial "guard| screen size: 640x480" 10
+wait-idle
+resized 640 480
+shot d8-screen-vmware-02-small
+sleep 700
+# "Go back" with the mouse.
+tablet-to 478 290
+mouse-click
+wait-aside "guard| closed" 10
+wait-serial "[ INFO ] Display — the screen has 1280x800 pixels now, 1280 on a scan line in memory" 10
+wait-idle
+resized 1280 800
+shot d8-screen-vmware-03-back
+
+# A size that stays.
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+wait-serial "on row 1366x768 of 28, keyboard on Sizes" 10
+key ret
+wait-serial "[ INFO ] Display — the screen has 1366x768 pixels now, 1366 on a scan line in memory" 10
+wait-serial "guard| screen size: 1366x768" 10
+resized 1366 768
+sleep 700
+key left
+key ret
+wait-serial "guard| closed" 10
+wait-log "[  OK  ] Changed registry (system/display/screen size = 1366x768; saved to /System/Registry/system.txt)" 10
+wait-idle
+shot d8-screen-vmware-04-kept
+# The corners, for a pointing device that says where it is.
+tablet-to 1365 767
+mouse-right-click
+wait-serial "desktop| press Right at 1365 767: Clock" 10
+key esc
+tablet-to 0 767
+mouse-click
+wait-serial "desktop| press Left at 0 767: Taskbar" 10
+tablet-to 1365 0
+mouse-click
+wait-serial "desktop| press Left at 1365 0: Background" 10
+
+# It is there after a restart.
+key ctrl-alt-d
+key ctrl-alt-d
+tablet-to 420 747
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "[  OK  ] Stopped display driver (VMware SVGA II, PCI 00:02.0)" 60
+wait-serial "Restarting: writing" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1366x768, from \\DUFFOS\\SETTINGS.TXT)" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1366x768" 60
+wait-aside "[  OK  ] Started desktop (1366x768, 2 windows)" 120
+wait-serial "shell? /> " 120
+screen 1366 768
+wait-idle
+shot d8-screen-vmware-05-restarted
+
+# A panic after a change: the adapter is told of every line of it.
+key ctrl-esc
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "settings| Display: screen size 1366x768, now 1366x768, after a restart 1366x768, on row 1366x768 of 28, keyboard on Pages" 20
+key tab
+key home
+key down
+key down
+key down
+key ret
+wait-serial "guard| screen size: 800x600" 10
+sleep 700
+key left
+key ret
+wait-serial "guard| closed" 10
+wait-log "[  OK  ] Changed registry (system/display/screen size = 800x600; saved to /System/Registry/system.txt)" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+wait-idle
+line "crash"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "The system is halted. Power the machine off or reset it." 60
+wait-idle
+shot d8-screen-vmware-06-panic
+reject-serial "while handling a panic"
+quit

@@ -1,7 +1,8 @@
 # An administrator installs DuffOS on another disk and takes everybody along, part 1 of 2: a box
 # more on the page with the plan. The accounts go with their passwords, and the files and
 # settings of each with him. Without the box there are only the things of the one who installs,
-# which the plan says.
+# which the plan says. What Anna has chosen for her backups goes along, but the number they are known
+# by does not: her settings are written anew for that, and have to be whole.
 option target-disk 700
 option features test-mirror
 option users Anna:Quark-7-Zebra Bruno:Blue-9-Lemon:standard
@@ -19,6 +20,8 @@ key down
 key ret
 wait-serial "shell? /> " 30
 line "echo Anna was here > /Home/Documents/letter.txt; reg set user/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "reg set user/backup/id = 0011223344556677; reg set user/backup/target = /Volumes/STICK"
 wait-serial "shell? /> " 20
 line "/System/Apps/setup.app"
 wait-serial "guard| administrator: " 30
@@ -42,7 +45,8 @@ wait-serial "setup| plan: The files and settings of all users are taken along, a
 wait-serial "setup| after: " 10
 wait-idle
 shot s5-install-everybody-2-all
-# Past the box for the file system.
+# Past the boxes for the file system and for an encrypted disk.
+key tab
 key tab
 key tab
 key spc
@@ -69,4 +73,5 @@ host-on target
 host-file "/Users/anna/Documents/letter.txt" "Anna was here"
 host-file "/System/Users/users.txt" "Bruno"
 host-file "/System/Users/1/Registry/user.txt" "theme = dark"
+host-file "/System/Users/1/Registry/user.txt" "backup/target = /Volumes/STICK"
 host-missing "/System/Registry/secret.txt"

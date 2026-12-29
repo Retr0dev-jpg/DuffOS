@@ -23,6 +23,7 @@ mod crash;
 mod disklock;
 mod display;
 mod drivers;
+mod economy;
 mod esp;
 mod firmware;
 mod first_start;
@@ -95,6 +96,8 @@ fn kernel_main() -> ! {
     // long.
     start::processor::start_further_processors(&handoff);
     start::processor::enumerate_pci();
+    // Before the first question that may come, that for the password of the disk.
+    start::screen::start_screen(&handoff);
     start::acpi::start_acpi();
     usb::start();
     start::storage::start_storage_driver(handoff.live_image);
@@ -140,6 +143,7 @@ fn kernel_main() -> ! {
         log_warn!("Desktop — not available; the computer has to be switched off or reset by hand");
     }
     start::acpi::start_events(power_devices);
+    economy::start();
     serial::flush();
     look_after_the_system(desktop_task, &mut log_file)
 }
@@ -154,10 +158,11 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         gui::desktop::guard::reap();
         users::session::serve();
         // The registry may name other programs for the Menu than before.
-        apps::refresh();
+        let programs = apps::refresh();
         gui::fonts::read_wanted();
         lang::refresh();
         gui::desktop::keep_answer();
+        economy::look();
         settings::keep_layout();
         let sound = settings::keep_sound(false);
         // A program that the user wants ended and that does not end by
@@ -167,6 +172,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let proof = proof::tick();
         let start_settings = bootfile::tick();
         let clocks = net::zone::tick();
+        let numbers = random::tick();
         if let Some(action) = power::requested() {
             // Only comes back if the user called the shutdown off.
             power::shut_down(action, desktop_task, log_file);
@@ -176,7 +182,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let log = log_file.as_mut().and_then(LogFile::tick);
         let firmware = firmware::tick();
         let ending = ending.then_some(apps::END_POLL_MS);
-        let next = [ending, sound, volume, log, firmware, proof, start_settings, clocks].into_iter().flatten().min();
+        let next = [programs, ending, sound, volume, log, firmware, proof, start_settings, clocks, numbers].into_iter().flatten().min();
         match next {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),

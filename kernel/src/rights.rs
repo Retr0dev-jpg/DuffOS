@@ -10,8 +10,8 @@
 //! Some things concern everybody who uses the computer: its users, its disks, its network,
 //! the settings that hold for all, the files of the system and of others. A program of the
 //! system may change them once an administrator has said so, with his password, and then until
-//! it ends ([`elevate`]). Without accounts there is nobody to be asked, and every program of
-//! the system may.
+//! it ends, or he is no administrator any more ([`elevate`]). Without accounts there is nobody to
+//! be asked, and every program of the system may.
 //!
 //! A change to the users is asked about each time ([`allow_for_users`]): an administrator who
 //! has allowed somebody another size of the screen has not made him one.
@@ -26,7 +26,9 @@
 //! For a file it goes like this ([`with_files`]): the call hands in what it wants to do, and gets a
 //! [`Judge`], who knows whose files are shown at this moment. He turns the path that the program has named
 //! ([`Named`]) into the one on the disk, if the program may use that. After a question everything is
-//! done once more from the beginning, because by then the files may lie elsewhere.
+//! done once more from the beginning, because by then the files may lie elsewhere. A file that is
+//! opened goes this way once, for all that the program wants to do with it. What it has open is
+//! its own from then on, whatever is allowed later ([`crate::user::files`]).
 //!
 //! What the user has pointed at for the program needs no permission ([`files`]).
 //!
@@ -34,7 +36,9 @@
 //! volume answers that one, if it keeps rights, for each file by itself. So whatever is done with a file for a
 //! program is done with the [`Judge::files`] of whoever is signed in, and both have to say yes.
 
+pub mod entrance;
 pub mod files;
+pub mod reach;
 pub mod standing;
 
 use alloc::format;
@@ -45,6 +49,7 @@ use core::cell::Cell;
 use duffos_abi::Error;
 use duffos_abi::user::NEEDS_ADMINISTRATOR;
 use duffos_fs::access::{Want, Who};
+use duffos_fs::opened::Program;
 use duffos_fs::{FsError, Metadata, path};
 use duffos_guard::asks::{Asks, Rights, Word};
 use duffos_guard::grants::{self, Grant};
@@ -54,9 +59,10 @@ use duffos_guard::users::{Kind, User};
 use duffos_guard::view::View;
 use duffos_lang::{Say, Speaker, shown, tr_name};
 
-use crate::fs;
+use crate::fs::{self, opened};
 use crate::gui::desktop::guard;
 use crate::klog::log_info;
+use crate::room::NoMemory;
 use crate::user::{Named, Process};
 use crate::user::syscall::failed;
 use crate::users::{self, Checked};
@@ -72,26 +78,32 @@ pub struct Judge<'a> {
     asks_first: Cell<Asks>,
     /// The file that was refused last, as it is shown.
     refused: Cell<Option<String>>,
+    /// The program that has a file open with which something was to be done that cannot be done
+    /// then, by its name.
+    in_the_way: Cell<Option<String>>,
 }
 
 impl<'a> Judge<'a> {
-    fn new(process: &'a Process, view: &'a View) -> Self {
+    /// Fails if there is no memory for the files that the program was given: it can be given very many.
+    fn new(process: &'a Process, view: &'a View) -> Result<Self, NoMemory> {
         let standing = process.standing();
-        let (rights, grants) = (standing.rights(), standing.grants(process, view));
-        Self { process, view, rights, grants, asks_first: Cell::new(Asks::NONE), refused: Cell::new(None) }
+        let (rights, grants) = (standing.rights(), standing.grants(process, view)?);
+        let (asks_first, refused, in_the_way) = (Cell::new(Asks::NONE), Cell::new(None), Cell::new(None));
+        Ok(Self { process, view, rights, grants, asks_first, refused, in_the_way })
     }
 
     /// One who knows what the user may do himself, with the programs of the system, where he gives
     /// `process` something.
     fn of_the_user(process: &'a Process, view: &'a View) -> Self {
         let rights = Rights::of_system(None);
-        Self { process, view, rights, grants: Vec::new(), asks_first: Cell::new(Asks::NONE), refused: Cell::new(None) }
+        let (asks_first, refused, in_the_way) = (Cell::new(Asks::NONE), Cell::new(None), Cell::new(None));
+        Self { process, view, rights, grants: Vec::new(), asks_first, refused, in_the_way }
     }
 
     fn asker(&self) -> Asker<'_> {
         Asker {
             rights: self.rights,
-            elevated: self.process.allowed_by().is_some(),
+            elevated: elevated_by(self.process).is_some(),
             view: self.view,
             grants: &self.grants,
         }
@@ -116,14 +128,15 @@ impl<'a> Judge<'a> {
     /// says, if it keeps rights, for each file by itself; [`Self::file`] goes by the program and by
     /// where a file is.
     pub fn files(&self) -> fs::Files<'_> {
-        fs::Files(Who {
+        let who = Who {
             user: self.view.owner(),
             is_administrator: rules::administrator(&self.asker()) == Verdict::Yes,
             is_alone: !self.view.has_accounts(),
             home: self.view.home(),
             bin: self.view.bin(),
             refusal: if self.process.is_system() { NEEDS_ADMINISTRATOR } else { rules::ANOTHER_USER },
-        })
+        };
+        fs::Files::new(who, Program { number: self.process.id(), name: self.process.name() })
     }
 
     /// Fails if the volume does not let him do one of these things with the file at `path` on the
@@ -162,6 +175,13 @@ impl<'a> Judge<'a> {
             return Err(FsError::RootFolder);
         }
         self.go_on(rules::rights(&self.asker(), &path), named.shown())?;
+        Ok(path)
+    }
+
+    /// The same as [`Self::file`] for a file or a folder that is to be deleted.
+    pub fn remove(&self, named: &Named) -> Result<String, FsError> {
+        let path = rules::resolve(self.view, &self.view.to_disk(named.shown()), look)?;
+        self.go_on(rules::remove(&self.asker(), &path, look)?, named.shown())?;
         Ok(path)
     }
 
@@ -205,6 +225,15 @@ impl<'a> Judge<'a> {
         Ok(self.view.to_shown(&program))
     }
 
+    /// Notes who has one of these files open, by their paths on the disk, if that is why `result` is an
+    /// error: the program is told his name.
+    pub fn note_who_has<T>(&self, result: Result<T, FsError>, paths: &[&str]) -> Result<T, FsError> {
+        if let Err(FsError::InUse) = result {
+            self.in_the_way.set(paths.iter().find_map(|path| opened::who_has(path, self.process.id())));
+        }
+        result
+    }
+
     /// Makes the folder with the data of the program if it was not there, for a file in it that the
     /// program may write and that has no folder. `path` is that of the file on the disk. Returns whether it
     /// is worth another try.
@@ -238,11 +267,11 @@ fn look(path: &str) -> Result<Option<Metadata>, FsError> {
 /// has to be asked first, that happens here, and then `what` begins again.
 pub fn with_files<T>(process: &Process, mut what: impl FnMut(&Judge<'_>) -> Result<T, FsError>) -> Result<T, Error> {
     loop {
-        let (mut asks, mut refused) = (Asks::NONE, None);
+        let (mut asks, mut refused, mut in_the_way) = (Asks::NONE, None, None);
         let result = users::with_view(&|| process.is_killed(), |view| {
-            let judge = Judge::new(process, view);
+            let judge = Judge::new(process, view)?;
             let result = what(&judge);
-            (asks, refused) = (judge.asks_first.get(), judge.refused.take());
+            (asks, refused, in_the_way) = (judge.asks_first.get(), judge.refused.take(), judge.in_the_way.take());
             result
         });
         let result = match result {
@@ -255,13 +284,29 @@ pub fn with_files<T>(process: &Process, mut what: impl FnMut(&Judge<'_>) -> Resu
         if let (Err(FsError::NotAllowed(why)), Some(path)) = (&result, refused) {
             process.standing().tell(process, why, Some(&path));
         }
-        return result.map_err(|error| failed(process, error));
+        return result.map_err(|error| refused_by(process, error, in_the_way));
     }
+}
+
+/// The administrator whose yes the program has, as long as he is one. The list of the users is looked at each time: with
+/// somebody who was removed, or is a standard user by now, goes what he has allowed.
+fn elevated_by(process: &Process) -> Option<u16> {
+    process.allowed_by().filter(|number| users::is_administrator(*number))
+}
+
+/// Turns the error of a call on files into the code for the program, and keeps its words. If
+/// `program` is in the way, these are its name.
+pub fn refused_by(process: &Process, error: FsError, program: Option<String>) -> Error {
+    let code = failed(process, error);
+    if let Some(name) = program.filter(|_| error == FsError::InUse) {
+        process.set_detail(format_args!("{name}"));
+    }
+    code
 }
 
 /// What the rules are to know of a program that wants something that is no file.
 fn asker<'a>(process: &Process, view: &'a View) -> Asker<'a> {
-    Asker { rights: process.standing().rights(), elevated: process.allowed_by().is_some(), view, grants: &[] }
+    Asker { rights: process.standing().rights(), elevated: elevated_by(process).is_some(), view, grants: &[] }
 }
 
 /// Fails unless a rule lets the program do something that is not about a file. If the user has to be
@@ -300,7 +345,20 @@ pub fn still(process: &Process, word: Word) -> Result<(), Error> {
 
 /// Fails unless the program may have a socket.
 pub fn socket(process: &Process) -> Result<(), Error> {
-    allowed(process, rules::socket)
+    allowed(process, |asker| match rules::socket(asker) {
+        // To have one is nothing yet. He is asked when it wants to go somewhere with it.
+        Verdict::AskFirst(asks) if reach::is_left_to_the_firewall(process, asks) => Verdict::Yes,
+        verdict => verdict,
+    })
+}
+
+/// Fails unless the program may take whoever has come to a port where it waits.
+pub fn accept(process: &Process) -> Result<(), Error> {
+    allowed(process, |asker| match rules::word(asker, Word::NetworkListen) {
+        // The firewall has let nobody in before somebody has said something about that.
+        Verdict::AskFirst(asks) if reach::is_left_to_the_firewall(process, asks) => Verdict::Yes,
+        verdict => verdict,
+    })
 }
 
 /// Fails unless the program may use the clipboard. `has_keyboard` says whether the user works in
@@ -338,7 +396,7 @@ pub fn administrator(process: &Process) -> Result<(), Error> {
 
 /// Has the system ask whether the program may change what is not the user's alone, if nobody
 /// has said so yet. `reason` is what it wants to do, for the one who is asked. The answer
-/// holds until the program ends.
+/// holds until the program ends, or whoever gave it is no administrator any more.
 pub fn elevate(process: &Process, reason: &dyn Say) -> Result<(), Error> {
     if !process.is_system() || rules::administrator(&asker(process, &users::view())) == Verdict::Yes {
         return administrator(process);
@@ -355,7 +413,7 @@ pub fn elevate(process: &Process, reason: &dyn Say) -> Result<(), Error> {
 /// the one change only. Answers the number of the administrator, if there are accounts.
 pub fn allow_for_users(process: &Process, reason: &dyn Say) -> Result<Option<u16>, Error> {
     if !process.is_system() || users::signed_in().is_none_or(|user| user.kind == Kind::Administrator) {
-        return elevate(process, reason).map(|()| process.allowed_by());
+        return elevate(process, reason).map(|()| elevated_by(process));
     }
     let by = ask_an_administrator(process, reason, false)?;
     log_info!("{} may do one thing (allowed by {}: {})", process.name(), by.name, English(reason));

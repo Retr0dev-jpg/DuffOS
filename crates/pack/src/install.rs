@@ -35,6 +35,9 @@
 //! well known, and not one that nobody has signed. [`check`] is the one place
 //! where that is decided, whoever asks it to install something.
 //!
+//! What a program has kept in the home folders stays when it is taken off, and is no
+//! other maker's either: [`left`].
+//!
 //! # Nothing is written before everything was checked
 //!
 //! [`check`] reads the whole package: its head, every file against its sum,
@@ -66,9 +69,11 @@
 //! the calls of a program, the kernel with its own functions, and the
 //! tests with a volume in memory that can be cut off at every step.
 
+pub mod left;
 mod turn;
 
 use alloc::boxed::Box;
+use alloc::collections::TryReserveError;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -83,6 +88,7 @@ use crate::keys::Keyring;
 use crate::needs::{Lack, Lacks, Need, lacking};
 use crate::sign::{self, Maker};
 use crate::{File, Head, PackError, Sha256, check_program_name, is_id};
+pub use left::Aside;
 pub use turn::{give_turn_back, take_turn};
 
 /// The folder the programs are installed in, each in a folder of its own.
@@ -174,6 +180,8 @@ pub trait System {
     fn values(&mut self, below: &str) -> Vec<(String, String)>;
     /// Every key below a key, whatever it holds.
     fn keys(&mut self, below: &str) -> Vec<String>;
+    /// The home folders of everybody who uses the computer, by their paths on the volume.
+    fn homes(&mut self) -> Vec<String>;
 }
 
 /// A program that was installed from a package.
@@ -241,32 +249,8 @@ fn is_named(key: &str, branch: &str, name: &str) -> bool {
 /// The programs that are installed, in the order of their names. A program
 /// of which the registry does not say everything is not among them.
 pub fn installed(system: &mut impl System) -> Vec<Installed> {
-    let mut found: Vec<Installed> = Vec::new();
-    for (key, value) in system.values(INSTALLED) {
-        let Some((id, what)) = below(&key, INSTALLED).and_then(|rest| rest.split_once('/')) else {
-            continue;
-        };
-        let id = id.to_ascii_lowercase();
-        if !is_id(&id) {
-            continue;
-        }
-        let index = found.iter().position(|program| program.id == id).unwrap_or_else(|| {
-            found.push(Installed {
-                id: id.clone(),
-                ..Installed::default()
-            });
-            found.len() - 1
-        });
-        match what.to_ascii_lowercase().as_str() {
-            "name" => found[index].name = value,
-            "version" => found[index].version = value,
-            "folder" => found[index].folder = value,
-            "key" => found[index].key = Some(value),
-            "needs" => found[index].needs = value,
-            _ => {}
-        }
-    }
-    found.retain(|program| !program.name.is_empty() && !program.version.is_empty() && is_program_folder(&program.folder));
+    // A program that finds no memory is over, here as everywhere else.
+    let mut found = described_in(system.values(INSTALLED)).expect("no memory for the list of the programs");
     for program in &mut found {
         program.program = system.value(&programs::key_of(&program.id)).unwrap_or_default();
         // A value that is no text says all the same that the program was signed. It is
@@ -278,6 +262,42 @@ pub fn installed(system: &mut impl System) -> Vec<Installed> {
     }
     found.sort_by_key(|program| program.name.to_lowercase());
     found
+}
+
+/// The programs of which these `values` say everything that has to be known: the keys and texts below
+/// [`INSTALLED`]. What stands in other places is left open, and that is the file which the Menu starts.
+///
+/// It is an error if there is no memory for them. Nobody may take an empty list for an answer: what
+/// is in none was never installed, and its id is free for everybody.
+pub fn described_in(values: impl IntoIterator<Item = (String, String)>) -> Result<Vec<Installed>, TryReserveError> {
+    let mut found: Vec<Installed> = Vec::new();
+    for (key, value) in values {
+        let Some((id, what)) = below(&key, INSTALLED).and_then(|rest| rest.split_once('/')) else {
+            continue;
+        };
+        let id = id.to_ascii_lowercase();
+        if !is_id(&id) {
+            continue;
+        }
+        let index = match found.iter().position(|program| program.id == id) {
+            Some(index) => index,
+            None => {
+                found.try_reserve(1)?;
+                found.push(Installed { id, ..Installed::default() });
+                found.len() - 1
+            }
+        };
+        match what.to_ascii_lowercase().as_str() {
+            "name" => found[index].name = value,
+            "version" => found[index].version = value,
+            "folder" => found[index].folder = value,
+            "key" => found[index].key = Some(value),
+            "needs" => found[index].needs = value,
+            _ => {}
+        }
+    }
+    found.retain(|program| !program.name.is_empty() && !program.version.is_empty() && is_program_folder(&program.folder));
+    Ok(found)
 }
 
 // --- Checking ---------------------------------------------------------------------
@@ -387,6 +407,9 @@ pub struct Plan {
     pub maker: Maker,
     /// The names of the installed programs for which this version is too old.
     pub leaves_without: Vec<String>,
+    /// Whether it is the program that has kept what is in the home folders under its id: it is
+    /// installed, or was, and is of the same maker. Otherwise that is put aside ([`left`]).
+    pub knows_its_files: bool,
     /// The version of DuffOS that runs.
     runs: String,
 }
@@ -504,9 +527,9 @@ fn check_program(
             package = Plain(&description.version)
         )));
     }
-    if note.get("window").is_none() {
+    if !note.is_for_the_menu() {
         return Err(Refusal::Program(said!(
-            "it has no window, and the Menu starts only programs that have one"
+            "it has no window, and does not say that it belongs into the Command Prompt: the Menu cannot start it"
         )));
     }
     Ok(())
@@ -605,6 +628,8 @@ pub fn check(
             maker: old.map(|old| keys.holder(Kind::Package, &old)),
         })?;
     }
+    let left_by = system.value(&left::note_of(&description.id)).and_then(|note| sign::read_key(&note));
+    let is_back = left_by.is_some_and(|old| keys.same_maker(Kind::Package, &old, &head.signatures).is_some());
     is_free(system, &folder, replaces.as_ref())?;
     let lacks = lacking(&description.needs, &installed, runs);
     if !lacks.is_empty() {
@@ -625,6 +650,7 @@ pub fn check(
     let plan = Plan {
         program: format!("{folder}/{}", head.program().name),
         folder,
+        knows_its_files: replaces.is_some() || is_back,
         replaces,
         order,
         needs_bytes: needs,
@@ -649,6 +675,8 @@ pub struct Journal {
     pub folder: String,
     /// The version that was installed before, as the registry had it.
     pub old: Option<Installed>,
+    /// The files of an earlier program that it is not to get.
+    pub aside: Vec<Aside>,
 }
 
 impl Journal {
@@ -669,6 +697,9 @@ impl Journal {
                 text.push_str(&format!("old-needs = {}\n", old.needs));
             }
         }
+        for Aside { to, .. } in &self.aside {
+            text.push_str(&format!("aside = {to}\n"));
+        }
         // What shows that the file was written to its end.
         text.push_str("end\n");
         text
@@ -680,6 +711,7 @@ impl Journal {
     pub fn parse(text: &str) -> Option<Self> {
         let mut journal = Journal::default();
         let mut old = Installed::default();
+        let mut aside = Vec::new();
         let mut ended = false;
         for line in text.lines() {
             let line = line.trim();
@@ -698,12 +730,14 @@ impl Journal {
                 "old-program" => old.program = value,
                 "old-key" => old.key = Some(value),
                 "old-needs" => old.needs = value,
+                "aside" => aside.push(value),
                 _ => return None,
             }
         }
         if !ended || !is_id(&journal.id) || !is_program_folder(&journal.folder) {
             return None;
         }
+        journal.aside = aside.iter().map(|to| Aside::read(to, &journal.id)).collect::<Option<_>>()?;
         if old != Installed::default() {
             if old.name.is_empty() || old.version.is_empty() || !is_program_folder(&old.folder) {
                 return None;
@@ -888,6 +922,7 @@ fn run(
     system: &mut impl System,
     head: &Head,
     plan: &Plan,
+    aside: &[Aside],
     read: &mut impl FnMut(u64, &mut [u8]) -> bool,
     progress: &mut impl FnMut(&str, u64),
 ) -> Result<(), Failure> {
@@ -906,6 +941,10 @@ fn run(
         }
     }
     system.rename(&staging, &plan.folder)?;
+    // Before anybody can start it from the Menu.
+    for Aside { from, to } in aside {
+        system.rename(from, to)?;
+    }
     let installed = Installed {
         id: description.id.clone(),
         name: description.name.clone(),
@@ -923,7 +962,8 @@ fn run(
 /// Installs a package that [`check`] has found good: `head` and `plan` are
 /// what it returned, `read` reads the same file. `progress` is told the
 /// name of the file that is being copied and the bytes copied so far, of
-/// [`Head::bytes`].
+/// [`Head::bytes`]. Answers which files of an earlier program with the same id were
+/// put aside: the user is to be told where they are.
 ///
 /// When this returns, the program is installed whole, or nothing has
 /// changed, or (if the system could not even undo) the journal is left for
@@ -934,8 +974,11 @@ pub fn install(
     plan: &Plan,
     mut read: impl FnMut(u64, &mut [u8]) -> bool,
     mut progress: impl FnMut(&str, u64),
-) -> Result<(), InstallError> {
+) -> Result<Vec<Aside>, InstallError> {
     is_as_checked(system, head, plan).map_err(InstallError::Undone)?;
+    // Not earlier, for the check: whoever only looks at a package may not look into the home folders
+    // of others.
+    let aside = if plan.knows_its_files { Vec::new() } else { left::to_put_aside(system, &head.description.id).map_err(InstallError::Undone)? };
     // Before the journal is there, nothing has to be undone. What lies in
     // the working folders now is left over from earlier and belongs to
     // nothing: it goes, so that whatever is there later is this
@@ -950,6 +993,7 @@ pub fn install(
             id: head.description.id.clone(),
             folder: plan.folder.clone(),
             old: plan.replaces.clone(),
+            aside: aside.clone(),
         };
         system.write(JOURNAL, journal.text().as_bytes(), false)?;
         system.sync()
@@ -961,13 +1005,13 @@ pub fn install(
             Err(undoing) => Err(InstallError::Left { why, undoing }),
         };
     }
-    match run(system, head, plan, &mut read, &mut progress) {
+    match run(system, head, plan, &aside, &mut read, &mut progress) {
         Ok(()) => {
             // The old version is of no use any more, once nothing can bring
             // the journal back. If it cannot be removed now, the next start
             // removes it.
             let _ = system.sync().and_then(|()| clear(system, OLD));
-            Ok(())
+            Ok(aside)
         }
         Err(why) => match recover(system) {
             Ok(_) => Err(InstallError::Undone(why)),
@@ -1086,6 +1130,9 @@ pub fn recover(system: &mut impl System) -> Result<Recovered, Failure> {
                     }
                 }
             }
+            for aside in &journal.aside {
+                left::put_back(system, aside)?;
+            }
             Recovered::Undone {
                 id: journal.id,
                 folder: journal.folder,
@@ -1148,6 +1195,8 @@ pub struct Removed {
     /// Why files of it are still in [`OLD`], if some are: the system
     /// removes them when it starts next.
     pub left: Option<Failure>,
+    /// Why the files it has kept in the home folder could not all be deleted, if they were to be.
+    pub kept: Option<Failure>,
 }
 
 /// Takes an installed program off: out of the Menu, off the volume, and
@@ -1155,9 +1204,12 @@ pub struct Removed {
 /// that was set to open with it. A copy of the program that is running
 /// goes on running until it is closed.
 ///
+/// What it has kept in the home folders stays, and there is a note whose that is ([`left`]). If
+/// `delete_in` names one of those, its files there are deleted.
+///
 /// If this is cut off, the program is partly gone and still listed as
 /// installed; doing it again finishes it.
-pub fn uninstall(system: &mut impl System, id: &str) -> Result<Removed, UninstallError> {
+pub fn uninstall(system: &mut impl System, id: &str, delete_in: Option<&str>) -> Result<Removed, UninstallError> {
     let failed = UninstallError::Failed;
     let own = format!("{INSTALLED}/{id}");
     let keys: Vec<String> = if is_id(id) {
@@ -1230,11 +1282,13 @@ pub fn uninstall(system: &mut impl System, id: &str) -> Result<Removed, Uninstal
             }
         }
     }
+    let kept = delete_in.and_then(|home| left::delete(system, &left::folder_in(home, id)).err());
+    left::note(system, id, program.key.as_deref()).map_err(failed)?;
     for key in &keys {
         system.unset(key).map_err(failed)?;
     }
     let left = clear(system, OLD).err();
-    Ok(Removed { program, left })
+    Ok(Removed { program, left, kept })
 }
 
 #[cfg(test)]

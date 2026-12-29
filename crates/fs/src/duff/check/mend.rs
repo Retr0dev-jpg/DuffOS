@@ -208,7 +208,7 @@ impl<D: BlockDevice> Duff<D> {
         let extent_blocks = contents.extent_blocks.len();
         let changed = if thing.is_wrong { extent_blocks.saturating_sub(1) } else { extent_blocks };
         self.make_room(survey, work, extent_blocks - changed + 1)?;
-        self.put_contents(&mut work.change, &mut node, &contents, changed)
+        self.put_contents(&mut work.change, &mut node, &contents, changed..extent_blocks)
     }
 
     /// Sees to it that a folder has everything that is in it, and nothing else.
@@ -338,7 +338,7 @@ impl<D: BlockDevice> Duff<D> {
             }
             node.size = blocks.len() as u64 * BLOCK_BYTES as u64;
             self.make_room(survey, work, kept.extent_blocks.len() + 1)?;
-            self.put_contents(&mut work.change, &mut node, &kept, 0)?;
+            self.put_contents(&mut work.change, &mut node, &kept, 0..kept.extent_blocks.len())?;
         }
         // Each of them is made again by itself, so they need not come together
         // with the node, nor with each other.

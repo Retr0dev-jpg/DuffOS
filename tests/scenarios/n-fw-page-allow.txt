@@ -1,0 +1,93 @@
+# Phase 7, step 7.11: "Allow" on the page Firewall for a program that runs. The user has said no to its guests "until it ends", and
+# that is over with what he allows later: they get in although it has not been started again. What he blocks in a
+# program that nobody has said anything about yet does not give it the permission for the network, and what he
+# turns on does: whoever may go everywhere is not asked whether it may use the network at all.
+option features test-mirror,start-windows
+option network lab
+option lab name server.example 203.0.113.7
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "cp samples/knock.app Home/mine.app; echo . >> Home/mine.app; firewall network home"
+wait-aside "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+line "Home/mine.app guests 5001 > /tmp/guests.txt &"
+wait-serial "guard| way in: Knock at 5001/TCP\n" 30
+sleep 1500
+key tab
+key spc
+wait-idle
+key esc
+wait-serial "[ INFO ] Refused Knock (program {n}): connections from others, until it ends (the user has said no)" 20
+lab connect 5001 "anybody?"
+wait-lab "connect 5001: refused" 20
+line "/System/Apps/settings.app firewall &"
+wait-serial "settings| Firewall: mode ask, network 10.77.0.0/24 home; programs: Knock, curl, Programs and Updates; marked Knock, keyboard on Pages" 30
+key tab
+key tab
+key right
+key right
+wait-serial "; kept out: Knock from 10.77.0.1:5001 x1; " 10
+key shift-tab
+key ret
+wait-serial "marked Knock from 10.77.0.1:5001 x1 (allowed now), keyboard on List" 10
+lab knock tcp 5001
+wait-lab "knock tcp 5001 from 10.77.0.1: open" 20
+lab knock tcp 5001 from 203.0.113.7
+wait-lab "knock tcp 5001 from 203.0.113.7: no answer" 20
+wait-idle
+shot n-fw-page-allow-1-allowed
+
+# Now where it goes. It has not wanted to go anywhere yet.
+key tab
+key left
+key left
+wait-serial "marked Knock, keyboard on Views" 10
+key shift-tab
+key ret
+wait-serial "settings| Firewall: Knock: Internet unsaid, home unsaid; rules: in 5001/tcp from local yes; marked in 5001/tcp from local yes, keyboard on List" 10
+key tab
+type "tracker.example"
+key tab
+key tab
+wait-serial "keyboard on Block" 10
+key ret
+wait-serial "rules: in 5001/tcp from local yes, tracker.example no; marked tracker.example no, keyboard on Block" 10
+# Who may come in is not said in this field.
+key shift-tab
+key shift-tab
+type "in 5000 from anywhere"
+key ret
+wait-serial "dialog| Knock: This is no server. " 10
+key ret
+key esc
+wait-idle
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "clear; reg user/permissions"
+wait-serial "/may = network-listen\n" 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-aside "desktop| focus {n:settings} Settings" 10
+key tab
+key tab
+key tab
+wait-serial "keyboard on Wide(Internet)" 10
+key spc
+wait-serial "settings| Firewall: Knock: Internet yes, home unsaid; " 10
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "clear; reg user/permissions"
+wait-serial "/may = network, network-listen\n" 20
+wait-serial "shell? /> " 20
+line "Home/mine.app tcp server.example 7 hello"
+wait-serial "answered over TCP: hello" 30
+wait-serial "shell? /> " 20
+line "Home/mine.app tcp tracker.example 7 hello"
+wait-serial "knock: tracker.example: the firewall does not let this program connect there" 30
+reject-serial "guard| permission"
+reject-serial "guard| server"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

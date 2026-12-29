@@ -40,6 +40,10 @@ pub(crate) struct Fake {
     pub(crate) changes: usize,
     /// What they were, with the waits for the medium among them.
     pub(crate) made: Vec<String>,
+    /// The home folders of those who use the computer.
+    homes: Vec<String>,
+    /// A program makes another folder in this one whenever somebody has looked at it.
+    grows: Option<String>,
 }
 
 const CUT: &str = "the power is off";
@@ -65,6 +69,8 @@ impl Fake {
             fail_change: None,
             changes: 0,
             made: Vec::new(),
+            homes: vec!["/Home".into()],
+            grows: None,
         };
         for folder in ["/Apps", "/System", "/Home", "/samples"] {
             fake.nodes.insert(folder.to_lowercase(), (folder[1..].to_string(), Node::Folder));
@@ -158,7 +164,7 @@ impl System for Fake {
             return Err(failed(format!("{folder} is no folder")));
         }
         let inside = format!("{}/", folder.to_lowercase());
-        Ok(self
+        let found = self
             .nodes
             .iter()
             .filter(|(path, _)| path.strip_prefix(&inside).is_some_and(|rest| !rest.contains('/')))
@@ -166,7 +172,11 @@ impl System for Fake {
                 name: name.clone(),
                 is_folder: *node == Node::Folder,
             })
-            .collect())
+            .collect();
+        if self.grows.as_deref() == Some(folder) {
+            self.put(&format!("{folder}/{}", self.steps), Node::Folder);
+        }
+        Ok(found)
     }
 
     fn create_dir(&mut self, path: &str) -> Result<(), Failure> {
@@ -293,6 +303,10 @@ impl System for Fake {
             .filter(|(key, _)| key.starts_with(&inside))
             .map(|(_, (key, _))| key.clone())
             .collect()
+    }
+
+    fn homes(&mut self) -> Vec<String> {
+        self.homes.clone()
     }
 }
 
@@ -449,6 +463,17 @@ fn a_package_is_installed_whole() {
 }
 
 #[test]
+fn what_is_installed_can_be_told_from_the_keys_alone() {
+    let mut fake = with_clock_1();
+    let mut clock = installed(&mut fake).remove(0);
+    clock.program.clear();
+    assert_eq!(described_in(fake.values(INSTALLED)).unwrap(), [clock]);
+    // One of which not everything is known is none.
+    fake.unset("system/installed/clock/folder").unwrap();
+    assert_eq!(described_in(fake.values(INSTALLED)).unwrap(), []);
+}
+
+#[test]
 fn a_newer_version_takes_the_place_of_the_older_one() {
     let mut fake = with_clock_1();
     let package = clock_2();
@@ -593,11 +618,14 @@ fn a_program_that_is_not_what_the_package_says_is_refused() {
         let said = refused(&old, &with_program(&program, "clock"), |refusal| matches!(refusal, Refusal::Program(_)));
         assert!(said.starts_with(&format!("the program in it cannot be used: {why}")), "{said}");
     }
-    // A program without a window.
+    // A program without a window, and one that belongs into the Command Prompt.
     let said = refused(&fake, &with_program(&program("clock", "Clock", "1.0.0", false), "clock"), |refusal| {
         matches!(refusal, Refusal::Program(_))
     });
-    assert!(said.ends_with("it has no window, and the Menu starts only programs that have one"), "{said}");
+    assert!(said.ends_with("it has no window, and does not say that it belongs into the Command Prompt: the Menu cannot start it"), "{said}");
+    let for_the_prompt = program_with_note("abi = 1\nid = clock\nname = Clock\nversion = 1.0.0\nprompt = yes\n");
+    let package = with_program(&for_the_prompt, "clock");
+    assert!(check(&mut fake.clone(), package.len() as u64, reader(&package)).is_ok());
     // A program that takes the id of one of the system.
     let own = program("notepad", "Notepad", "9.0.0", true);
     let notepad = build(&description("notepad", "Notepad", "9.0.0"), &[("notepad.app", own.as_slice())]).unwrap();
@@ -625,7 +653,7 @@ fn what_is_in_the_way_is_not_overwritten() {
     fake.create_dir(WORK).ok();
     fake.write(JOURNAL, b"id = clock\n", false).unwrap();
     refused(&fake, &clock_2(), |refusal| *refusal == Refusal::Busy);
-    assert_eq!(uninstall(&mut fake, "clock"), Err(UninstallError::Busy));
+    assert_eq!(uninstall(&mut fake, "clock", None), Err(UninstallError::Busy));
 }
 
 /// What `fake` holds is what `before` or `after` held, and nothing lies
@@ -791,7 +819,7 @@ fn a_step_that_fails_is_undone_at_once() {
                 // What fails after the journal is gone is the wait for the
                 // medium or the removal of the old version, which the next
                 // start makes up for.
-                Ok(()) => {
+                Ok(_) => {
                     recover(&mut fake).unwrap();
                     assert!(whole(&fake, &before, &after, &format!("change {failing} failed")));
                 }
@@ -846,7 +874,7 @@ fn a_program_is_taken_off_whole() {
     }
     let installed_with_keys = fake.clone();
 
-    let removed = uninstall(&mut fake, "clock").unwrap();
+    let removed = uninstall(&mut fake, "clock", None).unwrap();
     assert_eq!(removed.left, None);
     assert_eq!((removed.program.name.as_str(), removed.program.version.as_str()), ("Clock", "1.0.0"));
     assert_eq!(removed.program.program, "/Apps/Clock/clock.app");
@@ -858,24 +886,24 @@ fn a_program_is_taken_off_whole() {
     assert_eq!(fake.state(), clean.state());
     assert_eq!(fake.rubbish(), Vec::<String>::new());
     assert_eq!(installed(&mut fake), []);
-    assert_eq!(uninstall(&mut fake, "clock"), Err(UninstallError::NotInstalled("clock".into())));
-    assert_eq!(uninstall(&mut fake, "Not An Id"), Err(UninstallError::NotInstalled("Not An Id".into())));
+    assert_eq!(uninstall(&mut fake, "clock", None), Err(UninstallError::NotInstalled("clock".into())));
+    assert_eq!(uninstall(&mut fake, "Not An Id", None), Err(UninstallError::NotInstalled("Not An Id".into())));
     assert_eq!(
-        uninstall(&mut fake, "notepad").unwrap_err().to_string(),
+        uninstall(&mut fake, "notepad", None).unwrap_err().to_string(),
         "no program \"notepad\" was installed from a package"
     );
 
     // Cut off at any step, it is finished by doing it again.
     let mut probe = installed_with_keys.clone();
-    uninstall(&mut probe, "clock").unwrap();
+    uninstall(&mut probe, "clock", None).unwrap();
     let steps = probe.steps - installed_with_keys.steps;
     for cut in 0..steps {
         let mut fake = installed_with_keys.clone();
         fake.cut = Some(installed_with_keys.steps + cut);
-        let _ = uninstall(&mut fake, "clock");
+        let _ = uninstall(&mut fake, "clock", None);
         fake.cut = None;
         assert_eq!(recover(&mut fake), Ok(Recovered::Nothing), "cut after {cut} steps");
-        match uninstall(&mut fake, "clock") {
+        match uninstall(&mut fake, "clock", None) {
             Ok(_) | Err(UninstallError::NotInstalled(_)) => {}
             Err(error) => panic!("cut after {cut} steps: {error}"),
         }
@@ -909,7 +937,7 @@ fn only_the_folder_of_a_program_is_ever_removed() {
     fake.set("system/installed/clock/version", "1.0.0").unwrap();
     fake.set("system/installed/clock/folder", "/Home").unwrap();
     assert_eq!(installed(&mut fake), [], "it is not listed");
-    let removed = uninstall(&mut fake, "clock").unwrap();
+    let removed = uninstall(&mut fake, "clock", None).unwrap();
     assert_eq!(removed.program.folder, "/Home");
     assert_eq!(fake.file("/Home/notes.txt"), Some(&b"mine"[..]));
     assert!(fake.registry.is_empty());
@@ -933,9 +961,18 @@ fn the_journal_is_read_as_it_was_written() {
         id: "clock".into(),
         folder: "/Apps/Clock".into(),
         old: None,
+        aside: Vec::new(),
     };
     assert_eq!(fresh.text(), "id = clock\nfolder = /Apps/Clock\nend\n");
-    assert_eq!(Journal::parse(&fresh.text()), Some(fresh));
+    assert_eq!(Journal::parse(&fresh.text()), Some(fresh.clone()));
+    // What was put aside is only moved back to where a program with this id has its files.
+    let aside = |home: &str, name: &str| Aside { from: format!("{home}/AppData/clock"), to: format!("{home}/AppData/{name}") };
+    let with_files = Journal { aside: vec![aside("/Home", "clock.old"), aside("/Users/b.old", "clock.old 2")], ..fresh };
+    assert!(with_files.text().ends_with("\naside = /Home/AppData/clock.old\naside = /Users/b.old/AppData/clock.old 2\nend\n"));
+    assert_eq!(Journal::parse(&with_files.text()), Some(with_files));
+    for wrong in ["/Home/AppData/other.old", "/Home/AppData/clock", "/Apps/Clock.old", "clock.old", "", "/Home/x/../AppData/clock.old/../y"] {
+        assert_eq!(Journal::parse(&format!("id = clock\nfolder = /Apps/Clock\naside = {wrong}\nend\n")), None, "{wrong}");
+    }
     let update = Journal {
         id: "clock".into(),
         folder: "/Apps/Clock Pro".into(),
@@ -948,6 +985,7 @@ fn the_journal_is_read_as_it_was_written() {
             key: None,
             needs: String::new(),
         }),
+        aside: Vec::new(),
     };
     assert_eq!(Journal::parse(&update.text()), Some(update.clone()));
     // The Menu did not know the old version: that is kept too.
@@ -1071,7 +1109,7 @@ fn the_registry_remembers_who_has_signed() {
     assert_eq!(plan.maker.key(), Some(&public_key(&EVE)));
     assert_eq!(key_of_the_clock(&hers), key(&EVE));
     // With the program goes what was known of it, and somebody else may come.
-    assert_eq!(uninstall(&mut fake, "clock").unwrap().program.key, key(&ANNA));
+    assert_eq!(uninstall(&mut fake, "clock", None).unwrap().program.key, key(&ANNA));
     assert!(fake.registry.is_empty());
     put_on(&mut fake, &signed(clock_2(), &[&EVE])).unwrap();
     assert_eq!(key_of_the_clock(&fake), key(&EVE));
@@ -1127,7 +1165,7 @@ fn a_key_in_the_registry_that_is_none_opens_nothing() {
             );
         }
         // Taking it off is the way out.
-        uninstall(&mut fake, "clock").unwrap();
+        uninstall(&mut fake, "clock", None).unwrap();
         assert!(fake.registry.is_empty());
         put_on(&mut fake, &ours).unwrap();
     }
@@ -1204,6 +1242,166 @@ fn a_signed_head_that_says_something_else_than_its_files_is_refused() {
     refused(&fake, &wrong_place, |refusal| matches!(refusal, Refusal::Package(PackError::Name { .. })));
 }
 
+// --- What a program has kept ------------------------------------------------------
+
+/// Anna's Clock on a computer of two users, each of whom it has kept something for.
+fn with_kept_files(by: &[&[u8; 32]]) -> Fake {
+    let mut fake = Fake::new();
+    fake.homes = vec!["/Users/anna".into(), "/Users/bruno".into(), "/Users/eve".into()];
+    put_on(&mut fake, &signed(clock_1(), by)).unwrap();
+    for folder in ["/Users", "/Users/anna", "/Users/anna/AppData", "/Users/bruno", "/Users/bruno/AppData", "/Users/eve"] {
+        fake.create_dir(folder).unwrap();
+    }
+    for home in ["/Users/anna", "/Users/bruno"] {
+        fake.create_dir(&format!("{home}/AppData/clock")).unwrap();
+        fake.create_dir(&format!("{home}/AppData/clock/more")).unwrap();
+        fake.write(&format!("{home}/AppData/clock/more/alarms.txt"), home.as_bytes(), false).unwrap();
+    }
+    fake
+}
+
+/// Where the alarms of the two are.
+fn alarms(fake: &Fake) -> Vec<&str> {
+    fake.nodes.keys().filter_map(|path| path.strip_suffix("/more/alarms.txt")).collect()
+}
+
+const THEIRS: [&str; 2] = ["/users/anna/appdata/clock", "/users/bruno/appdata/clock"];
+
+#[test]
+fn what_a_program_has_kept_is_not_for_another_one_with_its_id() {
+    let mut before = with_kept_files(&[&ANNA]);
+    uninstall(&mut before, "clock", None).unwrap();
+    assert_eq!(alarms(&before), THEIRS, "it stays");
+    assert_eq!(before.key("system/left/clock"), Some(key_text(&public_key(&ANNA)).as_str()));
+    // Of the same maker, also with somebody beside her: it has its files again.
+    for by in [&[&ANNA][..], &[&EVE, &ANNA]] {
+        let mut fake = before.clone();
+        assert!(put_on(&mut fake, &signed(clock_2(), by)).unwrap().knows_its_files);
+        assert_eq!(alarms(&fake), THEIRS);
+    }
+    // Of somebody else, and of nobody: they are put aside for everybody, and whoever installs it is told where.
+    for package in [signed(clock_2(), &[&EVE]), clock_2()] {
+        let mut fake = before.clone();
+        fake.write("/Users/bruno/AppData/clock.old", b"his own", false).unwrap();
+        let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
+        assert!(!plan.knows_its_files);
+        let aside = install(&mut fake, &head, &plan, reader(&package), |_, _| {}).unwrap();
+        assert_eq!(
+            aside.iter().map(|aside| (aside.from.as_str(), aside.to.as_str())).collect::<Vec<_>>(),
+            [
+                ("/Users/anna/AppData/clock", "/Users/anna/AppData/clock.old"),
+                ("/Users/bruno/AppData/clock", "/Users/bruno/AppData/clock.old 2"),
+            ]
+        );
+        assert_eq!(alarms(&fake), ["/users/anna/appdata/clock.old", "/users/bruno/appdata/clock.old 2"]);
+        assert_eq!(fake.file("/Users/bruno/AppData/clock.old"), Some(&b"his own"[..]));
+        // Its next version has what it has kept itself.
+        fake.create_dir("/Users/eve/AppData").unwrap();
+        fake.create_dir("/Users/eve/AppData/clock").unwrap();
+        fake.write("/Users/eve/AppData/clock/hers.txt", b"new", false).unwrap();
+        assert!(put_on(&mut fake, &package).unwrap().knows_its_files);
+        assert_eq!(fake.file("/Users/eve/AppData/clock/hers.txt"), Some(&b"new"[..]));
+    }
+}
+
+/// Before there were these notes, or where a program was only started from its file: nobody knows whose the files are.
+#[test]
+fn files_of_which_nobody_knows_whose_they_are_are_put_aside_too() {
+    for by in [&[][..], &[&ANNA]] {
+        let mut fake = with_kept_files(by);
+        uninstall(&mut fake, "clock", None).unwrap();
+        fake.unset("system/left/clock").unwrap();
+        put_on(&mut fake, &signed(clock_1(), by)).unwrap();
+        assert_eq!(alarms(&fake), ["/users/anna/appdata/clock.old", "/users/bruno/appdata/clock.old"]);
+    }
+    let mut fake = with_kept_files(&[]);
+    uninstall(&mut fake, "clock", None).unwrap();
+    assert_eq!(fake.key("system/left/clock"), Some("nobody"));
+    // An empty folder is nothing to be put aside, and a file is none.
+    let mut fake = Fake::new();
+    for folder in ["/Home/AppData", "/Home/AppData/clock"] {
+        fake.create_dir(folder).unwrap();
+    }
+    let (head, plan) = check(&mut fake, clock_1().len() as u64, reader(&clock_1())).unwrap();
+    assert_eq!(install(&mut fake, &head, &plan, reader(&clock_1()), |_, _| {}), Ok(Vec::new()));
+    uninstall(&mut fake, "clock", None).unwrap();
+    assert_eq!(fake.key("system/left/clock"), None);
+}
+
+#[test]
+fn whoever_takes_a_program_off_can_delete_its_files() {
+    let mut fake = with_kept_files(&[&ANNA]);
+    // Deeper than any package may be.
+    let mut deep = String::from("/Users/anna/AppData/clock/more");
+    for _ in 0..3 * MAX_DEPTH {
+        deep.push_str("/x");
+        fake.create_dir(&deep).unwrap();
+    }
+    fake.write(&format!("{deep}/y"), b"y", false).unwrap();
+    let removed = uninstall(&mut fake, "clock", Some("/Users/anna")).unwrap();
+    assert_eq!((removed.left, removed.kept), (None, None));
+    assert_eq!(fake.node("/Users/anna/AppData/clock"), None);
+    assert_eq!(fake.node("/Users/anna/AppData"), Some(&Node::Folder));
+    // His are his, and there is still a note whose they are.
+    assert_eq!(alarms(&fake), [THEIRS[1]]);
+    assert!(fake.key("system/left/clock").is_some());
+    // With the last ones goes the note.
+    put_on(&mut fake, &signed(clock_1(), &[&ANNA])).unwrap();
+    uninstall(&mut fake, "clock", Some("/Users/bruno")).unwrap();
+    assert!(alarms(&fake).is_empty());
+    assert!(fake.registry.is_empty());
+}
+
+/// One that was not installed and only says that it has the same id does not get them, nor a folder in the home of somebody
+/// who has none: at its next start that would be one of them. When the last one was deleted the id is free, for good.
+#[test]
+fn an_id_is_not_free_as_long_as_somebody_has_files_of_the_program() {
+    let mut fake = with_kept_files(&[&ANNA]);
+    assert!(!left::has_left(&mut fake, "clock"), "it is installed, and nothing is left of it");
+    uninstall(&mut fake, "clock", Some("/Users/anna")).unwrap();
+    assert!(left::has_left(&mut fake, "clock"), "Bruno has some");
+    assert!(!left::has_left(&mut fake, "clocks"));
+    let folder = "/Users/bruno/AppData/clock";
+    fake.remove(&format!("{folder}/more/alarms.txt")).unwrap();
+    fake.remove(&format!("{folder}/more")).unwrap();
+    assert!(left::has_left(&mut fake, "clock"));
+    fake.remove(folder).unwrap();
+    assert!(!left::has_left(&mut fake, "clock"));
+    assert_eq!(fake.key("system/left/clock"), None);
+    // The one that has the id now makes a folder, and still has it at its next start.
+    fake.create_dir(folder).unwrap();
+    assert!(!left::has_left(&mut fake, "clock"));
+}
+
+/// A program that still runs can put things into its folder faster than anybody deletes them.
+#[test]
+fn deleting_files_comes_to_an_end_while_there_are_more_of_them() {
+    let mut fake = with_kept_files(&[&ANNA]);
+    fake.grows = Some("/Users/anna/AppData/clock".into());
+    let removed = uninstall(&mut fake, "clock", Some("/Users/anna")).unwrap();
+    assert!(removed.kept.is_some());
+    assert_eq!(installed(&mut fake), []);
+    assert!(fake.key("system/left/clock").is_some());
+}
+
+/// They are where they were, or put aside with the other program there, whenever the power goes.
+#[test]
+fn files_that_are_put_aside_are_not_lost_on_the_way() {
+    let mut before = with_kept_files(&[&ANNA]);
+    uninstall(&mut before, "clock", None).unwrap();
+    let (undone, done) = cut_at_every_step(&before, &signed(clock_2(), &[&EVE]));
+    assert!(undone > 30 && done >= 2, "{undone} undone, {done} done");
+    let package = signed(clock_1(), &[&EVE]);
+    let mut probe = before.clone();
+    put_on(&mut probe, &package).unwrap();
+    for change in 0..probe.changes - before.changes {
+        let mut fake = before.clone();
+        fake.fail_change = Some(before.changes + change);
+        let result = put_on(&mut fake, &package);
+        whole(&fake, &before, &probe, &format!("change {change} failed ({result:?})"));
+    }
+}
+
 /// The user looks at the question for as long as they like. If somebody else has
 /// changed what is installed by then, nobody has asked whose it is.
 #[test]
@@ -1219,7 +1417,7 @@ fn what_is_installed_is_looked_at_once_more_before_it_is_replaced() {
     // The same the other way round: it was hers when it was asked, and it is gone.
     let package = signed(clock_2(), &[&ANNA]);
     let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
-    uninstall(&mut fake, "clock").unwrap();
+    uninstall(&mut fake, "clock", None).unwrap();
     assert!(matches!(install(&mut fake, &head, &plan, reader(&package), |_, _| {}), Err(InstallError::Undone(_))));
     assert!(fake.registry.is_empty());
 }

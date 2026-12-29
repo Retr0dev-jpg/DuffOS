@@ -60,6 +60,7 @@ pub mod drag;
 pub mod env;
 #[cfg(feature = "gui")]
 pub mod files;
+pub mod firewall;
 #[cfg(feature = "float")]
 pub mod float;
 pub mod fs;
@@ -76,6 +77,7 @@ pub mod packages;
 #[cfg(feature = "permissions")]
 pub mod permissions;
 pub mod pick;
+pub mod poll;
 pub mod power;
 #[cfg(feature = "gui")]
 pub mod print;
@@ -86,7 +88,10 @@ pub mod registry;
 pub mod rights;
 #[cfg(any(target_os = "none", all(feature = "float", target_env = "musl")))]
 pub mod rt;
+#[cfg(feature = "permissions")]
+pub mod servers;
 pub mod sound;
+pub mod stream;
 #[cfg(any(test, all(feature = "float", target_env = "musl")))]
 mod support;
 pub mod sync;
@@ -142,6 +147,9 @@ impl Termination for i32 {
 /// copy of it can find out, by measuring how fast its own code is there, which part of it
 /// another one has just used.
 ///
+/// A program that writes lines and reads what is typed asks for no window and says `prompt: "yes"`: then
+/// it can be packed and installed like one with a window, and opening it opens a Command Prompt in which it runs.
+///
 /// One of these lines is `asks`: the permissions the program needs, with commas between them, as in
 /// `asks: "network, documents"`. There are
 ///
@@ -156,6 +164,14 @@ impl Termination for i32 {
 /// settings, its own folder and the one for its data (`/Home/AppData/` and its `id`), for `/tmp`, and for
 /// having the system print or show something. A program of the system may do everything, unless it
 /// names something here: then it may do just that.
+///
+/// A program that asks for `network` can name the servers it uses, 16 at the most, as in
+/// `reaches: "api.example.com, *.example.com:443"`. `*.` stands for every name below the one behind it, which has
+/// at least two parts; behind a server can be a port, several (`8000-8010`) or `web` (80 and 443). The user sees them
+/// where he installs the program, and allows all of them with it. About any other server, and about each one of a
+/// program that names none, he is asked the first time the program wants to go there: `net::resolve_for`, `connect`
+/// and `send` wait for that, and answer [`Error::Blocked`] if he does not want it. Devices in his own network cannot
+/// be named, for no maker knows them.
 ///
 /// The function takes nothing and returns nothing or an `i32`, the code
 /// the program ends with.

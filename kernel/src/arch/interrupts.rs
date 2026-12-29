@@ -402,6 +402,7 @@ pub(super) extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
         return;
     }
 
+    super::idle::end_of_rest();
     let number = (vector & 0xFF) as u8;
     if irq::VECTORS.contains(&number) {
         // A device. Its handlers come first here, and then the

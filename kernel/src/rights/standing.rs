@@ -34,36 +34,44 @@
 //!
 //! A program cannot wear the user out with questions. It is asked about once, whatever the answer is. A
 //! program could make other ones out of itself and start them; so all of them that come from
-//! one start by the user have [`MOST_QUESTIONS`] together.
+//! one start by the user have [`MOST_QUESTIONS`] together. Where a program may go on the network is asked by the
+//! firewall ([`super::reach`]), and counted by itself.
 
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
+use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_fs::FsError;
 use duffos_guard::asks::{Answered, Asks, Rights, WORDS, Word};
 use duffos_guard::identity::{self, Identity, Installed, Whose};
-use duffos_guard::panel::{Answer, Question, Verdict as Judged};
-use duffos_guard::records::{self, TakenOver};
+use duffos_guard::panel::{Answer, MOST_SERVERS, Question, Verdict as Judged};
+use duffos_guard::reach::{Reaches, Rules};
+use duffos_guard::records::{self, Changes};
 use duffos_guard::rules;
 use duffos_guard::view::View;
 use duffos_guard::grants;
+use duffos_kcore::tally::Telling;
 use duffos_lang::{shown, t, tr_name};
+use duffos_pack::install::left;
 use duffos_pack::sign::read_key;
 use duffos_pack::{Sha256, install, is_id, keys};
 use duffos_registry::{Entry, Value, programs};
 
 use super::files::FileGiven;
+use super::reach::{Caller, Runs, Way};
 use crate::gui::desktop::guard;
 use crate::gui::icons::Icon;
-use crate::installer::Kernel;
 use crate::klog::log_info;
+use crate::mm::user::UserMapError;
+use crate::room::{self, NoMemory};
 use crate::sync::{Mutex, SpinLock};
+use crate::user::telling::REFUSALS;
 use crate::user::{Process, StartError};
 use crate::users::{self, Sitting};
-use crate::{boot, fs, registry, settings, task};
+use crate::{boot, fs, installer, registry, settings};
 
 /// The SHA-256 sums of the files of the programs that come with the system and lie outside of
 /// its folder, one after the other. The build makes it (`build.rs`).
@@ -74,12 +82,15 @@ const MOST_STARTERS: usize = 8;
 /// So many questions there are at most until the user starts something himself again.
 const MOST_QUESTIONS: u32 = 3;
 /// How long a thread waits before it looks again whether another one has its answer.
-const WAIT_STEP_MS: u64 = 20;
+pub(super) const WAIT_STEP_MS: u64 = 20;
 
 // Why nobody was asked. It stands behind the error the program shows, and is translated there.
 const IN_SAFE_MODE: &str = t!("it needs a permission, and nobody is asked for one in safe mode");
 const NOBODY_THERE: &str = t!("it needs a permission, and nobody can be asked for it now");
 const ASKED_ENOUGH: &str = t!("it needs a permission, and has asked too often since it was started");
+
+/// What a start is refused with if there is no memory to find out what the program may do.
+const NO_MEMORY: StartError = StartError::Memory(UserMapError::OutOfMemory);
 
 /// Which program it is.
 #[derive(PartialEq, Eq)]
@@ -98,8 +109,6 @@ struct Given {
     /// Whose answers these are.
     sitting: Sitting,
     now: SpinLock<Now>,
-    /// One of them has a question before the user.
-    is_asking: AtomicBool,
 }
 
 /// What it comes to at the moment.
@@ -122,23 +131,30 @@ fn text_at(key: &str) -> Option<String> {
     }
 }
 
-/// The keys and texts that the registry has at and below a key.
-fn texts_below(key: &str) -> Vec<(String, String)> {
-    let texts = |entry: Entry| if let Value::Text(text) = entry.value { Some((entry.key, text)) } else { None };
-    registry::list(key).unwrap_or_default().into_iter().filter_map(texts).collect()
+/// The keys and values that the registry has at and below a key. There are more of them the more is installed. Whoever
+/// gets none for want of memory must not go on as if there were none.
+pub(super) fn values_below(key: &str) -> Result<Vec<(String, Value)>, NoMemory> {
+    room::gather(registry::list(key).ok_or(NoMemory)?.into_iter().map(|Entry { key, value }| (key, value)))
 }
 
-/// Has the program that was installed as `file` go on with what the user has said for himself about the version
-/// before it there, if that was known by its file: what he has refused to it stays refused. The Installer
+/// The same of the texts alone.
+fn texts_below(key: &str) -> Result<Vec<(String, String)>, NoMemory> {
+    let texts = |entry: Entry| if let Value::Text(text) = entry.value { Some((entry.key, text)) } else { None };
+    room::gather(registry::list(key).ok_or(NoMemory)?.into_iter().filter_map(texts))
+}
+
+/// Has the program that was installed as `file` with this `id` go on with what the user has said for himself about
+/// the version before it, if that was known by its file: what he has refused to it stays refused. The Installer
 /// does so for whoever has installed it. This is for everybody else, who comes to it later.
-fn take_over(identity: &Identity, file: &str) {
+fn take_over(identity: &Identity, id: &str, file: &str) -> Result<(), NoMemory> {
     let from = matches!(identity, Identity::File(_)).then_some(file);
-    let held = texts_below(&records::all_of(Whose::User));
-    if let Some(TakenOver { values, gone }) = records::taken_over(&[file], &identity.place(), from, &held) {
+    let held = values_below(&records::all_of(Whose::User))?;
+    if let Some(Changes { values, gone }) = records::taken_over(&[file], id, &identity.place(), from, &held) {
         // Without room for it the user has said nothing about this version, and what holds is what was said when it
         // was installed.
-        let _ = registry::write_texts(values, &gone, "what the version before may do");
+        let _ = registry::replace_together(values, &gone, "what the version before may do");
     }
+    Ok(())
 }
 
 impl Given {
@@ -157,7 +173,6 @@ impl Given {
             asks,
             sitting,
             now: SpinLock::new("permission", now),
-            is_asking: AtomicBool::new(false),
         });
         all.push(Arc::downgrade(&given));
         given
@@ -190,26 +205,35 @@ impl Given {
         now.rights
     }
 
-    /// Keeps what the user has said about it, in the registry if that has room.
-    fn keep(&self, identity: &Identity, answer: Answered, process: &Process) {
-        let before = identity.said_by(Whose::User, text_at);
-        let all = before.map_or(answer, |before| before.then(answer));
-        let values = identity.values(all, process.name(), process.file());
-        let gone = identity.to_forget(process.file(), &texts_below(&identity::files_of_user()));
-        let kept = registry::write_texts(values, &gone, &format!("what {} may do", process.name()));
+    /// None of them ran, and one starts. What the registry had no room for, or was said until the last one ended, is over,
+    /// also where a connection that is not over yet keeps this.
+    fn begins_anew(&self) {
         let mut now = self.now.lock();
-        if kept.is_err() {
+        (now.unkept, now.since) = (None, None);
+    }
+
+    /// Keeps what the user has said about it: `write` writes down everything he has said, and returns whether it could. If
+    /// not, the answer holds as long as one of the programs runs.
+    fn keep(&self, answer: Answered, write: impl FnOnce(Answered) -> bool) -> bool {
+        let Who::Other { identity, .. } = &self.who else {
+            return false;
+        };
+        let before = identity.said_by(Whose::User, text_at);
+        let is_kept = write(before.map_or(answer, |before| before.then(answer)));
+        let mut now = self.now.lock();
+        if !is_kept {
             now.unkept = Some(now.unkept.map_or(answer, |before| before.then(answer)));
         }
         now.since = None;
+        is_kept
     }
 }
 
 /// The turn of one thread at asking about a program.
-struct Turn<'a>(&'a AtomicBool);
+pub(super) struct Turn<'a>(&'a AtomicBool);
 
 impl<'a> Turn<'a> {
-    fn take(is_asking: &'a AtomicBool) -> Option<Self> {
+    pub(super) fn take(is_asking: &'a AtomicBool) -> Option<Self> {
         // Made only if the turn is there to be taken: one that is made is given back as well.
         (!is_asking.swap(true, Ordering::AcqRel)).then(|| Self(is_asking))
     }
@@ -223,6 +247,8 @@ impl Drop for Turn<'_> {
 
 /// What is known of a program that is about to start.
 pub struct Starting<'a> {
+    /// What it is called.
+    pub name: &'a str,
     /// Its file, as it is shown, by the names it really has.
     pub path: &'a str,
     /// What is in the file.
@@ -232,6 +258,8 @@ pub struct Starting<'a> {
     /// The id in its note, and what that says it asks for, if it does.
     pub id: &'a str,
     pub asks: Option<&'a str>,
+    /// The servers that the note says it wants to reach, if it does.
+    pub reaches: Option<&'a str>,
     /// The picture its note names or describes.
     pub icon: &'a str,
 }
@@ -256,6 +284,12 @@ impl Holders {
 pub struct Standing {
     /// What holds it. A file that it hands on by one of its permissions keeps this as well.
     holders: Arc<Holders>,
+    /// Who has to be allowed to go somewhere on the network if it is to go there.
+    way: Arc<Way>,
+    /// Until it ends, for what was said about it until then.
+    _runs: Runs,
+    /// The servers that it says it wants to reach. The user sees them when he is asked for the network.
+    reaches: Reaches,
     /// The files that it was given since it runs.
     files: Mutex<Vec<FileGiven>>,
     /// The id in its note is its own: no other program has it.
@@ -266,8 +300,28 @@ pub struct Standing {
     icon: Icon,
     /// How many questions there were since the user has started something.
     asked: Arc<AtomicU32>,
-    /// What the log knows already that the program was refused.
-    told: Mutex<Vec<&'static str>>,
+    /// How often he has refused a server since then.
+    noes: Arc<AtomicU32>,
+    /// What the program was refused.
+    refused: Mutex<Vec<Refused>>,
+}
+
+/// Something that a program was refused, and why: the words that it is told.
+struct Refused {
+    why: &'static str,
+    /// How often.
+    count: u32,
+    /// The log says so already.
+    is_told: bool,
+    /// Nobody with whom the program is counted together ([`crate::user::telling`]) was refused anything for this
+    /// reason before: the log has it in any case.
+    is_first: bool,
+}
+
+/// Writes to the log what the program was refused, and `more` about it.
+fn tell_refused(process: &Process, why: &'static str, in_any_case: bool, more: fmt::Arguments<'_>) {
+    let what = Word::refused_with(why).map_or(why, Word::shown);
+    process.tells_refusal(in_any_case, || log_info!("Refused {} (program {}): {what}{more}", process.name(), process.id()));
 }
 
 impl Standing {
@@ -281,9 +335,9 @@ impl Standing {
             let limit = || Given::to(Who::OfTheSystem(String::from(program.path)), rights.may);
             ((!rights.system).then(limit), None)
         } else {
-            let (identity, is_vouched, installed) = who_is(program);
-            if identity::installed_as(&installed, program.path, program.id).is_some() {
-                take_over(&identity, program.path);
+            let (identity, is_vouched, installed) = who_is(program).map_err(|NoMemory| NO_MEMORY)?;
+            if let Some(here) = identity::installed_as(&installed, program.path, program.id) {
+                take_over(&identity, &here.id, program.path).map_err(|NoMemory| NO_MEMORY)?;
             }
             let own = Given::to(Who::Other { identity, is_vouched }, Asks::of_note(program.asks));
             (Some(own), Some(installed))
@@ -299,8 +353,18 @@ impl Standing {
             return Err(StartError::TooManyStarters);
         }
         let here = installed.as_ref().and_then(|installed| identity::installed_as(installed, program.path, program.id));
+        let identity = own.as_ref().and_then(|own| match &own.who {
+            Who::Other { identity, is_vouched } => Some((identity, *is_vouched)),
+            Who::OfTheSystem(_) => None,
+        });
+        let is_vouched = identity.is_some_and(|(_, is_vouched)| is_vouched);
+        let known_as = if here.is_some() { program.id } else { "" };
+        let runs = Caller::to(program, identity.map(|(identity, _)| identity), is_vouched, known_as);
+        if let Some(own) = own.as_ref().filter(|_| runs.is_first) {
+            own.begins_anew();
+        }
         let has_own_id = match &installed {
-            Some(installed) => here.is_some() || is_free(program.id, installed),
+            Some(installed) => here.is_some() || is_free(program.id, installed) && !left::has_left(&mut installer::Kernel, program.id),
             // One of the system that limits itself keeps its settings like any other program. Whoever has started
             // it does not get at them that way.
             None => {
@@ -308,14 +372,19 @@ impl Standing {
                 starters.is_empty() && known.is_some_and(|known| known.file.eq_ignore_ascii_case(program.path))
             }
         };
+        let holders = Arc::new(Holders { own, starters });
         Ok(Arc::new(Self {
             has_own_id,
             folder: here.map(|here| here.folder.clone()),
-            holders: Arc::new(Holders { own, starters }),
+            way: Arc::new(Way::new(holders.clone(), runs.caller().clone(), starter.map(|starter| &*starter.way))),
+            _runs: runs,
+            holders,
+            reaches: Reaches::read(program.reaches),
             files: Mutex::new("permissions-files", Vec::new()),
             icon: Icon::from_description(program.icon).unwrap_or(Icon::Program),
             asked: starter.map_or_else(Arc::default, |starter| starter.asked.clone()),
-            told: Mutex::new("permissions-told", Vec::new()),
+            noes: starter.map_or_else(Arc::default, |starter| starter.noes.clone()),
+            refused: Mutex::new("permissions-told", Vec::new()),
         }))
     }
 
@@ -339,23 +408,51 @@ impl Standing {
         &self.holders
     }
 
+    /// Who has to be allowed to go somewhere on the network if the program is to go there.
+    pub fn way(&self) -> &Arc<Way> {
+        &self.way
+    }
+
+    /// The servers that it says it wants to reach.
+    pub(super) fn reaches(&self) -> &Reaches {
+        &self.reaches
+    }
+
+    /// How often the user has refused it a server since he has started something.
+    pub(super) fn noes(&self) -> u32 {
+        self.noes.load(Ordering::Relaxed)
+    }
+
+    /// He has done so once more.
+    pub(super) fn has_heard_no(&self) {
+        self.noes.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Keeps what the user has said about its permissions, where `write` writes down everything he has said about them and
+    /// returns whether it could.
+    pub(super) fn keep(&self, answer: Answered, write: impl FnOnce(Answered) -> bool) -> bool {
+        self.holders.own.as_ref().is_some_and(|given| given.keep(answer, write))
+    }
+
     /// The files the program has without a permission: those that are its own, and those it was given.
-    pub fn grants(&self, process: &Process, view: &View) -> Vec<grants::Grant> {
+    pub fn grants(&self, process: &Process, view: &View) -> Result<Vec<grants::Grant>, NoMemory> {
         if self.is_free() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut grants = self.own_files(process, view);
-        grants.extend(self.files_given().iter().filter_map(|file| file.grant(view)));
-        grants
+        for grant in self.files_given()?.iter().filter_map(|file| file.grant(view)) {
+            room::push(&mut grants, grant)?;
+        }
+        Ok(grants)
     }
 
     /// The files that it was given since it runs.
-    pub(super) fn files_given(&self) -> Vec<FileGiven> {
-        self.files.lock().clone()
+    pub(super) fn files_given(&self) -> Result<Vec<FileGiven>, NoMemory> {
+        room::gather(self.files.lock().iter().cloned())
     }
 
     /// Gives it more files. Returns those that are new to it.
-    pub(super) fn give(&self, files: Vec<FileGiven>) -> Vec<FileGiven> {
+    pub(super) fn give(&self, files: Vec<FileGiven>) -> Result<Vec<FileGiven>, NoMemory> {
         super::files::enter(&mut self.files.lock(), files)
     }
 
@@ -388,15 +485,10 @@ impl Standing {
         let Who::Other { identity, .. } = &given.who else {
             return Err(NOBODY_THERE);
         };
-        let Some(_turn) = Turn::take(&given.is_asking) else {
+        let caller = self.way.own();
+        let Some(_turn) = caller.turn() else {
             // The answer that somebody else gets is one for this thread as well.
-            while given.is_asking.load(Ordering::Acquire) {
-                if process.is_killed() {
-                    return Err("");
-                }
-                task::sleep_ms(WAIT_STEP_MS);
-            }
-            return Ok(());
+            return caller.wait_for_the_other(process).map_err(|_| "");
         };
         // It may have come in the moment before the turn was this one's.
         if given.rights().unasked.both(asks) == Asks::NONE {
@@ -409,12 +501,19 @@ impl Standing {
         if self.asked.fetch_update(Ordering::Relaxed, Ordering::Relaxed, one_more).is_err() {
             return Err(ASKED_ENOUGH);
         }
+        // Those that nobody has said anything about yet. A yes to the network is one to them.
+        let (own_rules, common_rules) = caller.both_rules();
+        let servers = match asks.has(Word::Network) {
+            true => self.reaches.beyond(&Reaches::default(), &own_rules).beyond(&Reaches::default(), &common_rules).first(MOST_SERVERS),
+            false => Reaches::default(),
+        };
         let question = Question::Permission {
             program: String::from(tr_name(process.name())),
             icon: self.icon,
             file: String::from(process.file()),
             maker: maker_of(identity),
             asks,
+            servers: servers.clone(),
         };
         let mut said = None;
         guard::ask(question, &|| process.is_killed(), |answer| {
@@ -434,53 +533,82 @@ impl Standing {
             return Err(NOBODY_THERE);
         };
         let answer = Answered { about: asks, may: if is_yes { asks } else { Asks::NONE } };
-        given.keep(identity, answer, process);
+        // The rules as they are now: somebody can have written others while the question stood there.
+        let rules: Option<Rules> = (is_yes && !servers.is_empty()).then(|| servers.allowed(&caller.both_rules().0));
+        given.keep(answer, |all| caller.write(Some(all), rules.as_ref()));
         let words = asks.words().map(Word::shown).collect::<Vec<_>>().join(", ");
         if is_yes {
             log_info!("Allowed {} (program {}): {words}", process.name(), process.id());
         } else {
             log_info!("Refused {} (program {}): {words} (the user has said no)", process.name(), process.id());
-            self.told.lock().extend(WORDS.into_iter().filter(|word| asks.has(*word)).map(Word::refusal));
+            let words = WORDS.into_iter().filter(|word| asks.has(*word));
+            self.refused.lock().extend(words.map(|word| Refused { why: word.refusal(), count: 0, is_told: true, is_first: false }));
         }
         Ok(())
     }
 
-    /// Writes to the log what the program was refused, the first time it is refused that. `why` is
-    /// what the program is told, and `path` the file it is about, as it is shown.
+    /// Counts that the program was refused something, and writes it to the log the first time, and then how often it
+    /// was. `why` is what the program is told, and `path` the file it is about, as it is shown.
     pub fn tell(&self, process: &Process, why: &'static str, path: Option<&str>) {
-        if why.is_empty() || self.is_free() {
-            return;
+        if !why.is_empty() && !self.is_free() {
+            self.write_down(process, why, path);
         }
-        {
-            let mut told = self.told.lock();
-            if told.contains(&why) {
-                return;
-            }
-            told.push(why);
+    }
+
+    /// The same for something that nobody is refused by his permissions, but a program of the system can be as well.
+    pub(super) fn tell_in_any_case(&self, process: &Process, why: &'static str) {
+        self.write_down(process, why, None);
+    }
+
+    fn write_down(&self, process: &Process, why: &'static str, path: Option<&str>) {
+        let is_first = process.is_first_refused(why);
+        let telling = {
+            let mut refused = self.refused.lock();
+            let known = refused.iter().position(|refused| refused.why == why);
+            let index = known.unwrap_or_else(|| {
+                refused.push(Refused { why, count: 0, is_told: false, is_first });
+                refused.len() - 1
+            });
+            let refused = &mut refused[index];
+            refused.is_first |= is_first;
+            refused.count = refused.count.saturating_add(1);
+            // Another thread may have been here in between, and have a line that was only counted.
+            let telling = if is_first { Telling::Whole } else { REFUSALS.at(refused.count) };
+            if telling == Telling::Whole && refused.is_told { Telling::Nothing } else { telling }
+        };
+        match (telling, path) {
+            (Telling::Whole, Some(path)) => tell_refused(process, why, is_first, format_args!(" ({})", users::in_log(path))),
+            (Telling::Whole, None) => tell_refused(process, why, is_first, format_args!("")),
+            (Telling::Count(count), _) => tell_refused(process, why, false, format_args!(" — {count} times by now")),
+            (Telling::Nothing, _) => {}
         }
-        let what = Word::refused_with(why).map_or(why, Word::shown);
-        let file = path.map(|path| format!(" ({})", users::in_log(path))).unwrap_or_default();
-        log_info!("Refused {} (program {}): {what}{file}", process.name(), process.id());
+    }
+
+    /// The program is over: writes to the log how often it was refused something, if that was more than once.
+    pub fn tell_all_refusals(&self, process: &Process) {
+        let refused = core::mem::take(&mut *self.refused.lock());
+        for Refused { why, count, is_first, .. } in refused.into_iter().filter(|refused| REFUSALS.is_more(refused.count)) {
+            tell_refused(process, why, is_first, format_args!(" — {count} times in all"));
+        }
     }
 }
 
 /// Who a program is that is not of the system, whether it comes with it, and which programs were
-/// installed.
-fn who_is(program: &Starting<'_>) -> (Identity, bool, Vec<Installed>) {
-    let installed: Vec<Installed> = install::installed(&mut Kernel)
-        .into_iter()
-        .map(|program| Installed {
-            // One that nobody can read stands for no maker, like none at all.
-            key: program.key.as_deref().and_then(read_key),
-            id: program.id,
-            folder: program.folder,
-        })
-        .collect();
+/// installed. If there is no memory to know that, the program does not start: whoever took it for one of
+/// nobody would let it have what belongs to the one that is called so.
+fn who_is(program: &Starting<'_>) -> Result<(Identity, bool, Vec<Installed>), NoMemory> {
+    let installed = install::described_in(texts_below(install::INSTALLED)?)?;
+    let installed = room::gather(installed.into_iter().map(|program| Installed {
+        // One that nobody can read stands for no maker, like none at all.
+        key: program.key.as_deref().and_then(read_key),
+        id: program.id,
+        folder: program.folder,
+    }))?;
     let sum = Sha256::of(program.file);
     let is_vouched = VOUCHED.as_chunks::<32>().0.contains(&sum);
     let signed = identity::installed_as(&installed, program.path, program.id)
         .and_then(|here| Some(Identity::Signed { id: here.id.clone(), key: here.key? }));
-    (signed.unwrap_or(Identity::File(sum)), is_vouched, installed)
+    Ok((signed.unwrap_or(Identity::File(sum)), is_vouched, installed))
 }
 
 /// Whether no program of the system and none that was `installed` has this id: then a program that
@@ -499,7 +627,7 @@ fn is_free(id: &str, installed: &[Installed]) -> bool {
 }
 
 /// Who has made the program, for the question about it. `None` if nothing says so.
-fn maker_of(identity: &Identity) -> Option<String> {
+pub(super) fn maker_of(identity: &Identity) -> Option<String> {
     let Identity::Signed { key, .. } = identity else {
         return None;
     };

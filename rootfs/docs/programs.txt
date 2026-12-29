@@ -18,7 +18,8 @@ Installing
                             asks in its own window, with the buttons
                             at the lower right
   Install                   copies the program to /Apps/<its name> and
-                            puts it into the Menu
+                            puts it into the Menu. One that belongs into
+                            the Command Prompt opens in a new one there
   the box beside the buttons
                             "Put a shortcut on the desktop". It is
                             ticked: the program gets an icon. A click,
@@ -62,18 +63,25 @@ Installing
   shows what is new, marked "New:". Without your yes the older version
   stays, with what it had.
 
+  Below "Use the network" are the servers that the program uses, such as
+  "api.example.com:443". You allow them with the rest. When it wants to go
+  to any other one you are asked, and about each if it names none: see
+  "Where programs go" in network.txt.
+
   A program that is installed already is replaced, after a question.
   What the program has kept for itself stays, and so does the desktop:
   no icon is added, and the one that is there starts the newer version.
   One that was signed is only replaced by a package of the same maker:
-  if you want that of somebody else, uninstall the program first.
+  if you want that of somebody else, uninstall the program first. What
+  the first one has kept in AppData is not for the second: it is put
+  aside, and the Installer says where, as in AppData/clock.old.
 
   If the computer goes off in the middle of an installation, the system
   undoes what was begun when it starts again: the program is there
   whole, or nothing of it is.
 
-  Two packages to try are in /samples: clock-2.0.0.duff, a clock with
-  alarms, a timer and a stopwatch, and clock-2.1.0.duff, the same clock,
+  Two packages to try are in /samples: clock-2.2.0.duff, a clock with
+  alarms, a timer and a stopwatch, and clock-2.3.0.duff, the same clock,
   which can show the seconds too.
 
 Uninstalling
@@ -83,16 +91,20 @@ Uninstalling
   "Uninstall" (or the Delete key) asks first. Then the folder of the
   program goes, with everything in it, and so do its line in the Menu,
   its shortcuts on the desktop, what it kept in the registry and what
-  you have allowed it. The files it has in AppData stay. A
-  window of the program that is still open stays until you close it. A
-  shortcut to it in another folder stays too; opened, it says that the
-  program is not there.
+  you have allowed it. A window of the program that is still open stays
+  until you close it. A shortcut to it in another folder stays too;
+  opened, it says that the program is not there.
+
+  The files it has kept for you in AppData stay as well, for when you
+  install it again: only a package of the same maker gets them then. Tick
+  "Delete its files as well" in the question, and they go too. What it
+  has kept for other users of the computer stays with them.
 
   If another program needs the one you take off, the question says which
   one that is. It stays, and may not work any more.
 
   "uninstall clock" in the Command Prompt does the same, after a
-  question; see shell.txt.
+  question, and "uninstall -d clock" deletes its files; see shell.txt.
 
   "Put on the desktop", beside "Uninstall", makes a shortcut to the
   program that is marked.
@@ -131,15 +143,19 @@ What a program may do
   A file that you point at needs none of these: see "Files that you give a
   program" below.
 
-  For a program that you install, you allow that with "Install", for
-  everybody who uses the computer. What was refused to it before stays
-  refused.
+  For a program that you install from its file, you allow that with
+  "Install", for everybody who uses the computer. What was refused to it
+  before stays refused.
+
+  "Programs and Updates" says the same in its question about a program, if
+  the catalogue has it. What comes along with that program is asked about
+  later, and so is what "Update all" brings.
 
   A program that was not installed asks when it needs something. The first
   time it does something of that kind, the screen goes dark and the system
-  asks: "<program> wants to", with all the program asks for, the file it
-  was started from and the maker, if it was signed. Meanwhile the program
-  waits.
+  asks: "<program> wants to", with all the program asks for, the
+  file it was started from and the maker, if it was signed. Meanwhile the
+  program waits.
 
   Allow                     it may, now and whenever it is started
   Refuse (or Esc)           it may not. The program is told so, and goes
@@ -154,10 +170,17 @@ What a program may do
   system and are not asked about.
 
   No permission leads to the folders of the system, to the home folder of
-  somebody else, or to the settings of other programs. A program that is
+  somebody else, or to the settings of other programs. And with none can
+  a program say what is started next: only the programs of the system
+  write shortcuts, and the file .profile in your home folder, which each
+  prompt runs when it begins. A program that is
   started by another one has no more permissions than that one. And where
   nobody can answer, in safe mode for instance, nothing is allowed and
   nothing is remembered.
+
+  Where a program goes on the network that may use it, and who gets in, is
+  on the page "Firewall" of Settings. "Servers", above the permissions of
+  the program, leads there.
 
   Settings has all of it on the page "Permissions". Choose a program, and
   there is a switch for each permission that it asks for. "Show the
@@ -216,6 +239,8 @@ Where it is written down
   system/installed/<name>/...   the name, the version and the folder of
                                 each program that was installed
   system/programs/<name>        the file the Menu starts
+  system/left/<name>            who has made a program that is gone, as long
+                                as somebody has files of it in AppData
   apps/<name>/...               what the program keeps for itself
   system/permissions/...        what is allowed for everybody, as it is
                                 when a program is installed
@@ -231,3 +256,16 @@ Making a program
   "DuffOS Apps", which goes with the sources of the system, holds the
   programs of the system and the samples, and a tool that starts a new
   program from a template and packs it.
+
+  What a program needs beside its window it says in its note, in two
+  lines:
+
+    asks: "documents, network",
+    reaches: "api.example.com, *.example.com:443",
+
+  "asks" has the words from above. "reaches" names the servers, 16 at the
+  most, each with a port or without: a name, an address, or "*." and a
+  name for all that is below it. Whoever installs the program allows them
+  with it. A device in the network of the user cannot be named there, nor
+  "*" for everything. The tool says what is wrong with a line when the
+  program is built.

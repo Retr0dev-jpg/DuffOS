@@ -36,7 +36,7 @@ mouse-drag-to 860 484
 # The h of "the" in "print the kernel log". The line that turned the
 # theme dark had the same three letters in this place, and what the prompt
 # drew before it had heard of the change was once lost.
-wait-pixel 848 408 e0e6ea
+wait-pixel 848 392 e0e6ea
 wait-idle
 shot d8-dark-01-prompt
 
@@ -139,6 +139,10 @@ wait-serial "settings| Network: " 10
 wait-idle
 shot d8-dark-13-settings-network
 key down
+wait-serial "settings| Firewall: " 10
+wait-idle
+shot d8-dark-13-settings-firewall
+key down
 wait-serial "settings| Apps: " 10
 wait-idle
 shot d8-dark-14-settings-apps
@@ -176,12 +180,12 @@ key alt-f4
 wait-serial "desktop| window 6 closed" 10
 
 # The Installer asks and says what it did; then Clock, page by page.
-line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
-wait-serial "installer| asks: Install Clock 2.1.0?" 20
+line "/System/Apps/installer.app /samples/clock-2.3.0.duff"
+wait-serial "installer| asks: Install Clock 2.3.0?" 20
 wait-idle
 shot d8-dark-18-installer
 key ret
-wait-serial "installer| says: Clock 2.1.0 is installed." 120
+wait-serial "installer| says: Clock 2.3.0 is installed." 120
 key ret
 wait-serial "shell? /> " 10
 line "/Apps/Clock/clock.app"

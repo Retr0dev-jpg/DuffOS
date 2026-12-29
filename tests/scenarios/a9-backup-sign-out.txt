@@ -1,0 +1,91 @@
+# Anna signs out in the middle of a backup onto an encrypted stick, and the stick is slow. Her
+# programs end first, and Backup with them; then the stick is closed, clean and locked, so whoever
+# comes next finds nothing open. What was copied is not lost: the next backup goes on from there,
+# and after it everything is as it should be.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+option target-disk 200 duff:SAFE:Raven-9-Stairs usb
+option clock 2026-12-21 09:00:00
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 90
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+# Something that takes a while: all programs of the system.
+line "cp -r /System/Apps /Home/Documents/Many; sync"
+wait-serial "shell? /> " 120
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Whose: My files / Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "guard| volume: SAFE, field empty" 40
+type "Raven-9-Stairs"
+sleep 1500
+key ret
+wait-serial "backup| ready: /Volumes/SAFE, called duffos" 60
+wait-serial "backup| backups: 0 " 10
+# A mebibyte in a second.
+monitor "block_set_io_throttle target 1048576 0 0 0 0 0"
+key shift-tab
+key shift-tab
+key ret
+wait-serial "[ INFO ] Backing up {n} files, {n} KB" 60
+sleep 2000
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Stopped Backup (" 60
+wait-serial "[  OK  ] Closed /Volumes/SAFE (volume marked clean)" 60
+wait-serial "[  OK  ] Signed out Anna (" 60
+wait-serial "guard| sign in: Anna, field empty" 40
+reject-serial "[  OK  ] Backed up"
+wait-idle
+shot a9-backup-sign-out-1
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "disks -o SAFE; check SAFE; /System/Apps/backup.app --now; /System/Apps/backup.app --check"
+wait-serial "guard| volume: SAFE, field empty" 40
+type "Raven-9-Stairs"
+sleep 1500
+key ret
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 40
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "[  OK  ] Checked 1 backups, {n} pieces: 0 pieces are damaged, and 0 files with them" 120
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "still open"
+reject-serial "is still being checked"
+reject-serial "Raven-9"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target SAFE
+host-backup "/DuffOS Backup/duffos/Users/anna" "/Home/Documents" "/Users/anna/Documents"

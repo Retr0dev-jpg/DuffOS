@@ -7,7 +7,7 @@ use duffos_lang::{Word, t, tf};
 use super::rm::must_stay;
 use super::{Command, More, ended};
 use crate::Shell;
-use crate::options::{Options, Told, failed, wrong};
+use crate::options::{Options, Told, failed, refused, wrong};
 use crate::output::Output;
 use crate::volumes::called;
 
@@ -40,7 +40,7 @@ fn eject_one(shell: &Shell, word: &str, output: &mut Output<'_>) -> Result<(), T
     if let Some(why) = volume.path.as_deref().and_then(|path| must_stay(shell, path)).filter(|_| volume.id != 0) {
         return Err(failed(output, word, &why));
     }
-    output.env().eject_volume(volume.id).map_err(|error| failed(output, word, &error))?;
+    output.env().eject_volume(volume.id).map_err(|error| refused(output, word, error))?;
     // A disk that was stopped is not there any more, and with it none of its volumes.
     let is_there = output.env().volumes().is_ok_and(|volumes| volumes.iter().any(|other| other.id == volume.id));
     output.line(&if is_there {

@@ -47,7 +47,7 @@ fn disk() -> Question {
 #[cfg(feature = "crash-test")]
 fn question(which: u64) -> Option<Question> {
     use crate::gui::icons::Icon;
-    use duffos_guard::{asks::Asks, panel::Whose};
+    use duffos_guard::{asks::Asks, panel::Whose, reach::Reaches};
     use duffos_lang::tr;
     let elevate = |who, own| Question::Elevate {
         program: String::from(tr("Settings")),
@@ -68,6 +68,7 @@ fn question(which: u64) -> Option<Question> {
             file: String::from("/samples/knock.app"),
             maker: None,
             asks: Asks::read("network, network-listen"),
+            servers: Reaches::default(),
         },
         5 => Question::NewPassword { whose: of_anna(), old: true },
         6 => Question::NewPassword { whose: of_anna(), old: false },

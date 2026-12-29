@@ -10,7 +10,7 @@ use duffos_lang::{Say, Speaker, Word, say, t, tf};
 
 use super::{Command, More, LINES_PER_CHECK, ended, stored_path};
 use crate::Shell;
-use crate::options::{Options, Told, wrong};
+use crate::options::{Options, Told, refused, wrong};
 use crate::output::Output;
 use crate::walk::{MAX_DEPTH, TOO_DEEP};
 
@@ -65,6 +65,12 @@ type RemoveFailure = (String, RemoveError);
 
 /// Removes the folder `root` with everything inside it.
 fn remove_tree(output: &mut Output<'_>, root: &str) -> Result<(), RemoveFailure> {
+    // One that has to stay where it is says so while everything in it is still there. One that is
+    // empty is gone with this.
+    match output.env().remove(root) {
+        Err(FsError::FolderNotEmpty) => {}
+        answer => return answer.map_err(|error| (root.into(), error.into())),
+    }
     // The folders still to deal with. A folder is visited twice: first its
     // files are removed and its subfolders are put on top of it; when it
     // comes up again (marked `true`), it is empty and is removed itself.
@@ -186,8 +192,10 @@ fn rm(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Resul
         if output.stopped() {
             break;
         }
-        if let Err((subject, error)) = remove(shell, output, target, &way) {
-            output.error(&subject, &error);
+        match remove(shell, output, target, &way) {
+            Ok(()) => {}
+            Err((subject, RemoveError::Fs(error))) => _ = refused(output, &subject, error),
+            Err((subject, error)) => output.error(&subject, &error),
         }
     }
     Ok(())

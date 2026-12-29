@@ -1,0 +1,26 @@
+# Some programs that were asked about before, with their rules: for scenarios about the page Firewall of Settings. None of these
+# files are there.
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/asks = network, network-listen
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/may = network, network-listen
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/name = Chat
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/from = /Home/Downloads/chat.app
+permissions/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/reaches = [allow api.chat.example:443, allow *.media-servers.chat.example:web, block tracker.advertisements-and-statistics.european-region.measurements.example, allow 203.0.113.7:7, allow printer.lan:631 local, allow in 5000/tcp from local, block in 6000-6010/udp from anywhere]
+permissions/files/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/asks = network
+permissions/files/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/may = network
+permissions/files/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/name = Weather
+permissions/files/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/from = /Home/Downloads/weather.app
+permissions/files/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/reaches = [allow internet]
+permissions/files/cccccccccccccccccccccccccccccccccccccccccccccccc/asks = network
+permissions/files/cccccccccccccccccccccccccccccccccccccccccccccccc/may = nothing
+permissions/files/cccccccccccccccccccccccccccccccccccccccccccccccc/name = Photo Album
+permissions/files/cccccccccccccccccccccccccccccccccccccccccccccccc/from = /Home/Downloads/album.app
+permissions/files/dddddddddddddddddddddddddddddddddddddddddddddddd/asks = network
+permissions/files/dddddddddddddddddddddddddddddddddddddddddddddddd/may = network
+permissions/files/dddddddddddddddddddddddddddddddddddddddddddddddd/name = Newsreader
+permissions/files/dddddddddddddddddddddddddddddddddddddddddddddddd/from = /Home/Downloads/news.app
+permissions/files/dddddddddddddddddddddddddddddddddddddddddddddddd/reaches = [allow feed-1.news.example:443, allow feed-2.news.example, allow feed-3.news.example:443, allow feed-4.news.example, block feed-5.news.example:443, allow feed-6.news.example, allow feed-7.news.example:443, allow feed-8.news.example, allow feed-9.news.example:443, block feed-10.news.example, allow feed-11.news.example:443, allow feed-12.news.example, allow feed-13.news.example:443, allow feed-14.news.example, block feed-15.news.example:443, allow feed-16.news.example, allow feed-17.news.example:443, allow feed-18.news.example, allow feed-19.news.example:443, block feed-20.news.example, allow feed-21.news.example:443, allow feed-22.news.example, allow feed-23.news.example:443, allow feed-24.news.example, block feed-25.news.example:443, allow feed-26.news.example, allow feed-27.news.example:443, allow feed-28.news.example, allow feed-29.news.example:443, block feed-30.news.example, allow feed-31.news.example:443, allow feed-32.news.example, allow feed-33.news.example:443, allow feed-34.news.example, block feed-35.news.example:443, allow feed-36.news.example, allow feed-37.news.example:443, allow feed-38.news.example, allow feed-39.news.example:443, block feed-40.news.example, allow feed-41.news.example:443, allow feed-42.news.example, allow feed-43.news.example:443, allow feed-44.news.example, block feed-45.news.example:443, allow feed-46.news.example, allow feed-47.news.example:443, allow feed-48.news.example, allow feed-49.news.example:443, block feed-50.news.example, allow feed-51.news.example:443, allow feed-52.news.example, allow feed-53.news.example:443, allow feed-54.news.example, block feed-55.news.example:443, allow feed-56.news.example, allow feed-57.news.example:443, allow feed-58.news.example, allow feed-59.news.example:443, block feed-60.news.example, allow feed-61.news.example:443, allow feed-62.news.example, allow feed-63.news.example:443, allow feed-64.news.example]
+permissions/files/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/asks = network
+permissions/files/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/may = network
+permissions/files/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/name = A program with a name that is far too long for any list there is
+permissions/files/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/from = /Home/Downloads/long.app
+permissions/files/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/reaches = [block internet, allow local]

@@ -3,7 +3,8 @@
 use alloc::vec::Vec;
 
 use duffos_lang::said;
-use duffos_net::Ipv4;
+use duffos_net::IpAddress;
+use duffos_net::tries::patience_ms;
 
 use crate::{Wire, WireError};
 
@@ -23,9 +24,10 @@ pub trait Network {
     /// Why there is no network, in a sentence without the stop at its end
     /// ([`duffos_net::Status::sentence`]); nothing if there is one.
     fn offline(&mut self) -> Option<&'static str>;
-    /// The addresses of a name. One that is an address is its own.
-    fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError>;
-    fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<Self::Socket, WireError>;
+    /// The addresses of a name, in the order in which they are to be tried. One that is an address is its own. The port is the one that is to be connected to there:
+    /// the system may ask the user about it.
+    fn resolve(&mut self, name: &str, port: u16, ms: u64) -> Result<Vec<IpAddress>, WireError>;
+    fn connect(&mut self, address: IpAddress, port: u16, ms: u64) -> Result<Self::Socket, WireError>;
     /// Sends bytes and says how many were taken, at least one.
     fn send(&mut self, socket: &mut Self::Socket, bytes: &[u8], ms: u64) -> Result<usize, WireError>;
     /// Waits until the other side has everything that was sent, and says nothing if
@@ -48,7 +50,8 @@ pub trait Network {
     fn ends(&self) -> bool {
         true
     }
-    /// Milliseconds since some moment in the past.
+    /// Milliseconds since some moment in the past. The clock stands still while the user is asked whether the program may
+    /// go there: nothing here is to be given up because he takes his time.
     fn now_ms(&mut self) -> u64;
 }
 
@@ -72,12 +75,12 @@ impl<N: Network> PlainWire<N> {
 
     /// Connects to the first of the addresses that answers. All of them
     /// together have until `end_ms`, and none can use up the time of those
-    /// behind it.
-    fn connect(&mut self, addresses: &[Ipv4], port: u16, end_ms: u64) -> Result<N::Socket, WireError> {
+    /// behind it ([`patience_ms`]).
+    fn connect(&mut self, addresses: &[IpAddress], port: u16, end_ms: u64) -> Result<N::Socket, WireError> {
         let mut failure = WireError::Failed(said!("no computer of that name is known"));
         for (at, &address) in addresses.iter().enumerate() {
             let left_ms = end_ms.saturating_sub(self.network.now_ms());
-            match self.network.connect(address, port, left_ms / (addresses.len() - at) as u64) {
+            match self.network.connect(address, port, patience_ms(left_ms, addresses.len() - 1 - at)) {
                 Ok(socket) => return Ok(socket),
                 Err(WireError::Stopped) => return Err(WireError::Stopped),
                 Err(WireError::Quiet) => failure = no_answer(),
@@ -106,11 +109,10 @@ impl<N: Network> Wire for PlainWire<N> {
         if let Some(why) = self.network.offline() {
             return Err(WireError::Offline(why));
         }
-        if host.starts_with('[') {
-            return Err(WireError::Failed(said!("DuffOS does not reach addresses of IPv6")));
-        }
+        // An address of IPv6 has brackets in one of the web, for it has colons itself. To the network it is the same without.
+        let host = host.strip_prefix('[').and_then(|host| host.strip_suffix(']')).unwrap_or(host);
         let end_ms = self.network.now_ms().saturating_add(ms);
-        let addresses = match self.network.resolve(host, ms.min(NAME_MS)) {
+        let addresses = match self.network.resolve(host, port, ms.min(NAME_MS)) {
             Ok(addresses) => addresses,
             Err(WireError::Quiet) => return Err(WireError::Failed(said!("no name server answered"))),
             Err(error) => return Err(error),

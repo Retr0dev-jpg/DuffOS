@@ -509,6 +509,16 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
         }
     }
 
+    /// The tick at which the first wait is over that has an end, if there is nothing to do up
+    /// to then unless something happens: no processor runs a task or is to look for one, and
+    /// nobody stands in line. A tick that never comes if no wait has an end. `None` if there is
+    /// something to do.
+    pub fn quiet_until(&self) -> Option<u64> {
+        let rests = |cpu: usize| self.in_use & 1 << cpu == 0 || self.cpus[cpu].current.is_none();
+        let is_quiet = self.looks == 0 && self.queues.is_empty() && (0..CPUS).all(rests);
+        is_quiet.then(|| self.tasks[..self.end].iter().filter_map(|task| task.until).min().unwrap_or(u64::MAX))
+    }
+
     // --- Mutexes ------------------------------------------------------------------------
 
     /// The task on the processor has found the mutex of `holder` taken, for the

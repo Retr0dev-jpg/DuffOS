@@ -179,6 +179,15 @@ fn a_program_has_its_own_folder_and_file() {
     }
 }
 
+/// Whoever takes a program off looks for the same folder.
+#[test]
+fn the_folder_with_the_data_is_where_the_installer_looks_for_it() {
+    for view in [View::without_accounts(), View::of_user(2, "bruno")] {
+        let home = view.home().unwrap();
+        assert_eq!(data_folder(&view, "clock"), Some(duffos_pack::install::left::folder_in(home, "clock")));
+    }
+}
+
 #[test]
 fn the_folder_with_the_data_is_made_when_it_is_wanted() {
     let anna = View::of_user(1, "anna");

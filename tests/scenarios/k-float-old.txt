@@ -1,10 +1,8 @@
 # The same programs on a processor that has no AVX and no instruction to save
 # more than SSE: they are built for every processor, and use the wide vectors
-# only where there are some. The numbers are the same. (It is given a generator of
-# random numbers, which it did not have: on a fast computer the timing alone is not
-# always enough at the start, and the log warns about that.)
+# only where there are some. The numbers are the same.
 option features test-mirror,crash-test,start-windows
-option cpu Nehalem,+rdrand
+option cpu Nehalem
 wait-serial "[  OK  ] Enabled the floating-point and vector registers for programs (x87, SSE; 512 bytes for each thread, saved with fxsave)" 120
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20

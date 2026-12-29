@@ -1,0 +1,86 @@
+# Phase 7, step 7.10: programs that do not know of the firewall, and one that does. The first is Knock as it was released with
+# DuffOS 0.6.0, from before there were permissions (tests/frozen). It asks for all that programs could do then, and with
+# that answered the user is asked where it may go: it goes on as ever where he says yes, and gets an error that it
+# has words for where he says no. It does not say to which port it wants, so the question names none, and the
+# answer is for all of them. The second one names its servers in its note. They stand in the question about its
+# permissions, and whoever says yes to that is not asked about them any more.
+option features test-mirror,start-windows
+option network lab
+option add-file tests/frozen/0.6.0/knock.app /old/knock.app
+option lab name server.example 203.0.113.7
+option lab name other.example 203.0.113.8
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+# In the mode in which nothing is asked that holds for the permissions as well.
+line "firewall mode allowed"
+wait-serial "shell? /> " 20
+line "old/knock.app tcp server.example 7 not yet"
+wait-serial "shell| knock: server.example: " 30
+wait-serial "shell? /> " 20
+reject-serial "guard| "
+line "firewall mode ask"
+wait-serial "shell? /> " 20
+line "old/knock.app tcp server.example 7 from before"
+wait-serial "guard| permission: Knock (files, network, network-listen, programs)\n" 30
+sleep 1500
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): " 20
+wait-serial "guard| server: Knock to server.example, any port\n" 30
+wait-idle
+shot n-fw-old-1-any-port
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): a server\n" 20
+wait-serial "answered over TCP: from before" 30
+wait-serial "shell? /> " 20
+line "old/knock.app udp server.example 7 once more"
+wait-serial "answered over UDP: once more" 30
+wait-serial "shell? /> " 20
+line "old/knock.app tcp other.example 7 no"
+wait-serial "guard| server: Knock to other.example, any port\n" 30
+sleep 1500
+key esc
+wait-serial "shell| knock: other.example: " 30
+wait-serial "shell? /> " 20
+reject-lab "other.example"
+line "old/knock.app hold server.example 7 &"
+wait-lab "echo: 10.77.0.50 connected" 20
+line "answer=$(reg user/permissions | grep /reaches); reg rm ${answer%% =*}"
+wait-serial "[ INFO ] Ended a connection of Knock (program {n}): the firewall does not allow it any more" 20
+wait-lab "echo: 10.77.0.50 is gone (" 20
+line "clear"
+
+line "samples/faults.app named Home/named.app"
+wait-serial "faults: Home/named.app names the servers that it wants to reach." 30
+wait-serial "shell? /> " 20
+line "Home/named.app permissions"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs; faults.example, 192.0.2.1)\n" 60
+wait-idle
+shot n-fw-old-2-named
+sleep 1500
+key tab
+key ret
+# Who may come to it is a question for each port (step 7.17).
+wait-aside "guard| way in: Faults at 8123/TCP\n" 60
+wait-serial "faults: using the network: 5 of 5 ways are open" 60
+sleep 1500
+key esc
+wait-serial "guard| way in: Faults at 8123/UDP\n" 60
+sleep 1500
+key esc
+wait-serial "faults: what no program is given: 0 of 7 ways are open" 90
+wait-serial "shell? /> " 20
+reject-serial "guard| server: Faults"
+line "reg user/permissions | grep faults.example"
+wait-serial "allow faults.example" 20
+wait-serial "allow 192.0.2.1" 5
+wait-serial "shell? /> " 20
+reject-serial "I COULD"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

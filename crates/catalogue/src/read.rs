@@ -24,6 +24,8 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 pub const MAX_PROGRAMS: usize = 4096;
 /// The longest path of a file that can be fetched.
 pub const MAX_PATH_BYTES: usize = 200;
+/// The longest line about what a program asks for: more than all the servers that one can name.
+const MAX_ASKS_BYTES: usize = 8 * 1024;
 /// The longest file that can be fetched: 1 TiB. So the files of a whole
 /// catalogue can be added up without a thought.
 pub const MAX_DOWNLOAD_BYTES: u64 = 1 << 40;
@@ -64,6 +66,10 @@ pub struct Program {
     pub about: String,
     pub file: Download,
     pub needs: Vec<Need>,
+    /// What it may do beyond its own window, and which servers it uses, as its note says that. What the words mean is
+    /// for whoever gives the permissions. `None`: the catalogue does not say it.
+    pub asks: Option<String>,
+    pub reaches: Option<String>,
 }
 
 /// A catalogue: from whoever may make one, not older than the last one, and in
@@ -215,6 +221,8 @@ struct Beginning {
     about: Option<String>,
     file: Option<Download>,
     needs: Option<Vec<Need>>,
+    asks: Option<String>,
+    reaches: Option<String>,
 }
 
 /// Puts a value in its place, which has to be empty.
@@ -234,9 +242,27 @@ fn read_version(text: &str) -> Result<String, &'static str> {
     }
 }
 
+/// What a program asks for. Which words there are, a later system knows better.
+fn read_asks(text: &str) -> Result<String, &'static str> {
+    if text.len() > MAX_ASKS_BYTES || text.chars().any(char::is_control) {
+        return Err(t!("what the program asks for is too long, or not text"));
+    }
+    Ok(text.to_owned())
+}
+
 impl Beginning {
     fn new(line: usize, id: &str) -> Self {
-        Self { line, id: id.to_owned(), name: None, version: None, about: None, file: None, needs: None }
+        Self {
+            line,
+            id: id.to_owned(),
+            name: None,
+            version: None,
+            about: None,
+            file: None,
+            needs: None,
+            asks: None,
+            reaches: None,
+        }
     }
 
     fn line(&mut self, key: &str, value: &str) -> Result<(), &'static str> {
@@ -260,6 +286,8 @@ impl Beginning {
                 }
                 put(&mut self.needs, needs)
             }
+            "asks" => put(&mut self.asks, read_asks(value)?),
+            "reaches" => put(&mut self.reaches, read_asks(value)?),
             _ => Ok(()),
         }
     }
@@ -272,6 +300,8 @@ impl Beginning {
             file: self.file.ok_or(missing(t!("the program has no file")))?,
             about: self.about.unwrap_or_default(),
             needs: self.needs.unwrap_or_default(),
+            asks: self.asks,
+            reaches: self.reaches,
             id: self.id,
         })
     }

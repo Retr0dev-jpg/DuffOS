@@ -34,16 +34,19 @@ Commands:
   nslookup <name>      ask the name servers for the addresses of a name
   arp [-a]             list the machines heard on the cable
   netstat              list the sockets of the programs
+  firewall [<list>]    show who goes where on the network, and who may not
   curl [-I] [-C] [-o <file>] <address>
                        fetch what a web address names (-o: into a file)
   power [/brightness <0 to 100>]
-                       show the battery, the brightness and the
-                       temperature; set the brightness of the screen
-  uninstall [-f] <program>...
+                       show the battery, the brightness, the
+                       temperature and how fast the processor is to be;
+                       set the brightness of the screen
+  uninstall [-f] [-d] <program>...
                        take programs off the system that you have
                        installed, after a question that says which others
                        need them. In a script there is no question: what
-                       others need stays, unless there is a -f. On a
+                       others need stays, unless there is a -f. What they
+                       have kept in AppData goes with -d alone. On a
                        computer with users an administrator is asked in
                        any case, and his yes holds as with "admin"
   reboot [safe | recovery | check | choices | previous | firmware]
@@ -158,9 +161,32 @@ Several commands in one line:
   the wrong way, 126 and 127 that there was no program to start, and 130
   that Ctrl+C was pressed. A program chooses its own numbers.
 
-  The commands of a line with "|" run one after the other, and what one
-  writes is kept in memory for the next. A program can stand in front of
-  a "|", but it cannot read what comes out of one yet.
+  In a line with "|", all programs run at the same time, and one that
+  writes a lot waits until the next has read some of it. The commands of
+  the shell (all that "help" lists) run one after the other, and what one
+  writes for the next is kept in memory. Both can stand in one line, in
+  any order. The line ends like the last of them:
+
+  curl http://files.lab/list.txt | sort | /samples/hello.app
+
+Programs in the background:
+
+  curl -o film.mp4 http://files.lab/film.mp4 &
+                              does not wait for it: [1] 14 is its number
+                              in the list, and that of the program
+  jobs                        list them
+  fg %1                       wait for it after all; Ctrl+C ends it then
+  wait                        wait for all of them, or for one: wait %1
+  kill %1                     end it
+
+  What they write appears above the line that you are typing, and before
+  the next prompt you are told which of them are over. They read nothing
+  of what you type. Only programs can run there (and "curl", "zip" and
+  "unzip", which have a program do the work), but no commands of the
+  shell: what one of those changed would be a surprise for the next. They
+  go on when the prompt is closed, but what they write is lost then, if
+  it does not go to a file. Ctrl+C ends only what is in front. There is
+  no Ctrl+Z.
 
 The language:
 
@@ -245,7 +271,10 @@ Decisions and loops:
                                variable has no value; -x: show every
                                command; -f: look up no names of files;
                                + in place of - switches it off
-  export <name>                hand a variable on to scripts
+  export <name>                hand a variable on to scripts and programs
+  env -u A B=2 <command>       run a command without A and with B (-i: with
+                               B alone); without a command: list what
+                               scripts and programs get
   eval <word>...               run the words as commands
   trap <commands> EXIT         run these at the end, whatever happens
 
@@ -263,13 +292,19 @@ Scripts:
   the variables, stays with it; ". hello.sh" runs the commands in this
   prompt instead. A message about a mistake names the file and the line.
 
-  /Home/.profile runs whenever a prompt begins, if you make one.
+  /Home/.profile runs whenever a prompt begins, if you make one. Only a
+  program of the system can: a prompt, or Notepad.
 
   /System/Apps/prompt.app hello.sh Anna   in a window of its own
-  /System/Apps/prompt.app -c "ls; pwd"    the same with commands
+  /System/Apps/prompt.app -c "ls; pwd"    commands, and no window
 
-  The language is that of "sh" on other systems. Not there yet: "&" for
-  the background. Not there: lists as variables, and "local".
+  With -c it has a window only if nobody reads what it writes, or gives it
+  something to read. This prompt does, and so does a program that starts
+  it for that: it is like "sh -c" then. It ends with the number of the
+  last command.
+
+  The language is that of "sh" on other systems. Not there: lists as
+  variables, and "local".
 
   Everything has an end that says so: a variable holds 1 MiB, what stands
   between the commands of a "|" 16 MiB, a script is no longer than 1 MiB,
@@ -285,9 +320,28 @@ Programs:
   hello.app numbers.txt               in the folder it is in; a program
                                       starts in the folder of the prompt
   /samples/hello.app > out.txt        what it writes can go to a file
+  /samples/hello.app < in.txt         and what it reads come from one
+  LANG=it /samples/hello.app          a variable for this program only;
+                                      "export" is for all that come
 
   /System/Apps/archive.app -x /Home/photos.zip /Home/Pictures
                                       unpack an archive; see archive.txt
+
+  A program that you have installed is started by its short name in any
+  folder, unless a command is called the same. It is the name that the
+  package begins with, and that "uninstall" takes as well:
+
+  clock                               start it
+  which clock                         where it is: /Apps/Clock/clock.app
+
+  A program that has no window of its own, but writes lines and reads
+  what you type, can be in the Menu too. There it opens a prompt in which
+  it runs, and which stays when it is over.
+
+  A program that wants to read something waits for a line that you type,
+  as you type one for the prompt; the arrow keys bring back those that
+  you have typed for it before. Ctrl+D says that no more comes. What you
+  type while a program works and asks for nothing is for the prompt.
 
   Ctrl+C ends a program that runs. A program that does something it is
   not allowed to is ended by the system, and the prompt says why.
@@ -318,7 +372,8 @@ The network:
   knows, when the cable is out, and when there is no address yet.
 
   ipconfig                     the adapter, the address, the mask, the
-                               gateway and the name servers
+                               gateway and the name servers; and the
+                               same for IPv6 where a router offers it
   ipconfig /all                also the MAC address, the speed, who gave
                                the address and for how long, where the
                                time comes from, what was sent and received
@@ -329,11 +384,27 @@ The network:
                                the time its answer took
   ping -n 10 files.lab         ten of them, to a machine named by name
   ping -t files.lab            until Ctrl+C; the sums come all the same
+  ping 2001:db8::7             the same with an address of IPv6
   nslookup files.lab           the addresses the name servers give
   arp                          the machines on the cable that were heard:
                                address, MAC address, how long ago
   netstat                      every socket a program has open: TCP or
-                               UDP, both ends, its state, whose it is
+                               UDP, both ends, its state, whose it is.
+                               [::] is every address of this computer, of
+                               both kinds
+  firewall                     what the firewall does, and how much there
+                               is in each of the lists below
+  firewall programs            who has sent and received how much
+  firewall connections         who is connected with whom, by name
+  firewall kept                what the programs were kept from
+  firewall end 7               end the connection with this number
+  firewall network             which network this is, and whether it is
+                               one at home
+  firewall network home        it is: others in it can connect to the
+                               programs that you have opened to them.
+                               With "public" nobody can
+  firewall mode blocked        nothing gets out or in; "ask" and "allowed"
+                               are the other two
   curl http://files.lab/a.txt  show what the address names
   curl -o a.txt http://files.lab/a.txt
                                write it to a file instead
@@ -383,6 +454,10 @@ Disks and volumes:
 
   A stick that is pulled out without "eject" may miss what was written to
   it in the last seconds; "sync /Volumes/STICK" waits until it has all.
+
+  While a program has a file open, that file cannot be deleted, renamed or
+  replaced, nor can the folders it is in, and its disk is not closed. The
+  answer names the program: close that, and try again.
 
   Nothing on a stick is ever started by itself. Whoever does not want it to
   be opened either switches that off in Settings, "System", or here:

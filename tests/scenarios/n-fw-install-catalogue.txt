@@ -1,0 +1,70 @@
+# Phase 7, step 7.11: a program from the catalogue, on the page Programs of Programs and Updates. The question says what the
+# program may do and which servers it uses, before anything is fetched. With "Install" that is allowed: the program goes to
+# its server and nobody is asked, and about another one he is asked. A newer version names one server more, and the question says only
+# which one that is.
+option features test-mirror,start-windows
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab name server.example 203.0.113.7
+option lab name other.example 203.0.113.8
+option lab time 2026-12-22 12:00:00
+option signed-package /samples/knock.app test-maker lab:/duffos/knock-now.duff asks-network+network-listen@server.example:7+other.example:7
+option signed-package /samples/knock.app test-maker lab:/duffos/knock-before.duff before-network+network-listen@server.example:7+*.chat.example:443+tracker.advertisements.european-region.measurements.example
+option lab catalogue /duffos 2026-12-20 without knock-now.duff
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "reg set system/update/source = http://updates.lab/duffos/"
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app --programs &"
+wait-serial "update| shows the programs: knock 0.0.0 (new); marked knock [Check now | Install], keyboard on the search box" 30
+key ret
+wait-serial "update| it may then: network, network-listen; servers: server.example:7, *.chat.example:443, tracker.advertisements.european-region.measurements.example" 10
+wait-serial "dialog| Install Knock 0.0.0?: " 10
+wait-idle
+shot n-fw-install-catalogue-1-new
+key ret
+wait-serial "[ INFO ] Allowed Knock: use the network, accept connections from the network, 3 servers (when it was installed)" 60
+wait-serial "update| shows what came of it: installed (knock 0.0.0), not ()" 20
+
+# It goes where it said it would. About another server the user is asked.
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "clear; Apps/Knock/knock.app tcp server.example 7 hello"
+wait-serial "answered over TCP: hello" 30
+wait-serial "shell? /> " 20
+line "Apps/Knock/knock.app tcp other.example 7 hello"
+wait-serial "guard| server: Knock to other.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "knock: other.example: the firewall does not let this program connect there" 30
+wait-serial "shell? /> " 20
+
+# The next version. The user has said no to the server that is new in it, for himself, and that stays.
+lab catalogue /duffos 2026-12-21
+line "/System/Apps/update.app --programs &"
+wait-serial "update| shows the programs: knock 0.0.0 (0.6.0 available); marked knock " 30
+key tab
+key ret
+wait-serial "update| it may then: none; servers: other.example:7" 10
+wait-serial "dialog| Update Knock to 0.6.0?: " 10
+wait-idle
+shot n-fw-install-catalogue-2-newer
+key ret
+wait-serial "[ INFO ] Allowed Knock: 1 server (when it was installed)" 60
+wait-serial "update| shows what came of it: installed (knock 0.6.0), not ()" 20
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "clear; Apps/Knock/knock.app tcp other.example 7 hello"
+wait-serial "knock: other.example: the firewall does not let this program connect there" 30
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app firewall &"
+wait-serial "; marked Knock, keyboard on Pages" 30
+key tab
+key ret
+wait-serial "settings| Firewall: Knock: Internet unsaid, home unsaid; rules: " 10
+wait-idle
+shot n-fw-install-catalogue-3-page
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

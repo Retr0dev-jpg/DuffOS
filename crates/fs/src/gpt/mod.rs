@@ -14,8 +14,8 @@
 
 mod write;
 
-pub(crate) use write::begins_with_something_else;
 pub use write::{RestoreError, Table, TableError, restore_primary};
+use write::begins_with_something_else;
 
 use alloc::string::String;
 use alloc::vec;
@@ -26,7 +26,9 @@ use core::str::FromStr;
 use crate::block::{BlockDevice, BlockError, LARGEST_SECTOR, SECTOR_SIZE, units_in};
 use crate::bytes::{u32_at, u64_at};
 use crate::crc::{Crc32, crc32};
+use crate::mbr;
 use crate::memory::zeros;
+use crate::probe::{self, Content};
 
 /// A GUID in its on-disk (mixed-endian) byte order.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -155,6 +157,28 @@ pub struct Gpt {
     /// disk if the table was written through another adapter, one that makes
     /// the sectors of the disk look larger or smaller than they are.
     pub sector_bytes: u32,
+}
+
+impl Gpt {
+    /// Whether this is only what is left of an older table of the disk it was read from:
+    /// somebody has given the disk another kind of table since, or has made one volume of all
+    /// of it, and did not clear this one away. Nothing it says is to be believed then, and
+    /// nothing is to be written to where it says that something is.
+    pub fn is_left_over<D: BlockDevice>(&self, device: &mut D) -> Result<bool, BlockError> {
+        if !self.from_backup {
+            return mbr::contradicts_a_newer_one(device);
+        }
+        // That a disk cannot read how it begins says nothing against the copy, which is whole. A
+        // volume that is known all the same, by its own copy, does.
+        match begins_with_something_else(device) {
+            Err(BlockError::DeviceError) => {}
+            result => return result,
+        }
+        match probe::look(device) {
+            Err(BlockError::DeviceError) => Ok(false),
+            result => Ok(!matches!(result?, Content::Unknown | Content::Empty)),
+        }
+    }
 }
 
 /// Why no partition table could be read.

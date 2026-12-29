@@ -17,7 +17,7 @@ use duffos_abi::Error;
 use duffos_net::addr::{Manual, mask_of};
 use duffos_net::{Ipv4, Source, words};
 use duffos_registry::network::{self, Address, Network};
-use smoltcp::socket::{Socket, dhcpv4, dns, udp};
+use smoltcp::socket::{Socket, dhcpv4, udp};
 use smoltcp::time::Duration;
 use smoltcp::wire::{
     DHCP_CLIENT_PORT, DHCP_SERVER_PORT, DhcpMessageType, DhcpOption, DhcpPacket, DhcpRepr, EthernetAddress, IpAddress,
@@ -26,7 +26,8 @@ use smoltcp::wire::{
 
 use super::{Lease, Net, kick, millis, sockets, with};
 use crate::klog::{log_info, log_ok, log_warn};
-use crate::{registry, room, task};
+use crate::room::{self, Joined};
+use crate::{registry, task};
 
 /// The DHCP option with the name of the computer.
 const OPTION_HOST_NAME: u8 = 12;
@@ -59,6 +60,11 @@ fn v4(address: Ipv4Addr) -> Ipv4 {
     Ipv4(address.octets())
 }
 
+/// Of which connections an end is lost with the address of four bytes. Those over IPv6 have nothing to do with that one.
+fn is_of_four(own: duffos_net::IpAddress) -> bool {
+    matches!(own, duffos_net::IpAddress::V4(_))
+}
+
 fn to_v4(address: Ipv4) -> Ipv4Addr {
     Ipv4Addr::from(address.0)
 }
@@ -85,8 +91,10 @@ impl Net {
             // the address stays as it was.
             wanted.address = if first { Address::Automatic } else { self.settings.address };
         }
-        let words = unusable.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
-        if words != self.told_unusable {
+        // Without memory for the text it is the same as before.
+        if let Ok(words) = room::text(|text| write!(text, "{}", Joined("; ", || unusable.iter())))
+            && words != self.told_unusable
+        {
             if !words.is_empty() {
                 let instead = match wanted.address {
                     Address::Manual(_) => "the address stays as it was, and for the rest what holds when nothing is set is in use",
@@ -98,6 +106,7 @@ impl Net {
         }
         let before: Network = core::mem::replace(&mut self.settings, wanted);
 
+        self.set_six(self.settings.ipv6);
         let name_changed = before.computer_name != self.settings.computer_name;
         if first || name_changed {
             self.name_the_computer();
@@ -225,8 +234,9 @@ impl Net {
         let changed = self.lease.as_ref().is_none_or(|old| old.address != lease.address);
         let address = IpCidr::new(IpAddress::Ipv4(to_v4(lease.address)), lease.prefix);
         self.iface.update_ip_addrs(|addresses| {
-            addresses.clear();
-            let _ = addresses.push(address);
+            addresses.retain(|own| !matches!(own, IpCidr::Ipv4(_)));
+            // It goes to the front, where there is always room: the others have their own.
+            let _ = addresses.insert(0, address);
         });
         match lease.gateway {
             Some(gateway) => {
@@ -236,33 +246,36 @@ impl Net {
                 self.iface.routes_mut().remove_default_ipv4_route();
             }
         }
-        let servers: Vec<IpAddress> = lease.dns.iter().map(|&server| IpAddress::Ipv4(to_v4(server))).collect();
-        self.sockets.get_mut::<dns::Socket>(self.dns).update_servers(&servers);
         if changed {
-            self.port.seen.forget();
+            self.port.forget_those_of_four();
         }
         self.lease = Some(lease);
+        self.use_servers();
     }
 
     /// The computer has no address any more.
     pub(super) fn drop_address(&mut self) {
-        self.iface.update_ip_addrs(|addresses| addresses.clear());
+        self.iface.update_ip_addrs(|addresses| addresses.retain(|own| !matches!(own, IpCidr::Ipv4(_))));
         self.iface.routes_mut().remove_default_ipv4_route();
-        self.sockets.get_mut::<dns::Socket>(self.dns).update_servers(&[]);
-        self.port.seen.forget();
+        self.port.forget_those_of_four();
         self.lease = None;
+        self.use_servers();
     }
 
     /// Looks at the cable, and acts when it went in or out.
     pub(super) fn check_link(&mut self, now_ms: u64) {
         self.link_checked_ms = now_ms;
-        let link = self.port.adapter.link();
+        let mut link = self.port.adapter.link();
+        // For the firewall that blocks everything there is no cable.
+        link.up &= !self.is_blocked;
         self.counters = self.port.adapter.counters();
         let (was_up, is_up) = (self.link.up, link.up);
         self.link = link;
         self.port.link_up = is_up;
         if is_up && !was_up {
-            if self.link_seen {
+            if core::mem::take(&mut self.was_blocked) {
+                log_info!("Network is not blocked by the firewall any more ({link})");
+            } else if self.link_seen {
                 log_info!("Network cable is in ({link})");
             } else {
                 log_info!("Network link is up ({link})");
@@ -273,19 +286,22 @@ impl Net {
             }
             self.time.restart(now_ms);
         } else if was_up && !is_up {
-            let ended = self.table.abort_connections(&mut self.sockets);
+            let ended = self.table.abort_connections(&mut self.sockets, |_| true);
             let connections = match ended {
                 0 => String::from("no connection was open"),
                 count => format!("{} ended", words::count(count as u64, "connection", "connections")),
             };
+            self.was_blocked = self.is_blocked;
+            let what = if self.is_blocked { "is blocked by the firewall" } else { "cable is out" };
             match self.lease.clone() {
                 Some(lease) if lease.source == Source::Dhcp => {
                     self.drop_address();
-                    log_info!("Network cable is out (gave up {}; {connections})", lease.address);
+                    log_info!("Network {what} (gave up {}; {connections})", lease.address);
                 }
-                _ => log_info!("Network cable is out ({connections})"),
+                _ => log_info!("Network {what} ({connections})"),
             }
-            self.port.seen.forget();
+            self.port.forget();
+            self.whereabouts.is_cut_off();
             self.asking_since_ms = None;
             self.renew_by_hand_ms = None;
         }
@@ -387,7 +403,7 @@ impl Net {
 
     /// The address from DHCP is gone, and not because the cable is.
     fn lose_lease(&mut self, lease: &Lease, now_ms: u64) {
-        let ended = self.table.abort_connections(&mut self.sockets);
+        let ended = self.table.abort_connections(&mut self.sockets, is_of_four);
         self.drop_address();
         let server = lease.server.unwrap_or_default();
         log_warn!(
@@ -554,7 +570,7 @@ pub fn release(stop: &dyn Fn() -> bool) -> Result<(), Error> {
     }
     with(|net| {
         net.sockets.remove(handle);
-        let ended = net.table.abort_connections(&mut net.sockets);
+        let ended = net.table.abort_connections(&mut net.sockets, is_of_four);
         net.drop_address();
         if gone {
             log_ok!(

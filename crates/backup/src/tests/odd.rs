@@ -623,7 +623,7 @@ fn a_restoring_that_fails_says_so_and_leaves_no_half_file() {
     let name = back_up(&mut files(), &mut volume, NOW).unwrap().name;
     let mut there = Memory::default();
     there.put("/Home/note.txt", b"mine!", NOW);
-    for error in [BROKEN, REMOVED, FsError::NoSpace] {
+    for error in [BROKEN, REMOVED, FsError::NoSpace, FsError::TooManyFiles] {
         for number in 0.. {
             let mut target = Memory::new(there.state.clone());
             target.fails = Fails::Once(number, error);

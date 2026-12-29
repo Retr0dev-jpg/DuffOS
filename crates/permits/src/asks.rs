@@ -322,6 +322,12 @@ impl Answered {
         Answered { about: self.about.with(word_alone), may }
     }
 
+    /// The no in this answer alone: about the rest nothing is said.
+    pub fn only_refused(self) -> Answered {
+        let refused = WORDS.into_iter().filter(|word| self.about.has(*word) && self.refuses(*word));
+        Answered { about: refused.fold(Asks::NONE, |asks, word| asks.with(Asks::of(&[word]))), may: Asks::NONE }
+    }
+
     /// This answer and then the next one, about what was not asked before.
     pub fn then(self, next: Answered) -> Answered {
         Answered { about: self.about.with(next.about), may: self.may.with(next.may) }

@@ -3,11 +3,13 @@ use std::vec::Vec;
 
 use duffos_gfx::canvas::Rect;
 use duffos_gfx::icons::{Icon, PEOPLE};
+use duffos_kcore::display::Size;
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 
 use super::*;
 use crate::asks::Asks;
 use crate::panel::{Panel, PanelUser, Secret, Step};
+use crate::reach::Reaches;
 use crate::testing::Chance;
 
 const ENTER: KeyEvent = KeyEvent {
@@ -24,6 +26,7 @@ fn permission(program: &str) -> Question {
         file: format!("/samples/{program}.app"),
         maker: None,
         asks: Asks::read("network"),
+        servers: Reaches::default(),
     }
 }
 
@@ -52,6 +55,24 @@ fn one_is_shown_after_the_other() {
     assert!(!waiting.is_asked(third) && waiting.is_asked(second));
     waiting.withdraw(second);
     assert_eq!(shown(&waiting), None);
+}
+
+#[test]
+fn the_size_of_the_screen_goes_first_and_is_never_asked_behind_a_lock() {
+    let size = || Question::ScreenSize { size: Size::new(1920, 1080), until_ms: 15_000 };
+    let mut waiting = Waiting::new();
+    let other = waiting.ask(permission("knock")).unwrap();
+    let screen = waiting.ask(size()).unwrap();
+    assert_eq!(shown(&waiting), Some(screen));
+    waiting.withdraw(screen);
+    assert_eq!(shown(&waiting), Some(other));
+    // The computer is locked while it stands: whoever asked hears that it is over.
+    let screen = waiting.ask(size()).unwrap();
+    let lock = waiting.ask(unlock()).unwrap();
+    assert!(!waiting.is_asked(screen) && waiting.is_asked(other));
+    assert_eq!(waiting.ask(size()), None);
+    waiting.withdraw(lock);
+    assert_eq!(shown(&waiting), Some(other));
 }
 
 #[test]

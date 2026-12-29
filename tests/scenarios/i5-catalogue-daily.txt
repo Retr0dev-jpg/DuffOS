@@ -9,16 +9,16 @@ option features test-mirror,start-windows
 option network lab
 option lab name updates.lab 10.77.0.1
 option lab time 2026-12-22 12:00:00
-option signed-package /samples/clock-2.1.0.duff test-maker lab:/duffos/clock.duff
+option signed-package /samples/clock-2.3.0.duff test-maker lab:/duffos/clock.duff
 option update-file test-maker lab:/duffos/DuffOS-next.dsu test-mirror,start-windows
 option lab catalogue /duffos 2026-12-20 without .dsu
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
-line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
-wait-serial "installer| asks: Install Clock 2.0.0? " 20
+line "/System/Apps/installer.app /samples/clock-2.2.0.duff"
+wait-serial "installer| asks: Install Clock 2.2.0? " 20
 key ret
-wait-serial "installer| says: Clock 2.0.0 is installed. " 30
+wait-serial "installer| says: Clock 2.2.0 is installed. " 30
 key ret
 wait-serial "shell? /> " 20
 
@@ -30,13 +30,13 @@ reject-lab "web: 10.77.0.50 asked for"
 line "reg set system/update/check = yes"
 wait-serial "desktop| the check for new versions is due" 30
 wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-20, 1 program)" 60
-wait-serial "desktop| notice from Programs and Updates: Clock 2.1.0 is available. It can be installed in Programs and Updates." 20
+wait-serial "desktop| notice from Programs and Updates: Clock 2.3.0 is available. It can be installed in Programs and Updates." 20
 wait-idle
 shot i5-catalogue-daily-1-notice
 mouse-to 1000 700
 mouse-click
 wait-serial "Started programs and updates (window {n}" 20
-wait-serial "update| shows the programs: clock 2.0.0 (2.1.0 available); marked clock [Check now | Update now | Update all], keyboard on the search box" 30
+wait-serial "update| shows the programs: clock 2.2.0 (2.3.0 available); marked clock [Check now | Update now | Update all], keyboard on the search box" 30
 wait-idle
 shot i5-catalogue-daily-2-opened
 key alt-f4
@@ -50,7 +50,7 @@ wait-serial "shell? /> " 20
 line "reg set system/update/check = no; reg set system/update/check = yes"
 wait-serial "desktop| the check for new versions is due" 30
 wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-21, 1 program)" 60
-wait-serial "update| has nothing new to tell (available: clock 2.1.0)" 20
+wait-serial "update| has nothing new to tell (available: clock 2.3.0)" 20
 
 # Without a cable nobody is asked. With one again it is made up for, and now there is a new
 # DuffOS as well.
@@ -67,12 +67,12 @@ wait-serial "shell| apps/update/last check = 2026-12-21 11:00" 10
 cable in
 wait-serial "desktop| the check for new versions is due" 90
 wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-22, 1 program)" 60
-wait-serial "desktop| notice from Programs and Updates: DuffOS {n:new} is available. Newer versions of programs: Clock 2.1.0." 20
+wait-serial "desktop| notice from Programs and Updates: DuffOS {n:new} is available. Newer versions of programs: Clock 2.3.0." 20
 wait-idle
 shot i5-catalogue-daily-3-system
 line "reg apps/update"
 wait-serial "shell| apps/update/last catalogue = 2026-12-22" 10
-wait-serial "shell| apps/update/told = system {n:new}, clock 2.1.0" 10
+wait-serial "shell| apps/update/told = system {n:new}, clock 2.3.0" 10
 wait-serial "shell? /> " 20
 
 # Not any more.
@@ -101,7 +101,7 @@ wait-serial "shell? /> " 20
 
 # At the prompt it says what there is.
 line "/System/Apps/update.app --check"
-wait-serial "shell| DuffOS {n:new} is available. Newer versions of programs: Clock 2.1.0." 60
+wait-serial "shell| DuffOS {n:new} is available. Newer versions of programs: Clock 2.3.0." 60
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60

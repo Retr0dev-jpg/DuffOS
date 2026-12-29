@@ -42,7 +42,9 @@
 //!   partition are free (`swap-slots`) is looked up for a moment, and no disk is waited for with that.
 //! * The processors as a whole (`processors`): who starts or halts them, or has
 //!   each of them do something, holds nothing else, since others may want it
-//!   before they come to that.
+//!   before they come to that. But for one lock that nobody wants for anything else: who
+//!   finds out how they can rest (`processor-rests`) asks the firmware (`acpi`) and then
+//!   tells each of them.
 //! * What is stored, from what it means to where it lies: the writing of the
 //!   registry (`registry-file`) before what is in it (`registry`), and before
 //!   that, too, the telling of what has changed in it (`settings-told`, and `clock-settings`
@@ -55,9 +57,16 @@
 //!   disk comes before the controller that it shares with others (`nvme`). Whoever asks the
 //!   firmware for something (`firmware`) writes that to a file first, and who asks for
 //!   something at the next start (`next-start`) writes to a disk or asks the firmware.
+//! * Files that are open: whoever reads through a handle keeps the place it is at
+//!   (`file-position`) until he has moved it on. Meanwhile he uses the volume, and then the memory
+//!   of the program. Which files are open (`open-files`) is looked up with a volume in the hand
+//!   and with nothing after it. The handles of a program (`program-handles`) are looked at with
+//!   nothing else.
 //! * The users: who looks at a password (`users-check`) counts the wrong ones, which changes the
 //!   list of them (`users-change`). With that held files are moved and settings change hands, so
-//!   it comes before the registry and the volume. Who is signed in (`users`) is looked up for a
+//!   it comes before the registry and the volume. Before it comes the turn at the folders of the
+//!   users (`users-files`), which lasts as long as the files of somebody who goes are deleted: in
+//!   that time others may change the list. Who is signed in (`users`) is looked up for a
 //!   moment, with any of these held.
 //! * What opens the encrypted disk (`disk-lock`): whoever changes it counts the wrong passwords
 //!   (`disk-tries`) and writes to the disk with that held.
@@ -67,8 +76,9 @@
 //!   page tables. Whoever has it runs a program that nobody
 //!   here has seen, so nothing else is asked for meanwhile.
 //! * USB: the devices (`usb-ports`) before the list of the disks (`disks`),
-//!   since a stick that is plugged in becomes one, and before a disk; a disk
-//!   before what moves the data of a stick (`usb-control`, then `usb-commands`,
+//!   since a stick that is plugged in becomes one, and before a disk; a disk before the
+//!   way to its device (`usb-line`), which the cards in one reader share, and that before what
+//!   moves the data (`usb-control`, then `usb-commands`,
 //!   then the spin lock `usb`). What has become of a stick (`usb-disk`) comes in between,
 //!   for the task that puts it into the list and the one that takes it out again. That one
 //!   clears the table of the volumes (`volume-table`) as well, and waits for no volume.
@@ -158,7 +168,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 35] = [
+const RULES: [&[&str]; 42] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
     &["program-memory", "window-surface", "swap", "disk", "nvme"],
@@ -169,20 +179,26 @@ const RULES: [&[&str]; 35] = [
     &["registry-file", "root-volume", "disk", "nvme"],
     &["volume-look", "volume", "volume-table"],
     &["volume-look", "volume", "disk"],
+    &["file-position", "root-volume", "open-files"],
+    &["file-position", "volume", "open-files"],
+    &["file-position", "program-memory"],
     &["next-start", "firmware", "root-volume"],
     &["next-start", "disks"],
     &["next-start", "disk"],
     &["users-check", "users-change", "registry-file", "users"],
+    &["users-files", "users-change"],
     &["users-change", "settings-told"],
     &["users-change", "root-volume"],
     &["disk-lock", "disk-tries"],
     &["disk-lock", "disk"],
+    &["processor-rests", "acpi"],
+    &["processor-rests", "processors"],
     &["acpi", "pci-config"],
     &["acpi", "cmos-ports"],
     &["acpi", "acpi-events"],
     &["usb-ports", "usb-disk", "disks"],
     &["usb-ports", "volume-table"],
-    &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
+    &["usb-ports", "disk", "usb-line", "usb-control", "usb-commands", "usb"],
     &["usb-ports", "sound-task", "sound-devices"],
     &["usb-ports", "bluetooth-task", "bluetooth-adapters"],
     &["usb-ports", "usb-interfaces"],
@@ -190,6 +206,7 @@ const RULES: [&[&str]; 35] = [
     &["usb", "usb-input", "input-queue", "scheduler"],
     &["usb", "bluetooth-mail"],
     &["paired-input", "input-queue"],
+    &["firewall-callers", "firewall-programs", "firewall-rules"],
     &["ps2", "input-queue"],
     &["program-threads", "program-windows", "scheduler"],
     &["interrupts", "io-apic"],

@@ -21,6 +21,7 @@ pub mod firmware;
 pub mod memory;
 pub mod processor;
 pub mod root;
+pub mod screen;
 pub mod storage;
 pub mod swap;
 pub mod user;

@@ -19,9 +19,13 @@
 //! option signed-package <program>.app <makers> <guest> [asks-<permissions>]  the program asks for these permissions
 //!                               only, with a + between them ("asks-files-read+network", "asks-nothing"). With
 //!                               asks-permissions its file does not say what it asks for, like those that were
-//!                               made before there were permissions
+//!                               made before there were permissions. Behind a @ stand the servers that it
+//!                               names: asks-network@chat.example:443+*.chat.example. Such a program belongs into
+//!                               the Command Prompt if it has no window, so that it can be installed
 //! option signed-package <program>.app <makers> <guest> [before-<permissions>]  the same, and its version is 0.0.0:
 //!                               the one before the program that is on the volume
+//! option signed-package <program>.app <makers> <guest> [called-<name>]  the program has this name, with a + for each
+//!                               blank ("called-Peek+Two"), and so its folder has it: the same program in another place
 //! option package-that-needs <program> <guest> <needs>  the package of the program that is
 //!                               there as <program>, with this line `needs` in it, as in
 //!                               clock >= 2.1.0, system >= 0.6.0
@@ -49,6 +53,7 @@ use std::fs;
 use std::path::Path;
 
 use duffos_exe::{MAX_NOTE_BYTES, read_note};
+use duffos_guard::reach::Reaches;
 use duffos_pack::needs::Need;
 use duffos_pack::sign::{block, sign, sign_package, sign_update};
 use duffos_pack::{Description, Kind, PackError, build, from_memory, host, read_head, system};
@@ -104,8 +109,12 @@ enum Change {
     Build(usize),
     /// The program in it asks for this. Without a text its file does not say what.
     Asks(Option<String>),
-    /// The same, and it is the version before.
+    /// The same, and it names these servers, or is the version before.
+    Reaches { asks: String, servers: String, is_before: bool },
+    /// It is the version before.
     Before(Option<String>),
+    /// The program in it has this name.
+    Called(String),
 }
 
 /// What stands for a version whose file does not say what it asks for.
@@ -195,22 +204,32 @@ fn named<T: Copy>(list: &[(&str, T)], word: &str) -> Result<T> {
 }
 
 fn signed_package(options: &mut ScriptOptions, words: &Words) -> Result<()> {
-    let permissions = |asks: &str| (asks != NOT_SAID).then(|| asks.replace('+', ", "));
+    let list = |words: &str| words.replace('+', ", ");
+    let permissions = |asks: &str| (asks != NOT_SAID).then(|| list(asks));
     let change = |word: &String| {
+        let wants = word.strip_prefix("asks-").map(|wants| (wants, false)).or(word.strip_prefix("before-").map(|wants| (wants, true)));
+        if let Some((wants, is_before)) = wants
+            && let Some((asks, servers)) = wants.split_once('@')
+        {
+            Reaches::parse(&list(servers)).map_err(|why| format!("{servers}: {why}"))?;
+            return Ok(Change::Reaches { asks: list(asks), servers: list(servers), is_before });
+        }
         if let Some(bytes) = word.strip_prefix("build-") {
             Result::Ok(Change::Build(bytes.parse()?))
         } else if let Some(asks) = word.strip_prefix("asks-") {
             Ok(Change::Asks(permissions(asks)))
         } else if let Some(asks) = word.strip_prefix("before-") {
             Ok(Change::Before(permissions(asks)))
+        } else if let Some(name) = word.strip_prefix("called-") {
+            Ok(Change::Called(name.replace('+', " ")))
         } else {
             Ok(Change::Damage(named(&DAMAGES, word)?))
         }
     };
     let sample = names_in(words.text(0)?)?;
     let change = words.words.get(3).map(change).transpose()?;
-    if matches!(change, Some(Change::Build(_) | Change::Asks(_) | Change::Before(_))) && !is_a_program(&sample) {
-        return Err("build-<n>, asks-<permissions> and before-<permissions> are for a program (.app) that a package is made of".into());
+    if !matches!(change, Some(Change::Damage(_)) | None) && !is_a_program(&sample) {
+        return Err("build-<n>, asks-<permissions>, before-<permissions> and called-<name> are for a program (.app) that a package is made of".into());
     }
     options.packages.push(PackageToMake {
         place: Place::parse(words.text(2)?)?,
@@ -304,10 +323,10 @@ fn packed(program: &[u8], needs: &[Need], number: Option<u32>) -> Result<Vec<u8>
     Ok(build(&description, &[(&description.program, program)]).map_err(|error| error.to_string())?)
 }
 
-/// Has the file of a program say that it asks for `asks`, and that it is version 0.0.0 if it is to be the one
-/// `before`. The note stays as long as it was: what is left of its room are blanks, which nobody reads, and a text that
-/// needs more takes that of the icon.
-fn asking(program: &mut [u8], asks: Option<&str>, before: bool) -> Result<()> {
+/// Has the file of a program say that it asks for something else, is an earlier version or has another name. The
+/// note stays as long as it was: what is left of its room are blanks, which nobody reads, and a text that needs more
+/// takes that of the icon.
+fn change_note(program: &mut Vec<u8>, change: &Change) -> Result<()> {
     let mut room = vec![0; MAX_NOTE_BYTES];
     let read = |offset: u64, into: &mut [u8]| {
         let bytes = program.get(offset as usize..).and_then(|rest| rest.get(..into.len()));
@@ -318,23 +337,62 @@ fn asking(program: &mut [u8], asks: Option<&str>, before: bool) -> Result<()> {
     let mut lines: Vec<(&str, String)> = Vec::new();
     for line in note.lines() {
         let (key, value) = line.split_once(" = ").ok_or_else(|| format!("a line of the note is {line:?}"))?;
-        lines.push(match (key, asks) {
-            ("version", _) if before => (key, "0.0.0".into()),
-            ("asks", Some(asks)) => (key, asks.into()),
+        lines.push(match (key, change) {
+            ("version", Change::Before(_) | Change::Reaches { is_before: true, .. }) => (key, "0.0.0".into()),
+            ("asks", Change::Reaches { asks, .. }) => (key, asks.clone()),
+            ("asks", Change::Asks(Some(asks)) | Change::Before(Some(asks))) => (key, asks.clone()),
             // Under this name nobody looks for it.
-            ("asks", None) => ("asked", String::new()),
+            ("asks", Change::Asks(None) | Change::Before(None)) => ("asked", String::new()),
+            ("name", Change::Called(name)) => (key, name.clone()),
             _ => (key, value.into()),
         });
+    }
+    let text = |lines: &[(&str, String)]| lines.iter().map(|(key, value)| format!("{key} = {value}\n")).collect::<String>();
+    if let Change::Reaches { servers, .. } = change {
+        lines.push(("reaches", servers.clone()));
+        // One that neither has a window nor belongs into the Command Prompt cannot be installed.
+        if !lines.iter().any(|(key, _)| ["window", "prompt"].contains(key)) {
+            lines.push(("prompt", "yes".into()));
+        }
+        return replace_note(program, at, &text(&lines));
     }
     let length = |lines: &[(&str, String)]| lines.iter().map(|(key, value)| key.len() + " = \n".len() + value.len()).sum::<usize>();
     if length(&lines) > note.len() {
         lines.retain(|(key, _)| *key != "icon");
     }
-    let left = note.len().checked_sub(length(&lines)).ok_or("there is no room in the note for so many permissions")?;
+    let left = note.len().checked_sub(length(&lines)).ok_or("there is no room in the note for that")?;
     let (_, asked) = lines.iter_mut().find(|(key, _)| key.starts_with("ask")).ok_or("the note does not say what it asks for")?;
     asked.push_str(&" ".repeat(left));
-    let changed: String = lines.iter().map(|(key, value)| format!("{key} = {value}\n")).collect();
-    program[at..at + note.len()].copy_from_slice(changed.as_bytes());
+    program[at..at + note.len()].copy_from_slice(text(&lines).as_bytes());
+    Ok(())
+}
+
+/// Puts another note behind the end of the file and has the table of its parts lead there: for a text that is longer than the one
+/// that is there, which begins at `text`.
+fn replace_note(program: &mut Vec<u8>, text: usize, changed: &str) -> Result<()> {
+    /// The kind of the part that the notes are in, and where such a line of the table says where it is and how long.
+    const NOTES: usize = 4;
+    const OFFSET: usize = 8;
+    const LENGTH: usize = 32;
+    /// Where the length of the text stands in a note.
+    const TEXT_LENGTH: usize = 4;
+    let number = |at: usize, bytes: usize| -> usize { program[at..at + bytes].iter().rev().fold(0, |sum, byte| sum << 8 | usize::from(*byte)) };
+    let (table, line, count) = (number(32, 8), number(54, 2), number(56, 2));
+    let lines = (0..count).map(|index| table + index * line);
+    let is_ours = |at: &usize| number(*at, 4) == NOTES && (number(at + OFFSET, 8)..text).len() < number(at + LENGTH, 8);
+    let at = lines.into_iter().find(is_ours).ok_or("no part of the file has the note")?;
+    // What stands before the text: the lengths, the kind and the name.
+    let mut note = program[number(at + OFFSET, 8)..text].to_vec();
+    note[TEXT_LENGTH..TEXT_LENGTH + 4].copy_from_slice(&(changed.len() as u32).to_le_bytes());
+    note.extend_from_slice(changed.as_bytes());
+    note.resize(note.len().next_multiple_of(4), 0);
+    program.resize(program.len().next_multiple_of(8), 0);
+    let place = program.len() as u64;
+    program[at + OFFSET..at + OFFSET + 8].copy_from_slice(&place.to_le_bytes());
+    for length in [at + LENGTH, at + LENGTH + 8] {
+        program[length..length + 8].copy_from_slice(&(note.len() as u64).to_le_bytes());
+    }
+    program.append(&mut note);
     Ok(())
 }
 
@@ -387,8 +445,7 @@ fn bytes_of(how: &How, paths: &Paths, built: &Built, wanted: Wanted<'_>) -> Resu
             let mut bytes = sample(place)?;
             match change {
                 Some(Change::Build(more)) => bytes.resize(bytes.len() + more, 0),
-                Some(Change::Asks(asks)) => asking(&mut bytes, asks.as_deref(), false)?,
-                Some(Change::Before(asks)) => asking(&mut bytes, asks.as_deref(), true)?,
+                Some(change @ (Change::Asks(_) | Change::Reaches { .. } | Change::Before(_) | Change::Called(_))) => change_note(&mut bytes, change)?,
                 Some(Change::Damage(_)) | None => {}
             }
             if is_a_program(place) {
@@ -475,18 +532,23 @@ mod tests {
         assert!(options_of("option signed-package /samples/a.duff eve /Home/a.duff build-2\n").is_err());
         let options = options_of(
             "option signed-package /samples/a.app nobody /Home/a.duff before-files-read+network\n\
-             option signed-package /samples/a.app eve /Home/b.duff asks-permissions\n",
+             option signed-package /samples/a.app eve /Home/b.duff asks-permissions\n\
+             option signed-package /samples/a.app nobody /Home/c.duff called-A+Two\n\
+             option signed-package /samples/a.app nobody /Home/d.duff before-network@a.example:7+*.b.example\n",
         );
         let how: Vec<String> = options.unwrap().packages.iter().map(|package| format!("{:?}", package.how)).collect();
         assert_eq!(
             how,
             [
                 "Signed { sample: [\"samples\", \"a.app\"], signers: [], change: Some(Before(Some(\"files-read, network\"))) }",
-                "Signed { sample: [\"samples\", \"a.app\"], signers: [Unknown(9)], change: Some(Asks(None)) }"
+                "Signed { sample: [\"samples\", \"a.app\"], signers: [Unknown(9)], change: Some(Asks(None)) }",
+                "Signed { sample: [\"samples\", \"a.app\"], signers: [], change: Some(Called(\"A Two\")) }",
+                "Signed { sample: [\"samples\", \"a.app\"], signers: [], change: Some(Reaches { asks: \"network\", servers: \"a.example:7, *.b.example\", is_before: true }) }"
             ]
         );
         assert!(options_of("option signed-package /samples/a.duff eve /Home/a.duff before-nothing\n").is_err());
-        for wrong in ["", "/a.duff", "/a.duff eve", "/a.duff bruno /b.duff", "/a.duff eve+ /b.duff", "/a.duff eve /b.duff old", "/a.app eve /b.duff build-x"] {
+        assert!(options_of("option signed-package /samples/a.duff eve /Home/a.duff called-B\n").is_err());
+        for wrong in ["", "/a.duff", "/a.duff eve", "/a.duff bruno /b.duff", "/a.duff eve+ /b.duff", "/a.duff eve /b.duff old", "/a.app eve /b.duff build-x", "/a.app eve /b.duff asks-network@*"] {
             assert!(options_of(&format!("option signed-package {wrong}")).is_err(), "{wrong}");
         }
         assert!(options_of("option keep-image\noption signed-package /a.duff eve /b.duff").is_err());
@@ -572,17 +634,30 @@ mod tests {
         };
         let some = |text: &str| Some(text.to_owned());
         let icon = some("#FFFFFF disc 32 32 6");
-        for (asks, before, now) in [
-            (Some("network"), true, [some("0.0.0"), some("network"), icon.clone(), some("*")]),
-            (Some("nothing"), false, [some("1.2.0"), some("nothing"), icon.clone(), some("*")]),
-            (None, true, [some("0.0.0"), None, icon, some("*")]),
-            (Some("files-read, network, camera"), false, [some("1.2.0"), some("files-read, network, camera"), None, some("*")]),
+        for (change, now) in [
+            (Change::Before(some("network")), [some("0.0.0"), some("network"), icon.clone(), some("*")]),
+            (Change::Asks(some("nothing")), [some("1.2.0"), some("nothing"), icon.clone(), some("*")]),
+            (Change::Before(None), [some("0.0.0"), None, icon, some("*")]),
+            (Change::Asks(some("files-read, network, camera")), [some("1.2.0"), some("files-read, network, camera"), None, some("*")]),
         ] {
             let mut program = program.clone();
-            asking(&mut program, asks, before).unwrap();
+            change_note(&mut program, &change).unwrap();
             assert_eq!(said(&program), now);
         }
-        assert!(asking(&mut program.clone(), Some("files, network, camera, microphone, usb, printer, programs"), false).is_err());
+        let too_many = Change::Asks(some("files, network, camera, microphone, usb, printer, programs"));
+        assert!(change_note(&mut program.clone(), &too_many).is_err());
+        // The servers do not fit into the room of the note, so it goes to the end of the file.
+        let servers: Vec<String> = (1..=16).map(|number| format!("server-{number}.chat.example:443")).collect();
+        let mut with_servers = program.clone();
+        change_note(&mut with_servers, &Change::Reaches { asks: "network".into(), servers: servers.join(", "), is_before: true }).unwrap();
+        assert_eq!(host::describe(&with_servers).unwrap().version, "0.0.0");
+        assert_eq!(said(&with_servers), [some("0.0.0"), some("network"), some("#FFFFFF disc 32 32 6"), some("*")]);
+        let line = format!("reaches = {}\n", servers.join(", "));
+        assert!(with_servers.windows(line.len()).any(|bytes| bytes == line.as_bytes()));
+        // Another name, and nothing else.
+        change_note(&mut program, &Change::Called("Two Clocks".into())).unwrap();
+        assert_eq!(said(&program), [some("1.2.0"), some("files-read"), None, some("*")]);
+        assert!(program.windows(18).any(|bytes| bytes == b"name = Two Clocks\n"));
     }
 
     #[test]

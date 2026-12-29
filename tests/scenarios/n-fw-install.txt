@@ -1,0 +1,84 @@
+# Phase 7, step 7.11: a program says which servers it uses. The Installer names them below "use the network", and whoever
+# installs it allows all of them at once, for everybody: the program goes there without a question, and is asked about
+# any other. The next version is told apart from that: only what is new is named, and a server that the user has said no to
+# stays closed. Of a program that names no servers the window says that the user is asked about each one.
+option features test-mirror,start-windows
+option network lab
+option lab name server.example 203.0.113.7
+option lab name other.example 203.0.113.8
+option lab name third.example 203.0.113.8
+option signed-package /samples/knock.app nobody /Home/before.duff before-network@server.example:7+*.media.example:443
+option signed-package /samples/knock.app nobody /Home/now.duff asks-network@server.example:7+*.media.example:443+other.example:7+third.example
+option signed-package /samples/peek.app nobody /Home/each.duff asks-files-read+network
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "/System/Apps/installer.app /Home/before.duff"
+wait-serial "installer| the program asks for: network; new are: network" 60
+wait-serial "installer| the program names servers; new are: server.example:7, *.media.example:443" 10
+wait-serial "installer| asks: Install Knock 0.0.0?" 10
+wait-idle
+shot n-fw-install-1-servers
+key ret
+wait-serial "[ INFO ] Allowed Knock: use the network, 2 servers (when it was installed)" 60
+wait-serial "is installed." 10
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "/reaches = [allow server.example:7, allow *.media.example:443]" 20
+wait-serial "shell? /> " 20
+# No question about the network, nor about this server. About the next one there is one.
+line "Apps/Knock/knock.app each 7 server.example other.example"
+wait-aside "knock: connected to 203.0.113.7:7" 30
+wait-serial "guard| server: Knock to other.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "knock: other.example: the firewall does not let this program connect there" 30
+wait-serial "knock: that were all" 30
+wait-serial "shell? /> " 20
+
+# The next version names two more, and one of them the user has just refused.
+line "/System/Apps/installer.app /Home/now.duff"
+wait-serial "installer| the program asks for: network; new are: none" 60
+wait-serial "installer| the program names servers; new are: other.example:7, third.example" 10
+wait-serial "installer| asks: Replace Knock 0.0.0 with version " 10
+wait-idle
+shot n-fw-install-2-new
+key ret
+wait-serial "[ INFO ] Allowed Knock: 2 servers (when it was installed)" 60
+wait-serial "is installed." 10
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "Apps/Knock/knock.app each 7 server.example third.example other.example"
+wait-aside "knock: connected to 203.0.113.7:7" 30
+wait-aside "knock: connected to 203.0.113.8:7" 30
+wait-serial "knock: other.example: the firewall does not let this program connect there" 30
+wait-serial "knock: that were all" 30
+wait-serial "shell? /> " 20
+# The same version again has nothing new.
+line "/System/Apps/installer.app /Home/now.duff"
+wait-serial "installer| the program names servers; new are: \n" 60
+wait-serial "installer| asks: Install Knock " 10
+wait-idle
+shot n-fw-install-3-nothing-more
+key esc
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+
+line "/System/Apps/installer.app /Home/each.duff"
+wait-serial "installer| the program asks for: files-read, network; new are: files-read, network" 60
+wait-serial "installer| asks: Install Peek " 10
+wait-idle
+shot n-fw-install-4-each
+key esc
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+# The log says how many there are, and not which.
+line "dmesg | grep -c example"
+wait-serial "shell| 0\n" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

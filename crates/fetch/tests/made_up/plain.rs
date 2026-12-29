@@ -2,12 +2,12 @@
 
 use duffos_fetch::{Network, PatientWire, PlainWire, Wire, WireError};
 use duffos_lang::said;
-use duffos_net::{Ipv4, State};
+use duffos_net::{IpAddress, Ipv4, State};
 
 /// The servers of a name, and what each of them does.
 struct Lab {
     state: State,
-    addresses: Result<Vec<Ipv4>, WireError>,
+    addresses: Result<Vec<IpAddress>, WireError>,
     /// Only the server with this last number answers.
     answers: u8,
     refuses: Option<u8>,
@@ -28,7 +28,7 @@ impl Lab {
     fn new() -> Self {
         Self {
             state: State::Connected,
-            addresses: Ok((1..=4).map(|last| Ipv4::new(10, 0, 0, last)).collect()),
+            addresses: Ok((1..=4).map(|last| Ipv4::new(10, 0, 0, last).into()).collect()),
             answers: 1,
             refuses: None,
             now_ms: 0,
@@ -48,17 +48,17 @@ impl Network for &mut Lab {
         (self.state != State::Connected).then(|| self.state.sentence())
     }
 
-    fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError> {
-        self.log.push(format!("resolve {name} {ms}"));
+    fn resolve(&mut self, name: &str, port: u16, ms: u64) -> Result<Vec<IpAddress>, WireError> {
+        self.log.push(format!("resolve {name}:{port} {ms}"));
         if self.addresses.is_err() {
             self.now_ms += ms;
         }
         self.addresses.clone()
     }
 
-    fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<u8, WireError> {
+    fn connect(&mut self, address: IpAddress, port: u16, ms: u64) -> Result<u8, WireError> {
         self.log.push(format!("connect {address}:{port} {ms}"));
-        let last = address.0[3];
+        let last = address.to_mapped()[15];
         if last == self.answers {
             Ok(last)
         } else if Some(last) == self.refuses {
@@ -127,16 +127,34 @@ fn the_first_server_that_answers() {
     let (result, log) = open(&mut lab, false, "files.lab");
     assert_eq!(result, Ok(()));
     // The connection ends with the wire.
-    assert_eq!(log, ["resolve files.lab 12000", "connect 10.0.0.1:80 5000", "close 1"]);
+    assert_eq!(log, ["resolve files.lab:80 12000", "connect 10.0.0.1:80 2000", "close 1"]);
     // Two that say nothing leave time for the third.
     lab.answers = 3;
     let (result, log) = open(&mut lab, false, "files.lab");
     assert_eq!(result, Ok(()));
-    assert_eq!(log[1..], ["connect 10.0.0.1:80 5000", "connect 10.0.0.2:80 5000", "connect 10.0.0.3:80 5000", "close 3"]);
-    // One that refuses takes no time.
-    lab.refuses = Some(1);
+    assert_eq!(log[1..], ["connect 10.0.0.1:80 2000", "connect 10.0.0.2:80 2000", "connect 10.0.0.3:80 2000", "close 3"]);
+    // One that refuses takes no time. Behind the last one nobody waits: it has what is left.
+    (lab.refuses, lab.answers, lab.now_ms) = (Some(1), 4, 0);
     let (_, log) = open(&mut lab, false, "files.lab");
-    assert_eq!(log[2], "connect 10.0.0.2:80 6666");
+    assert_eq!((log[2].as_str(), log[4].as_str()), ("connect 10.0.0.2:80 2000", "connect 10.0.0.4:80 16000"));
+}
+
+#[test]
+fn an_address_of_the_new_kind_that_leads_nowhere() {
+    let mut lab = Lab::new();
+    lab.addresses = Ok(vec![IpAddress::parse("2001:db8::9").unwrap(), Ipv4::new(10, 0, 0, 1).into()]);
+    let (result, log) = open(&mut lab, false, "files.lab");
+    assert_eq!((result, lab.now_ms), (Ok(()), 2_000));
+    assert_eq!(log[1..], ["connect 2001:db8::9:80 2000", "connect 10.0.0.1:80 18000", "close 1"]);
+}
+
+#[test]
+fn an_address_in_brackets() {
+    let mut lab = Lab::new();
+    lab.addresses = Ok(vec![IpAddress::parse("2001:db8::1").unwrap()]);
+    let (result, log) = open(&mut lab, false, "[2001:db8::1]");
+    assert_eq!(result, Ok(()));
+    assert_eq!(log[..2], ["resolve 2001:db8::1:80 12000", "connect 2001:db8::1:80 20000"]);
 }
 
 #[test]
@@ -159,8 +177,6 @@ fn a_server_that_cannot_be_reached() {
 fn what_is_not_even_tried() {
     let mut lab = Lab::new();
     assert_eq!(open(&mut lab, true, "files.lab"), (Err(WireError::NoSecure), vec![]));
-    let (result, log) = open(&mut lab, false, "[2001:db8::1]");
-    assert_eq!((failed(&result).as_str(), log.len()), ("DuffOS does not reach addresses of IPv6", 0));
     lab.state = State::NoCable;
     assert_eq!(open(&mut lab, false, "files.lab"), (Err(WireError::Offline(State::NoCable.sentence())), vec![]));
 }
@@ -181,8 +197,8 @@ fn all_of_the_request_is_sent() {
     assert_eq!(
         lab.log[2..],
         [
-            "send 100 30000", "send 60 29900", "send 20 29800", "close 1", "resolve files.lab 12000",
-            "connect 10.0.0.1:81 5000", "close 1",
+            "send 100 30000", "send 60 29900", "send 20 29800", "close 1", "resolve files.lab:81 12000",
+            "connect 10.0.0.1:81 2000", "close 1",
         ]
     );
 

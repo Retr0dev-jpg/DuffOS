@@ -13,8 +13,10 @@
 
 /// `(code)`: ends the program. Does not return.
 pub const EXIT: u64 = 0;
-/// `(bytes)`: writes to the output of the program. Answers the number of
-/// bytes taken, which is all of them unless the program is being ended.
+/// `(bytes)`: writes to the output of the program, which is what its handle 1
+/// stands for. Answers the number of bytes taken, which is all of them unless the
+/// program is being ended. If that handle is a file or a pipe, it is as with
+/// [`HANDLE_WRITE`].
 pub const WRITE: u64 = 1;
 /// `()`: milliseconds since the system started.
 pub const UPTIME: u64 = 2;
@@ -85,7 +87,8 @@ pub const WAIT: u64 = 33;
 /// `(program, bytes buffer, milliseconds)`: reads what a program that
 /// this one started with [`super::SPAWN_CAPTURE`] has written. Answers
 /// the number of bytes, zero if nothing came in time, and
-/// [`super::Error::Ended`] once the program is over and all was read.
+/// [`super::Error::Ended`] once the program is over and all was read. What others that
+/// were given its output ([`PROGRAM_START`]) write there after its end is lost.
 pub const OUTPUT_READ: u64 = 34;
 /// `(program)`: ends a program.
 pub const KILL: u64 = 35;
@@ -229,8 +232,8 @@ pub const POWER_REQUEST: u64 = 82;
 /// The user can call that off when a program holds unsaved work.
 pub const POWER_STATE: u64 = 83;
 /// `(*mut [u32; 2] sizes, entries)`: the sizes the screen can be given
-/// at the next start, width and height of each in pixels, the smallest
-/// first. Answers how many there are; if that is more than `entries`,
+/// at the next start, or at once ([`SCREENS`] says whether), width and height of each in
+/// pixels, the smallest first. Answers how many there are; if that is more than `entries`,
 /// only the first `entries` were written.
 pub const SCREEN_SIZES: u64 = 84;
 /// `(width, height)`: the size the screen would have after the next
@@ -323,7 +326,8 @@ pub const NET_NEIGHBOURS: u64 = 108;
 pub const NET_SOCKETS: u64 = 109;
 
 /// `(kind)`: opens a socket; the kind is [`super::net::TCP`] or
-/// [`super::net::UDP`]. Answers its number, which the other calls take.
+/// [`super::net::UDP`], with [`super::net::BOTH`] for a program that knows
+/// addresses of sixteen bytes. Answers its number, which the other calls take.
 /// A program can have [`super::net::MAX_SOCKETS`] of them; all are
 /// closed when it ends.
 pub const SOCKET_OPEN: u64 = 112;
@@ -394,12 +398,14 @@ pub const LIBRARY_OPEN: u64 = 131;
 pub const PROGRAM_LEVEL: u64 = 132;
 /// `(address of a record, its length)`: starts a program like [`SPAWN`], and
 /// says more about it: its folder, its environment, and which handles of this
-/// program it gets as its input, its output and the place for its errors.
-/// Answers its number.
+/// program it gets as its input, its output and the place for its errors. The record is a
+/// [`super::StartRecord`]. Answers its number, or zero for a program with one window at most
+/// that was to be let go of and runs already: its window was brought to the front.
 pub const PROGRAM_START: u64 = 133;
 /// `(bytes buffer)`: the environment the program was started with, texts of
-/// the form `NAME=value`, each ended by a zero byte. Answers their length; if
-/// that is more than the buffer holds, nothing useful was written.
+/// the form `NAME=value`, each ended by a zero byte. Whoever starts a program with [`SPAWN`]
+/// hands his own on. Answers their length; if that is more than the buffer holds, nothing
+/// useful was written.
 pub const PROGRAM_ENVIRONMENT: u64 = 134;
 /// `(address of a DateTime)`: programs of the system only: sets the clock of
 /// the computer to this date and time of day, which are those of the place it
@@ -468,18 +474,16 @@ pub const FS_VOLUME: u64 = 162;
 /// [`super::Error::Unsupported`] where a volume has no place for it, as FAT32,
 /// and where it does not count, as on a stick.
 pub const FS_ACCESS: u64 = 163;
-/// `(text path, time)`: changes when a file or folder is said to have been
-/// changed last.
+/// `(text path, *const DateTime)`: changes when a file or folder is said to have
+/// been changed last. A volume may know fewer times than there are: FAT32 has
+/// the years from 1980 on, and every second one of the seconds.
+/// [`super::Error::BadArgument`] if there is no such time.
 pub const FS_SET_TIME: u64 = 164;
 /// `(text path, bytes buffer, *mut u64 why)`: like [`FS_LIST`], but where a part of the
 /// folder is damaged, or the disk cannot read a part of it, the rest is listed. `why` is
 /// zero if that is everything, or else the number of the error that says why there may be
 /// more ([`ERROR_DETAIL`] has its words). [`FS_LIST`] answers that error and nothing else.
 pub const FS_LIST_READABLE: u64 = 165;
-/// `(text path, offset, bytes data)`: writes over what is in a file, where that is on the
-/// disk. The file has to reach that far: it stays as long as it is. For what is filled in
-/// afterwards; what a power cut leaves is some of the old and some of the new.
-pub const FS_OVERWRITE: u64 = 166;
 /// `(bytes buffer)`: the volumes the system knows, a record for each, its own
 /// one first. Answers how many bytes they take; if that is more than the
 /// buffer holds, nothing useful was written.
@@ -495,26 +499,42 @@ pub const VOLUME_CONTROL: u64 = 169;
 pub const VOLUME_REPORT: u64 = 170;
 
 // Handles: numbers for what a program has open, which remember how far it has
-// read. 0, 1 and 2 are its input, its output and the place for its errors.
+// read ([`super::handle`]). 0, 1 and 2 are its input, its output and the place for
+// its errors. All are closed when the program ends. A number that stands for
+// nothing is [`super::Error::BadHandle`], and so is a handle that was not opened for
+// what it is to do. What is no file has no place and no length:
+// whoever wants one of it gets [`super::Error::BadArgument`].
+//
+// Whether the program may read or write a file is decided when it is opened, and
+// holds for as long as it is open. In that time nobody removes the file, gives it or a
+// folder above it another name, or puts another one in its place: that is
+// [`super::Error::InUse`], and so is closing its volume. If the disk is pulled out,
+// everything about the file answers [`super::Error::DiskRemoved`].
 
-/// `(text path, flags)`: opens a file; the flags say whether it is read or
-/// written, and whether it is made, emptied or added to. Answers the lowest
-/// handle that is free.
+/// `(text path, flags)`: opens a file; the flags of [`super::handle`] say whether
+/// it is read or written, and whether it is made, emptied or added to. Answers the
+/// lowest handle that is free, or [`super::Error::TooManyOpen`] if there is none.
 pub const FILE_OPEN: u64 = 176;
 /// `(handle, bytes buffer, offset, milliseconds)`: reads from this place in
-/// the file, or, with a value of its own, from where the handle is. Answers
-/// the number of bytes, zero at the end. A pipe waits until there are some.
+/// the file, or, with [`super::handle::CURRENT`], from where the handle is. Answers
+/// the number of bytes, zero at the end. Nobody waits for a file; the time is for
+/// what comes from others: whoever reads from a pipe gets what is there, not always all of
+/// it at once, and waits only if that is nothing. [`super::Error::TimedOut`] if nothing came
+/// in time.
 pub const HANDLE_READ: u64 = 177;
 /// `(handle, bytes data, offset, milliseconds)`: writes, with the place given
-/// as in [`HANDLE_READ`]. Answers how many bytes were taken.
+/// as in [`HANDLE_READ`]. What lies between the end of the file and that place is
+/// filled with zeros. Answers how many bytes were taken: fewer than there are if
+/// something went wrong on the way, or the time was over. A pipe that nobody can read from
+/// any more is [`super::Error::BrokenPipe`].
 pub const HANDLE_WRITE: u64 = 178;
-/// `(handle, distance, from)`: moves the place the handle is at, counted from
-/// the start (0), from where it is (1) or from the end (2). Answers the new
-/// place.
+/// `(handle, distance, from)`: moves the place the handle is at, by a number with a
+/// sign, counted from the start (0), from where it is (1) or from the end (2).
+/// Answers the new place. It can lie behind the end of the file.
 pub const HANDLE_SEEK: u64 = 179;
-/// `(handle, bytes buffer)`: what the handle stands for: its kind, its size
-/// and where it is. Writes as much of the record as the buffer holds and
-/// answers how long the whole is.
+/// `(handle, bytes buffer)`: what the handle stands for, a
+/// [`super::HandleState`]: its kind, its size and where it is. Writes as much
+/// of the record as the buffer holds and answers how long the whole is.
 pub const HANDLE_STATE: u64 = 180;
 /// `(handle, size)`: cuts a file to this size, or makes it as long as that
 /// with zeros.
@@ -523,20 +543,32 @@ pub const HANDLE_SIZE: u64 = 181;
 /// itself.
 pub const HANDLE_SYNC: u64 = 182;
 /// `(handle, start, length, kind)`: keeps other programs from a part of the
-/// file: 1 lets them read there, 2 does not, 0 gives the part free. Never
-/// waits: [`super::Error::InUse`] if somebody else has some of it.
+/// file: 1 lets them read there, 2 does not, 0 gives the part free. Without a length
+/// it goes on to the end, however long the file gets. Never waits:
+/// [`super::Error::InUse`] if somebody else has some of it, and that is also what
+/// they get who read or write there all the same. What a program keeps is free when
+/// it has closed the file as often as it has opened it, or ends.
 pub const HANDLE_LOCK: u64 = 183;
 /// `(handle, to)`: a second handle for the same thing, with this number or,
-/// with a value of its own, the lowest one that is free. Answers the number.
+/// with [`super::handle::ANY`], the lowest one that is free. What the number stood for
+/// before is closed. The two handles are always at the same place. Answers the number.
 pub const HANDLE_COPY: u64 = 184;
 /// `(handle)`: lets go of what the handle stands for.
 pub const HANDLE_CLOSE: u64 = 185;
 /// `(*mut [u32; 2], flags)`: makes a pipe and writes its two handles: the end
-/// that is read from and the end that is written to.
+/// that is read from and the end that is written to. It holds
+/// [`super::handle::PIPE_BYTES`], and with [`super::handle::LIKE_A_TERMINAL`] it hands them out
+/// line by line. An end is closed when no program has a handle for it any more; whoever reads
+/// then finds what is still there, and after that the end. The pipe counts as memory of the
+/// program that has made it.
 pub const PIPE: u64 = 186;
 /// `(address of records, count, milliseconds)`: waits until one of several
 /// things happens: something can be read or written, a program has ended, the
-/// window has an event. Answers how many of them happened, and marks those.
+/// window has an event. Each is a [`super::PollRecord`]. Answers how many of them
+/// happened, zero if none did in time, and marks those. What is so already does not
+/// have to happen again. [`super::Error::Interrupted`] if the user wants the program to
+/// stop what it is doing, and its main window, where it is told so, is not among the things. The
+/// same goes for whoever waits in [`HANDLE_READ`] or [`HANDLE_WRITE`].
 pub const POLL: u64 = 187;
 
 // More windows, notifications, the look of the system and its screens. The
@@ -583,12 +615,18 @@ pub const NOTIFY: u64 = 197;
 /// then. [`super::Error::NotFound`] if there is none with this number (any
 /// more), or if another program has made it.
 pub const NOTIFY_WITHDRAW: u64 = 198;
-/// `(bytes buffer)`: the screens, a record for each: where it is, its size,
-/// and whether that can be changed at once. Answers how many there are.
+/// `(bytes buffer)`: the screens, a [`super::ScreenRecord`] for each: where it is, its size,
+/// and whether that can be changed at once. Answers how many bytes they take; if that is more
+/// than the buffer holds, nothing was written.
 pub const SCREENS: u64 = 199;
 /// `(screen, width, height)`: programs of the system only: gives a screen
-/// another size at once. [`super::Error::Unsupported`] if the system has no
-/// driver for it, [`super::Error::BadArgument`] for a size it does not have.
+/// another size at once, 0 and 0 for the one that the system chooses. Whoever may change the setting may do
+/// it. The user is asked whether the size stays, and has
+/// a few seconds to say so. Answers 1 if it does: it is the one for the next start as well then. Answers 0
+/// if the size from before is back. [`super::Error::Unsupported`] if the system has no
+/// driver for it, [`super::Error::BadArgument`] for a size it does not have,
+/// [`super::Error::Busy`] if another size is being tried or the screen is locked, and
+/// [`super::Error::DeviceRefused`] if the display adapter did not do it; the size is the one from before then.
 pub const SCREEN_SET: u64 = 200;
 
 // Disks as such, how the system is started, and the variables of the
@@ -742,34 +780,46 @@ pub const POWER_CONTROL: u64 = 242;
 // (`::ffff:a.b.c.d`), and a port.
 
 /// `(bytes buffer)`: the state of the network where addresses have sixteen
-/// bytes: those of this computer, the router and the name servers.
+/// bytes: those of this computer, the router and the name servers, as a [`super::NetInfo6`].
+/// Of a buffer that is shorter only so much is written. Answers how many bytes the record has.
 pub const NET_INFO6: u64 = 256;
-/// `(text name, buffer, addresses it holds, milliseconds)`: like
+/// `(text name, buffer, addresses it holds, milliseconds, port)`: like
 /// [`NET_RESOLVE`], sixteen bytes for each address, in the order in which
-/// they are to be tried.
+/// they are to be tried, and [`super::net::MAX_ADDRESSES_OF_BOTH`] at most. If there is room for
+/// fewer than there are, some of both kinds are among them. The port is the one that the program wants to connect
+/// to there, or zero: the firewall asks the user about the name before anybody else is asked for
+/// it, and shows him the port. It allows nothing by itself.
 pub const NET_RESOLVE_ALL: u64 = 257;
 /// `(address of a place, number, milliseconds, buffer for a PingReply)`: like
-/// [`NET_PING`], for an address of either kind.
+/// [`NET_PING`], for an address of either kind. The port of the place is zero.
 pub const NET_PING_TO: u64 = 258;
-/// `(what, bytes buffer)`: with 1 the machines on the cable, as
-/// [`NET_NEIGHBOURS`] tells of them, with 2 the sockets, as [`NET_SOCKETS`]
-/// does, with addresses of both kinds.
+/// `(what, bytes buffer)`: with [`super::net::NEIGHBOURS`] the machines on the
+/// cable, as [`NET_NEIGHBOURS`] tells of them, with [`super::net::SOCKETS`] the
+/// sockets, as [`NET_SOCKETS`] does, with addresses of both kinds: a
+/// [`super::PeerRecord`] for each.
 pub const NET_PEERS: u64 = 259;
-/// `(bytes buffer)`: programs of the system only: which programs wait for
-/// others on a port that the firewall keeps closed. Answers how many bytes
-/// the records take.
-pub const FIREWALL_KEPT: u64 = 260;
+/// `(which list, bytes buffer)`: programs of the system only: what the firewall knows, one of the lists
+/// from [`super::firewall::PROGRAMS`] on, as far as it is about the programs of whoever is signed in and those of
+/// the system. Writes as many records as the buffer holds and answers how many bytes all of them take.
+pub const FIREWALL_LIST: u64 = 260;
+/// `(what, value)`: programs of the system only: [`super::firewall::END`] or [`super::firewall::FORGET`].
+/// [`super::Error::NotFound`] for a connection that has ended.
+pub const FIREWALL_CONTROL: u64 = 261;
 /// `(socket, address of a place, milliseconds)`: like [`SOCKET_CONNECT`], for
-/// an address of either kind.
+/// an address of either kind. A place is a [`super::Endpoint6`].
 pub const SOCKET_CONNECT_TO: u64 = 264;
 /// `(socket, address of a place, milliseconds)`: like [`SOCKET_ACCEPT`]: the
-/// place says who has connected.
+/// place says who has connected. A socket that was opened with
+/// [`super::net::BOTH`] is asked with this call only.
 pub const SOCKET_ACCEPT_FROM: u64 = 265;
 /// `(socket, bytes, address of a place, milliseconds)`: sends the bytes as
-/// one datagram, like [`SOCKET_SEND`], to an address of either kind.
+/// one datagram, like [`SOCKET_SEND`], to an address of either kind. One of
+/// sixteen bytes gets [`super::net::MAX_DATAGRAM_SIX`] at most, and only from a
+/// socket that was opened with [`super::net::BOTH`].
 pub const SOCKET_SEND_TO: u64 = 266;
 /// `(socket, bytes buffer, address of a place, milliseconds)`: receives, like
-/// [`SOCKET_RECEIVE`]: the place says from whom.
+/// [`SOCKET_RECEIVE`]: the place says from whom. Whoever wants to know that
+/// of a socket that was opened with [`super::net::BOTH`] asks with this call.
 pub const SOCKET_RECEIVE_FROM: u64 = 267;
 
 // Sound: 48,000 times a second one number of 16 bits for the left and one for

@@ -74,7 +74,8 @@ impl LineEditor {
         text
     }
 
-    fn remember(&mut self, command: &str) {
+    /// Has the arrow keys bring back a command. Every line that is entered is remembered by itself.
+    pub fn remember(&mut self, command: &str) {
         if command.trim().is_empty() || self.history.last().is_some_and(|last| last == command) {
             return;
         }

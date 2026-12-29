@@ -16,12 +16,14 @@ use alloc::string::String;
 use core::fmt::Write;
 use core::sync::atomic::{AtomicU8, Ordering};
 
+use duffos_fs::FsError;
+use duffos_fs::block::BlockError;
 use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 
 use crate::acpi::{self, ec, events, interpreter, registers};
 use crate::apps::Purpose;
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
-use crate::drivers::{disk, i2c, ps2, serial, usb};
+use crate::drivers::{disk, i2c, ps2, screen, serial, usb};
 use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -29,7 +31,9 @@ use crate::logfile::LogFile;
 use crate::mm::{keeper, swap, tlb};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, bootfile, crash, disklock, firmware, fs, input, irq, klog, next_start, proof, registry, sync, user, volumes};
+use crate::{
+    apps, bootfile, crash, disklock, economy, firmware, fs, input, irq, klog, next_start, proof, registry, sync, user, volumes,
+};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -279,6 +283,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
     stop_controller();
     stop_keeper();
     stop_processors();
+    economy::log_stop();
     stop_interrupts();
     serial::flush();
     match action {
@@ -318,6 +323,15 @@ fn stop_programs(desktop_task: Option<TaskId>) {
             log_ok!(
                 "Stopped sharing the code of programs ({starts} of them found {kilobytes} KiB of theirs in memory)"
             );
+            match user::pipes() {
+                (0, made) => log_ok!(
+                    "Stopped pipes of programs ({made} {} made since boot)",
+                    if made == 1 { "was" } else { "were" }
+                ),
+                (open, made) => {
+                    log_fail!("Stopping pipes of programs — nobody has them any more, but {open} of {made} are still there")
+                }
+            }
         } else {
             log_fail!("Stopping user space — {left} of {ended} programs did not end; their memory stays as it is");
         }
@@ -363,6 +377,7 @@ fn stop_programs(desktop_task: Option<TaskId>) {
     if console::take_screen() {
         log_ok!("Returned the screen to the system console");
     }
+    screen::stop();
 }
 
 /// Stops the input subsystem and the keyboard and mouse drivers.
@@ -421,19 +436,23 @@ fn stop_storage(action: Action) {
                 if root.syncs == 1 { "sync" } else { "syncs" },
                 root.settles
             );
-            let volume = &mut root.volume;
-            match volume.sync() {
+            // That a disk takes nothing can turn out after the volume was opened. Whoever wanted to
+            // save something since then was told so.
+            const PROTECTED: FsError = FsError::Disk(BlockError::WriteProtected);
+            match root.volume.sync() {
                 Ok(()) => log_ok!("Wrote cached file system data of / to its disk"),
+                Err(PROTECTED) => {}
                 Err(error) => log_fail!("Writing cached file system data of / — {error}"),
             }
-            match volume.unmount() {
-                Ok(()) if volume.health().marked => {
+            match root.volume.unmount() {
+                Ok(()) if root.health().marked => {
                     log_warn!("Unmounted / — the volume stays marked for checking");
                 }
-                Ok(()) if volume.health().read_only.is_some() => {
+                Ok(()) if root.health().read_only.is_some() => {
                     log_ok!("Unmounted / (nothing was changed on it)");
                 }
                 Ok(()) => log_ok!("Unmounted / (volume marked clean)"),
+                Err(PROTECTED) => log_warn!("Unmounted /, whose disk is write-protected; what was changed last is not on it"),
                 Err(error) => log_fail!("Unmounting / — {error}"),
             }
         }

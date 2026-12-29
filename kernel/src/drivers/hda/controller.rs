@@ -59,6 +59,8 @@ const NO_ANSWER: [u8; ANSWER_BYTES] = [0xFF; ANSWER_BYTES];
 /// Why there is no sound from a controller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HdaError {
+    /// It sleeps and could not be woken.
+    Asleep(pci::Asleep),
     NoRegisters,
     /// It has fewer than its streams need.
     TooFewRegisters(u64),
@@ -80,6 +82,7 @@ pub enum HdaError {
 impl fmt::Display for HdaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Asleep(error) => error.fmt(f),
             Self::NoRegisters => f.write_str("the firmware has given it no memory for its registers"),
             Self::TooFewRegisters(bytes) => write!(f, "its registers take {bytes} bytes, which are too few for its streams"),
             Self::Map(error) => write!(f, "its registers cannot be reached ({error})"),
@@ -177,15 +180,13 @@ impl Controller {
     /// Finds the registers of a controller, resets it, and has it ready to speak to its
     /// codecs.
     pub fn new(device: &pci::Device) -> Result<Self, HdaError> {
+        device.rouse(WHAT).map_err(HdaError::Asleep)?;
         let Some(Bar::Memory { address, size, .. }) = device.bar(0) else {
             return Err(HdaError::NoRegisters);
         };
         let least = hda::Controller::registers_of(0);
         if size < least as u64 {
             return Err(HdaError::TooFewRegisters(size));
-        }
-        if !device.wake() {
-            return Err(HdaError::Gone);
         }
         // It must answer at its registers. It moves nothing by itself as long as it may still
         // be at what the firmware wanted of it, and does not pull its line before somebody
@@ -447,9 +448,10 @@ impl Controller {
             if answer.is_some() || is_over || self.is_gone {
                 return answer;
             }
-            match soon.expired() {
-                true => waiting::rest(&self.interrupting.answered, self.irq.is_some()),
-                false => cpu::pause(),
+            if soon.expired() {
+                waiting::rest(&self.interrupting.answered, self.irq.is_some());
+            } else {
+                cpu::pause();
             }
         }
     }

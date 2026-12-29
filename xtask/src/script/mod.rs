@@ -83,7 +83,7 @@ mod packages;
 mod sound;
 mod usb_lab;
 
-pub use disk::sector_bytes_of;
+pub use disk::{PartOfPort, PortToMake, sector_bytes_of};
 pub use options::{ForAll, ScriptOptions};
 
 /// What one area adds to the scripts.
@@ -415,8 +415,8 @@ fn read(script: &Path) -> Result<String> {
 /// happens. Returns an error describing the first failed step.
 pub fn run_script(paths: &Paths, script: &Path, for_all: &ForAll) -> Result<()> {
     let options = options(script)?;
-    for (accel, need) in options.asked_of_qemu() {
-        if let Some(reason) = qemu::obstacle(accel, need)? {
+    for asked in options.asked() {
+        if let Some(reason) = asked.obstacle(paths)? {
             return Err(reason.into());
         }
     }
@@ -446,7 +446,7 @@ pub fn run_in(
     options.network.serve(packages::make_for_the_lab(&options.packages, paths, built, options.wanted())?);
     // The lab listens before QEMU is there to connect to it.
     let lab = network::prepare(&mut options, output)?;
-    let usb_lab = usb_lab::prepare(&mut options, output)?;
+    let usb_lab = usb_lab::prepare(&mut options, folder, output)?;
     // So does the runner, on a port the system chooses: QEMU connects to
     // it as it starts.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;

@@ -9,7 +9,9 @@
 option features test-mirror,start-windows
 option cpu qemu64
 wait-serial "[  OK  ] Started random numbers (seeded by timing; this processor has no generator of its own)" 90
-wait-serial "[  OK  ] Wrote a random seed for the next start (/System/random seed)" 30
+# (A fast computer is through with its look at the board before that was enough, and has the
+# rest a few seconds later: the prompt can be there first.)
+wait-aside "[  OK  ] Wrote a random seed for the next start (/System/random seed)" 60
 wait-serial "shell? /> " 120
 line "samples/knock.app random"
 wait-serial "shell| knock: random numbers: " 30

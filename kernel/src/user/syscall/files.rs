@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, call};
 use duffos_fs::access::Want;
 use duffos_fs::block::BlockError;
-use duffos_fs::{FsError, Listing, Metadata, WriteMode, path, words};
+use duffos_fs::{FsError, Listing, Metadata, Timestamp, WriteMode, path, words};
 use duffos_guard::rules::Need;
 use duffos_guard::view::HOME;
 
@@ -39,7 +39,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::FS_READ => fs_read(process, a[0], a[1], a[2], a[3], a[4]),
         call::FS_WRITE => fs_write(process, a[0], a[1], a[2], a[3], a[4]),
         call::FS_CREATE_DIR => fs_create_dir(process, a[0], a[1]),
-        call::FS_REMOVE => fs_change(process, a[0], a[1], |files, path| files.remove(path)),
+        call::FS_REMOVE => fs_remove(process, a[0], a[1]),
         call::FS_RENAME => take_to(process, [a[0], a[1], a[2], a[3]], |files, from, to| files.rename(from, to)),
         call::ERROR_DETAIL => error_detail(process, a[0], a[1]),
         call::FOLDER => folder(process, a[0], a[1]),
@@ -76,6 +76,9 @@ pub(in crate::user) fn file_error(error: FsError) -> (Error, &'static str) {
         FsError::Disk(BlockError::Timeout) => (Error::DiskTimeout, ""),
         FsError::Disk(BlockError::Removed) => (Error::DiskRemoved, ""),
         FsError::Disk(BlockError::Unsupported) => (Error::Unsupported, words::NOT_BY_ITS_DISK),
+        FsError::Disk(BlockError::WriteProtected) => (Error::ReadOnlyVolume, words::WRITE_PROTECTED),
+        FsError::Disk(BlockError::NoMemory) => (Error::NoMemory, ""),
+        FsError::ReadOnly(why) => (Error::ReadOnlyVolume, why),
         FsError::NotMounted => (Error::NotMounted, ""),
         FsError::OtherVolume => (Error::OtherVolume, ""),
         FsError::InUse => (Error::InUse, ""),
@@ -103,18 +106,19 @@ pub(super) fn path_for<T>(
 ) -> Result<T, Error> {
     rights::with_files(process, |judge| {
         let (files, path) = (judge.files(), judge.file(path, need)?);
-        match what(&files, &path) {
+        let result = match what(&files, &path) {
             Err(FsError::NotFound) if matches!(need, Need::Write | Need::Change) && judge.makes_data_folder(&path)? => {
                 what(&files, &path)
             }
             result => result,
-        }
+        };
+        judge.note_who_has(result, &[&path])
     })
 }
 
-/// Adds the record of one file or folder to `bytes`.
-fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
-    let modified = entry.modified.map_or(DateTime::default(), |time| DateTime {
+/// A time as a program gets it, or that there is none.
+pub(in crate::user) fn date_time(time: Option<Timestamp>) -> DateTime {
+    time.map_or(DateTime::default(), |time| DateTime {
         year: time.year,
         month: time.month,
         day: time.day,
@@ -122,7 +126,12 @@ fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
         minute: time.minute,
         second: time.second,
         valid: 1,
-    });
+    })
+}
+
+/// Adds the record of one file or folder to `bytes`.
+fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
+    let modified = date_time(entry.modified);
     let header = DirEntry {
         size: entry.size,
         modified,
@@ -250,27 +259,15 @@ fn fs_write(process: &Process, path: u64, path_len: u64, data: u64, data_len: u6
     Ok(0)
 }
 
-/// Writes over a part of a file.
-pub(super) fn fs_overwrite(process: &Process, [path, path_len, offset, data, data_len]: [u64; 5]) -> Result<u64, Error> {
-    let path = path_in(process, path, path_len)?;
-    // As in `fs_write`.
-    if !process.is_system() {
-        path_for(process, &path, Need::Write, |_, _| Ok(()))?;
-    }
-    let _turn = process.turn_at_long_data()?;
-    let data = bytes_in(process, data, data_len, MAX_WRITE_BYTES)?;
-    path_for(process, &path, Need::Write, |files, path| files.overwrite(path, offset, &data))?;
-    Ok(0)
-}
+/// What takes a file or folder to another place.
+type Take = fn(&Files<'_>, &str, &str) -> Result<(), FsError>;
 
-/// What changes one file or folder, and what takes one to another place.
-type ChangeOne = fn(&Files<'_>, &str) -> Result<(), FsError>;
-type ChangeTwo = fn(&Files<'_>, &str, &str) -> Result<(), FsError>;
-
-/// A call that changes one file or folder and has nothing to answer.
-fn fs_change(process: &Process, path: u64, path_len: u64, change: ChangeOne) -> Result<u64, Error> {
+fn fs_remove(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
-    path_for(process, &path, Need::Change, change)?;
+    rights::with_files(process, |judge| {
+        let path = judge.remove(&path)?;
+        judge.note_who_has(judge.files().remove(&path), &[&path])
+    })?;
     Ok(0)
 }
 
@@ -287,16 +284,17 @@ fn fs_create_dir(process: &Process, path: u64, path_len: u64) -> Result<u64, Err
 pub(super) fn take_to(
     process: &Process,
     [from, from_len, to, to_len]: [u64; 4],
-    how: ChangeTwo,
+    how: Take,
 ) -> Result<u64, Error> {
     let from = path_in(process, from, from_len)?;
     let to = path_in(process, to, to_len)?;
     rights::with_files(process, |judge| {
         let (files, [from, to]) = (judge.files(), judge.rename(&from, &to)?);
-        match how(&files, &from, &to) {
+        let result = match how(&files, &from, &to) {
             Err(FsError::NotFound) if judge.makes_data_folder(&to)? => how(&files, &from, &to),
             result => result,
-        }
+        };
+        judge.note_who_has(result, &[&from, &to])
     })?;
     Ok(0)
 }
@@ -318,6 +316,13 @@ fn folder(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error>
 }
 
 fn set_folder(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
+    process.set_folder(folder_in(process, path, path_len)?);
+    Ok(0)
+}
+
+/// The folder that a program has named to be in, or for another one to start in: one that is there, and
+/// that it may look into.
+pub(super) fn folder_in(process: &Process, path: u64, path_len: u64) -> Result<String, Error> {
     let path = path_in(process, path, path_len)?;
     let found = path_for(process, &path, Need::Read, |files, path| {
         files.ask(path, Want::Read)?;
@@ -326,6 +331,5 @@ fn set_folder(process: &Process, path: u64, path_len: u64) -> Result<u64, Error>
     if !found.is_dir {
         return Err(Error::NotAFolder);
     }
-    process.set_folder(String::from(path.shown()));
-    Ok(0)
+    Ok(String::from(path.shown()))
 }

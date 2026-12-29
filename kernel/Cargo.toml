@@ -52,6 +52,9 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
     "alloc",
     "medium-ethernet",
     "proto-ipv4",
+    # The addresses are made by `duffos_net::slaac`, so without the feature
+    # that has the stack make them.
+    "proto-ipv6",
     "proto-dhcpv4",
     "proto-dns",
     "socket-icmp",
@@ -61,9 +64,14 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
     "socket-dns",
     # Answers echo requests, so that the computer can be pinged.
     "auto-icmp-echo-reply",
-    # Up to four addresses for a name, and two name servers to ask.
+    # Up to four addresses for a name, and four name servers to ask: two of
+    # each kind.
     "dns-max-result-count-4",
-    "dns-max-server-count-2",
+    "dns-max-server-count-4",
+    # One address of four bytes, that of the cable and four of sixteen bytes
+    # more; and the neighbours have two addresses each.
+    "iface-max-addr-count-8",
+    "iface-neighbor-cache-count-16",
 ] }
 
 [features]
@@ -82,6 +90,9 @@ force-msi-x = []
 # not exist, by message or by its line. That is what it looks like if the chipset or
 # the firmware keeps them from arriving, or if the firmware names the wrong line.
 lose-messages = []
+# Test builds only: loses every interrupt that a PCI device sends after its first hundred.
+# So it looks as if all were well at the start, and then the controllers fall silent.
+messages-stop = []
 # Test builds only: has every device interrupt by its line, as if none of them had
 # messages. Most adapters and controllers that QEMU has do.
 no-messages = []
@@ -95,6 +106,10 @@ force-i210 = []
 # Test builds only: sends every network adapter that a driver knows to sleep
 # before the driver gets it, the way some firmware hands it over.
 sleeping-adapter = []
+# Test builds only: leaves every controller for disks, USB, sound and the network asleep,
+# and the bridges before them, the way some firmware hands them over (see
+# `src/drivers/pci/played.rs`: most devices of QEMU cannot sleep).
+sleeping-controllers = ["duffos-kcore/played"]
 # Test builds only: takes the processor for one that offers IBRS, IBPB, STIBP and
 # `verw`, which no processor of QEMU does without KVM, and another register for the
 # one that IBRS and STIBP are in, to see that it is right on every way into the
@@ -127,6 +142,10 @@ ask-alone = []
 # with the options on the EFI partition says after `unlock=`, for the scenarios that are about
 # what comes after that.
 test-unlock = []
+# Test builds only: does not look at the board for random numbers when the system
+# starts, as if that had not been enough. A fast computer without a generator can be
+# like that, and goes on looking later.
+brief-look = []
 # Test builds only: paints every picture of the screen once more, all of it and from the
 # back to the front, and panics if a pixel is another one than on the screen.
 check-painting = []

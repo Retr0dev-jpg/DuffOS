@@ -13,7 +13,9 @@ use duffos_gfx::icons::{Icon, PEOPLE};
 use duffos_gfx::painter::Painter;
 use duffos_gfx::theme;
 use duffos_guard::asks::Asks;
-use duffos_guard::panel::{Panel, PanelUser, Part, Press, Question, What, Whose};
+use duffos_guard::panel::{Asking, MOST_SERVERS, Other, Panel, PanelUser, Part, Press, Question, What, Whose};
+use duffos_guard::reach::{Asked, Host, IpAddress, Protocol, Reaches};
+use duffos_kcore::display::Size;
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use duffos_kcore::settings::{Accent, Theme};
 use duffos_lang::{Catalogue, ENGLISH, Locale};
@@ -31,6 +33,32 @@ fn users(count: usize) -> Vec<PanelUser> {
         has_password: index % names.len() != 1,
     };
     (0..count).map(user).collect()
+}
+
+/// As long as the name of a server can be, all but the last few letters of it chosen to look like another one.
+const LONG_NAME: &str = "api.chat.com.a-very-long-part-of-the-name-of-a-server-that-nobody-reads.and-one-more-like-it-with-many-letters.\
+    and-a-third-one-which-is-there-to-make-it-longer.and-a-fourth-one-for-the-same.a-fifth-one.and-a-sixth-one.evil.example";
+
+fn chat(other: Option<Other>) -> Box<Asking> {
+    Box::new(Asking { program: "Chat".into(), icon: Icon::Program, file: "/Apps/Chat/chat.app".into(), maker: None, other })
+}
+
+/// Two programs whose names, files and makers are as long as there is room for.
+fn at_most() -> Box<Asking> {
+    Box::new(Asking {
+        program: "Settings of the whole computer and of everything that is in it".into(),
+        icon: Icon::Program,
+        file: format!("/Home/{}/x.app", "a very long name of a folder/".repeat(40)),
+        maker: Some("a name of a maker that is as long as the longest one there can be, and longer than that ".repeat(2)),
+        other: Some(Other::Started("Another program with a name that takes more than a line".into())),
+    })
+}
+
+fn server(by: Box<Asking>, host: &str, address: Option<&str>, port: Option<u16>, is_local: bool) -> Question {
+    let address = address.map(|address| IpAddress::parse(address).unwrap());
+    let to = Asked::new(Host::read(host).unwrap(), address, port, &[]);
+    assert_eq!(to.is_local, is_local);
+    Question::Server { by, to }
 }
 
 fn type_in(panel: &mut Panel, text: &str) {
@@ -83,6 +111,7 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
                 file: "/samples/knock.app".into(),
                 maker: None,
                 asks: Asks::BEFORE_PERMISSIONS,
+                servers: Reaches::default(),
             }),
         ),
         (
@@ -92,7 +121,8 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
                 icon: Icon::Program,
                 file: "/Apps/Clock/clock.app".into(),
                 maker: Some("somebody unknown (7f3a 91c2 04de 55b0)".into()),
-                asks: Asks::read("documents, microphone, usb"),
+                asks: Asks::read("documents, network, usb"),
+                servers: Reaches::parse("api.chat.com:443, *.chat.com:web").unwrap(),
             }),
         ),
         (
@@ -105,8 +135,22 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
                 asks: Asks::read(
                     "files-read, documents, pictures, network, network-listen, programs, printer, camera, usb, microphone",
                 ),
+                servers: Reaches::read(Some(&[LONG_NAME; MOST_SERVERS].iter().enumerate().map(|(at, name)| format!("a{at}.{name}:443,")).collect::<String>())),
             }),
         ),
+        ("server", ask(server(chat(None), "api.chat.com", None, Some(443), false))),
+        ("server-long", ask(server(at_most(), LONG_NAME, None, Some(50_505), false))),
+        ("server-no-port", ask(server(chat(Some(Other::Started("curl".into()))), "api.chat.com", None, None, false))),
+        ("server-address", ask(server(chat(None), "203.0.113.7", None, Some(25), false))),
+        ("server-address-long", ask(server(chat(None), "2001:db8:1111:2222:3333:4444:5555:6666", None, Some(443), false))),
+        ("device", ask(server(chat(None), "192.168.1.20", None, Some(631), true))),
+        ("device-by-name", ask(server(chat(Some(Other::Starter("Notepad".into()))), "tracker.example", Some("192.168.1.1"), Some(80), true))),
+        ("device-long", ask(server(at_most(), LONG_NAME, Some("fe80:1111:2222:3333:4444:5555:6666:7777"), None, true))),
+        ("devices", ask(server(chat(None), "255.255.255.255", None, Some(1900), true))),
+        ("entrance", ask(Question::Entrance { by: chat(None), port: 5000, protocol: Protocol::Tcp })),
+        ("entrance-long", ask(Question::Entrance { by: at_most(), port: 53, protocol: Protocol::Udp })),
+        ("network", ask(Question::Network { network: "192.168.178.0/24".into() })),
+        ("screen-size", ask(Question::ScreenSize { size: Size::new(1920, 1080), until_ms: 20_000 })),
         ("new-password", ask(Question::NewPassword { whose: Whose::User("Anna".into()), old: true })),
         ("new-password-first", ask(Question::NewPassword { whose: Whose::User("Bruno".into()), old: false })),
         ("new-password-disk", ask(Question::NewPassword { whose: Whose::Disk, old: false })),
@@ -135,6 +179,12 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
             "elevate-own" => {
                 type_in(panel, "secret");
                 panel.busy(true);
+            }
+            "server-no-port" | "device-long" => {
+                let tick = panel.layout().iter().find(|item| item.part == Some(Part::Tick)).unwrap().area;
+                for (at, press) in [(tick.x + 4, Press::Down { clicks: 1 }), (tick.x + 4, Press::Up), (0, Press::Move)] {
+                    panel.mouse((at, tick.y + 4), press, 5000);
+                }
             }
             "recovery-key" => type_in(panel, "7h2kq-m4x9t bcdef 01234 5"),
             "disk" => {

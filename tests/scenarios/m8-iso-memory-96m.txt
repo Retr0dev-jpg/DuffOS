@@ -1,16 +1,17 @@
 # Milestone 8: started from the ISO image with too little memory for it. The
-# disk image from the CD takes 46 MiB of memory, and the system needs room
+# disk image from the CD takes 44 MiB of memory, and the system needs room
 # next to it. (How much the firmware keeps for itself decides where the
-# limit is: with the OVMF build QEMU ships, 112 MiB of RAM are enough and
-# 110 MiB are not.)
+# limit is. Measured with the OVMF of Ubuntu 24.04, the test kernel and four
+# processors: with 112 MiB of RAM the image is loaded, with 110 MiB it is not.
+# That is not enough to work with: a File Explorer and a Command Prompt were there
+# with 120 MiB, and the icons of the desktop with 128 MiB, and not with 124 MiB.)
 #
 # The image must not be loaded, the boot log must say why, and the system
 # must start anyway, without a file system.
 option features test-mirror
 option media iso
 option memory 96
-wait-serial "[FAILED] Live image — not enough memory: the image takes 46.0 MiB and the system needs 16.0 MiB more, but " 120
-wait-serial " MiB are free" 20
+wait-serial "[FAILED] Live image — not enough memory: {n} MiB of the 54.0 MiB of the image are read, {n} MiB are left, and the system needs 16.0 MiB for itself" 120
 wait-serial "[FAILED] Root file system — no basic data partition named \"DuffOS\" found" 60
 wait-serial "shell? /> " 120
 # Without a volume no program can be read from its file: the system opens

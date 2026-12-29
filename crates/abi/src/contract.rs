@@ -35,12 +35,13 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, DateTime, DirEntry, DiskLockInfo, DiskRecord,
-    Endpoint, Error, ExitInfo, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NewDiskLock, PickRequest, PingReply,
-    PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList, TaskRecord,
-    ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access,
-    bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended, energy, event, layout, level, library, log, net,
-    note, notify, pick, power, power_control, random, session, sound, task, test, thread, usb, user, volume, window,
+    Address6, Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, ConnectionRecord, DateTime, DirEntry, DiskLockInfo,
+    DiskRecord, Endpoint, Endpoint6, Error, ExitInfo, HandleState, KeptOutRecord, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NetInfo6,
+    NetworkRecord, NewDiskLock, PeerRecord, PickRequest, PingReply, PollRecord, PowerInfo, ScreenRecord, SocketRecord, SoundRecord, StartInfo,
+    StartRecord, StreamState, SystemInfo, SystemState, TaskList, TaskRecord, Text, ThreadSpec, TlsTable, TlsTrouble,
+    TrafficRecord, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call,
+    clipboard, disk, disk_lock, drag, ended, energy, event, firewall, handle, layout, level, library, log, net, note, notify, pick, poll, power, power_control, random,
+    screen, session, sound, start, task, test, thread, usb, user, volume, window,
 };
 
 /// A system call.
@@ -176,8 +177,7 @@ pub const CALLS: &[Call] = calls! {
     2 => [REGISTRY_RESET],
     // Disks and file systems.
     2 => [
-        FS_SYNC, FS_REPLACE, FS_VOLUME, FS_ACCESS, FS_LIST_READABLE, FS_OVERWRITE, VOLUME_LIST, VOLUME_CONTROL,
-        VOLUME_REPORT,
+        FS_SYNC, FS_REPLACE, FS_VOLUME, FS_ACCESS, FS_LIST_READABLE, VOLUME_LIST, VOLUME_CONTROL, VOLUME_REPORT,
     ],
     // Buses and devices.
     2 => [
@@ -200,7 +200,7 @@ pub const CALLS: &[Call] = calls! {
     // The network, random numbers and the time.
     2 => [
         RANDOM, CLOCK_UTC, CLOCK_SET,
-        SOCKET_FLUSH, NET_INFO6, NET_RESOLVE_ALL, NET_PING_TO, NET_PEERS, FIREWALL_KEPT,
+        SOCKET_FLUSH, NET_INFO6, NET_RESOLVE_ALL, NET_PING_TO, NET_PEERS, FIREWALL_LIST, FIREWALL_CONTROL,
         SOCKET_CONNECT_TO, SOCKET_ACCEPT_FROM, SOCKET_SEND_TO, SOCKET_RECEIVE_FROM,
     ],
     // The desktop.
@@ -301,7 +301,7 @@ pub const NUMBERS: &[Number] = numbers! {
         boot::NEXT_PREVIOUS, boot::NEXT_RECOVERY, boot::NEXT_SAFE, boot::RECOVERY, boot::SAFE,
         boot::SECURE_BOOT_NOT_OFFERED, boot::SECURE_BOOT_OFF,
         boot::SECURE_BOOT_ON, boot::SECURE_BOOT_SETUP, boot::TRIAL, boot::WENT_BACK, disk::BUS_MEMORY, disk::BUS_NVME,
-        disk::BUS_SATA, disk::BUS_USB, disk::HOLDS_ROOT, disk::NONE, disk::REMOVABLE, disk::STARTED_FROM,
+        disk::BUS_SATA, disk::BUS_USB, disk::HOLDS_ROOT, disk::NONE, disk::REMOVABLE, disk::STARTED_FROM, disk::WRITE_PROTECTED,
         test::PANIC_IN_A_REQUEST, test::PANIC_IN_THE_SCHEDULER, test::PANIC_WHILE_WRITING,
         test::REPORT_PLACE, test::REPORT_PLACE_DAMAGED, test::REPORT_PLACE_WRONG,
         test::FIRMWARE, test::FIRMWARE_CRASHES, test::FIRMWARE_HANGS, test::FIRMWARE_WRITTEN_TO, test::FIRMWARE_OUTSIDE,
@@ -309,7 +309,7 @@ pub const NUMBERS: &[Number] = numbers! {
     // Disks and file systems.
     2 => [
         volume::ROOT, volume::OPEN, volume::REMOVABLE, volume::READ_ONLY, volume::DAMAGED, volume::LOCKED, volume::BUSY,
-        volume::SYSTEM, volume::ENCRYPTED, volume::UNKNOWN, volume::EMPTY, volume::FAT32, volume::DUFF,
+        volume::SYSTEM, volume::ENCRYPTED, volume::WRITE_PROTECTED, volume::UNKNOWN, volume::EMPTY, volume::FAT32, volume::DUFF,
         volume::ENCRYPTED_DUFF, volume::FAT16, volume::EXFAT, volume::NTFS, volume::BITLOCKER, volume::EXT, volume::LUKS,
         volume::SWAP, volume::CONTROL_OPEN, volume::CONTROL_EJECT, volume::CONTROL_CHECK, volume::CONTROL_REPAIR,
         access::KEEP, access::OTHERS_READ, access::OTHERS_WRITE, access::OWNER_READS, access::OWNER_WRITES,
@@ -320,6 +320,7 @@ pub const NUMBERS: &[Number] = numbers! {
         event::POSTED,
         test::STRESS, test::PANIC_PLAIN, test::PANIC_SPIN_LOCK_TWICE, test::PANIC_MUTEX_TWICE, test::PANIC_LOCK_ORDER,
         test::PANIC_IN_A_LINE, test::LEND_REGISTERS, test::REFUSE_MEMORY,
+        test::TAKE_THE_MOST, test::TAKE_TOO_MUCH,
         test::WAYS_TO_THE_SCREEN, task::LOW_PRIORITY, level::BACKGROUND, level::NORMAL, level::FRONT, level::SYSTEM, level::URGENT,
         thread::WITH_LEVEL, thread::LEAST_STACK_BYTES, window::OPEN_TOOL,
     ],
@@ -332,7 +333,8 @@ pub const NUMBERS: &[Number] = numbers! {
         library::tls::TROUBLE_FOR_SIGNING, library::tls::TROUBLE_WRONG_SIGNATURE, library::tls::TROUBLE_UNREADABLE,
         library::tls::TROUBLE_UNFIT, library::tls::TROUBLE_CLOCK, library::tls::TROUBLE_NO_RANDOM,
         library::tls::TROUBLE_NO_COMMON_GROUND, library::tls::TROUBLE_NOT_TLS, library::tls::TROUBLE_REFUSED,
-        library::tls::TROUBLE_CUT_OFF, library::tls::TROUBLE_BROKEN,
+        library::tls::TROUBLE_CUT_OFF, library::tls::TROUBLE_BROKEN, library::tls::TROUBLE_SIGNER_EXPIRED,
+        library::tls::TROUBLE_SIGNER_NOT_YET,
     ],
     // Security and users.
     2 => [
@@ -343,25 +345,51 @@ pub const NUMBERS: &[Number] = numbers! {
         user::HAS_PASSWORD, user::KEEP_FILES, user::KIND, user::NAME, user::PICTURE, user::SIGNED_IN, user::STANDARD,
     ],
     // The network.
-    2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE],
+    2 => [
+        net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED, net::STATE_BLOCKED, net::SIX_ON, net::SIX_ROUTER,
+        net::SIX_WANTS_DHCP, net::SIX_CHECKED, net::SIX_USED, net::SIX_TAKEN, net::SIX_OLD, net::BOTH, net::NEIGHBOURS,
+        net::SOCKETS,
+    ],
+    // The firewall.
+    2 => [
+        firewall::PROGRAMS, firewall::CONNECTIONS, firewall::KEPT_OUT, firewall::NETWORKS, firewall::END, firewall::FORGET,
+        firewall::RUNS, firewall::OF_THE_SYSTEM, firewall::FOR_NOW, firewall::CAME_IN, firewall::LOCAL, firewall::HOME,
+        firewall::SAID, firewall::IS_KNOWN, firewall::WAITS, firewall::OPEN_TO_LOCAL, firewall::OPEN_TO_INTERNET,
+    ],
     // Power.
     2 => [
         window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR,
+        test::PROCESSORS, test::PROCESSORS_COUNTER, test::PROCESSORS_PRETEND, test::PROCESSORS_TIMERS,
         energy::HAS_BATTERY, energy::PLUGGED_IN, energy::HAS_LID, energy::LID_CLOSED, energy::HAS_BRIGHTNESS,
         energy::CAN_SLEEP, energy::CAN_SLEEP_DEEP, energy::HAS_SPEED, energy::HAS_BUTTON,
         energy::BATTERY_PRESENT, energy::BATTERY_CRITICAL,
         energy::CHARGE_UNKNOWN, energy::CHARGE_DISCHARGING, energy::CHARGE_CHARGING, energy::CHARGE_FULL,
         energy::CHARGE_HOLDING, energy::NOT_KNOWN, energy::NO_TEMPERATURE,
+        energy::SPEED_SAVING, energy::SPEED_BALANCED, energy::SPEED_FAST,
         power_control::BRIGHTNESS, power_control::BRIGHTER, power_control::DARKER, power_control::READ_NOW,
     ],
     // The desktop.
-    2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM],
+    2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM, screen::LIVE],
     // Sound.
     2 => [event::MEDIA],
+    // Files that stay open.
+    2 => [
+        handle::INPUT, handle::OUTPUT, handle::ERRORS, handle::READ, handle::WRITE, handle::CREATE, handle::NEW,
+        handle::EMPTY, handle::APPEND, handle::REMOVE_WHEN_CLOSED, handle::CURRENT, handle::ANY, handle::FROM_START,
+        handle::FROM_HERE, handle::FROM_END, handle::FREE, handle::SHARED, handle::ALONE, handle::NOTHING, handle::FILE,
+        handle::WRITTEN,
+    ],
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => [
+        handle::PIPE, handle::TERMINAL, handle::LIKE_A_TERMINAL,
+        poll::HANDLE, poll::SOCKET, poll::PROGRAM, poll::WINDOW, poll::SOUND, poll::ANY_WINDOW, poll::READ, poll::WRITE,
+        poll::ENDED, poll::FAILED, poll::ASKED,
+        start::CAPTURE, start::DETACHED, start::OWN_ENVIRONMENT, start::NOTHING,
+    ],
     2 => [
         sound::RATE, sound::FRAME_BYTES, sound::PLAY, sound::RECORD, sound::PAUSE, sound::GO_ON, sound::THROW_AWAY,
         sound::LEVEL, sound::FINISH, sound::PAUSED, sound::NOT_HEARD, sound::IN_USE, sound::HEADPHONES, sound::EMPTY,
-        sound::OUTPUT, sound::INPUT, sound::STREAM,
+        sound::SILENT, sound::OUTPUT, sound::INPUT, sound::STREAM,
     ],
     // Buses and devices.
     2 => [
@@ -408,12 +436,18 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [volume::MAX_REPORT_BYTES],
     // Random numbers.
     2 => [random::MAX_BYTES],
+    // The network.
+    2 => [net::MAX_ADDRESSES_OF_BOTH, net::MAX_DATAGRAM_SIX],
     // Security and users.
     2 => [user::MOST, user::MAX_NAME_BYTES],
     // The desktop.
     2 => [notify::MAX_BYTES],
     // Sound.
     2 => [sound::MAX_STREAMS, sound::QUEUE_FRAMES],
+    // Files that stay open.
+    2 => [handle::MAX_HANDLES, handle::MAX_PARTS],
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => [handle::PIPE_BYTES, handle::PIPE_TOGETHER, poll::MOST, start::MAX_ENVIRONMENT_BYTES],
     // Buses and devices.
     2 => [usb::MAX_BYTES, usb::MAX_OPEN, bluetooth::SCAN_MS],
 };
@@ -504,6 +538,40 @@ pub const RECORDS: &[Record] = records! {
         id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,
         first_sector: u64, sectors: u64, files: u32, most_files: u32, cluster_bytes: u32, name_len: u16, path_len: u16,
     },
+    // The network.
+    2 => Address6 { address: [u8; 16], valid_left: u32, prefix: u8, state: u8, reserved: [u8; 2] },
+    2 => NetInfo6 {
+        flags: u32, address_count: u32, dns_count: u32, reserved: u32, router: [u8; 16], dns: [[u8; 16]; 2],
+        addresses: [Address6; 6],
+    },
+    2 => Endpoint6 { address: [u8; 16], port: u16, reserved: [u8; 6] },
+    2 => PeerRecord {
+        local: [u8; 16], remote: [u8; 16], local_port: u16, remote_port: u16, program: u32, kind: u8, state: u8, name_len: u8,
+        mac: [u8; 6], reserved: [u8; 3], age_seconds: u32, name: [u8; 28],
+    },
+    // The firewall.
+    2 => TrafficRecord {
+        sent: u64, received: u64, flags: u32, connections: u32, name_len: u16, place_len: u16, reserved: u32,
+    },
+    2 => ConnectionRecord {
+        number: u64, sent: u64, received: u64, program: u32, seconds: u32, address: [u8; 16], port: u16, local_port: u16,
+        kind: u8, state: u8, flags: u8, reserved: u8, name_len: u16, host_len: u16, place_len: u16, reserved2: u16,
+    },
+    2 => KeptOutRecord {
+        last: DateTime, address: [u8; 16], times: u32, port: u16, kind: u8, flags: u8, name_len: u16, host_len: u16,
+        place_len: u16, reserved: u16,
+    },
+    2 => NetworkRecord { address: [u8; 16], prefix: u8, flags: u8, router: [u8; 6] },
+    // Files that stay open.
+    2 => HandleState {
+        kind: u32, flags: u32, size: u64, position: u64, changed: DateTime, volume: u32, reserved: u32, file: u64,
+    },
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => PollRecord { kind: u32, number: u32, wanted: u32, happened: u32 },
+    2 => Text { address: u64, length: u64 },
+    2 => StartRecord {
+        path: Text, arguments: Text, folder: Text, environment: Text, handles: [u32; 3], flags: u32,
+    },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },
     // Sound.
@@ -521,6 +589,8 @@ pub const RECORDS: &[Record] = records! {
         voltage_mv: u32, cycles: u32, name_len: u32, model_len: u32, maker_len: u32, name: [u8; 8], model: [u8; 32],
         maker: [u8; 32],
     },
+    // The desktop.
+    2 => ScreenRecord { number: u32, flags: u32, x: i32, y: i32, width: u32, height: u32 },
     // Buses and devices.
     2 => UsbRecord {
         device: u32, vendor: u16, product: u16, interface: u8, class: u8, subclass: u8, protocol: u8, speed: u8,

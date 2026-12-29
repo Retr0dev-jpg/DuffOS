@@ -1,0 +1,82 @@
+# Phase 7, step 7.11: the page Firewall where there is nothing to show, and where everything is blocked. No connection, nothing
+# kept out, no network. "Block everything" is chosen on the page and holds at once: a connection ends, the sign in the
+# taskbar is another one, and a click on it leads here and not to the page of the network. That page says too that it is
+# the firewall. When it is over the same program gets through again.
+option features test-mirror,start-windows
+option network lab
+option lab name server.example 203.0.113.7
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "/System/Apps/settings.app firewall &"
+wait-serial "settings| Firewall: mode ask, network 10.77.0.0/24 public (unsaid); programs: curl, Programs and Updates; marked curl, keyboard on Pages" 30
+wait-idle
+shot n-fw-page-nothing-1-programs
+key tab
+key tab
+key right
+wait-serial "; connections: none; marked nothing, keyboard on Views" 10
+key right
+wait-serial "; kept out: none; marked nothing, keyboard on Views" 10
+wait-idle
+shot n-fw-page-nothing-2-kept
+key left
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "samples/knock.app hold server.example 7 > /tmp/held.txt &"
+wait-lab "echo: 10.77.0.50 connected" 20
+wait-serial "; connections: Knock to server.example:7; marked Knock to server.example:7, " 10
+key alt-tab
+wait-aside "desktop| focus {n:settings} Settings" 10
+key tab
+wait-serial "keyboard on Mode" 10
+key ret
+wait-serial "chooser| Firewall: What is to be done where no rule says anything: " 10
+key end
+key ret
+wait-aside "[ INFO ] Network is blocked by the firewall (gave up 10.77.0.50; 1 connection ended)" 20
+wait-serial "settings| Firewall: mode blocked, network none; connections: none; marked nothing, keyboard on Mode" 20
+mouse-to 1097 779
+wait-serial "desktop| network sign says: " 10
+wait-idle
+shot n-fw-page-nothing-3-blocked
+# The sign leads from another page to this one.
+key shift-tab
+key shift-tab
+key shift-tab
+key home
+wait-serial "settings| Display" 10
+mouse-click
+wait-serial "desktop| network sign: opens Settings on its page Firewall" 10
+wait-serial "settings| Firewall: mode blocked, network none; programs: " 10
+key up
+wait-serial "settings| Network: blocked by the firewall; " 10
+wait-idle
+shot n-fw-page-nothing-4-network
+key down
+wait-serial "settings| Firewall: mode blocked, " 10
+key tab
+key tab
+key tab
+wait-serial "keyboard on Mode" 10
+key ret
+wait-serial "chooser| Firewall: " 10
+key home
+key ret
+wait-aside "[ INFO ] Network is not blocked by the firewall any more" 20
+wait-aside "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
+wait-serial "settings| Firewall: mode ask, network 10.77.0.0/24 public (unsaid); programs: " 20
+cable out
+wait-serial "settings| Firewall: mode ask, network none; programs: " 20
+wait-idle
+shot n-fw-page-nothing-5-no-cable
+cable in
+wait-aside "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "samples/knock.app tcp server.example 7 back again"
+wait-serial "answered over TCP: back again" 30
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

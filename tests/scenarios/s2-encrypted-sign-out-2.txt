@@ -19,7 +19,8 @@ key down
 key down
 key ret
 wait-serial "shell? /> " 60
-line "disks -o SAFE; cp -r /docs /Volumes/SAFE; sync"
+# Each folder is a request more of the check, which is to last until Bruno has a prompt.
+line "disks -o SAFE; for n in 1 2 3 4 5 6 7 8 9; do cp -r /Volumes/SAFE/Letters /Volumes/SAFE/$n; done; sync"
 wait-serial "guard| volume: SAFE, field empty" 40
 type "Raven-9-Stairs"
 sleep 1500

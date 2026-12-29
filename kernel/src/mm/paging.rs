@@ -72,6 +72,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duffos_lang::{Say, Speaker, say};
 
+use super::aside;
 use super::image::KernelImage;
 use super::memmap::{PAGE_SIZE, PhysicalMemoryMap, Region, RegionKind};
 use super::phys;
@@ -819,8 +820,8 @@ pub fn map_mmio(phys: u64, size: u64) -> Result<u64, MapError> {
 }
 
 /// Gives `pages` pages of the map of physical memory, from the address `phys` on,
-/// another protection. No spin lock may be held: all processors have to forget the
-/// old one.
+/// another protection. Memory of a device that lies above that map is mapped with it. No
+/// spin lock may be held: all processors have to forget the old one.
 pub fn protect(phys: u64, pages: usize, protection: Protection) -> Result<(), MapError> {
     let end = phys + pages as u64 * PAGE_SIZE;
     let result = {
@@ -842,20 +843,21 @@ pub fn is_identity_mapped(address: u64, size: u64) -> bool {
 /// Frames on their way into the page tables. Each is filled with zeros but for
 /// its first word, which leads to the next one: the list needs no memory of its
 /// own, which the heap could not give, for which most of them are.
-struct FrameList {
+pub(super) struct FrameList {
     /// Physical address of the first; zero for an empty list.
     first: u64,
 }
 
 impl FrameList {
     /// As many frames as asked for, or none.
-    fn allocate(count: usize) -> Option<Self> {
+    pub(super) fn allocate(count: usize) -> Option<Self> {
         let mut list = Self { first: 0 };
         for _ in 0..count {
             let frame = phys::alloc_zeroed_frame()?;
             // SAFETY: the frame was just allocated and is identity mapped.
             unsafe { (frame as *mut u64).write(list.first) };
             list.first = frame;
+            aside::took_one();
         }
         Some(list)
     }

@@ -20,17 +20,17 @@ wait-serial "shell? /> " 20
 line "reg set system/language = it"
 wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
 wait-serial "shell? /> " 20
-line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
-wait-serial "installer| asks: Installare Orologio 2.1.0? " 20
+line "/System/Apps/installer.app /samples/clock-2.3.0.duff"
+wait-serial "installer| asks: Installare Orologio 2.3.0? " 20
 wait-idle
 shot d8-small-it-01-install
 key ret
-wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
+wait-serial "installer| says: Clock 2.3.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
 key ret
 wait-aside "desktop| focus 1" 10
 wait-serial "shell? /> " 20
-line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
-wait-serial "installer| asks: Tornare da Orologio 2.1.0 alla versione 2.0.0? " 20
+line "/System/Apps/installer.app /samples/clock-2.2.0.duff"
+wait-serial "installer| asks: Tornare da Orologio 2.3.0 alla versione 2.2.0? " 20
 wait-idle
 shot d8-small-it-02-older
 key esc

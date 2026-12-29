@@ -9,8 +9,9 @@ wait-log "explorer| /Home: 3 items" 20
 line "disks -o STICK; disks -o Data"
 wait-serial "shell| Data is open: /Volumes/Data" 20
 wait-serial "shell? /> " 20
-line "mkdir /tmp/Trip /tmp/Trip/Deep; cp /samples/*.app /tmp/Trip; cp /docs/*.txt /tmp/Trip/Deep; ls /tmp/Trip | wc -l"
+line "mkdir /tmp/Trip /tmp/Trip/Deep; cp /samples/*.app /tmp/Trip; cp /docs/*.txt /tmp/Trip/Deep; ls /tmp/Trip | wc -l; ls /tmp/Trip/Deep | wc -l"
 wait-serial "shell| {n:things}" 60
+wait-serial "shell| {n:texts}" 20
 wait-serial "shell? /> " 20
 line "/samples/faults.app fill /Volumes/STICK/full.bin 600; /samples/faults.app fill /Volumes/Data/full.bin 600"
 wait-serial "faults: " 120
@@ -29,10 +30,10 @@ reject-serial "<DIR>  Trip"
 reject-serial ".copy"
 line "ls /tmp/Trip | wc -l; ls /tmp/Trip/Deep | wc -l"
 wait-serial "shell| {n:things}" 20
-wait-serial "shell| 14" 20
+wait-serial "shell| {n:texts}" 20
 wait-serial "shell? /> " 20
 # The same as copies, which says why as well.
-line "cp -r /tmp/Trip /Volumes/STICK; cp /samples/clock-2.0.0.duff /tmp/a.bin; cp /tmp/a.bin /Volumes/Data"
+line "cp -r /tmp/Trip /Volumes/STICK; cp /samples/clock-2.2.0.duff /tmp/a.bin; cp /tmp/a.bin /Volumes/Data"
 wait-serial "no space left" 60
 wait-serial "shell? /> " 60
 line "rm /Volumes/STICK/full.bin; rm -rf /Volumes/STICK/Trip; echo old > /Volumes/STICK/a.bin; mv /tmp/Trip /tmp/a.bin /Volumes/STICK"

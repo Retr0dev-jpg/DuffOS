@@ -8,7 +8,7 @@ use duffos_duff_reader::{Allowed, Kind, Person, Source, Volume, name};
 use duffos_fs::access::{Want, Who, ask, ask_to_take};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Whole};
 use duffos_fs::duff::{BLOCKS_ASIDE, Duff, Format, NODES_ASIDE, format};
-use duffos_fs::{Access, FileSystem, FsError, WriteMode};
+use duffos_fs::{Access, FileSystem, FsError, Timestamp, WriteMode};
 
 use crate::by_hand::{ByHand, Shape};
 use crate::common::{GlitchDisk, driver_operation};
@@ -182,6 +182,10 @@ impl Session {
                     self.volume.create_contiguous("/One Piece", bytes as u32).unwrap();
                     model.insert("/one piece".into(), ("One Piece".into(), Node::File(vec![0; bytes])));
                 }
+            }
+            11..13 => {
+                let time = Timestamp { year: 1601 + dice.below(4000) as u16, ..clock() };
+                self.volume.set_modified(&key, time).unwrap();
             }
             _ => {}
         }

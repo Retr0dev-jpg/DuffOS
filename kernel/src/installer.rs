@@ -20,12 +20,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_fs::{FsError, WriteMode};
+use duffos_guard::view::{HOME, home_of};
 use duffos_lang::{Plain, Said, Say};
 use duffos_pack::install::{self, Entry, Failure, Recovered, Room, System};
 use duffos_registry::Value;
 
 use crate::klog::{log_fail, log_warn};
-use crate::{fs, registry, room};
+use crate::{fs, registry, room, users};
 
 /// The most of a file that is read here: the note of an installation is a
 /// few lines.
@@ -130,6 +131,11 @@ impl System for Kernel {
 
     fn keys(&mut self, below: &str) -> Vec<String> {
         registry::list(below).unwrap_or_default().into_iter().map(|entry| entry.key).collect()
+    }
+
+    fn homes(&mut self) -> Vec<String> {
+        let (users, _) = users::all();
+        if users.is_empty() { Vec::from([String::from(HOME)]) } else { users.iter().map(|user| home_of(&user.folder)).collect() }
     }
 }
 

@@ -50,8 +50,7 @@ impl<D: BlockDevice> Encrypted<D> {
     /// one: with a wrong one the disk is full of rubbish.
     pub fn open(inner: D, key: &[u8; 64], data: Range<u64>) -> Result<Self, BlockError> {
         let whole = |at: u64| at.is_multiple_of(UNIT as u64);
-        let there = data.end / SECTOR_SIZE as u64 <= inner.sector_count();
-        if data.is_empty() || !whole(data.start) || !whole(data.end) || !there {
+        if data.is_empty() || !whole(data.start) || !whole(data.end) {
             return Err(BlockError::OutOfRange);
         }
         // The standard allows no key whose halves are the same. No key of
@@ -61,13 +60,19 @@ impl<D: BlockDevice> Encrypted<D> {
         }
         let cipher = cipher_for(key);
         zeroize_stack::<STACK_BYTES>();
-        Ok(Self {
-            inner,
-            cipher,
-            first: data.start / SECTOR_SIZE as u64,
-            sectors: (data.end - data.start) / SECTOR_SIZE as u64,
-            buffer: Zeroizing::new(vec![[0; UNIT]; UNITS_AT_ONCE].into_boxed_slice()),
-        })
+        let sector = |at: u64| at / SECTOR_SIZE as u64;
+        Self::with_cipher(inner, cipher, (sector(data.start), sector(data.end - data.start)))
+    }
+
+    /// Opens a disk once more that was open before, with what [`Encrypted::cipher`] and
+    /// [`Encrypted::place`] have said of it then.
+    pub fn with_cipher(inner: D, cipher: Arc<Xts>, (first, sectors): (u64, u64)) -> Result<Self, BlockError> {
+        match first.checked_add(sectors) {
+            Some(end) if end <= inner.sector_count() => {}
+            _ => return Err(BlockError::OutOfRange),
+        }
+        let buffer = Zeroizing::new(vec![[0; UNIT]; UNITS_AT_ONCE].into_boxed_slice());
+        Ok(Self { inner, cipher, first, sectors, buffer })
     }
 }
 

@@ -1,0 +1,176 @@
+# Clock is heard. A timer that is over rings until a key answers it, and then it is quiet. An
+# alarm rings together with what another program plays, while the window of Clock is behind
+# another one. Two alarms of one minute are answered one after the other; the second is not
+# answered at all, and is quiet after the minute that the registry names, with its panel still
+# there. A key for music answers as well. With the sound off, or its volume at nothing, the pages
+# Alarms and Timer say that nobody would hear anything, and so does what rings.
+#
+# The runner listens to what the machine has played: 1568 Hz is the timer; 880, 1109 and 1319 Hz
+# are the alarm; 330 Hz is the other program, and is there alone in between.
+option sound hda
+option features test-mirror,crash-test,start-windows
+option clock 2026-07-01 10:20:00
+wait-serial "[  OK  ] Started sound (Line output of Intel HD Audio, " 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "/System/Apps/installer.app /samples/clock-2.3.0.duff"
+wait-serial "installer| asks: Install Clock 2.3.0?" 30
+key ret
+wait-serial "installer| says: Clock 2.3.0 is installed. " 60
+key ret
+wait-serial "shell? /> " 20
+line "reg set apps/clock/alarms = [10:40 0000000 5 on Work, 10:40 0000000 5 on Medicine]"
+wait-serial "shell? /> " 20
+line "reg set apps/clock/rings for = 1"
+wait-serial "shell? /> " 20
+
+# The timer, from 5 minutes down to 3 seconds.
+line "crash detached /Apps/Clock/clock.app Timer"
+wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 30
+wait-idle
+shot p6-clock-sound-1-timer
+key tab
+key tab
+key tab
+wait-serial "keyboard on Up(1)" 10
+key down
+key down
+key down
+key down
+key down
+key tab
+key tab
+key up
+key up
+key up
+wait-serial "clock| page Timer; timer set to 00:03; keyboard on Up(2)" 10
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on TimerGo" 10
+key ret
+wait-serial "clock| rings: the timer is over; the window comes to the front" 30
+wait-serial "clock| the sound of Timer begins" 10
+wait-serial "ringing: the timer is over; keyboard on RingStop" 10
+sleep 3000
+key ret
+wait-serial "clock| dismissed the timer is over" 10
+wait-serial "clock| the sound ends" 10
+
+# Another program plays, and Settings is in front. The clock is set to a minute before the alarms.
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "crash detached /samples/beep.app long 330"
+wait-serial "[  OK  ] Started Beep (program " 20
+wait-serial "shell? /> " 20
+sleep 2000
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 10:" 30
+key tab
+wait-serial "keyboard on FromNetwork" 10
+key spc
+wait-serial "settings| Date and time: from the network no, the fields say 2026-07-01 10:" 10
+key tab
+key tab
+key tab
+key tab
+wait-serial "keyboard on Hour" 10
+type "10"
+key tab
+wait-serial "keyboard on Minute" 10
+type "39"
+wait-serial "the fields say 2026-07-01 10:39, " 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2026-07-01 10:39:00; it was 2026-07-01 10:" 10
+wait-serial "clock| rings: alarm 10:40 Work; the window comes to the front" 100
+wait-aside "desktop| focus 4 Clock" 10
+wait-serial "clock| rings: alarm 10:40 Medicine; the window comes to the front" 5
+wait-serial "clock| the sound of Alarm begins" 5
+wait-serial "ringing: alarm 10:40 Work, 1 more; keyboard on RingStop" 10
+wait-aside "clock| takes keys for an answer now" 10
+wait-idle
+shot p6-clock-sound-2-two
+sleep 3000
+key ret
+wait-serial "clock| dismissed alarm 10:40 Work" 10
+wait-serial "ringing: alarm 10:40 Medicine; keyboard on RingStop" 10
+# Nobody answers the second one.
+wait-serial "clock| nobody has answered alarm 10:40 Medicine" 100
+wait-serial "clock| the sound ends" 10
+wait-serial "ringing: alarm 10:40 Medicine, quiet; keyboard on RingStop" 10
+wait-idle
+shot p6-clock-sound-3-quiet
+sleep 1500
+key ret
+wait-serial "clock| dismissed alarm 10:40 Medicine" 10
+
+# The timer once more, and the key for music that says Stop.
+key ctrl-3
+wait-serial "clock| page Timer; timer set to 00:03; keyboard on Pages" 10
+key shift-tab
+wait-serial "keyboard on TimerGo" 10
+key ret
+wait-serial "clock| rings: the timer is over; the window comes to the front" 30
+wait-serial "clock| the sound of Timer begins" 10
+sleep 2500
+key audiostop
+wait-serial "clock| dismissed the timer is over" 10
+wait-serial "clock| the sound ends" 10
+sleep 1500
+
+# Nobody would hear it: with the sound off, and with the volume at nothing.
+key alt-tab
+wait-aside "desktop| focus 5" 10
+key alt-f4
+wait-serial "Stopped settings (window 5)" 20
+wait-aside "desktop| focus 4 Clock" 10
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "reg set system/sound/muted = yes"
+wait-serial "clock| what rings is not heard: turned off" 20
+key alt-tab
+wait-aside "desktop| focus 4 Clock" 10
+key ctrl-2
+wait-serial "clock| page Alarms; alarms: 10:40 Work (Once, off), 10:40 Medicine (Once, off); keyboard on Pages" 10
+wait-idle
+shot p6-clock-sound-4-off
+key ctrl-3
+wait-serial "clock| page Timer; timer set to 00:03; keyboard on Pages" 10
+key shift-tab
+wait-serial "keyboard on TimerGo" 10
+key ret
+wait-serial "clock| rings: the timer is over; the window comes to the front" 30
+wait-serial "ringing: the timer is over; keyboard on RingStop" 10
+wait-idle
+shot p6-clock-sound-5-off-rings
+key ret
+wait-serial "clock| dismissed the timer is over" 10
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "reg set system/sound/muted = no"
+wait-serial "clock| what rings is heard" 20
+line "reg set system/sound/volume = 0"
+wait-serial "clock| what rings is not heard: turned off" 20
+line "reg set system/sound/volume = 60"
+wait-serial "clock| what rings is heard" 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped sound (" 60
+wait-exit 60
+# What is struck is quieter from its beginning on. The end of each stroke, and the beginning of
+# the next, are no single tone, so the times are shorter than the strokes.
+host-sound 1568 250 alone
+host-sound 330 1000 alone
+host-sound 330+880 200 alone
+host-sound 330+1109 200 alone
+host-sound 330+1319 400 alone
+host-sound 330 1000 alone
+host-sound 330+1568 250 alone
+host-sound 330 1000 alone
+reject-serial "clock| no sound"
+reject-serial "[ WARN ] Sound — "
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Registry/apps/clock.txt" "seen = 2026-07-01 10:4"

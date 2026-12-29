@@ -1,0 +1,27 @@
+# Step 10.12: a program starts itself with the 400 files that it was given behind its name. For that it needs no
+# permission, and whatever it does with a file from then on the kernel goes through all of them. It
+# asked for the memory for that in a way that cannot be refused: every such program could stop
+# the system as soon as there was little memory. Now it is told that there is none.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 200
+wait-log "[  OK  ] Started memory keeper (" 60
+wait-log "explorer| /Home: 3 items" 120
+line "n=; for a in 0 1 2 3; do for b in 0 1 2 3 4 5 6 7 8 9; do for c in 0 1 2 3 4 5 6 7 8 9; do n=\"$n /Home/$a$b$c\"; done; done; done"
+wait-serial "shell? /> " 60
+line "/samples/faults.app hands-on $n"
+wait-aside "faults| was given 400 files and uses them" 60
+wait-serial "shell? /> " 60
+# Every request from the hundredth on.
+line "crash memory refuse 1000 100"
+wait-serial "larger ones have found no memory since the last time." 20
+wait-serial "shell? /> " 20
+sleep 3000
+line "crash memory refuse 0"
+wait-serial "larger ones have found no memory since the last time." 60
+wait-serial "shell? /> " 20
+line "mkdir /Home/000"
+wait-aside "faults| asked about a file: {n} answers, and {n} times there was no memory" 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"

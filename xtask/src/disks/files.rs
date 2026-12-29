@@ -75,15 +75,36 @@ pub trait Files {
 /// Makes an empty volume of `sectors` sectors, for a disk whose own sectors have
 /// `sector_bytes` bytes.
 pub fn new_volume(kind: VolumeKind, sectors: u64, sector_bytes: u32, label: &str) -> Result<Vec<u8>> {
+    numbered_volume(kind, sectors, sector_bytes, label, 0)
+}
+
+/// The same with a number of its own, by which it is told from others with the same name.
+pub fn numbered_volume(
+    kind: VolumeKind,
+    sectors: u64,
+    sector_bytes: u32,
+    label: &str,
+    number: u8,
+) -> Result<Vec<u8>> {
     match kind {
         VolumeKind::Fat32 => {
             let mut padded = [b' '; 11];
             padded[..label.len()].copy_from_slice(label.as_bytes());
-            Ok(format_fat32(sectors, sector_bytes, &padded)?.into_inner())
+            let mut volume = format_fat32(sectors, sector_bytes, &padded)?.into_inner();
+            if number > 0 {
+                // In the boot sector, and in its copy.
+                for sector in [0, 6] {
+                    let serial = 0x5D0F_0000 | u32::from(number);
+                    volume[sector * sector_bytes as usize + 67..][..4].copy_from_slice(&serial.to_le_bytes());
+                }
+            }
+            Ok(volume)
         }
         VolumeKind::Duff => {
             let mut disk = MemoryDisk::new(sectors);
-            let format = Format { label, id: DUFF_ID, made: MADE, owner: FIRST_USER };
+            let mut id = DUFF_ID;
+            id[0] ^= number;
+            let format = Format { label, id, made: MADE, owner: FIRST_USER };
             duff::format(&mut disk, &format, &mut |_, _| {}).map_err(|e| e.to_string())?;
             Ok(disk.into_vec())
         }

@@ -14,6 +14,7 @@
 //! cargo xtask dist             build everything and collect the files of a release
 //! cargo xtask volume <what>    make, read, change, check or repair a volume
 //! cargo xtask words            say which texts have no translation
+//! cargo xtask licences         say what others have written in the system, under which licences
 //! cargo xtask keygen <file>    make a key that packages are signed with
 //! cargo xtask sign <file>...   sign packages, updates, and a catalogue of programs
 //! cargo xtask catalogue <folder>
@@ -33,9 +34,12 @@ mod fonts;
 mod image;
 mod iso;
 mod lab;
+mod lab_knocks;
 mod lab_printer;
+mod lab_six;
 mod lab_tls;
 mod languages;
+mod licences;
 mod programs;
 mod qemu;
 mod scenarios;
@@ -162,6 +166,11 @@ COMMANDS:
     words                Say which texts of the system and its programs have no translation
                          in one of the languages in the folders `languages`, and what
                          is wrong in the files there. Builds nothing
+    licences             Say which crates of others are in the system and its programs, under
+                         which licences and what those want, and which crates only take part
+                         while they are built; write the file that goes on the volume
+                         (build/licences.txt). It is an error if a crate names no licence,
+                         one that nobody has looked at, or has no text of it. Builds nothing
     keygen <file>        Make a key that packages, updates and the catalogue are signed with:
                          a file with its secret half, which the passphrase opens that is
                          asked for, and the line for crates/pack/src/keys.rs with the
@@ -267,7 +276,7 @@ OPTIONS for build, image, iso, run, vmware, update-file and dist:
                          how to make one and how to give it to the firmware
     --sign-cert <file>   The certificate that belongs to the key
 
-OPTIONS for every command that builds, and for words:
+OPTIONS for every command that builds, and for words and licences:
     --apps <folder>      Where the programs are built from. An image holds the
                          system and its programs, which are a Cargo workspace of
                          their own: by default the folder `DuffOS Apps` next to
@@ -420,6 +429,7 @@ pub fn make_image(paths: &Paths, features: Option<&str>, made_for: MadeFor) -> R
         rootfs: &rootfs,
         programs: &programs,
         languages: &languages::all(paths, &programs)?,
+        licences: &licences::page(paths)?,
         boot_files: Some(&boot_files),
         added: &image::Added::default(),
     };
@@ -441,6 +451,7 @@ pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
         rootfs: &rootfs,
         programs: &programs,
         languages: &languages::all(paths, &programs)?,
+        licences: &licences::page(paths)?,
         boot_files: Some(&boot_files),
         added: &image::Added::default(),
     };
@@ -459,6 +470,7 @@ pub fn make_update(paths: &Paths, features: Option<&str>, about: update::About) 
         rootfs: &paths.root.join("rootfs"),
         programs: &programs,
         languages: &languages::all(paths, &programs)?,
+        licences: &licences::page(paths)?,
         boot_files: Some(&boot_files),
         added: &image::Added::default(),
     };
@@ -712,6 +724,10 @@ fn run() -> Result<()> {
             reject_leftovers(&args)?;
             words::run(&paths)?;
         }
+        "licences" => {
+            reject_leftovers(&args)?;
+            licences::run(&paths)?;
+        }
         "keygen" => {
             if args.is_empty() {
                 return Err("keygen needs the name of the file for the secret half of the key".into());
@@ -732,7 +748,7 @@ fn run() -> Result<()> {
             }
             let folder = PathBuf::from(args.remove(0));
             reject_leftovers(&args)?;
-            catalogue::run(&folder, key)?;
+            catalogue::run(&paths, &folder, key)?;
         }
         other => return Err(format!("unknown command {other:?} (see `cargo xtask help`)").into()),
     }
@@ -740,6 +756,10 @@ fn run() -> Result<()> {
 }
 
 fn main() -> ExitCode {
+    // Cargo calls this tool in the place of the compiler when it builds the programs.
+    if let Some(code) = duffos_pack::host::stand_in_for_the_compiler() {
+        return code;
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

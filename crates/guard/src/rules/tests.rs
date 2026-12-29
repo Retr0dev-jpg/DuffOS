@@ -12,7 +12,7 @@ mod volumes;
 
 /// What the volume of a computer with two users has on it. Each file says in
 /// itself where it is.
-const WITH_USERS: [&str; 28] = [
+const WITH_USERS: [&str; 31] = [
     "/System/random seed",
     "/System/network secret",
     "/System/kernel log.txt",
@@ -27,6 +27,8 @@ const WITH_USERS: [&str; 28] = [
     "/System/Users/1/Recycle/old.txt",
     "/System/Users/2/Registry/user.txt",
     "/System/Users/2/Recycle/his.txt",
+    "/Users/anna/.profile",
+    "/Users/anna/Desktop/Notepad.link",
     "/Users/anna/notes.txt",
     "/Users/anna/a long name.txt",
     "/Users/anna/Documents/letter.txt",
@@ -39,6 +41,7 @@ const WITH_USERS: [&str; 28] = [
     "/samples/knock.app",
     "/readme.txt",
     "/tmp/x.txt",
+    "/tmp/x.link",
     "/tmp/a longer name.txt",
     "/Other folder/file.txt",
 ];
@@ -79,7 +82,8 @@ fn letter(verdict: Verdict) -> char {
         Verdict::No(ONLY_THE_SYSTEM_READS) => 'R',
         Verdict::No(NEEDS_ADMINISTRATOR) => 'A',
         Verdict::No(ANOTHER_USER) => 'U',
-        Verdict::No(HOLDS_SUCH_A_FILE) => 'H',
+        Verdict::No(STAYS) => 'H',
+        Verdict::No(SAYS_WHAT_STARTS) => 'F',
         Verdict::No(ONLY_THE_SYSTEM_DOES) => 'D',
         Verdict::No(why) if why == Word::Files.refusal() => 'W',
         Verdict::No(why) if why == Word::FilesRead.refusal() => 'L',
@@ -550,9 +554,10 @@ mod before {
 
 /// On a computer without accounts everything is as it was: for the programs of
 /// the system, and for one the user has allowed what programs could do before.
-/// With two differences that are meant: such a program does not read the registry
-/// any more, nor who the users are. And nobody reads what can be the file with the secrets of the
-/// registry, by its name or by one that FAT32 may have made up for it.
+/// With three differences that are meant: such a program does not read the registry
+/// any more, nor who the users are. Nobody reads what can be the file with the secrets of the
+/// registry, by its name or by one that FAT32 may have made up for it. And the folders that the
+/// start looks for stay where they are.
 #[test]
 fn without_accounts_the_rules_are_what_they_were() {
     const FILES: [&str; 14] = [
@@ -571,11 +576,12 @@ fn without_accounts_the_rules_are_what_they_were() {
         "/Users/his own secret.txt",
         "/Other folder/file.txt",
     ];
+    const STAYING: [&str; 6] = ["/System", "/System/Registry", "/System/Apps", "/Home", "/Apps", "/tmp"];
     let view = View::without_accounts();
     let mut chance = Chance::new(19);
     for has_seed in [true, false] {
         let mut volume = volume(if has_seed { &FILES } else { &FILES[1..] });
-        let (mut yes, mut no, mut moves, mut closed) = (0, 0, 0, 0);
+        let (mut yes, mut no, mut moves, mut closed, mut stayed) = (0, 0, 0, 0, 0);
         for _ in 0..3000 {
             let system = chance.below(2) == 0;
             let asker = asker(if system { "system" } else { "files" }, &view, &[]);
@@ -600,11 +606,13 @@ fn without_accounts_the_rules_are_what_they_were() {
                 closed += usize::from(is_closed);
             }
             let may = rename(&asker, from, to, |path| testing::look(&mut volume, path)).unwrap() == Verdict::Yes;
-            let is_closed = real.iter().any(|path| zone(&view, path) == Zone::Keys);
+            let stays = STAYING.iter().any(|folder| from.eq_ignore_ascii_case(folder));
+            let is_closed = stays || real.iter().any(|path| zone(&view, path) == Zone::Keys);
             assert_eq!(may, !is_closed && before::may_move(&mut volume, system, &disk[0], &disk[1]), "{system} {typed:?}");
             moves += usize::from(may);
+            stayed += usize::from(stays);
         }
-        assert!(yes > 5000 && no > 1000 && moves > 1000 && closed > 50, "{yes} {no} {moves} {closed}");
+        assert!(yes > 5000 && no > 1000 && moves > 900 && closed > 50 && stayed > 100, "{yes} {no} {moves} {closed} {stayed}");
     }
 }
 
@@ -666,24 +674,6 @@ fn both_ends_of_a_move_count() {
     ] {
         let found: String = ASKERS.iter().map(|who| may(who, from, to)).collect();
         assert_eq!(found, letters, "{from} to {to}");
-    }
-}
-
-#[test]
-fn the_folder_of_the_system_moves_only_without_its_secrets() {
-    let anna = View::of_user(1, "anna");
-    let administrator = asker("administrator", &anna, &[]);
-    for (files, letter_expected) in [
-        (&["/System/random seed"][..], 'H'),
-        (&["/System/network secret"], 'H'),
-        (&["/System/Registry/system.txt", "/System/Registry/secret.txt"], 'H'),
-        (&["/System/Registry/secret.new"], 'H'),
-        (&["/System/kernel log.txt"], 'Y'),
-        (&["/random seed", "/System/Apps/random seed"], 'Y'),
-    ] {
-        let mut volume = volume(files);
-        let verdict = rename(&administrator, "/System", "/old", |path| testing::look(&mut volume, path)).unwrap();
-        assert_eq!(letter(verdict), letter_expected, "{files:?}");
     }
 }
 
@@ -899,6 +889,14 @@ fn a_program_has_the_keys_of_its_own() {
         ("apps", "YYYYNNNN"),
         ("system/name", "YNYYYNYN"),
         ("System/name", "YNYYYNYN"),
+        ("system/permissions/files/0123/may", "YNYYYNYN"),
+        ("system/permissions/files/0123/reaches", "YNYYNNNN"),
+        ("System/Permissions/makers/0123/chat/Reaches", "YNYYNNNN"),
+        ("system/firewall", "YNYYNNNN"),
+        ("system/firewall/mode", "YNYYNNNN"),
+        ("System/Firewall/networks/52-55-0a-00-02-02 10.0.2.0-24", "YNYYNNNN"),
+        ("system/firewalls", "YNYYYNYN"),
+        ("user/firewall/system/curl.app", "YYYYNNNN"),
         ("types/txt", "YYYYYNYN"),
         ("user/security/lock after", "YYYYNNNN"),
         ("secret/test/key", "YYYYNNNN"),
@@ -924,5 +922,146 @@ fn a_program_has_the_keys_of_its_own() {
     assert_eq!(key(&asker("system", &anna, &[]), None, "system/name", Need::Write), Verdict::No(NEEDS_ADMINISTRATOR));
     for need in [Need::Read, Need::Write] {
         assert_eq!(key(&asker("files", &anna, &[]), None, "apps/knock/count", need), Verdict::No(NOT_ITS_KEY));
+    }
+}
+
+// --- What the system does by itself ----------------------------------------------
+
+/// The prompt runs what is in one file whenever it begins, and the desktop what is behind an icon at one click,
+/// both with their own rights. So nobody who has only been let at the files writes there, whatever he was
+/// given, and under no other name.
+#[test]
+fn what_says_what_is_started_is_only_for_the_system_to_write() {
+    let files = ["/Home/.profile", "/Home/Desktop/Notepad.link", "/Home/notes.txt", "/tmp/x.txt"];
+    let of_anna = files.map(|file| file.replace("/Home", "/Users/anna"));
+    for (view, home) in [(View::without_accounts(), "/Home"), (View::of_user(1, "anna"), "/Users/anna")] {
+        let mut volume = volume(&files);
+        of_anna.iter().for_each(|file| put(&mut volume, file));
+        let everything = [Grant { path: home.into(), tree: true, write: true }];
+        let itself = [Grant { path: format!("{home}/.profile"), tree: false, write: true }];
+        for path in [
+            "/Home/.profile",
+            "/home/.PROFILE",
+            "/Home/PROFIL~1",
+            "/Home/Desktop/../.profile",
+            "/Home/Desktop/Notepad.link",
+            "/Home/Desktop/notepad.LINK",
+            "/Home/Desktop/NOTEPA~1.LIN",
+            "/Home/Desktop/New.link",
+            "/Home/Documents/x.link",
+            "/tmp/x.link",
+            "/Volumes/STICK/x.link",
+        ] {
+            for who in ["files", "documents", "none", "new"] {
+                for grants in [&[][..], &everything, &itself] {
+                    let asker = asker(who, &view, grants);
+                    let mut look = |path: &str| testing::look(&mut volume, path);
+                    for need in [Need::Write, Need::Change] {
+                        let (real, verdict) = place(&asker, "/", path, need, &mut look).unwrap();
+                        assert_eq!(verdict, Verdict::No(SAYS_WHAT_STARTS), "{who} {need:?} {path}");
+                        assert_eq!(remove(&asker, &real, &mut look).unwrap(), verdict, "{who} {path}");
+                        for (from, to) in [(real.as_str(), "/tmp/x.txt"), ("/tmp/x.txt", real.as_str())] {
+                            assert_eq!(rename(&asker, from, to, &mut look).unwrap(), verdict, "{who} {from} to {to}");
+                        }
+                    }
+                }
+            }
+            // The user does with them what he likes.
+            let system = asker("system", &view, &[]);
+            let mut look = |path: &str| testing::look(&mut volume, path);
+            let (real, verdict) = place(&system, "/", path, Need::Write, &mut look).unwrap();
+            let others = [remove(&system, &real, &mut look), rename(&system, "/tmp/x.txt", &real, &mut look)];
+            assert_eq!((verdict, others), (Verdict::Yes, [Ok(Verdict::Yes); 2]), "{path}");
+        }
+        // To read them is what it was, and other files that are called like them say nothing.
+        let files = asker("files", &view, &[]);
+        assert_eq!(file(&files, &format!("{home}/.profile"), Need::Read), Verdict::Yes);
+        for path in ["profile", ".profile.txt", "Documents/.profile", "link", ".link/x", "x.links", "x.link.txt", "uplink"] {
+            assert_eq!(file(&files, &format!("{home}/{path}"), Need::Write), Verdict::Yes, "{path}");
+        }
+    }
+}
+
+#[test]
+fn they_are_called_what_those_call_them_who_read_them() {
+    assert_eq!(path::join(HOME, PROFILE), duffos_shell::PROFILE);
+    assert_eq!(SHORTCUT, duffos_registry::types::SHORTCUT);
+}
+
+/// The next start looks for these where they are. Without one of them it would believe that the list of the
+/// users is lost, and let nobody in, or have no programs and no settings.
+#[test]
+fn the_folders_that_the_start_looks_for_stay_where_they_are() {
+    let mut volume = volume(&WITH_USERS);
+    for more in ["/Home/", "/System/Fonts/", "/System/Languages/", "/System/Libraries/", "/System/Logs/", "/System/Versions/"] {
+        put(&mut volume, more);
+    }
+    let mut look = |path: &str| testing::look(&mut volume, path);
+    let always = [
+        "/Home",
+        "/HOME",
+        "/tmp",
+        "/Apps",
+        "/System",
+        "/system/users",
+        "/System/Registry",
+        "/System/Apps",
+        "/System/Fonts",
+        "/System/Languages",
+        "/System/Libraries",
+        "/System/Logs",
+        "/System/Versions",
+    ];
+    // Without accounts these are folders that somebody has made, or left.
+    let of_users = ["/Users", "/Users/anna", "/users/BRUNO", "/System/Users/1", "/System/Users/2/Registry"];
+    let never = [
+        "/docs",
+        "/samples",
+        "/System/Recycle",
+        "/System/Users/1/Recycle",
+        "/System/Users/users.txt",
+        "/Users/anna/Documents",
+        "/Users/anna/AppData",
+        "/Other folder",
+        "/Volumes/STICK/Home",
+        "/System/Fonts of old",
+    ];
+    for view in [View::without_accounts(), View::of_user(1, "anna")] {
+        // Not even for a program of the system with an administrator behind it.
+        let administrator = asker("administrator", &view, &[]);
+        let stays = |path: &str| always.contains(&path) || view.has_accounts() && of_users.contains(&path);
+        for path in always.into_iter().chain(of_users).chain(never) {
+            let expected = Ok(if stays(path) { Verdict::No(STAYS) } else { Verdict::Yes });
+            assert_eq!(remove(&administrator, path, &mut look), expected, "{path}");
+            assert_eq!(rename(&administrator, path, "/x", &mut look), expected, "{path}");
+            // It can be made and be given to somebody, and what is in it is what it was.
+            assert_eq!(file(&administrator, path, Need::Change), Verdict::Yes, "{path}");
+            assert_eq!(remove(&administrator, &path::join(path, "x/y"), &mut look), Ok(Verdict::Yes), "{path}");
+            for who in ASKERS {
+                let own = [Grant { path: path.into(), tree: true, write: true }];
+                let asker = asker(who, &view, &own);
+                for verdict in [remove(&asker, path, &mut look), rename(&asker, path, "/tmp/x", &mut look)] {
+                    assert!(!stays(path) || matches!(verdict, Ok(Verdict::No(_))), "{who} {path}: {verdict:?}");
+                }
+            }
+        }
+    }
+    // A program that would have to ask first does not ask for what is refused in the end.
+    let without = View::without_accounts();
+    assert_eq!(rename(&asker("new", &without, &[]), "/Home", "/tmp/x", &mut look), Ok(Verdict::No(STAYS)));
+}
+
+/// A file with the name of such a folder is in its way, and what is not there is not found.
+#[test]
+fn only_a_folder_has_to_stay() {
+    let mut volume = volume(&["/Home", "/Users/letter.txt"]);
+    let mut look = |path: &str| testing::look(&mut volume, path);
+    for (view, path) in [
+        (View::without_accounts(), "/Home"),
+        (View::without_accounts(), "/Apps"),
+        (View::of_user(1, "anna"), "/Users/letter.txt"),
+        (View::of_user(1, "anna"), "/Users/eve"),
+    ] {
+        assert_eq!(remove(&asker("administrator", &view, &[]), path, &mut look), Ok(Verdict::Yes), "{path}");
     }
 }

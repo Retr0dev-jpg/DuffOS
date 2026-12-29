@@ -45,6 +45,32 @@ impl Charge {
     }
 }
 
+/// What matters more in the processors: that work is done soon, or that it costs little.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speed {
+    Saving,
+    Balanced,
+    Fast,
+}
+
+impl Speed {
+    pub const ALL: [Speed; 3] = [Speed::Saving, Speed::Balanced, Speed::Fast];
+
+    /// The number that stands for it in the records.
+    pub const fn number(self) -> u32 {
+        match self {
+            Speed::Saving => energy::SPEED_SAVING,
+            Speed::Balanced => energy::SPEED_BALANCED,
+            Speed::Fast => energy::SPEED_FAST,
+        }
+    }
+
+    /// What a number stands for. `None` for one that a later system may have.
+    pub fn from_number(number: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|speed| speed.number() == number)
+    }
+}
+
 /// How things stand with the power of the computer. What it does not have, or
 /// does not say, is not there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,6 +97,9 @@ pub struct Status {
     /// for it: in tenths of a degree.
     pub temperature: Option<i32>,
     pub critical: Option<i32>,
+    /// What the processors go by now, if they can be told: with a battery that is nearly
+    /// empty it may be something else than what the user has chosen.
+    pub speed: Option<Speed>,
 }
 
 /// A number that may be missing.
@@ -103,6 +132,7 @@ impl From<&PowerInfo> for Status {
             brightness: percent(info.brightness),
             temperature: temperature(info.temperature),
             critical: temperature(info.critical),
+            speed: Speed::from_number(info.speed).filter(|_| has(energy::HAS_SPEED)),
         }
     }
 }
@@ -206,6 +236,7 @@ impl From<&Status> for PowerInfo {
             (status.lid_closed == Some(true), energy::LID_CLOSED),
             (status.has_brightness, energy::HAS_BRIGHTNESS),
             (status.has_button, energy::HAS_BUTTON),
+            (status.speed.is_some(), energy::HAS_SPEED),
         ];
         PowerInfo {
             flags: flags.into_iter().filter(|(has, _)| *has).fold(0, |flags, (_, flag)| flags | flag),
@@ -217,6 +248,7 @@ impl From<&Status> for PowerInfo {
             brightness: number(status.brightness.map(u32::from)),
             temperature: status.temperature.unwrap_or(energy::NO_TEMPERATURE),
             critical: status.critical.unwrap_or(energy::NO_TEMPERATURE),
+            speed: number(status.speed.map(Speed::number)),
             ..PowerInfo::UNKNOWN
         }
     }
@@ -270,20 +302,24 @@ mod tests {
             brightness: Some(0),
             temperature: Some(-5),
             critical: Some(1_000),
+            speed: Some(Speed::Fast),
         };
-        for status in [whole, Status::default(), Status { lid_closed: Some(false), is_plugged_in: true, brightness: None, ..whole }] {
+        let other = Status { lid_closed: Some(false), is_plugged_in: true, brightness: None, speed: Some(Speed::Saving), ..whole };
+        for status in [whole, Status::default(), other] {
             assert_eq!(Status::from(&PowerInfo::from(&status)), status);
         }
         assert_eq!(PowerInfo::from(&Status::default()), PowerInfo::UNKNOWN);
         // What this system does not have it does not claim.
-        assert_eq!(PowerInfo::from(&whole).flags & (energy::CAN_SLEEP | energy::CAN_SLEEP_DEEP | energy::HAS_SPEED), 0);
+        assert_eq!(PowerInfo::from(&whole).flags & (energy::CAN_SLEEP | energy::CAN_SLEEP_DEEP), 0);
     }
 
     #[test]
     fn what_cannot_be_is_not_known() {
-        let info = PowerInfo { percent: 101, brightness: 5_000, charge: 77, ..PowerInfo::UNKNOWN };
+        let info = PowerInfo { flags: energy::HAS_SPEED, percent: 101, brightness: 5_000, charge: 77, speed: 3, ..PowerInfo::UNKNOWN };
         let status = Status::from(&info);
-        assert_eq!((status.percent, status.brightness, status.charge), (None, None, Charge::Unknown));
+        assert_eq!((status.percent, status.brightness, status.charge, status.speed), (None, None, Charge::Unknown, None));
+        // A speed that nobody can choose is none.
+        assert_eq!(Status::from(&PowerInfo { speed: energy::SPEED_FAST, ..PowerInfo::UNKNOWN }).speed, None);
     }
 
     #[test]

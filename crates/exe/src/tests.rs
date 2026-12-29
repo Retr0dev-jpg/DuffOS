@@ -581,6 +581,18 @@ fn the_manifest_is_read_line_by_line() {
     assert_eq!(Manifest::new("name =\n").name(), None);
 }
 
+#[test]
+fn a_program_is_opened_in_its_window_or_in_that_of_a_prompt() {
+    let where_to = |note: &str| (Manifest::new(note).is_for_the_prompt(), Manifest::new(note).is_for_the_menu());
+    assert_eq!(where_to("id = clock\nwindow = 320x170\n"), (false, true));
+    assert_eq!(where_to("id = lua\nprompt = yes\n"), (true, true));
+    assert_eq!(where_to("id = lua\nprompt = Yes\n"), (true, true));
+    // Its own window goes first.
+    assert_eq!(where_to("id = both\nprompt = yes\nwindow = 320x170\n"), (false, true));
+    assert_eq!(where_to("id = curl\n"), (false, false));
+    assert_eq!(where_to("id = curl\nprompt = no\n"), (false, false));
+}
+
 /// A small generator of numbers that look random and are the same in every
 /// run.
 struct Numbers(u64);

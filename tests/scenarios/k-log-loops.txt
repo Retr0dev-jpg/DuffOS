@@ -1,0 +1,66 @@
+# Step 10.12: what a program can do in a loop without any permission, and what has a line in the log each
+# time: it opens and closes windows, starts programs, starts a file that is none, has a file open when it
+# ends, does what it may not. The log is a ring, and after a minute of that there was nothing else in it. Now
+# the first lines of each kind are written, and then only how many there were; what comes from one start by
+# the user counts together, so nobody begins at the front again by starting himself. The lines of the boot are
+# still there after all of it. A refusal is seen at least once, and at the end with its count.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 200
+wait-log "[  OK  ] Started memory keeper (" 60
+wait-log "explorer| /Home: 3 items" 120
+
+line "/samples/faults.app again windows 1500"
+wait-log "[  OK  ] Started Faults (program {n}, " 60
+wait-log "[ INFO ] Faults (program {n}) opened its window (window {n})" 60
+wait-log "[ INFO ] Faults (program {n}) opened another window (window {n})" 60
+wait-log "[ INFO ] Faults (program {n}) closed window {n}" 60
+wait-log "[ INFO ] Faults (program {n}) — 64 lines about windows by now, of which the first 32 are in the log" 60
+wait-log "[ INFO ] Faults (program {n}) — 2048 lines about windows by now, of which the first 32 are in the log" 300
+wait-aside "faults| again windows: 1500 of 1500 times" 300
+wait-log "[  OK  ] Stopped Faults (program {n}; it ended with code 0; {n} KiB given back)" 60
+wait-log "[ INFO ] Faults (program {n}) — 3001 lines about windows in all, of which the first 32 are in the log" 60
+wait-serial "shell? /> " 60
+
+# Each of the forty has two lines: that it has started, and that it has ended. The program itself has
+# its own in any case.
+line "/samples/faults.app again programs 40"
+wait-log "[ INFO ] Faults (program {n}) — 64 lines about programs by now, of which the first 32 are in the log" 300
+wait-aside "faults| again programs: 40 of 40 times" 300
+wait-log "[  OK  ] Stopped Faults (program {n}; it ended with code 0; {n} KiB given back)" 60
+wait-log "[ INFO ] Faults (program {n}) — 80 lines about programs in all, of which the first 32 are in the log" 60
+wait-serial "shell? /> " 60
+line "/samples/faults.app again failures 2000"
+wait-log "[ WARN ] Starting /samples/hello.txt — it is not a DuffOS program: " 60
+wait-aside "faults| again failures: 2000 of 2000 times" 300
+wait-log "[ INFO ] Faults (program {n}) — 2000 lines about programs in all, of which the first 32 are in the log" 60
+wait-serial "shell? /> " 60
+
+# Each of these ends with a file open, which is a line more: that the system has closed it.
+line "/samples/faults.app again files 40"
+wait-log "[ INFO ] Closed the file that Faults (program {n}) had open" 60
+wait-log "[ INFO ] Faults (program {n}) — 64 lines about programs by now, of which the first 32 are in the log" 300
+wait-aside "faults| again files: 40 of 40 times" 300
+wait-log "[ INFO ] Faults (program {n}) — 120 lines about programs in all, of which the first 32 are in the log" 60
+wait-serial "shell? /> " 60
+
+line "/samples/faults.app again refusals 100"
+wait-log "[ INFO ] Refused Faults (program {n}): only programs of the system may change this folder (/System/faults)" 60
+wait-log "[ INFO ] Refused Faults (program {n}): only programs of the system may change this folder — 64 times by now" 60
+wait-aside "faults| again refusals: 100 of 100 times" 300
+wait-log "[ INFO ] Refused Faults (program {n}): only programs of the system may change this folder — 100 times in all" 60
+wait-serial "shell? /> " 60
+# Each of these is refused it once. What this one is refused after that, for another reason, is seen all the same, with
+# its count.
+line "/samples/faults.app again refused 40"
+wait-aside "faults| again refused: 40 of 40 times" 300
+wait-log "[ INFO ] Refused Faults (program {n}): a program can only use the keys of its own" 60
+wait-log "[ INFO ] Refused Faults (program {n}): a program can only use the keys of its own — 2 times in all" 60
+wait-log "[ INFO ] Faults (program {n}) — 42 lines about refusals in all, of which the first 32 are in the log" 60
+wait-serial "shell? /> " 60
+
+line "dmesg"
+wait-serial "shell| [  OK  ] Started memory keeper (" 60
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"

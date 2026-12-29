@@ -106,6 +106,10 @@ impl System for Root {
     fn keys(&mut self, _: &str) -> Vec<String> {
         unreachable!()
     }
+
+    fn homes(&mut self) -> Vec<String> {
+        unreachable!()
+    }
 }
 
 /// Mounts a volume as a start does: what a cut has left is put in order first. Says what

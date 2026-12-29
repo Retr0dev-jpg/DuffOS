@@ -1,0 +1,34 @@
+# Two programs together have more memory than there is, and exchange their pages all the time. Then the kernel takes
+# the largest piece that anybody can have of its memory, as for the file of a program: to the last page that it may
+# give away. It wants a few more for itself then, for the tables that lead to the piece, and each of the two wants
+# a page back. Nobody is ended for those. The size of the file in k-swap-too-large comes within ten pages of this now
+# and then, and then a program with 66 MiB lost all of it although there was room for that on the disk.
+option features test-mirror,crash-test,start-windows
+option memory 96
+option swap 256
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash detached /samples/faults.app pattern 66 2"
+wait-aside "faults| has 66 MiB" 240
+wait-serial "shell? /> " 20
+line "crash detached /samples/faults.app pattern 65 2"
+wait-aside "faults| has 65 MiB" 240
+wait-serial "shell? /> " 60
+line "crash memory most 2000"
+wait-serial "shell| The kernel has had {n} pages at once, and 0 programs had to go for it." 120
+wait-serial "shell? /> " 20
+# The tables are there by now. It is as large as before, or nearly.
+line "crash memory most 2000"
+wait-serial "shell| The kernel has had {n} pages at once, and 0 programs had to go for it." 120
+wait-serial "shell? /> " 20
+wait-log "faults| 2 rounds over 66 MiB, and every page was as I left it" 900
+wait-log "faults| 2 rounds over 65 MiB, and every page was as I left it" 900
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-serial "[  OK  ] Stopped memory keeper (it had no program to end)" 60
+wait-exit 60
+reject-serial "NOT WHAT I LEFT"
+reject-serial "NOT AS I LEFT"
+reject-serial " are left; ending "
+reject-serial "kernel panic"

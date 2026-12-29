@@ -7,6 +7,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 
 use duffos_kcore::places::Place;
 use duffos_lang::{shown, tf, tr};
@@ -14,12 +15,13 @@ use duffos_registry::programs;
 
 use super::geometry::Hit;
 use super::{Desktop, notice};
-use crate::apps::{self, Identity};
+use crate::apps::{self, Identity, Listed};
 use crate::gui::canvas::Rect;
 use crate::gui::icons::Icon;
 use crate::gui::menu::{Menu, MenuItem};
 use crate::gui::window::WindowEvent;
 use crate::power::{self, Action};
+use crate::room::{self, Joined, NoMemory};
 use crate::users;
 
 // What the menus of the desktop itself can do.
@@ -38,6 +40,27 @@ const DO_CLOSE_ALL: u16 = 15;
 /// Start a program of the list of programs: this for the first one of the
 /// list as it was when the menu opened, the next number for the next.
 const DO_PROGRAM: u16 = 100;
+
+/// What the Menu has at the most besides the programs: two lines between the groups, and four items.
+const MOST_OTHER_ITEMS: usize = 6;
+
+/// The Menu, with an item for each program that is installed. It is kept, and made anew only when something else
+/// would stand in it: so it opens as well when a program has all the memory.
+#[derive(Default)]
+pub(super) struct ProgramsMenu {
+    items: Arc<Vec<MenuItem>>,
+    /// The programs of the items from [`DO_PROGRAM`] on.
+    programs: Vec<Arc<Identity>>,
+    /// The list it was made of. `None` if it has to be made anew in any case.
+    listed: Option<Arc<Vec<Listed>>>,
+    has_accounts: bool,
+}
+
+/// What the items of a menu are called, for the tests.
+fn labels_of(menu: &Menu) -> impl fmt::Display + '_ {
+    let labels = move || menu.items.iter().filter(|item| !item.separator).map(|item| item.label.as_str());
+    Joined(" | ", labels)
+}
 
 /// Whom the open menu belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +81,8 @@ pub(super) enum MenuOwner {
 
 /// The keys of a shortcut, such as "Ctrl+Shift+N", with the names that are
 /// printed on the keyboards of the language in use. A program names them in
-/// English, whatever it speaks itself.
+/// English, whatever it speaks itself. A test of `xtask` (`words`) holds this against
+/// all the shortcuts that the programs of the system have.
 fn keys_in_words(keys: &str) -> String {
     let names: Vec<&str> = keys
         .split('+')
@@ -69,6 +93,7 @@ fn keys_in_words(keys: &str) -> String {
             "Del" => tr("Del"),
             "Delete" => tr("Delete|key"),
             "Left" => tr("Left|key"),
+            "Right" => tr("Right|key"),
             other => other,
         })
         .collect();
@@ -77,24 +102,27 @@ fn keys_in_words(keys: &str) -> String {
 
 impl Desktop {
     pub(super) fn open_menu(&mut self, owner: MenuOwner, mut items: Vec<MenuItem>, x: i32, y: i32, above: bool) {
+        self.settle_keys(&mut items);
+        self.show_menu(owner, Arc::new(items), x, y, above);
+    }
+
+    /// The same for items whose keys are named already.
+    fn show_menu(&mut self, owner: MenuOwner, items: Arc<Vec<MenuItem>>, x: i32, y: i32, above: bool) {
         self.close_panels();
         if items.is_empty() {
             return;
         }
-        self.settle_keys(&mut items);
         let bounds = if above { self.work() } else { self.room_for_menus() };
         let menu = Menu::new(items, x, y, above, bounds);
         self.add_damage(menu.outer());
         // The button that opens the list of programs shows that it is open.
         self.add_damage(self.launcher());
         if cfg!(feature = "test-mirror") {
-            let labels: Vec<&str> = menu
-                .items
-                .iter()
-                .filter(|item| !item.separator)
-                .map(|item| item.label.as_str())
-                .collect();
-            mirror!("menu at {} {}: {}", menu.rect.x, menu.rect.y, labels.join(" | "));
+            mirror!("menu at {} {}: {}", menu.rect.x, menu.rect.y, labels_of(&menu));
+            let keys = || menu.items.iter().map(|item| item.shortcut.as_str()).filter(|keys| !keys.is_empty());
+            if keys().next().is_some() {
+                mirror!("menu names the keys: {}", Joined(" | ", keys));
+            }
         }
         self.menu = Some((owner, menu));
         self.menu_untouched = true;
@@ -136,12 +164,10 @@ impl Desktop {
     /// would show something else now, it goes: what stands in it is chosen by
     /// its place.
     pub(super) fn follow_programs(&mut self) {
-        if !matches!(self.menu, Some((MenuOwner::Programs, _))) {
-            return;
-        }
-        let mut items = self.launcher_items();
-        self.settle_keys(&mut items);
-        if self.menu.as_ref().is_some_and(|(_, menu)| menu.items != items) {
+        // Now, and not when the user wants the Menu: there may be no memory for it then.
+        self.renew_programs_menu();
+        let items = &self.programs_menu.items;
+        if self.menu.as_ref().is_some_and(|(owner, menu)| *owner == MenuOwner::Programs && menu.items != *items) {
             self.close_menu(None);
         }
     }
@@ -165,9 +191,7 @@ impl Desktop {
             sub.mark_first();
         }
         if cfg!(feature = "test-mirror") {
-            let labels: Vec<&str> =
-                sub.items.iter().filter(|item| !item.separator).map(|item| item.label.as_str()).collect();
-            mirror!("menu of {} at {} {}: {}", menu.items[index].label, sub.rect.x, sub.rect.y, labels.join(" | "));
+            mirror!("menu of {} at {} {}: {}", menu.items[index].label, sub.rect.x, sub.rect.y, labels_of(&sub));
         }
         let before = menu.outer();
         menu.hovered = Some(index);
@@ -297,7 +321,7 @@ impl Desktop {
             DO_SHOW_DESKTOP => self.show_desktop(),
             // One of the list of programs, as it was when the menu opened.
             program if program >= DO_PROGRAM => {
-                if let Some(program) = self.listed.get(usize::from(program - DO_PROGRAM)) {
+                if let Some(program) = self.programs_menu.programs.get(usize::from(program - DO_PROGRAM)) {
                     apps::launch_for_desktop(program.clone(), None);
                 }
             }
@@ -331,35 +355,53 @@ impl Desktop {
         }
     }
 
+    /// The Menu is to say things in another way than before.
+    pub(super) fn reword_programs_menu(&mut self) {
+        self.programs_menu.listed = None;
+        self.renew_programs_menu();
+    }
+
+    /// Makes the Menu anew if something has changed of what it is made of. If there is no memory for it, it stays what it
+    /// was: a program that has gone since then says so when it is to start.
+    fn renew_programs_menu(&mut self) {
+        let (listed, has_accounts) = (apps::listed(), users::has_accounts());
+        let before = &self.programs_menu;
+        if before.has_accounts == has_accounts && before.listed.as_ref().is_some_and(|before| Arc::ptr_eq(before, &listed)) {
+            return;
+        }
+        if let Ok(menu) = self.make_programs_menu(listed, has_accounts) {
+            self.programs_menu = menu;
+        }
+    }
+
     /// The list of programs: the programs one works with (those of the
     /// system, then those the registry names), the tools of the system,
     /// what a user does who goes away, and what turns the computer off. The
     /// programs are the ones the program manager lists at this moment, each
     /// called what its file calls it.
-    fn launcher_items(&mut self) -> Vec<MenuItem> {
-        let is_tool = |id: &str| programs::of_the_system(id).is_some_and(|own| own.tool);
-        let (tools, others): (Vec<_>, Vec<_>) = apps::listed().into_iter().partition(|listed| is_tool(&listed.id));
-        self.listed.clear();
-        let mut items = Vec::new();
-        for group in [others, tools] {
-            for listed in group {
-                let action = DO_PROGRAM + self.listed.len() as u16;
+    fn make_programs_menu(&self, listed: Arc<Vec<Listed>>, has_accounts: bool) -> Result<ProgramsMenu, NoMemory> {
+        let is_tool = |listed: &Listed| programs::of_the_system(&listed.id).is_some_and(|own| own.tool);
+        let (mut items, mut programs) = (room::list(listed.len() + MOST_OTHER_ITEMS)?, room::list(listed.len())?);
+        for tools in [false, true] {
+            for listed in listed.iter().filter(|listed| is_tool(listed) == tools) {
+                let action = DO_PROGRAM + programs.len() as u16;
                 let mut item = MenuItem::new(action, listed.program.shown_title()).icon(listed.program.icon());
                 if listed.id == programs::TASK_MANAGER {
                     item = item.shortcut("Ctrl+Shift+Esc");
                 }
                 items.push(item);
-                self.listed.push(listed.program);
+                programs.push(listed.program.clone());
             }
             items.push(MenuItem::separator());
         }
-        if users::has_accounts() {
+        if has_accounts {
             items.push(MenuItem::new(DO_LOCK, tr("Lock")).shortcut("System+L").icon(Icon::Lock));
             items.push(MenuItem::new(DO_SIGN_OUT, tr("Sign out")).icon(Icon::User));
         }
         items.push(MenuItem::new(DO_RESTART, tr("Restart")).icon(Icon::Restart));
         items.push(MenuItem::new(DO_SHUT_DOWN, tr("Shut down")).icon(Icon::Power));
-        items
+        self.settle_keys(&mut items);
+        Ok(ProgramsMenu { items: Arc::new(items), programs, listed: Some(listed), has_accounts })
     }
 
     pub(super) fn toggle_launcher(&mut self) {
@@ -367,9 +409,9 @@ impl Desktop {
             self.close_menu(None);
             return;
         }
-        let launcher = self.launcher();
-        let items = self.launcher_items();
-        self.open_menu(MenuOwner::Programs, items, launcher.x, self.taskbar().y - 6, true);
+        self.renew_programs_menu();
+        let (launcher, items) = (self.launcher(), self.programs_menu.items.clone());
+        self.show_menu(MenuOwner::Programs, items, launcher.x, self.taskbar().y - 6, true);
     }
 
     pub(super) fn frame_menu(&mut self, id: u32, x: i32, y: i32, above: bool) {

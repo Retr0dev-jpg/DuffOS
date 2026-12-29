@@ -15,7 +15,7 @@ use core::fmt;
 use duffos_fs::FsError;
 
 use crate::mm::memmap::PAGE_SIZE;
-use crate::mm::{keeper, large};
+use crate::mm::{SetAside, keeper, large};
 
 /// There is not enough memory for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,9 +36,14 @@ impl From<NoMemory> for FsError {
 /// Whether the kernel can keep so many bytes for somebody. Something large may not eat into what is
 /// kept back for the kernel so far that a program has to go for it: whoever has asked is
 /// better told that there is no memory.
-fn check(bytes: usize) -> Result<(), NoMemory> {
-    let is_too_much = bytes >= large::LEAST_BYTES && keeper::is_short_after(bytes.div_ceil(PAGE_SIZE as usize));
-    if is_too_much { Err(NoMemory) } else { Ok(()) }
+///
+/// What this returns is to be kept until the memory is taken. Until then nobody else is told that these
+/// pages are there: two that ask at the same moment would both find them.
+fn check(bytes: usize) -> Result<Option<SetAside>, NoMemory> {
+    if bytes < large::LEAST_BYTES {
+        return Ok(None);
+    }
+    keeper::set_aside(bytes.div_ceil(PAGE_SIZE as usize)).map(Some).ok_or(NoMemory)
 }
 
 /// Memory for `bytes` bytes, filled with zeros.
@@ -46,7 +51,7 @@ pub fn zeros(bytes: usize) -> Result<Vec<u8>, NoMemory> {
     if bytes == 0 {
         return Ok(Vec::new());
     }
-    check(bytes)?;
+    let _aside = check(bytes)?;
     let layout = Layout::array::<u8>(bytes).map_err(|_| NoMemory)?;
     // Large pieces are empty when they are new, so this does not clear them again.
     // SAFETY: the layout is not empty.
@@ -61,7 +66,7 @@ pub fn zeros(bytes: usize) -> Result<Vec<u8>, NoMemory> {
 
 /// A copy of these bytes.
 pub fn copy(bytes: &[u8]) -> Result<Vec<u8>, NoMemory> {
-    check(bytes.len())?;
+    let _aside = check(bytes.len())?;
     let mut copy = Vec::new();
     copy.try_reserve_exact(bytes.len())?;
     copy.extend_from_slice(bytes);
@@ -70,9 +75,25 @@ pub fn copy(bytes: &[u8]) -> Result<Vec<u8>, NoMemory> {
 
 /// A list with room for `count` things.
 pub fn list<T>(count: usize) -> Result<Vec<T>, NoMemory> {
-    check(count.saturating_mul(size_of::<T>()))?;
+    let _aside = check(count.saturating_mul(size_of::<T>()))?;
     let mut list = Vec::new();
     list.try_reserve_exact(count)?;
+    Ok(list)
+}
+
+/// Puts one more thing into a list that grows with what somebody has installed, opened or plugged in.
+pub fn push<T>(list: &mut Vec<T>, thing: T) -> Result<(), NoMemory> {
+    list.try_reserve(1)?;
+    list.push(thing);
+    Ok(())
+}
+
+/// A list of these things, of which nobody knows beforehand how many there are.
+pub fn gather<T>(things: impl IntoIterator<Item = T>) -> Result<Vec<T>, NoMemory> {
+    let mut list = Vec::new();
+    for thing in things {
+        push(&mut list, thing)?;
+    }
     Ok(list)
 }
 
@@ -102,7 +123,7 @@ pub fn text(write: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result) -> Result<St
 pub fn text_in_one_piece(write: impl Fn(&mut dyn fmt::Write) -> fmt::Result) -> Result<String, NoMemory> {
     let mut length = Length(0);
     write(&mut length).map_err(|_| NoMemory)?;
-    check(length.0)?;
+    let _aside = check(length.0)?;
     let mut text = Growing::default();
     text.0.try_reserve_exact(length.0)?;
     write(&mut text).map_err(|_| NoMemory)?;
@@ -130,4 +151,20 @@ pub fn text_of(bytes: Vec<u8>) -> Result<String, NoMemory> {
             })
         })
     })
+}
+
+/// Things in a row with a sign between them, for a line in the log. It is put together where it is
+/// written, and needs no memory however many they are.
+pub struct Joined<F>(pub &'static str, pub F);
+
+impl<T: fmt::Display, I: Iterator<Item = T>, F: Fn() -> I> fmt::Display for Joined<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, thing) in (self.1)().enumerate() {
+            if index != 0 {
+                f.write_str(self.0)?;
+            }
+            write!(f, "{thing}")?;
+        }
+        Ok(())
+    }
 }

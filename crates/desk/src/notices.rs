@@ -163,6 +163,12 @@ impl<T> Notices<T> {
         }
     }
 
+    /// Takes the memory for all that are kept, once and for good: programs bring notices about, and those must not need
+    /// more of it when there is none.
+    pub fn make_room(&mut self) {
+        self.kept.reserve_exact(KEPT);
+    }
+
     /// Takes in a notice and gives it a number. It waits for
     /// [`Self::take_in`].
     pub fn add(&mut self, kind: Kind, words: Words, about: T) -> u32 {
@@ -322,6 +328,18 @@ impl<T> Notices<T> {
         found.is_some_and(|index| self.kept.remove(index).is_some())
     }
 
+    /// Takes back all that are about something that is not there any more, wherever they are.
+    /// Returns their numbers.
+    pub fn withdraw_about(&mut self, is_over: impl Fn(&T) -> bool) -> Vec<u32> {
+        let mut withdrawn = Vec::new();
+        self.kept.retain(|notice| {
+            let goes = is_over(&notice.about);
+            withdrawn.extend(goes.then_some(notice.number));
+            !goes
+        });
+        withdrawn
+    }
+
     /// The user looks at the list: nothing in it has been missed, and nothing
     /// has to be on the screen besides.
     pub fn look(&mut self) {
@@ -412,6 +430,19 @@ mod tests {
 
     fn on_screen(notices: &Notices<i32>) -> Vec<u32> {
         notices.on_screen().map(|notice| notice.number).collect()
+    }
+
+    #[test]
+    fn once_there_is_room_no_notice_needs_more_of_it() {
+        let mut notices = Notices::new();
+        notices.make_room();
+        let room = notices.kept.capacity();
+        for _ in 0..3 * KEPT {
+            add(&mut notices, Kind::Info);
+        }
+        assert_eq!((notices.kept.len(), notices.kept.capacity()), (KEPT, room));
+        notices.clear();
+        assert_eq!(notices.kept.capacity(), room);
     }
 
     #[test]
@@ -612,6 +643,20 @@ mod tests {
         assert_eq!((notices.kept().count(), notices.missed(), notices.shown()), (0, 0, 2));
         // The numbers go on.
         assert_eq!(add(&mut notices, Kind::Info), third + 1);
+    }
+
+    #[test]
+    fn what_is_about_something_that_has_gone_is_taken_back() {
+        let mut notices = Notices::new();
+        let mut about = |about| notices.add(Kind::Info, words("Something"), about);
+        let (first, other, second) = (about(1), about(2), about(1));
+        take_in(&mut notices, 0, Welcome::Show);
+        notices.answered(first);
+        // One that nobody has looked at yet goes as well, and never comes on the screen.
+        let waiting = notices.add(Kind::Problem, words("Something"), 1);
+        assert_eq!(notices.withdraw_about(|&about| about == 1), [first, second, waiting]);
+        assert_eq!((on_screen(&notices), notices.is_waiting()), (alloc::vec![other], false));
+        assert_eq!(notices.withdraw_about(|&about| about == 1), []);
     }
 
     #[test]

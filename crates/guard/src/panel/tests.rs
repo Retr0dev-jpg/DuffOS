@@ -6,6 +6,7 @@ use std::vec::Vec;
 use duffos_kcore::keyboard::Modifiers;
 
 use super::*;
+use crate::reach::{Host, IpAddress, Ipv4, Subnet};
 use crate::testing::Chance;
 use crate::users::{Kind, New, Password};
 
@@ -33,7 +34,42 @@ fn permission() -> Question {
         file: "/samples/knock.app".into(),
         maker: None,
         asks: Asks::read("network"),
+        servers: Reaches::default(),
     }
+}
+
+fn chat(other: Option<Other>) -> Box<Asking> {
+    Box::new(Asking { program: "Chat".into(), icon: Icon::Program, file: "/Apps/Chat/chat.app".into(), maker: None, other })
+}
+
+/// Where Chat wants to go, on a computer at home.
+fn to(host: &str, address: Option<&str>, port: Option<u16>) -> Question {
+    let home = Subnet { address: Ipv4::new(192, 168, 1, 10).into(), prefix: 24 };
+    let address = address.map(|address| IpAddress::parse(address).unwrap());
+    Question::Server { by: chat(None), to: Asked::new(Host::read(host).unwrap(), address, port, &[home]) }
+}
+
+fn server(host: &str, port: Option<u16>) -> Question {
+    to(host, None, port)
+}
+
+fn entrance() -> Question {
+    Question::Entrance { by: chat(None), port: 5000, protocol: Protocol::Tcp }
+}
+
+fn network() -> Question {
+    Question::Network { network: "10.0.2.0/24".into() }
+}
+
+/// So long the screen has another size before it goes back.
+const TRIAL: u64 = 15_000;
+
+fn screen_size(until_ms: u64) -> Question {
+    Question::ScreenSize { size: Size::new(1920, 1080), until_ms }
+}
+
+fn reach(choice: Choice, for_now: bool) -> Step {
+    Step::Answered(Answer::Reach { choice, for_now })
 }
 
 fn elevate(who: Vec<PanelUser>) -> Question {
@@ -310,9 +346,74 @@ fn whoever_is_typing_when_a_question_comes_answers_nothing() {
     assert_eq!(panel.key(&event(Key::Enter, false), 1300), Step::Nothing);
     assert_eq!(panel.key(&event(Key::Enter, false), 1800), password(1, "x"));
 
-    // Nobody types into anything else at the sign-in.
+    // On a full panel the Enter behind a password is meant, however fast it was typed. Without a field Enter is the
+    // button alone.
+    let mut panel = Panel::new(Question::Unlock { user: anna() }, SCREEN, 1000);
+    assert_eq!(panel.key(&event(Key::Character('x'), false), 1001), Step::Redraw);
+    assert_eq!(panel.key(&event(Key::Enter, false), 1002), password(1, "x"));
     let mut panel = Panel::new(Question::SignIn { users: vec![person(2, "Bruno", false)], chosen: 0 }, SCREEN, 1000);
-    assert_eq!(panel.key(&event(Key::Enter, false), 1001), password(2, ""));
+    assert_eq!(panel.key(&event(Key::Enter, false), 1001), Step::Nothing);
+    assert_eq!(panel.key(&event(Key::Enter, false), 1501), password(2, ""));
+}
+
+/// The panel comes by itself over whatever somebody is doing: the computer is locked after a while, and a program asks
+/// when it likes. A click that was on its way is for no button of it, wherever that is.
+#[test]
+fn no_button_takes_a_click_in_the_first_moment() {
+    let without_password = person(2, "Bruno", false);
+    for question in [
+        Question::SignIn { users: vec![anna(), without_password.clone()], chosen: 0 },
+        Question::SignIn { users: vec![without_password.clone()], chosen: 0 },
+        Question::Unlock { user: anna() },
+        Question::Unlock { user: without_password },
+        elevate(vec![anna()]),
+        permission(),
+        Question::NewPassword { whose: Whose::User("Bruno".into()), old: true },
+        Question::Disk { label: "DuffOS".into(), bluetooth_waits: false },
+        Question::RecoveryKey,
+        Question::users_damaged(),
+    ] {
+        let parts: Vec<Part> = Panel::new(question.clone(), SCREEN, 1000).layout().iter().filter_map(|item| item.part).collect();
+        assert!(!parts.is_empty());
+        for part in parts {
+            // It went down in that moment, and is let go later: that is no click either.
+            for up in [1003, 1000 + MOMENT_MS + 100] {
+                let mut panel = Panel::new(question.clone(), SCREEN, 1000);
+                let at = place(&panel, part);
+                panel.mouse(at, Press::Down { clicks: 1 }, 1000 + MOMENT_MS - 1);
+                let step = panel.mouse(at, Press::Up, up);
+                assert!(!matches!(step, Step::Answered(_) | Step::NextLayout), "{part:?} of {question:?}: {step:?}");
+            }
+            // The next one is.
+            let mut panel = Panel::new(question.clone(), SCREEN, 1000);
+            let at = place(&panel, part);
+            panel.mouse(at, Press::Down { clicks: 1 }, 1000 + MOMENT_MS);
+            let step = panel.mouse(at, Press::Up, 1001 + MOMENT_MS);
+            if matches!(part, Part::Button(Button::Restart | Button::ShutDown)) {
+                assert!(matches!(step, Step::Answered(Answer::Restart | Answer::ShutDown)), "{part:?}: {step:?}");
+            }
+        }
+    }
+    // Into the field somebody can go at once: that is no answer.
+    let mut panel = Panel::new(Question::NewPassword { whose: Whose::User("Bruno".into()), old: true }, SCREEN, 1000);
+    panel.mouse(place(&panel, Part::Field(1)), Press::Down { clicks: 1 }, 1001);
+    assert_eq!(panel.focus, Some(Part::Field(1)));
+}
+
+/// Nor is a key that was on its way for a button, on a panel where a button has the keyboard.
+#[test]
+fn a_key_that_was_on_its_way_shuts_nothing_down() {
+    let mut panel = Panel::new(Question::users_damaged(), SCREEN, 1000);
+    assert_eq!(panel.focus, Some(Part::Button(Button::Restart)));
+    for (at, key) in [(1001, Key::Enter), (1400, Key::Character(' ')), (1800, Key::Tab), (2200, Key::Enter)] {
+        assert_eq!(panel.key(&event(key, false), at), Step::Nothing, "{at}");
+    }
+    assert_eq!(panel.key(&event(Key::Enter, false), 2700), Step::Answered(Answer::Restart));
+    // The Tab key goes from the field to what is beside it at once, and nothing happens there.
+    let mut panel = Panel::new(Question::Unlock { user: anna() }, SCREEN, 1000);
+    assert_eq!(panel.key(&event(Key::Tab, false), 1001), Step::Redraw);
+    assert!(!matches!(panel.focus, Some(Part::Field(_))));
+    assert_eq!(panel.key(&event(Key::Enter, false), 1002), Step::Nothing);
 }
 
 #[test]
@@ -669,7 +770,7 @@ fn a_key_that_is_held_answers_nothing() {
 #[test]
 fn whatever_happens_there_is_an_order_in_it() {
     let users = |count: usize| (0..count).map(|index| person(index as u16 + 1, "Anna", index % 3 != 1)).collect::<Vec<_>>();
-    let questions = |chance: &mut Chance| match chance.below(12) {
+    let questions = |chance: &mut Chance| match chance.below(17) {
         0 => Question::SignIn { users: users(1 + chance.below(16)), chosen: chance.below(20) },
         1 => Question::Unlock { user: users(2).remove(chance.below(2)) },
         2 => Question::Elevate {
@@ -687,6 +788,11 @@ fn whatever_happens_there_is_an_order_in_it() {
         8 => volume(chance.below(2) == 0),
         9 => Question::NewRecoveryKey,
         10 => Question::NewPassword { whose: Whose::Disk, old: chance.below(2) == 0 },
+        11 => to("api.chat.com", [None, Some("192.168.1.1")][chance.below(2)], Some(443)),
+        12 => server("255.255.255.255", None),
+        13 => entrance(),
+        14 => network(),
+        15 => screen_size(1_000_000),
         _ => Question::users_damaged(),
     };
     const KEYS: [Key; 14] = [
@@ -741,8 +847,9 @@ fn whatever_happens_there_is_an_order_in_it() {
                     can_answer && *user == person.map_or(0, |person| person.number) && text.text().is_empty() != has_password
                 }
                 Answer::NewPassword { old, .. } => can_answer && old.is_some() == (panel.fields.len() == 3),
-                Answer::Yes => matches!(panel.question, Question::Permission { .. }),
-                Answer::No => !panel.question.is_full(),
+                Answer::Yes => matches!(panel.question, Question::Permission { .. } | Question::Network { .. } | Question::ScreenSize { .. }),
+                Answer::No => !panel.question.is_full() && !panel.question.is_about_reach(),
+                Answer::Reach { for_now, .. } => panel.question.is_about_reach() && *for_now == panel.for_now,
                 Answer::Restart => has(Button::Restart),
                 Answer::ShutDown => has(Button::ShutDown),
                 Answer::UseRecoveryKey => has(Button::RecoveryKey),
@@ -829,4 +936,174 @@ fn a_command_of_the_desktop_is_none_of_the_panel() {
     assert_eq!(panel.key(&with(Key::Character('a'), true, false), LATER), Step::Redraw);
     type_in(&mut panel, "x");
     assert_eq!(press(&mut panel, Key::Enter), password(1, "x"));
+}
+
+/// What the user is asked about a server, and what each button and each key says to it.
+#[test]
+fn a_server_is_allowed_as_far_as_the_user_says() {
+    for (question, this, all) in [
+        (server("api.chat.com", Some(443)), Button::ThisServer, Button::AllServers),
+        (server("203.0.113.7", None), Button::ThisServer, Button::AllServers),
+        (to("printer.example", Some("192.168.1.20"), Some(631)), Button::ThisDevice, Button::AllDevices),
+        (server("192.168.1.20", Some(631)), Button::ThisDevice, Button::AllDevices),
+        (server("255.255.255.255", Some(1900)), Button::ThisAddress, Button::AllDevices),
+        (server("192.168.1.255", Some(137)), Button::ThisAddress, Button::AllDevices),
+        (entrance(), Button::FromHome, Button::FromAnywhere),
+    ] {
+        assert!(!question.is_full());
+        let new = || asked(question.clone());
+        for (button, choice) in [(this, Choice::This), (all, Choice::All), (Button::No, Choice::No)] {
+            assert_eq!(click(&mut new(), Part::Button(button)), reach(choice, false), "{button:?}");
+        }
+        // Enter and Escape are a no, as long as the user has gone nowhere else.
+        for key in [Key::Enter, Key::Escape, Key::Character(' ')] {
+            assert_eq!(press(&mut new(), key), reach(Choice::No, false), "{key:?}");
+        }
+        // The box comes before the buttons. The blank ticks it, and it is part of whatever is answered then.
+        let mut panel = new();
+        press(&mut panel, Key::Tab);
+        assert_eq!(panel.focus, Some(Part::Tick));
+        assert_eq!(press(&mut panel, Key::Enter), reach(Choice::No, false));
+        for ticked in [true, false, true] {
+            assert_eq!(press(&mut panel, Key::Character(' ')), Step::Redraw);
+            assert_eq!((panel.for_now, panel.state().ends_with(", until it ends")), (ticked, ticked));
+        }
+        assert_eq!(press(&mut panel, Key::Enter), reach(Choice::No, true));
+        assert_eq!(press(&mut panel, Key::Escape), reach(Choice::No, true));
+        press(&mut panel, Key::Right);
+        assert_eq!(press(&mut panel, Key::Enter), reach(Choice::This, true));
+        press(&mut panel, Key::Down);
+        assert_eq!(press(&mut panel, Key::Enter), reach(Choice::All, true));
+        press(&mut panel, Key::Left);
+        press(&mut panel, Key::Up);
+        assert_eq!(panel.focus, Some(Part::Tick));
+        assert_eq!(click(&mut panel, Part::Tick), Step::Redraw);
+        assert_eq!(click(&mut panel, Part::Button(this)), reach(Choice::This, false));
+    }
+}
+
+/// Somebody types, or clicks, when the question comes: he has neither answered it nor ticked anything.
+#[test]
+fn a_question_about_a_server_takes_nothing_at_once() {
+    let mut panel = Panel::new(server("api.chat.com", Some(443)), SCREEN, 1000);
+    for part in [Part::Tick, Part::Button(Button::AllServers)] {
+        let at = place(&panel, part);
+        panel.mouse(at, Press::Down { clicks: 1 }, 1000 + MOMENT_MS - 1);
+        assert_eq!(panel.mouse(at, Press::Up, 1000 + MOMENT_MS), Step::Nothing);
+    }
+    assert!(!panel.for_now);
+    for key in [Key::Escape, Key::Enter, Key::Character(' '), Key::Tab] {
+        assert_eq!(panel.key(&event(key, false), 1100), Step::Nothing);
+    }
+    assert_eq!(panel.focus, Some(Part::Button(Button::No)));
+}
+
+#[test]
+fn a_network_is_public_unless_somebody_says_otherwise() {
+    assert_eq!(press(&mut asked(network()), Key::Enter), Step::Answered(Answer::No));
+    assert_eq!(press(&mut asked(network()), Key::Escape), Step::Answered(Answer::No));
+    assert_eq!(click(&mut asked(network()), Part::Button(Button::Public)), Step::Answered(Answer::No));
+    assert_eq!(click(&mut asked(network()), Part::Button(Button::AtHome)), Step::Answered(Answer::Yes));
+    assert_eq!(asked(network()).state(), "network: 10.0.2.0/24");
+}
+
+/// The user reads where it goes, and by which name it was called.
+#[test]
+fn the_panel_says_whose_server_it_is() {
+    let words = |question| texts(&asked(question)).join(" ");
+    let shown = words(server("API.Chat.com.", Some(443)));
+    assert!(shown.starts_with("Chat wants to connect to api.chat.com Port 443 (web, encrypted) It was started from"), "{shown}");
+    let shown = words(to("api.chat.com", Some("203.0.113.7"), Some(80)));
+    assert!(!shown.contains("203.0.113.7"), "{shown}");
+    let shown = words(to("evil.example", Some("192.168.1.1"), Some(80)));
+    assert!(shown.contains("evil.example Port 80 (web) This name leads to a device in your own network: 192.168.1.1."), "{shown}");
+    let shown = words(to("203.0.113.7", Some("203.0.113.7"), Some(80)));
+    assert!(shown.contains("The program has not said the name of the server."), "{shown}");
+    // One address that is that of everybody at home, by its number and by a name.
+    for question in [server("192.168.1.255", Some(137)), to("all.example", Some("192.168.1.255"), Some(137))] {
+        let shown = words(question);
+        assert!(shown.contains("All devices in your own network hear what is sent there.") && !shown.contains("a device in"), "{shown}");
+    }
+    // Whatever stands in front, the end of the name is there, which says whose it is.
+    let long = format!("api.chat.com.{}evil.example", "a-long-part.".repeat(18));
+    let panel = asked(server(&long, Some(443)));
+    let name = texts(&panel).into_iter().find(|text| text.starts_with("api.chat.com")).unwrap();
+    assert!(name.ends_with("a-long-part.evil.example") && name.contains("..."), "{name}");
+    assert_eq!(texts(&panel).iter().filter(|text| text.contains("evil")).count(), 1);
+}
+
+/// Two programs can have to do with it. The question names both, and says whom the answer is for.
+#[test]
+fn the_panel_names_the_one_who_has_started_it() {
+    for (other, names, state) in [
+        (None, "Chat wants to", "way in: Chat at 5000/TCP"),
+        (Some(Other::Started("curl".into())), "curl, started by Chat, wants to", "way in: curl started by Chat at 5000/TCP"),
+        (Some(Other::Starter("Notepad".into())), "Chat, started by Notepad, wants to", "way in: Chat started by Notepad at 5000/TCP"),
+    ] {
+        let is_two = other.is_some();
+        let panel = asked(Question::Entrance { by: chat(other), port: 5000, protocol: Protocol::Tcp });
+        assert_eq!(panel.state(), state);
+        let words = texts(&panel).join(" ");
+        assert!(words.starts_with(names), "{words}");
+        assert_eq!(words.contains("The answer is for Chat."), is_two, "{words}");
+    }
+    let panel = asked(to("nas.example", Some("192.168.1.20"), None));
+    assert_eq!(panel.state(), "server: Chat to nas.example = 192.168.1.20, any port, at home");
+}
+
+/// A program can name its servers. They stand below the network, and none of them is allowed that does not.
+#[test]
+fn the_servers_of_a_note_are_part_of_the_question() {
+    let with = |line: &str, asks: &str| {
+        let Question::Permission { program, icon, file, maker, .. } = permission() else { unreachable!() };
+        let servers = Reaches::read(Some(line)).first(MOST_SERVERS);
+        asked(Question::Permission { program, icon, file, maker, asks: Asks::read(asks), servers })
+    };
+    let panel = with("api.chat.com:443, *.chat.com", "network, usb");
+    assert_eq!(panel.state(), "permission: knock (network, usb; api.chat.com:443, *.chat.com)");
+    let texts = texts(&panel);
+    let at = texts.iter().position(|text| *text == "use the network").unwrap();
+    assert_eq!(texts[at + 1], "and to connect to api.chat.com:443, *.chat.com");
+    let many = (0..10).map(|number| format!("a{number}.example")).collect::<Vec<_>>().join(", ");
+    let panel = with(&many, "network");
+    let words = self::texts(&panel).join(" ");
+    let count = (0..10).filter(|number| words.contains(&format!("a{number}.example"))).count();
+    assert_eq!(count, MOST_SERVERS, "{words}");
+}
+
+#[test]
+fn a_size_of_the_screen_stays_only_if_somebody_says_so() {
+    let panel = || asked(screen_size(LATER + TRIAL));
+    assert!(!panel().question().is_full());
+    assert_eq!(panel().state(), "screen size: 1920x1080");
+    // The keyboard is on the answer with which nothing has changed.
+    assert_eq!(press(&mut panel(), Key::Enter), Step::Answered(Answer::No));
+    assert_eq!(press(&mut panel(), Key::Escape), Step::Answered(Answer::No));
+    assert_eq!(click(&mut panel(), Part::Button(Button::GoBack)), Step::Answered(Answer::No));
+    assert_eq!(click(&mut panel(), Part::Button(Button::Keep)), Step::Answered(Answer::Yes));
+    let mut by_keys = panel();
+    assert_eq!(press(&mut by_keys, Key::Tab), Step::Redraw);
+    assert_eq!(press(&mut by_keys, Key::Enter), Step::Answered(Answer::Yes));
+}
+
+#[test]
+fn without_an_answer_the_old_size_comes_back() {
+    let mut panel = Panel::new(screen_size(TRIAL), SCREEN, 0);
+    let left = |panel: &Panel| texts(panel).into_iter().find(|text| text.starts_with("In ")).unwrap().to_string();
+    assert!(left(&panel).starts_with("In 15 seconds"));
+    assert_eq!(panel.tick(900), Step::Nothing);
+    assert_eq!(panel.tick(1000), Step::Redraw);
+    assert!(left(&panel).starts_with("In 14 seconds"));
+    assert_eq!(panel.tick(1500), Step::Nothing);
+    assert_eq!(panel.tick(14_000), Step::Redraw);
+    assert!(left(&panel).starts_with("In 1 second it"));
+    assert_eq!(panel.tick(14_999), Step::Nothing);
+    assert_eq!(panel.tick(15_000), Step::Answered(Answer::No));
+    // Also if nobody has asked for the time for long.
+    assert_eq!(Panel::new(screen_size(TRIAL), SCREEN, 0).tick(60_000), Step::Answered(Answer::No));
+    // What was typed when the panel came has kept no size.
+    let mut early = Panel::new(screen_size(TRIAL), SCREEN, 0);
+    for key in [Key::Tab, Key::Enter, Key::Character(' ')] {
+        assert_eq!(early.key(&event(key, false), 100), Step::Nothing);
+    }
 }

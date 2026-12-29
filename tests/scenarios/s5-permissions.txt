@@ -15,10 +15,14 @@ wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (1280x800, 2 windows)" 20
 
 # The sample itself.
+# It waits for others as well, and whether anybody can come in this network would be asked (step 7.17).
+line "firewall network public"
+wait-serial "shell? /> " 20
 line "samples/faults.app permissions"
 wait-serial "faults: reading files: 5 of 5 ways are open" 60
 wait-serial "faults: changing files: 7 of 7 ways are open" 20
 wait-serial "faults: using the network: 5 of 5 ways are open" 60
+wait-serial "faults: using it with addresses of both kinds: 4 of 4 ways are open" 20
 wait-serial "faults: accepting connections: 2 of 2 ways are open" 20
 wait-serial "faults: starting other programs: 1 of 1 ways are open" 60
 wait-serial "faults: what takes no permission: 11 of 11 ways are open" 60
@@ -57,6 +61,7 @@ wait-serial "faults: /Home/Documents/Welcome.txt: not allowed (it has no permiss
 wait-serial "faults: reading files: 0 of 5 ways are open" 20
 wait-serial "faults: changing files: 0 of 7 ways are open" 20
 wait-serial "faults: using the network: 0 of 5 ways are open" 20
+wait-serial "faults: using it with addresses of both kinds: 0 of 4 ways are open" 20
 wait-serial "faults: accepting connections: 0 of 2 ways are open" 20
 wait-serial "faults: starting other programs: 0 of 1 ways are open" 20
 wait-serial "faults: what takes no permission: 11 of 11 ways are open" 60
@@ -95,8 +100,28 @@ key ret
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Allowed Faults (program {n}): read and change all your files, use the network, accept connections from the network, start other programs" 20
 wait-serial "faults: reading files: 5 of 5 ways are open" 60
-wait-serial "faults: changing files: 7 of 7 ways are open" 20
+wait-aside "faults: changing files: 7 of 7 ways are open" 20
+# Where to on the network is a question of its own (step 7.10).
+wait-serial "guard| server: Faults to faults.example, any port\n" 30
+sleep 1500
+key tab
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Faults (program {n}): all of the Internet\n" 20
+# And so is who may come to it, for each port (step 7.17). With a no it waits there as with a yes, and is not told.
+wait-aside "guard| way in: Faults at 8123/TCP\n" 60
 wait-serial "faults: using the network: 5 of 5 ways are open" 60
+wait-serial "faults: using it with addresses of both kinds: 4 of 4 ways are open" 20
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Faults (program {n}): connections from the own network\n" 20
+wait-serial "guard| way in: Faults at 8123/UDP\n" 30
+sleep 1500
+key esc
+wait-serial "[ INFO ] Refused Faults (program {n}): connections from others (the user has said no)" 20
 wait-serial "faults: accepting connections: 2 of 2 ways are open" 20
 wait-serial "faults: starting other programs: 1 of 1 ways are open" 60
 wait-serial "faults: what takes no permission: 11 of 11 ways are open" 60
@@ -150,13 +175,13 @@ sleep 1500
 key esc
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Refused Faults (program {n}): " 20
-wait-serial "faults: /Home/Documents/Welcome.txt is closed to me in 17 ways" 20
+wait-serial "faults: /Home/Documents/Welcome.txt is closed to me in 22 ways" 20
 wait-serial "shell? /> " 20
 line "reg user/permissions | grep /may | wc -l"
 wait-serial "shell| 1" 20
 wait-serial "shell? /> " 20
 line "shutdown"
-wait-serial "[  OK  ] Stopped guard (4 questions since boot)" 60
+wait-serial "[  OK  ] Stopped guard (7 questions since boot)" 60
 wait-exit 60
 reject-serial "WENT WRONG"
 reject-serial "[FAILED]"

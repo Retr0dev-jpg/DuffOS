@@ -15,6 +15,7 @@ wait-serial "[ WARN ] USB controller at 00:02.0 — an interrupt by MSI-X that i
 wait-serial "[  OK  ] Enumerated USB devices (3 connected, 3 in use, 8 ports)" 20
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
+wait-log "; the clock ticks on: USB has to be looked at)" 20
 
 # Keys and the mouse.
 line "echo typed on a USB keyboard"

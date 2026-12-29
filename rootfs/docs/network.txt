@@ -7,7 +7,9 @@ give a machine, and for those most computers have. Nobody has tried these
 yet; the log says so when it finds one. Of several adapters the first with
 a cable in it is used. A computer with another adapter, with one for Wi-Fi
 only, or with none, works as before, without a network: the log says so in
-one line, and so does everything below.
+one line, and so does everything below. If there is an adapter that is not
+used, they say which it is, and if DuffOS has a driver for it and could not
+start it, what did not work.
 
 What happens by itself
 
@@ -18,6 +20,15 @@ What happens by itself
   the address               comes with a mask, a gateway and the name
                             servers, for a time (the lease). It is
                             renewed when half of that time has passed
+  IPv6                      where the router offers it, the computer has
+                            an address of that kind too, and one more
+                            for each network the router announces. It is
+                            the same at each start, and another one in
+                            every other network. "ipconfig" shows it,
+                            and Settings, page Network. Programs that
+                            go to a server by its name take it where it
+                            leads to the Internet, and the address of
+                            four numbers where it does not answer
   the cable is pulled       the address is given up and connections end;
                             with the cable back, the server is asked
                             anew
@@ -33,15 +44,20 @@ Where it shows
                             cable out, no address, no adapter. The
                             pointer resting on it says which, with the
                             address; a click opens Settings on the page
-                            "Network"
+                            "Network". Red on it: the firewall lets
+                            nothing through, and the click leads to the
+                            page "Firewall"
   Settings, page Network    how the network stands, "Renew", the address
-                            by hand, the name of the computer, the time
+                            by hand, the name of the computer, the time;
+                            whether this network is at home
+  Settings, page Firewall   who goes where, who was kept out, and the
+                            rules: see below
   Settings, page Date       the time zone, and the clock by hand where
   and time                  the time does not come from the network
   Task Manager              the box at the top: how the network stands,
                             how much was sent and received
-  Command Prompt            ipconfig, ping, nslookup, arp, netstat and
-                            curl (see shell.txt)
+  Command Prompt            ipconfig, ping, nslookup, arp, netstat,
+                            firewall and curl (see shell.txt)
   the log                   every change: "dmesg"
 
 An address by hand
@@ -61,11 +77,95 @@ An address by hand
   used is said below the fields, and nothing changes then. The switch
   on again asks a DHCP server.
 
+Where programs go
+
+  A program goes nowhere before you say so, not even one that may use the
+  network. When it wants to connect to a server, you are asked: the
+  question names the program, the server and the port.
+
+  Only this server          from now on, and to this port
+  All of the Internet       wherever it wants to, but not to the devices
+                            in your own network
+  No (or Esc)               not there. The program is told so
+  Only until it ends        a box: the answer is forgotten with the
+                            program
+
+  A server can also be a device in your own network, such as a printer or
+  the router. The question says so then, and an answer about the Internet
+  is none about it. Some programs name their servers when they are
+  installed; the Installer shows them, and you are asked about any other.
+
+  The programs of DuffOS that go to servers for you, such as curl and
+  "Programs and Updates", and the samples in /samples go without a
+  question. They have rules like any other, and can be blocked.
+
+The page Firewall of Settings
+
+  At the top is what happens where you have said nothing, and "Change"
+  beside it: "You are asked about new servers"; "Only what was allowed
+  gets out", and nobody is asked about the rest; "Nothing gets out or in",
+  as if the cable was not there. Below it is whether this network is at
+  home, with a switch, and then there are three lists:
+
+  Programs                  who uses the network, or has rules. Enter,
+                            or a click, shows the rules of one, each
+                            with a switch and with a cross that removes
+                            it (or Delete). You are asked again then.
+                            "All of the Internet" and "Home network" are
+                            switches of their own. The field below them
+                            takes another server: "api.example.com",
+                            "*.example.com:443" for all below a name,
+                            "203.0.113.7:web", "[2001:db8::7]:443"
+  Connections               who is connected with whom, by name, and
+                            who waits for others. "End" beside it ends
+                            it, and so does Enter on the line
+  Kept out                  what was not let through since the computer
+                            was started, the last 64 of it. "Allow"
+                            makes a rule for just that, which holds at
+                            once, also if you have said no "until it
+                            ends"
+
+  Where two rules are about the same server, the more precise one counts,
+  and a no before a yes. A program can have 64 rules. With "For everybody
+  on this computer" ticked the rules are those for all who use it, and an
+  administrator has to allow a change; what is blocked there nobody can
+  allow for himself.
+
+  A rule about a name holds for all addresses of it, whether they have
+  four numbers or are of IPv6. One that blocks an address of four numbers
+  blocks the ways to it through IPv6 as well.
+
+  Whether a program may use the network at all is said on the page
+  "Permissions" (see programs.txt). "Forget" there takes back the rules
+  as well.
+
+Who gets in
+
+  Nobody, before you say so. When a program wants to let others connect
+  to it, you are asked: "Only from my home network", "From anywhere" or
+  "No". What you say can be taken back, and holds at once. The home
+  network is the one this computer is in, and those behind the same
+  router; the other customers of your provider are not in it. That holds
+  for IPv6 too. There no router stands between the Internet and this
+  computer that would keep anybody out, and nobody gets in all the same.
+
+  A network is one at home, or a public one, such as that of a hotel. In
+  a public one nobody can connect to this computer, whatever you have
+  allowed, and it does not answer whoever looks for it, not even a ping.
+  Each network is a public one until an administrator has said that it
+  is at home. He is asked when it matters, and can say it at any time on
+  the pages "Firewall" and "Network", or with "firewall network home". A
+  network is known by its router: with another router it is another
+  network.
+
 The same in the registry (see shell.txt), below "system/network/":
 
   address                   "automatic", or the address
   mask, gateway, dns        for an address by hand; "none" for no
                             gateway or no name server
+  ipv6                      yes or no: whether the computer has
+                            addresses of IPv6 too. Yes, if there is
+                            nothing here
   computer name             what the DHCP server is told: letters,
                             digits and "-"
   time from the network     yes or no
@@ -91,6 +191,11 @@ When something does not work
   ping <the gateway>        the gateway is in the list of "ipconfig".
                             If it answers, the cable and the address
                             are in order
+  "this network has no way to an address of that kind"
+                            it is one of IPv6, and the router offers
+                            none, or the other way round. By its name
+                            the machine is reached if it has an address
+                            of the other kind
   nslookup <a name>         asks the name servers. If addresses work
                             and names do not, the name server is what
                             is missing
@@ -121,6 +226,10 @@ Encrypted connections
                             page Date and time, sets it).
                             Otherwise only the owner of the server can
                             help
+  the certificate on this computer that vouches for the server was
+  good until some day
+                            it is one of those in /System/Certificates.
+                            Whoever gave it to you has a new one
   the clock of this computer says ...
                             the clock is wrong for certain. A computer
                             whose battery is empty starts with an old
@@ -166,10 +275,17 @@ Programs
 
   /samples/knock.app tcp <machine> <port> <words>
   /samples/knock.app listen <port>
+  /samples/knock.app listen <port> both
+
+  With "both" machines get in at the address of IPv6 too, and without it
+  only at the one of four numbers, as with every program that was made
+  before DuffOS knew the other kind.
 
   Started without words it lists what it can do.
 
 What there is not
 
-  No Wi-Fi and no other adapter; no IPv6; no browser; no shared folders;
-  nothing that looks for programs on the network and installs them.
+  No Wi-Fi and no other adapter; no DHCP server is asked for an address of
+  IPv6, and none can be set by hand; programs in C have no way to the
+  network; no browser; no shared folders; nothing that looks for programs
+  on the network and installs them.

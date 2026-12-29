@@ -1,0 +1,110 @@
+# Phase 7, step 7.10: the firewall while connections stand. A rule that is taken back holds at once: the connection that
+# it had allowed ends, and that of somebody else does not. `firewall end` ends one connection and leaves the rule, and it
+# ends a socket that only waits for somebody. *Block everything* is as if the cable was out, and called by its name:
+# connections end, nothing goes out, not even what the system wants, and when it is over the computer gets its address
+# again. In the mode in which nobody is asked, only what was allowed gets out. The programs of the system go where they
+# always went.
+option features test-mirror,start-windows
+option network lab
+option lab name server.example 203.0.113.7
+option lab name other.example 203.0.113.8
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "cp samples/knock.app Home/mine.app; echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+
+line "Home/mine.app hold server.example 7 > /tmp/held.txt &"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): a server\n" 20
+wait-lab "echo: 10.77.0.50 connected" 20
+line "samples/knock.app hold other.example 7 > /tmp/sample.txt &"
+wait-lab "echo: 10.77.0.50 connected" 20
+line "clear; firewall connections"
+wait-serial "server.example:7 (203.0.113.7)" 20
+wait-serial "other.example:7 (203.0.113.8)" 20
+wait-idle
+shot n-fw-back-1-connections
+
+# What the user has said is taken back.
+line "answer=$(reg user/permissions | grep /reaches); reg rm ${answer%% =*}"
+wait-serial "[ INFO ] Ended a connection of Knock (program {n}): the firewall does not allow it any more" 20
+wait-lab "echo: 10.77.0.50 is gone (" 20
+line "wait %1; cat /tmp/held.txt; firewall connections | grep -c Knock"
+wait-serial "knock: holding the connection (Ctrl+C ends it)" 20
+wait-serial "shell| 1\n" 20
+line "last=$(firewall connections | grep Knock); firewall end ${last%% *}"
+wait-lab "echo: 10.77.0.50 is gone (" 20
+line "firewall connections"
+wait-serial "shell| No program has a connection." 20
+wait-serial "shell? /> " 20
+line "firewall end 4711"
+wait-serial "shell| firewall: 4711: there is no connection with this number" 20
+wait-serial "shell? /> " 20
+# What only waits for somebody ends as well.
+line "samples/knock.app listen 4000 &"
+# A sample may be reached, but whether anybody can come in this network nobody has said yet.
+wait-serial "guard| network: 10.77.0.0/24\n" 30
+sleep 1500
+key esc
+wait-serial "knock: listening on port 4000" 20
+line "last=$(firewall connections | grep 'port 4000'); firewall end ${last%% *}"
+wait-serial "knock: port 4000: the connection is closed" 20
+line "firewall connections"
+wait-serial "shell| No program has a connection." 20
+wait-serial "shell? /> " 20
+
+# As if the cable was out.
+line "samples/knock.app hold other.example 7 &"
+wait-lab "echo: 10.77.0.50 connected" 20
+line "firewall mode blocked"
+wait-serial "[ INFO ] Network is blocked by the firewall (gave up 10.77.0.50; 1 connection ended)" 20
+line "ipconfig"
+wait-serial "shell| State             blocked by the firewall" 20
+line "ping -n 1 10.77.0.1"
+wait-serial "blocked by the firewall" 20
+line "samples/knock.app tcp 203.0.113.7 7 a sample"
+wait-serial "shell| knock: 203.0.113.7:7: " 30
+line "Home/mine.app tcp server.example 7 mine"
+wait-serial "shell| knock: server.example: " 30
+wait-idle
+shot n-fw-back-2-blocked
+line "firewall mode ask"
+wait-serial "[ INFO ] Network is not blocked by the firewall any more (1000 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
+line "samples/knock.app tcp server.example 7 back again"
+wait-serial "answered over TCP: back again" 30
+
+# Nobody is asked.
+line "firewall mode allowed; firewall mode"
+wait-serial "shell| only what was allowed gets out" 20
+line "Home/mine.app tcp server.example 7 mine"
+wait-serial "knock: server.example: the firewall does not let this program connect there" 30
+line "samples/knock.app tcp server.example 7 a sample"
+wait-serial "answered over TCP: a sample" 30
+wait-serial "shell? /> " 20
+line "firewall mode nothing"
+wait-serial "shell| firewall: the mode is one of these: ask, allowed, blocked" 20
+wait-serial "shell? /> " 20
+
+# It is blocked from the start on.
+line "firewall mode blocked"
+wait-serial "[ INFO ] Network is blocked by the firewall (gave up 10.77.0.50; no connection was open)" 20
+line "reboot"
+wait-serial "[  OK  ] Started firewall (blocks everything; nothing goes over the cable)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "ipconfig"
+wait-serial "shell| State             blocked by the firewall" 20
+wait-serial "shell? /> " 20
+line "firewall mode ask"
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
+wait-serial "[  OK  ] Set the clock from the network (" 30
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

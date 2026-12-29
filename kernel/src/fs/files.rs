@@ -8,38 +8,54 @@
 //! The users that a volume means are those of the system it was made for. So on the others,
 //! a stick or a second disk, nobody is asked for: who may use them at all may do everything
 //! there.
+//!
+//! What somebody has open stays where it is, and he can keep others from a part of it
+//! ([`super::opened`]). That is asked here as well, once it is known that the file may be used.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_fs::access::{self, SYSTEM, Want, Who};
 use duffos_fs::name::names_equal;
-use duffos_fs::{Access, FsError, Listing, Metadata, VolumeKind, WriteMode, path, words};
+use duffos_fs::opened::Program;
+use duffos_fs::{Access, FsError, Listing, Metadata, Timestamp, VolumeKind, WriteMode, path, words};
 
+use super::opened::{self, How, Opened};
 use super::{AnyVolume, modifying, not_a_volume, place_for_new, reading, IN_THE_FOLDER_OF_VOLUMES};
+use crate::room;
 use crate::volumes::{self, At, PULLED_OUT};
 
 /// The files of all volumes for this one.
 #[derive(Debug, Clone, Copy)]
-pub struct Files<'a>(pub Who<'a>);
+pub struct Files<'a> {
+    who: Who<'a>,
+    /// The program that works for him.
+    program: Option<Program<'a>>,
+}
 
-impl Files<'_> {
+impl<'a> Files<'a> {
     /// For the system itself.
-    pub const OF_THE_SYSTEM: Files<'static> = Files(Who::SYSTEM);
+    pub const OF_THE_SYSTEM: Files<'static> = Files { who: Who::SYSTEM, program: None };
+
+    /// For whoever this program works for.
+    pub fn new(who: Who<'a>, program: Program<'a>) -> Self {
+        Self { who, program: Some(program) }
+    }
 
     /// Who is asked for on the volume that a path has led to.
     fn on(&self, at: &At) -> Who<'_> {
-        if matches!(at, At::Root | At::Reserved) { self.0 } else { Who::SYSTEM }
+        if matches!(at, At::Root | At::Reserved) { self.who } else { Who::SYSTEM }
     }
 
-    /// Lets `f` read something at `path`, if he may do what he wants with it.
+    /// Lets `f` read something at `path`, which has led to `at`, if he may do what he wants
+    /// with it.
     fn read<R>(
         &self,
+        at: At,
         path: &str,
         want: Want,
         f: impl FnOnce(&mut AnyVolume, &str) -> Result<R, FsError>,
     ) -> Result<R, FsError> {
-        let at = volumes::find(path);
         let who = self.on(&at);
         reading(at, path, |volume, path| {
             access::ask(volume, &who, path, want)?;
@@ -72,7 +88,7 @@ impl Files<'_> {
     pub fn ask(&self, path: &str, want: Want) -> Result<(), FsError> {
         match volumes::find(path) {
             At::Folder => Ok(()),
-            _ => self.read(path, want, |_, _| Ok(())),
+            at => self.read(at, path, want, |_, _| Ok(())),
         }
     }
 
@@ -85,13 +101,14 @@ impl Files<'_> {
     /// Lists what can be read of a folder, and says why there may be more in it
     /// ([`FileSystem::list_readable`]).
     pub fn list_readable(&self, path: &str) -> Result<Listing, FsError> {
-        if let At::Folder = volumes::find(path) {
-            return Ok(Listing::whole(volumes::names().into_iter().map(folder).collect()));
+        let at = volumes::find(path);
+        if let At::Folder = at {
+            return Ok(Listing::whole(room::gather(volumes::names()?.into_iter().map(folder))?));
         }
-        let mut listing = self.read(path, Want::Read, |volume, path| volume.list_readable(path))?;
+        let mut listing = self.read(at, path, Want::Read, |volume, path| volume.list_readable(path))?;
         if path::components(path).next().is_none() && volumes::are_open() {
             listing.entries.retain(|entry| !names_equal(&entry.name, volumes::FOLDER));
-            listing.entries.push(folder(volumes::FOLDER.into()));
+            room::push(&mut listing.entries, folder(volumes::FOLDER.into()))?;
         }
         Ok(listing)
     }
@@ -99,27 +116,91 @@ impl Files<'_> {
     /// Describes one file or folder.
     pub fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
         match volumes::find(path) {
-            At::Folder => return Ok(folder(volumes::FOLDER.into())),
+            At::Folder => Ok(folder(volumes::FOLDER.into())),
             // The volume itself has no name for the folder at its top.
-            At::Volume(volume, inside) if inside == path::ROOT => return Ok(folder(volume.name().into())),
-            _ => {}
+            At::Volume(volume, inside) if inside == path::ROOT => Ok(folder(volume.name().into())),
+            at => self.read(at, path, Want::See, |volume, path| volume.metadata(path)),
         }
-        self.read(path, Want::See, |volume, path| volume.metadata(path))
     }
 
     /// Reads from a file starting at `offset`; returns the number of bytes read.
     pub fn read_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
-        self.read(path, Want::Read, |volume, path| volume.read_at(path, offset, buffer))
+        let at = volumes::find(path);
+        let on = at.number();
+        self.read(at, path, Want::Read, |volume, path| {
+            let bytes = offset..offset.saturating_add(buffer.len() as u64);
+            opened::ask(volume, on, path, self.program, bytes, false)?;
+            volume.read_at(path, offset, buffer)
+        })
     }
 
     /// Writes `data` to a file, creating it if necessary.
     pub fn write(&self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
-        self.change(place_for_new(path)?, path, Want::Write, |volume, path| volume.write(path, data, mode))
+        let at = place_for_new(path)?;
+        let on = at.number();
+        self.change(at, path, Want::Write, |volume, path| {
+            opened::ask_to_write(volume, on, path, self.program, mode)?;
+            volume.write(path, data, mode)
+        })
     }
 
-    /// Writes over a part of a file, where it is on the disk.
-    pub fn overwrite(&self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
-        self.change(not_a_volume(volumes::find(path))?, path, Want::Write, |volume, path| volume.overwrite(path, offset, data))
+    /// Opens a file as `how` says. Whether he may do with it what he wants to is asked here;
+    /// afterwards what is open is the right to it.
+    pub fn open(&self, path: &str, how: &How) -> Result<Opened, FsError> {
+        let at = if how.makes.is_some() { place_for_new(path)? } else { volumes::find(path) };
+        let (on, who) = (at.number(), self.on(&at));
+        // No program has the number 0.
+        let program = self.program.unwrap_or(Program { number: 0, name: "DuffOS" });
+        let mut opened = None;
+        let open = |volume: &mut AnyVolume, path: &str| {
+            let (is_there, is_folder) = match volume.metadata(path) {
+                Ok(found) => (true, found.is_dir),
+                Err(FsError::NotFound) if how.makes.is_some() => (false, false),
+                Err(error) => {
+                    // Whether something is there is not for everybody to know.
+                    access::ask(volume, &who, path, Want::See)?;
+                    return Err(error);
+                }
+            };
+            let wants = [(Want::Read, how.reads && is_there), (Want::Write, how.writes), (Want::Change, how.passes)];
+            for (want, _) in wants.into_iter().filter(|(_, is_wanted)| *is_wanted) {
+                access::ask(volume, &who, path, want)?;
+            }
+            if is_folder {
+                return Err(FsError::IsAFolder);
+            }
+            if is_there && how.makes == Some(opened::Make::New) {
+                return Err(FsError::AlreadyExists);
+            }
+            if !is_there {
+                volume.set_maker(if on == 0 { who.maker(path) } else { None });
+                let made = volume.write(path, b"", WriteMode::Replace);
+                volume.set_maker(None);
+                made?;
+            } else if how.empties {
+                opened::ask_to_write(volume, on, path, self.program, WriteMode::Replace)?;
+                volume.set_len(path, 0)?;
+            }
+            match Opened::enter(volume, on, path, program, how) {
+                Ok(new) => opened = Some(new),
+                Err(error) => {
+                    if !is_there {
+                        volume.remove(path)?;
+                    }
+                    return Err(error);
+                }
+            }
+            Ok(())
+        };
+        if how.makes.is_some() || how.empties { modifying(at, path, open) } else { reading(at, path, open) }?;
+        opened.ok_or(FsError::NotFound)
+    }
+
+    /// Changes when the thing at `path` was changed last, as it says of itself.
+    pub fn set_modified(&self, path: &str, time: Timestamp) -> Result<(), FsError> {
+        self.change(not_a_volume(volumes::find(path))?, path, Want::Write, |volume, path| {
+            volume.set_modified(path, time)
+        })
     }
 
     /// Creates an empty folder. One of those that the system keeps itself in is the system's,
@@ -141,7 +222,12 @@ impl Files<'_> {
 
     /// Removes a file or an empty folder.
     pub fn remove(&self, path: &str) -> Result<(), FsError> {
-        self.change(not_a_volume(volumes::find(path))?, path, Want::Change, |volume, path| volume.remove(path))
+        let at = not_a_volume(volumes::find(path))?;
+        let on = at.number();
+        self.change(at, path, Want::Change, |volume, path| {
+            opened::may_go(volume, on, path)?;
+            volume.remove(path)
+        })
     }
 
     /// Gives a file or a folder another name, another folder, or both. It stays whose it is.
@@ -172,9 +258,13 @@ impl Files<'_> {
             (At::PulledOut, _) | (_, At::PulledOut) => return Err(PULLED_OUT),
             _ => return Err(FsError::OtherVolume),
         };
-        let who = self.on(&at);
+        let (on, who) = (at.number(), self.on(&at));
         modifying(at, from, |volume, from| {
             access::ask_to_take(volume, &who, from, to, replacing)?;
+            opened::may_go(volume, on, from)?;
+            if replacing {
+                opened::may_go(volume, on, to)?;
+            }
             f(volume, from, to)
         })
     }
@@ -182,14 +272,14 @@ impl Files<'_> {
     /// Whose the thing at `path` is and who may do what with it, as it counts for this one:
     /// what is in his home folder is his.
     pub fn access(&self, path: &str) -> Result<Access, FsError> {
-        reading(where_rights_count(path)?, path, |volume, path| access_for(volume, &self.0, path))
+        reading(where_rights_count(path)?, path, |volume, path| access_for(volume, &self.who, path))
     }
 
     /// Changes whose the thing at `path` is, or who may do what with it, and answers what
     /// that was before. The mode is for its owner to change and for an administrator, the
     /// owner for an administrator alone.
     pub fn set_access(&self, path: &str, owner: Option<u32>, mode: Option<u16>) -> Result<Access, FsError> {
-        let who = &self.0;
+        let who = &self.who;
         let mut before = Access { owner: SYSTEM, mode: 0 };
         modifying(where_rights_count(path)?, path, |volume, path| {
             before = access_for(volume, who, path)?;

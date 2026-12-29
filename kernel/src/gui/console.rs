@@ -16,10 +16,14 @@
 //! the line elsewhere too ([`klog`]). Drawing one takes long when everything
 //! above has to move up, so it is not done under a lock that masks interrupts.
 
-use duffos_gfx::screen::Screen;
-use duffos_gfx::scroll::Lines;
+use alloc::vec::Vec;
 
-use crate::drivers::framebuffer::{Color, FramebufferInfo};
+use duffos_gfx::screen::Screen;
+use duffos_gfx::scroll::{Cell, Lines};
+use duffos_kcore::rect::Rect;
+
+use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
+use crate::drivers::screen;
 use crate::klog::{self, Level, log_warn};
 
 use super::font::{CELL_H, CELL_W, TextStyle};
@@ -144,6 +148,12 @@ impl BootConsole {
     fn redraw_from_log(&mut self) {
         self.clear();
         klog::for_last_shown(self.lines.rows(), |line| self.draw_line(line));
+        self.present();
+    }
+
+    /// A line can move all the others, so the display adapter hears of all of the screen.
+    fn present(&self) {
+        screen::present(&[Rect::new(0, 0, self.fb.width as i32, self.fb.height as i32)]);
     }
 }
 
@@ -161,6 +171,7 @@ impl Console {
         if let Some(console) = self.0.as_mut()
             && console.active {
                 console.draw_line(line);
+                console.present();
             }
     }
 }
@@ -176,14 +187,23 @@ pub fn init(fb: FramebufferInfo) -> (usize, usize) {
     })
 }
 
+/// Memory for the letters of a console, or a line in the log that says that there is none.
+fn room_for(lines: (usize, usize)) -> Option<Vec<Cell>> {
+    let (columns, rows) = lines;
+    let cells = Lines::room(columns, rows);
+    if cells.is_none() {
+        log_warn!("Boot console — there is no memory for {columns}x{rows} characters, a full screen begins again at the top");
+    }
+    cells
+}
+
 /// Gives the console memory for the letters on the screen, once there is a heap.
 pub fn remember() {
     // The memory is taken before the console: whoever shows a line must not wait for it.
-    let Some((columns, rows)) = klog::with_console(|place| place.0.as_ref().map(|console| (console.lines.columns(), console.lines.rows()))) else {
+    let Some(lines) = klog::with_console(|place| place.0.as_ref().map(|console| (console.lines.columns(), console.lines.rows()))) else {
         return;
     };
-    let Some(cells) = Lines::room(columns, rows) else {
-        log_warn!("Boot console — there is no memory for {columns}x{rows} characters, a full screen begins again at the top");
+    let Some(cells) = room_for(lines) else {
         return;
     };
     klog::with_console(|place| {
@@ -201,8 +221,24 @@ pub fn say(text: &str, instead: bool) {
     klog::with_console(|place| {
         if let Some(console) = place.0.as_mut().filter(|console| console.active) {
             console.draw_said(text, instead);
+            console.present();
         }
     });
+}
+
+/// Lays the console out for the screen, if that has another size than when it was here last.
+fn fit_to_screen() {
+    let Some(fb) = framebuffer::info() else {
+        return;
+    };
+    if klog::with_console(|place| place.0.as_ref().is_none_or(|console| console.fb == fb)) {
+        return;
+    }
+    let mut console = BootConsole::new(fb);
+    if let Some(cells) = room_for((console.lines.columns(), console.lines.rows())) {
+        console.lines.remember(cells);
+    }
+    klog::with_console(|place| place.0 = Some(console));
 }
 
 /// Hands the screen to the desktop: the console stops drawing.
@@ -217,6 +253,7 @@ pub fn release_screen() {
 /// Takes the screen back and redraws the most recent log lines. Returns
 /// `false` if there is no console because there is no screen.
 pub fn take_screen() -> bool {
+    fit_to_screen();
     klog::with_console(|place| match place.0.as_mut() {
         Some(console) => {
             console.active = true;

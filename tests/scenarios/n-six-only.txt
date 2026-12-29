@@ -1,0 +1,60 @@
+# Phase 7, step 7.12: a network with IPv6 and nothing else. No DHCP server answers. The computer has an address all the same,
+# and its network is known by the router alone: an administrator can say that it is one at home, and it is that from
+# then on, whatever the addresses there begin with.
+option features test-mirror,start-windows
+option network lab
+option adapter e1000e
+option lab dhcp off
+option lab router6 on
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+wait-log "[ WARN ] DHCP — no answer from a server for 10 s; the network goes on asking" 60
+wait-log "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:77:0:" 30
+line "ipconfig"
+wait-serial "shell| State             connected, over IPv6 only" 20
+wait-serial "shell| IPv6 address      2001:db8:77:0:" 10
+wait-serial "shell| IPv6 router       fe80::1" 10
+wait-serial "shell? /> " 10
+line "firewall network"
+wait-serial "shell| IPv6                02:4c:41:42:00:01   public" 20
+wait-serial "shell? /> " 20
+lab knock ping from 2001:db8:77::1
+wait-lab "knock ping from 2001:db8:77::1: no answer" 20
+line "firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+lab knock ping from 2001:db8:77::1
+wait-lab "knock ping from 2001:db8:77::1: answered" 20
+lab router6 on 2001:db8:78::
+wait-serial "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:78:0:" 20
+wait-idle
+lab knock ping from 2001:db8:78::1
+wait-lab "knock ping from 2001:db8:78::1: answered" 20
+cable out
+wait-serial "[ INFO ] Network cable is out (no connection was open)" 20
+cable in
+wait-serial "[  OK  ] Got an IPv6 address from the router fe80::1 (2001:db8:78:0:" 30
+wait-serial "[ INFO ] Network is one at home (" 30
+# With a DHCP server it is another one, about which nobody has said anything.
+lab dhcp on
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
+wait-serial "[ INFO ] Network is a public one (" 20
+line "firewall network"
+wait-serial "shell| 10.77.0.0/24        02:4c:41:42:00:01   public" 20
+wait-serial "shell? /> " 20
+# An address set by hand that has no router: the network is known by the one that speaks IPv6 again, and what is said about it
+# there counts.
+line "reg set system/network/address = 10.77.0.60"
+wait-serial "[  OK  ] Set the address by hand (10.77.0.60/24, " 20
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-idle
+line "firewall network"
+wait-serial "shell| IPv6                02:4c:41:42:00:01   at home" 20
+wait-serial "shell? /> " 20
+line "firewall network public"
+wait-serial "[ INFO ] Network is a public one (" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

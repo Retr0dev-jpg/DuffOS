@@ -25,12 +25,14 @@ use alloc::sync::Arc;
 use core::sync::atomic::Ordering;
 
 use duffos_desk::notices::Kind;
-use duffos_kcore::memory::{self, Candidate};
+use duffos_kcore::memory::{self, Candidate, Swap};
 use duffos_lang::{shown, tf, tr};
 
+use super::telling::About;
 use super::{BY_TASK, Ended, Fault, MAX_PROGRAMS, Process, ending, level};
 use crate::gui::desktop::{self, Notification};
 use crate::mm::memmap::PAGE_SIZE;
+use crate::mm::swap;
 
 /// A program that is to give its memory.
 pub struct Program(Arc<Process>);
@@ -54,20 +56,29 @@ pub fn is_any_ended() -> bool {
 
 /// The program that has to go next. Not one of `tried`, which have done what they could.
 pub fn next_to_go(tried: &[u32]) -> Option<Program> {
+    let swap = match (swap::is_full(), swap::is_on()) {
+        (true, _) => Swap::Full,
+        (false, true) => Swap::Goes,
+        // Or there is none: then nobody has anything there.
+        (false, false) => Swap::GivenUp,
+    };
     let mut candidates = [Candidate::default(); MAX_PROGRAMS];
     let mut count = 0;
     for_each_thread(|process| {
         let is_known = candidates[..count].iter().any(|known| known.number == process.id);
         if count < MAX_PROGRAMS && !is_known && !tried.contains(&process.id) {
-            candidates[count] = Candidate {
+            let pages = process.pages_to_come_back() as u64;
+            let away = process.away.load(Ordering::Relaxed) as u64;
+            let program = Candidate {
                 number: process.id,
-                pages: process.pages_to_come_back() as u64,
                 system: process.system,
                 front: level::is_in_front(process),
                 unsaved: process.windows.all().any(|window| window.has_unsaved()),
                 ending: process.is_killed(),
                 backdrop: process.backdrop,
+                ..Candidate::default()
             };
+            candidates[count] = program.with_memory(pages, away, swap);
             count += 1;
         }
     });
@@ -93,6 +104,11 @@ impl Program {
     /// How much memory it has that comes back with it: what others have as well does not.
     pub fn bytes(&self) -> u64 {
         self.0.pages.load(Ordering::Relaxed) as u64 * PAGE_SIZE
+    }
+
+    /// Writes a line of the log about it ([`super::telling`]).
+    pub fn tells(&self, write: impl FnOnce()) {
+        self.0.tells(About::Programs, write);
     }
 
     /// Has the program end. Returns `false` if somebody else has done so before.

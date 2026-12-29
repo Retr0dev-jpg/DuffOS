@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use duffos_fs::block::BlockError;
-use duffos_fs::{FsError, WriteMode};
+use duffos_fs::{Access, FileSystem, FsError, WriteMode};
 
 use super::disk::{Contents, Lost, Recorder, each_cut};
 use super::memory::{Fails, State};
@@ -366,6 +366,7 @@ fn restoring_that_is_cut_off_can_be_done_again() {
     let mut there = Memory::default();
     there.put("/Home/note.txt", b"mine!", NOW);
     there.put("/Home/Texts/zeros and more.bin", b"mine too", NOW);
+    there.set_access("/Home/note.txt", Access { owner: 5, mode: 15 }).unwrap();
     each_state(
         &there.state,
         |there| {

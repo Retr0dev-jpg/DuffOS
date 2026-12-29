@@ -8,7 +8,7 @@ option features test-mirror,start-windows
 option network lab
 option lab name updates.lab 10.77.0.1
 option lab time 2026-12-22 12:00:00
-option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/clock.duff
+option signed-package /samples/clock-2.2.0.duff test-maker lab:/duffos/clock.duff
 option package-that-needs /samples/curves.app lab:/duffos/curves.duff clock
 option lab page /hotel/catalogue.txt redirect /welcome
 option lab file /welcome "<html><body>Welcome to the hotel! Please give the number of your room.</body></html>"
@@ -84,12 +84,12 @@ wait-serial "shell? /> " 20
 lab catalogue /duffos 2026-12-21
 lab page /duffos/clock.duff cut 20000
 line "/System/Apps/update.app --programs"
-wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); marked clock " 30
+wait-serial "update| shows the programs: clock 2.2.0 (new), curves 0.6.0 (new); marked clock " 30
 key ret
-wait-serial "update| asks about clock 2.0.0" 10
+wait-serial "update| asks about clock 2.2.0" 10
 key ret
-wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab: the server closed the connection before the answer was whole" 60
-wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: updates.lab: the server closed the connection before the answer was whole) [Try again | OK], keyboard on Try again" 10
+wait-serial "[ WARN ] Update — Clock 2.2.0 was not fetched: updates.lab: the server closed the connection before the answer was whole" 60
+wait-serial "update| shows what came of it: installed (), not (clock 2.2.0: updates.lab: the server closed the connection before the answer was whole) [Try again | OK], keyboard on Try again" 10
 wait-idle
 shot i5-catalogue-wrong-06-cut
 
@@ -98,47 +98,47 @@ shot i5-catalogue-wrong-06-cut
 lab page /duffos/clock.duff stall 40000
 key ret
 wait-serial "update| pressed Try again" 10
-wait-serial "update| asks about clock 2.0.0" 10
+wait-serial "update| asks about clock 2.2.0" 10
 key ret
 wait-lab "and silence after 40000" 30
-wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab: the " 90
-wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: updates.lab: the " 10
+wait-serial "[ WARN ] Update — Clock 2.2.0 was not fetched: updates.lab: the " 90
+wait-serial "update| shows what came of it: installed (), not (clock 2.2.0: updates.lab: the " 10
 key esc
 
 # A file that is not what the catalogue says: as long as that one, but with another byte.
 lab page /duffos/clock.duff stall 1000000000
 lab page /duffos/clock.duff spoil
-wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); marked clock " 10
+wait-serial "update| shows the programs: clock 2.2.0 (new), curves 0.6.0 (new); marked clock " 10
 key down
 key ret
-wait-serial "update| asks about clock 2.0.0, curves 0.6.0" 10
+wait-serial "update| asks about clock 2.2.0, curves 0.6.0" 10
 key ret
-wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab sent something else than what the catalogue names" 30
-wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: updates.lab sent something else than what the catalogue names) [Try again | OK], keyboard on Try again" 10
+wait-serial "[ WARN ] Update — Clock 2.2.0 was not fetched: updates.lab sent something else than what the catalogue names" 30
+wait-serial "update| shows what came of it: installed (), not (clock 2.2.0: updates.lab sent something else than what the catalogue names) [Try again | OK], keyboard on Try again" 10
 wait-idle
 shot i5-catalogue-wrong-07-another-file
 key esc
-wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); " 10
+wait-serial "update| shows the programs: clock 2.2.0 (new), curves 0.6.0 (new); " 10
 
 # One that has no end is not fetched for ever.
 lab page /duffos/clock.duff endless
 key ret
-wait-serial "update| asks about clock 2.0.0, curves 0.6.0" 10
+wait-serial "update| asks about clock 2.2.0, curves 0.6.0" 10
 key ret
-wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab sent something else than what the catalogue names" 60
-wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: " 10
+wait-serial "[ WARN ] Update — Clock 2.2.0 was not fetched: updates.lab sent something else than what the catalogue names" 60
+wait-serial "update| shows what came of it: installed (), not (clock 2.2.0: " 10
 key esc
-wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); " 10
+wait-serial "update| shows the programs: clock 2.2.0 (new), curves 0.6.0 (new); " 10
 
 # It is not there any more.
 lab page /duffos/clock.duff redirect /nowhere
 key ret
-wait-serial "update| asks about clock 2.0.0, curves 0.6.0" 10
+wait-serial "update| asks about clock 2.2.0, curves 0.6.0" 10
 key ret
-wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab: the server answered 404 Not Found" 60
-wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: " 10
+wait-serial "[ WARN ] Update — Clock 2.2.0 was not fetched: updates.lab: the server answered 404 Not Found" 60
+wait-serial "update| shows what came of it: installed (), not (clock 2.2.0: " 10
 key esc
-wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); " 10
+wait-serial "update| shows the programs: clock 2.2.0 (new), curves 0.6.0 (new); " 10
 
 # No network at all.
 cable out

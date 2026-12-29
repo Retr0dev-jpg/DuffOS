@@ -52,7 +52,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use folder::{Child, Place};
-use journal::Journal;
+use journal::{Journal, MOST_CONTENTS};
 use layout::{
     ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Block, FIRST_FREE_NODE, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK,
     Superblock, VolumeId, empty_block,
@@ -71,7 +71,10 @@ use crate::name::validate;
 use crate::path;
 use crate::probe::{self, Content};
 use crate::access::{GoingDown, Who};
-use crate::{Access, FileCount, FileSystem, FsError, Health, Listing, Metadata, Reach, Rights, VolumeInfo, VolumeKind, WriteMode};
+use crate::{
+    Access, FileCount, FileSystem, FsError, Health, Listing, Metadata, Reach, Rights, Timestamp, VolumeInfo, VolumeKind,
+    WriteMode,
+};
 
 /// The most bytes one piece of a record is about.
 const PIECE_BYTES: u64 = 1 << 30;
@@ -368,17 +371,48 @@ impl<D: BlockDevice> Duff<D> {
         data: &[u8],
     ) -> Result<(), FsError> {
         let old = node.size;
-        node.size += data.len() as u64;
+        let from = self.lengthen(change, node, contents, old + data.len() as u64)?;
+        self.write_contents(change, contents, old, data)?;
+        self.store_contents(change, node, contents, from)
+    }
+
+    /// Gives a file the blocks it takes to be `size` bytes long, which is more than it is.
+    /// Returns the first of the runs that are not what they were. What is in the new
+    /// blocks is for the caller to write.
+    fn lengthen(
+        &mut self,
+        change: &mut Change,
+        node: &mut Node,
+        contents: &mut Contents,
+        size: u64,
+    ) -> Result<usize, FsError> {
+        let goes_on_in_a_block = !node.size.is_multiple_of(BLOCK_BYTES as u64);
+        if goes_on_in_a_block && self.journal.needs_rest_of(node.number) && !broken(Rule::InPlace) {
+            self.empty_log()?;
+        }
+        node.size = size;
         // More than there are at all would have more than can be numbered.
-        let all = u32::try_from(node.size.div_ceil(BLOCK_BYTES as u64)).ok();
+        let all = u32::try_from(size.div_ceil(BLOCK_BYTES as u64)).ok();
         let all = all.filter(|all| *all <= self.store.layout.blocks).ok_or(FsError::NoSpace)?;
         let needed = all - contents.blocks();
         let mut from = contents.runs.len();
         for (start, blocks) in self.allocate(change, contents.goal(), needed)? {
             from = from.min(contents.push(start, blocks)?);
         }
+        Ok(from)
+    }
+
+    /// Writes contents of a file from `offset` on to the blocks they have, where nothing
+    /// counts yet.
+    fn write_contents(
+        &mut self,
+        change: &mut Change,
+        contents: &Contents,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<(), FsError> {
         let mut left = data;
-        for (place, bytes) in contents.places(old, data.len() as u64) {
+        for (place, bytes) in contents.places(offset, data.len() as u64) {
             let (part, rest) = left.split_at(bytes as usize);
             for (index, part) in part.chunks(PIECE_BYTES as usize).enumerate() {
                 let place = place + index as u64 * PIECE_BYTES;
@@ -388,7 +422,107 @@ impl<D: BlockDevice> Duff<D> {
             left = rest;
         }
         change.contents += data.len() as u64;
-        self.store_contents(change, node, contents, from)
+        Ok(())
+    }
+
+    /// The same with `bytes` zeros. There can be as many of them as the volume has room for,
+    /// and nobody wants to read them all once more after a power cut: beyond
+    /// [`MOST_CONTENTS`] they have no sum, and [`Self::commit`] brings them to the medium
+    /// first.
+    fn write_zeros(
+        &mut self,
+        change: &mut Change,
+        contents: &Contents,
+        offset: u64,
+        bytes: u64,
+    ) -> Result<(), FsError> {
+        let zeros = zeros(bytes.min(REQUEST_BYTES as u64) as usize)?;
+        let has_sums = bytes <= MOST_CONTENTS;
+        for (place, bytes) in contents.places(offset, bytes) {
+            let mut sum = Crc32::new();
+            let (mut at, end) = (place, place + bytes);
+            while at < end {
+                // From the second request on they begin with a block.
+                let length = (REQUEST_BYTES as u64 - at % BLOCK_BYTES as u64).min(end - at);
+                self.write_new(at, &zeros[..length as usize])?;
+                if has_sums {
+                    sum.add(&zeros[..length as usize]);
+                }
+                at += length;
+            }
+            if has_sums {
+                memory::push(&mut change.pieces, Piece { place, bytes: bytes as u32, sum: sum.value() })?;
+            }
+        }
+        change.contents += bytes;
+        Ok(())
+    }
+
+    /// Writes `data` over what is in a file at `offset`, up to the end of its last block at
+    /// the most. Other blocks take the place of those with these bytes, with what else is
+    /// in them, and the old ones are given back.
+    fn write_inside(
+        &mut self,
+        change: &mut Change,
+        node: &mut Node,
+        contents: &mut Contents,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<(), FsError> {
+        const BLOCK: u64 = BLOCK_BYTES as u64;
+        let old_size = node.size;
+        let end = offset + data.len() as u64;
+        node.size = old_size.max(end);
+        let first = (offset / BLOCK) as u32;
+        let count = end.div_ceil(BLOCK) as u32 - first;
+        // Behind the block in front of them, if it is free there.
+        let goal = offset.checked_sub(BLOCK).and_then(|in_front| contents.places(in_front, 1).next());
+        let new = self.allocate(change, goal.map(|(place, _)| (place / BLOCK) as u32 + 1), count)?;
+        let (runs, changed) = contents.exchange(first, &new)?;
+        let old = Contents { runs, extent_blocks: Vec::new() };
+
+        let mut at = first as u64 * BLOCK;
+        // What counts in these blocks.
+        let stop = (end.next_multiple_of(BLOCK)).min(node.size);
+        while at < stop {
+            let whole = if at >= offset { end.saturating_sub(at) / BLOCK * BLOCK } else { 0 };
+            if whole > 0 && stop - at > REQUEST_BYTES as u64 {
+                let from = (at - offset) as usize;
+                self.write_contents(change, contents, at, &data[from..from + whole as usize])?;
+                at += whole;
+                continue;
+            }
+            // Put together in memory: all that is left, or up to where whole blocks of
+            // `data` begin.
+            let length = if stop - at > REQUEST_BYTES as u64 { BLOCK } else { stop - at };
+            let mut around = zeros(length as usize)?;
+            let there = |from: u64, to: u64| {
+                let (from, to) = (from.max(at), to.min(at + length));
+                (from < to).then_some((from, to))
+            };
+            for (from, to) in [there(0, offset), there(end, old_size)].into_iter().flatten() {
+                self.read_contents(&old, from, &mut around[(from - at) as usize..(to - at) as usize])?;
+            }
+            if let Some((from, to)) = there(offset, end) {
+                around[(from - at) as usize..(to - at) as usize]
+                    .copy_from_slice(&data[(from - offset) as usize..(to - offset) as usize]);
+            }
+            self.write_contents(change, contents, at, &around)?;
+            at += length;
+        }
+        self.release_part(change, node, old)?;
+        self.store_runs(change, node, contents, changed)
+    }
+
+    /// Reads contents that are all there.
+    fn read_contents(&mut self, contents: &Contents, offset: u64, buffer: &mut [u8]) -> Result<(), FsError> {
+        let mut left = buffer;
+        for (place, bytes) in contents.places(offset, left.len() as u64) {
+            let (part, rest) = left.split_at_mut(bytes as usize);
+            self.store.read_bytes(place, part)?;
+            left = rest;
+        }
+        Ok(())
     }
 
     /// Writes contents to where nothing counts yet: to free blocks, or behind
@@ -662,6 +796,84 @@ impl<D: BlockDevice> Duff<D> {
         Ok(())
     }
 
+    fn do_write_near(&mut self, path: &str, offset: u64, data: &[u8], most_gap: u64) -> Result<(), FsError> {
+        let mut node = self.resolve_file(path)?;
+        if data.is_empty() {
+            return Ok(());
+        }
+        if offset.saturating_sub(node.size) > most_gap {
+            return Err(FsError::BeyondEnd);
+        }
+        let end = offset.checked_add(data.len() as u64).ok_or(FsError::NoSpace)?;
+        self.begin()?;
+        let mut change = Change::default();
+        let mut contents = self.take_contents(&node)?;
+        node.changed = self.now();
+        let mut left = data;
+        if offset < node.size {
+            // The end of a file is hardly ever the end of a block.
+            let inside = (contents.blocks() as u64 * BLOCK_BYTES as u64 - offset).min(data.len() as u64);
+            let (part, rest) = data.split_at(inside as usize);
+            self.write_inside(&mut change, &mut node, &mut contents, offset, part)?;
+            left = rest;
+        }
+        if !left.is_empty() {
+            let old = node.size;
+            let from = self.lengthen(&mut change, &mut node, &mut contents, end)?;
+            let gap = offset.saturating_sub(old);
+            self.write_zeros(&mut change, &contents, old, gap)?;
+            self.write_contents(&mut change, &contents, old + gap, left)?;
+            self.store_contents(&mut change, &mut node, &mut contents, from)?;
+        }
+        self.commit(change, Some(node.number))?;
+        self.last_file = Some((node.number, contents));
+        self.finish_removal();
+        Ok(())
+    }
+
+    fn do_set_len(&mut self, path: &str, size: u64) -> Result<(), FsError> {
+        let mut node = self.resolve_file(path)?;
+        if size == node.size {
+            return Ok(());
+        }
+        self.begin()?;
+        let is_cut = size < node.size && !size.is_multiple_of(BLOCK_BYTES as u64);
+        let mut change = Change { takes_all: size < node.size, ..Change::default() };
+        let mut contents = self.take_contents(&node)?;
+        node.changed = self.now();
+        if size < node.size {
+            node.size = size;
+            let cut_off = contents.split_off(size.div_ceil(BLOCK_BYTES as u64) as u32)?;
+            self.release_part(&mut change, &node, cut_off)?;
+            let last = contents.runs.len().saturating_sub(1);
+            self.store_contents(&mut change, &mut node, &mut contents, last)?;
+        } else {
+            let old = node.size;
+            let from = self.lengthen(&mut change, &mut node, &mut contents, size)?;
+            self.write_zeros(&mut change, &contents, old, size - old)?;
+            self.store_contents(&mut change, &mut node, &mut contents, from)?;
+        }
+        self.commit(change, Some(node.number))?;
+        if is_cut {
+            self.journal.has_cut(node.number);
+        }
+        self.last_file = Some((node.number, contents));
+        self.finish_removal();
+        Ok(())
+    }
+
+    fn do_set_modified(&mut self, path: &str, time: Timestamp) -> Result<(), FsError> {
+        let (mut node, place) = self.resolve(&path::normalize(path::ROOT, path))?;
+        if place.is_none() {
+            return Err(FsError::RootFolder);
+        }
+        self.begin()?;
+        let mut change = Change::default();
+        node.changed = layout::seconds(time);
+        self.store_node(&mut change, &node)?;
+        self.commit(change, None)
+    }
+
     /// Changes bytes where they are, and nothing else in the sectors they are
     /// in. `room` is for putting together what is written: for all of it, or for as
     /// much as goes to the disk with one request.
@@ -731,12 +943,7 @@ impl<D: BlockDevice> Duff<D> {
         }
         let length = (buffer.len() as u64).min(node.size - offset);
         let contents = self.take_contents(&node)?;
-        let mut left = &mut buffer[..length as usize];
-        for (place, bytes) in contents.places(offset, length) {
-            let (part, rest) = left.split_at_mut(bytes as usize);
-            self.store.read_bytes(place, part)?;
-            left = rest;
-        }
+        self.read_contents(&contents, offset, &mut buffer[..length as usize])?;
         self.last_file = Some((node.number, contents));
         Ok(length as usize)
     }
@@ -883,10 +1090,10 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option
     Ok((copy, Some((SUPERBLOCK, block))))
 }
 
-/// The name of the volume on a device, read without opening it. `None` if there is no
-/// superblock to tell.
-pub(crate) fn label_of<D: BlockDevice>(device: &mut D) -> Option<String> {
-    read_superblock(device).ok().map(|(superblock, _)| superblock.label)
+/// The name of the volume on a device and the number it was given when it was made, read without
+/// opening it. `None` if there is no superblock to tell.
+pub(crate) fn label_and_id_of<D: BlockDevice>(device: &mut D) -> Option<(String, [u8; 16])> {
+    read_superblock(device).ok().map(|(superblock, _)| (superblock.label, superblock.id))
 }
 
 /// Checks a name for something new.
@@ -1037,6 +1244,24 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
 
     fn create_contiguous(&mut self, path: &str, bytes: u32) -> Result<(), FsError> {
         let result = self.do_create_contiguous(path, bytes);
+        self.noted(result)
+    }
+
+    /// Either all of it happens or nothing does. Where bytes are changed that are there,
+    /// other blocks take the place of the old ones: that takes room for both at the same
+    /// time, and a file that is changed at many places comes to lie in many pieces.
+    fn write_near(&mut self, path: &str, offset: u64, data: &[u8], most_gap: u64) -> Result<(), FsError> {
+        let result = self.do_write_near(path, offset, data, most_gap);
+        self.noted(result)
+    }
+
+    fn set_len(&mut self, path: &str, size: u64) -> Result<(), FsError> {
+        let result = self.do_set_len(path, size);
+        self.noted(result)
+    }
+
+    fn set_modified(&mut self, path: &str, time: Timestamp) -> Result<(), FsError> {
+        let result = self.do_set_modified(path, time);
         self.noted(result)
     }
 

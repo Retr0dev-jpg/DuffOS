@@ -1,0 +1,72 @@
+# What rings when nobody can see the window: the screen is locked while a timer runs. It is heard
+# through the lock, and the key for music that says Stop answers it, without the password. When
+# the user signs out Clock ends with the other programs, and nobody is asked although an alarm is
+# on: there is nobody left whom it could ring for.
+option sound hda
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started sound (Line output of Intel HD Audio, " 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "/System/Apps/installer.app /samples/clock-2.3.0.duff"
+wait-serial "installer| asks: Install Clock 2.3.0?" 30
+key ret
+wait-serial "installer| says: Clock 2.3.0 is installed. " 60
+key ret
+wait-serial "shell? /> " 20
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in)" 60
+wait-serial "shell? /> " 20
+line "reg set apps/clock/alarms = [06:00 1111111 5 on Bakery]"
+wait-serial "shell? /> " 20
+
+# The timer is set to one minute.
+line "crash detached /Apps/Clock/clock.app Timer"
+wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 30
+key tab
+key tab
+key tab
+wait-serial "keyboard on Up(1)" 10
+key down
+key down
+key down
+key down
+wait-serial "clock| page Timer; timer set to 01:00; keyboard on Up(1)" 10
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on TimerGo" 10
+key ret
+wait-serial "clock| page Timer; timer runs from 01:00; keyboard on TimerGo" 10
+key meta_l-l
+wait-serial "[ INFO ] Locked the screen" 20
+wait-serial "guard| locked: Anna, field empty" 20
+wait-serial "clock| rings: the timer is over; the window comes to the front" 100
+wait-serial "clock| the sound of Timer begins" 10
+sleep 2500
+shot p6-clock-locked-1
+key audiostop
+wait-serial "clock| dismissed the timer is over" 10
+wait-serial "clock| the sound ends" 10
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Unlocked the screen" 30
+wait-aside "guard| closed" 20
+wait-idle
+shot p6-clock-locked-2-unlocked
+key alt-tab
+wait-aside "desktop| focus 2" 10
+line "crash users sign out"
+wait-serial "[  OK  ] Signed out Anna (" 60
+wait-serial "guard| sign in: Anna, field empty" 60
+reject-serial "asks whether to close"
+quit
+# The last of its three strokes is the longest: that long nothing else is in it.
+host-sound 1568 250 alone
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

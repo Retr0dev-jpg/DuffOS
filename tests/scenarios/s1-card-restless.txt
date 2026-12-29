@@ -1,0 +1,30 @@
+# Something is wrong with a reader: whenever anything is read from its card it says that the card
+# may have been changed. Each time that is a new disk, and there would be no end of them. So the
+# system looks at such a card less and less often, and the rest of it goes on. Pulled out and
+# plugged in again in good order, the reader is one like any other.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:FIRST card
+option usb-lab card-reader empty restless
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-lab card target
+wait-serial "[ WARN ] Disk 1 — its medium was changed; what was not written to it yet is lost" 20
+wait-serial "[ WARN ] Disk 1 — its medium was changed; what was not written to it yet is lost" 20
+wait-serial "[ WARN ] Disk 1 — its medium was changed; what was not written to it yet is lost" 20
+sleep 20000
+line "if [ $(dmesg | grep -c 'its medium was changed') -lt 8 ]; then echo all is calm; fi"
+wait-serial "shell| all is calm\nshell? /> " 20
+
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port {n:port} was removed: " 20
+usb-lab plug target
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 20
+line "cat /Volumes/FIRST/hello.txt"
+wait-serial "shell| Hello from FIRST." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -1,0 +1,19 @@
+# The same as in k-swap-most without a partition for the memory of programs: one of them has all that programs get, and
+# the kernel takes the largest piece that it gives to anybody, for two seconds. The tables that lead to it
+# are not to be what the program has to go for.
+option features test-mirror,crash-test,start-windows
+option memory 128
+wait-serial "shell? /> " 200
+wait-log "[  OK  ] Started memory keeper (" 60
+wait-log "explorer| /Home: 3 items" 120
+line "crash detached /samples/faults.app hold"
+wait-aside "faults| has {n} MiB and keeps them" 60
+wait-serial "shell? /> " 60
+line "crash memory most 2000"
+wait-serial "shell| The kernel has had {n} pages at once, and 0 programs had to go for it." 60
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-serial "[  OK  ] Stopped memory keeper (it had no program to end)" 60
+wait-exit 60
+reject-serial "are left; ending"
+reject-serial "kernel panic"

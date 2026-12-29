@@ -1,0 +1,58 @@
+# Phase 7, step 7.10: there is no room for another rule. The list of a program has sixty-four of them at the most. What the
+# user says then holds until the program ends, and a notice tells him so, once. The next time the program runs he is
+# asked again, and what is in the list goes on to hold.
+option features test-mirror,start-windows
+option network lab
+option lab name server.example 203.0.113.7
+option lab name other.example 203.0.113.8
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "cp samples/knock.app Home/mine.app; echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+line "Home/mine.app tcp server.example 7 hello"
+wait-serial "guard| server: Knock to server.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "answered over TCP: hello" 30
+wait-serial "shell? /> " 20
+line "place=$(reg user/permissions | grep /reaches); rules=${place##*= }; echo $rules"
+wait-serial "shell| [allow server.example:7]" 20
+wait-serial "shell? /> " 20
+line "rules=${rules%]}; for i in $(seq 63); do rules=\"$rules, block a$i.example\"; done; reg set ${place%% =*} = $rules]"
+wait-serial "shell? /> " 30
+line "reg user/permissions | grep -c a63.example"
+wait-serial "shell| 1\n" 20
+wait-serial "shell? /> " 20
+line "Home/mine.app each 7 server.example a63.example other.example 203.0.113.8"
+wait-aside "knock: connected to 203.0.113.7:7" 30
+wait-aside "knock: a63.example: the firewall does not let this program connect there" 30
+wait-serial "guard| server: Knock to other.example, port 7\n" 30
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Allowed Knock (program {n}): a server, until it ends\n" 20
+wait-serial "knock: connected to 203.0.113.8:7" 30
+wait-serial "knock: connected to 203.0.113.8:7" 30
+wait-serial "knock: that were all" 30
+wait-serial "shell? /> " 20
+wait-idle
+shot n-fw-full
+line "Home/mine.app each 7 server.example other.example"
+wait-aside "knock: connected to 203.0.113.7:7" 30
+wait-serial "guard| server: Knock to other.example, port 7\n" 30
+sleep 1500
+key esc
+wait-serial "[ INFO ] Refused Knock (program {n}): a server, until it ends (the user has said no)" 20
+wait-serial "knock: that were all" 30
+wait-serial "shell? /> " 20
+line "reg user/permissions | grep -c other.example"
+wait-serial "shell| 0\n" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

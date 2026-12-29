@@ -12,6 +12,12 @@ its name, and for every program that fetches something. So put only one
 here that you were given by somebody you know. Taking the file away
 takes the trust back.
 
+A certificate is good from one day to another, and those in this folder
+are believed no longer than that, whoever they belong to. What fetches
+something says so then, with both days. Whoever gave you the certificate
+has a new one; put it in the place of the old one. If the day it names
+for today is wrong, the clock is (Settings, page Date and time).
+
 The file has to be in the form DER. One that is text and begins with
 "-----BEGIN CERTIFICATE-----" is in the other form, PEM. On a computer
 with OpenSSL this makes one out of the other:

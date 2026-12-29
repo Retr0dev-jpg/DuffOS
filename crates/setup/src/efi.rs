@@ -16,7 +16,7 @@ use duffos_boot::settings::StartSettings;
 use duffos_boot::signature;
 pub use duffos_boot::volume::WithoutEntry;
 use duffos_boot::volume::{self, BOOT_MANAGER, ProgramError, WITHOUT_ENTRY};
-use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
+use duffos_fs::block::BlockDevice;
 use duffos_fs::fat32::{Clock, Fat32};
 use duffos_fs::probe::Content;
 use duffos_fs::{FileSystem, FsError};
@@ -120,27 +120,9 @@ pub(crate) fn look_at<D: BlockDevice>(disk: D, clock: Clock) -> EfiView {
     view
 }
 
-/// Whether the second entry of the table of the clusters says that the volume
-/// was not closed, or that its disk has failed. Windows notes it there; Linux
-/// and DuffOS have a mark of their own in the first sector, which the driver
-/// knows.
-fn has_note_of_windows<D: BlockDevice>(disk: &mut D) -> Result<bool, BlockError> {
-    /// Both bits are there as long as everything is fine.
-    const CLOSED_AND_SOUND: u32 = 0x0C00_0000;
-    let mut sector = [0; SECTOR_SIZE];
-    disk.read(0, &mut sector)?;
-    let number = |at: usize| u16::from_le_bytes([sector[at], sector[at + 1]]) as u64;
-    // The table begins behind this many sectors of the volume.
-    let table = number(14) * number(11) / SECTOR_SIZE as u64;
-    disk.read(table, &mut sector)?;
-    let note = u32::from_le_bytes([sector[4], sector[5], sector[6], sector[7]]);
-    Ok(note & CLOSED_AND_SOUND != CLOSED_AND_SOUND)
-}
-
-fn examine<D: BlockDevice>(mut disk: D, clock: Clock, view: &mut EfiView) -> Result<(), FsError> {
-    let has_note = has_note_of_windows(&mut disk)?;
+fn examine<D: BlockDevice>(disk: D, clock: Clock, view: &mut EfiView) -> Result<(), FsError> {
     let (mut volume, rescue) = Fat32::open(Untouched::new(disk), clock)?;
-    view.left_open = volume.was_dirty() || has_note;
+    view.left_open = volume.was_dirty();
     // Whose partition it is can be said even if it is damaged.
     view.windows = is_file(&mut volume, WINDOWS)?;
     let report = volume.check()?;

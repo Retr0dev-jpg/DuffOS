@@ -369,6 +369,36 @@ fn a_processor_with_nothing_to_do_takes_anybody_at_once() {
 }
 
 #[test]
+fn up_to_when_nobody_has_anything_to_do() {
+    let mut machine = Machine::<4, 2>::new();
+    assert_eq!(machine.sched.quiet_until(), Some(u64::MAX));
+    machine.add(0, Level::Normal);
+    machine.add(1, Level::Background);
+    assert_eq!(machine.sched.quiet_until(), None);
+    // One waits for a time, and the other still works. Then that one waits, too, and for less.
+    for (slot, until) in [(0, 7), (1, 5)] {
+        assert_eq!(machine.sched.quiet_until(), None);
+        let cpu = machine.runs().iter().position(|&runs| runs == Some(slot)).unwrap();
+        machine.sched.wait(machine.at(cpu), Wait::Wake, Some(until));
+        machine.obey();
+    }
+    assert_eq!(machine.sched.quiet_until(), Some(5));
+    // Its time is up. From that moment on there is something to do, before anybody has looked.
+    machine.sched.end_waits(machine.at(0), 5);
+    assert_eq!(machine.sched.quiet_until(), None);
+    machine.obey();
+    let cpu = machine.runs().iter().position(|&runs| runs == Some(1)).unwrap();
+    assert_eq!(machine.sched.quiet_until(), None);
+    // It waits for somebody to wake it, whenever that is.
+    machine.wait(cpu);
+    assert_eq!(machine.sched.quiet_until(), Some(7));
+    // A processor that takes no more tasks has nothing to do.
+    machine.sched.withdraw(machine.at(0), 1);
+    machine.obey();
+    assert_eq!(machine.sched.quiet_until(), Some(7));
+}
+
+#[test]
 fn nobody_makes_room_while_a_processor_has_nothing_to_do() {
     let mut machine = Machine::<4, 2>::new();
     machine.add(0, Level::System);

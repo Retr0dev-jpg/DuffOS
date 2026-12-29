@@ -54,6 +54,15 @@ impl Buttons {
             ..self
         }
     }
+
+    /// Whether one is held that was not held `before`.
+    pub const fn goes_beyond(self, before: Self) -> bool {
+        self.left && !before.left
+            || self.right && !before.right
+            || self.middle && !before.middle
+            || self.back && !before.back
+            || self.forward && !before.forward
+    }
 }
 
 /// One report of the mouse.
@@ -432,6 +441,16 @@ mod tests {
             assert_eq!((changed.left, changed.right), (buttons.right, buttons.left));
             assert_eq!((changed.middle, changed.back, changed.forward), (buttons.middle, buttons.back, buttons.forward));
             assert_eq!(changed.for_left_hand(), buttons);
+        }
+    }
+
+    #[test]
+    fn a_button_that_goes_down_is_one_more_than_before() {
+        for before in 0..32u8 {
+            for now in 0..32u8 {
+                let is_more = now & !before != 0;
+                assert_eq!(Buttons::from_bits(now).goes_beyond(Buttons::from_bits(before)), is_more, "{before:05b} {now:05b}");
+            }
         }
     }
 

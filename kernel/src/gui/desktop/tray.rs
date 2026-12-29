@@ -40,9 +40,10 @@ const BESIDE: (i32, i32) = (31, 7);
 const HINT_HEIGHT: i32 = 30;
 /// What stands beside the clock in safe mode.
 const SAFE_MODE: &str = t!("Safe mode");
-/// What Settings is started with to show its page on the network, and the one on
-/// the battery.
+/// What Settings is started with to show its page on the network, the one on
+/// the firewall, and the one on the battery.
 const NETWORK_PAGE: &str = "network";
+pub const FIREWALL_PAGE: &str = "firewall";
 const POWER_PAGE: &str = "power";
 
 /// What a sign looks like.
@@ -130,6 +131,8 @@ pub(super) fn signs() -> Vec<Box<dyn TraySign>> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct NetworkSign {
     state: NetState,
+    /// The firewall lets nothing through.
+    is_blocked: bool,
     words: String,
 }
 
@@ -139,6 +142,7 @@ impl NetworkSign {
         let status = crate::net::info().status();
         Self {
             state: status.state,
+            is_blocked: status.blocked,
             words: status.hint(),
         }
     }
@@ -160,6 +164,7 @@ impl TraySign for NetworkSign {
         match self.state {
             NetState::Connected => Face::Picture(Icon::Network, theme::TEXT),
             NetState::NoAddress => Face::Picture(Icon::NetworkWaiting, theme::TEXT_MUTED),
+            NetState::NoCable if self.is_blocked => Face::Picture(Icon::NetworkBlocked, theme::TEXT_MUTED),
             NetState::NoCable => Face::Picture(Icon::NetworkNoCable, theme::TEXT_MUTED),
             NetState::NoAdapter => Face::Picture(Icon::NetworkNone, theme::TEXT_FAINT),
         }
@@ -170,8 +175,10 @@ impl TraySign for NetworkSign {
     }
 
     fn click(&self) {
-        mirror!("network sign: opens Settings on its page Network");
-        open_settings(NETWORK_PAGE);
+        // Where the firewall blocks everything, that is what one wants to change.
+        let (page, title) = if self.is_blocked { (FIREWALL_PAGE, "Firewall") } else { (NETWORK_PAGE, "Network") };
+        mirror!("network sign: opens Settings on its page {title}");
+        open_settings(page);
     }
 }
 

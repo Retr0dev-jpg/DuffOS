@@ -13,6 +13,8 @@
 //! * the report of a panic gets to the next start, or there is none
 //!   ([`reports`]).
 
+#[path = "common/anywhere.rs"]
+mod anywhere;
 mod common;
 mod cut;
 #[path = "cut/fat32.rs"]
@@ -34,8 +36,10 @@ use duffos_fs::access::{Want, Who, ask};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{Fat32, fit_in_a_folder};
 use duffos_fs::findings::Findings;
+use duffos_fs::opened::{OpenFiles, Program, real_path};
 use duffos_fs::{FileSystem, FsError, Health, Timestamp, VolumeKind, WriteMode, path};
 
+use anywhere::{a_gap_that_is_too_large, places_and_lengths, what_does_not_fit};
 use common::{
     GlitchDisk, bytes_at, driver_operation, folder_count, has_children, random_data, random_target, refused_operations,
     stored_path,
@@ -1007,6 +1011,48 @@ fn names_are_matched_without_regard_to_case() {
     check(&unmount(volume), Strictness::Clean);
 }
 
+#[test]
+fn a_file_is_open_under_all_of_its_names() {
+    let mut volume = mount(format_small(4096));
+    volume.create_dir("/Letters of Anna").unwrap();
+    volume.write("/Letters of Anna/To Bruno.txt", b"text", WriteMode::Replace).unwrap();
+    // Another system gave the file a short name that does not look like one.
+    let mut image = unmount(volume);
+    let short = image.windows(11).position(|name| name == b"TOBRUN~1TXT").unwrap();
+    image[short..short + 11].copy_from_slice(b"BRUNO   TXT");
+    let sum = b"BRUNO   TXT".iter().fold(0u8, |sum, byte| sum.rotate_right(1).wrapping_add(*byte));
+    image[short - 32 + 13] = sum;
+    let mut volume = mount(image);
+
+    let real = "/Letters of Anna/To Bruno.txt";
+    let names = [real, "/letters of anna/to bruno.TXT", "/LETTER~1/bruno.txt", "/letter~1/To Bruno.txt", "/Letters of Anna/BRUNO.TXT"];
+    for name in names {
+        assert_eq!(read_all(&mut volume, name), b"text", "{name}");
+        assert_eq!(volume.real_name(name).as_deref(), Ok(real), "{name}");
+    }
+    assert_eq!(volume.real_name("/").as_deref(), Ok("/"));
+    assert_eq!(volume.real_name("/letter~1").as_deref(), Ok("/Letters of Anna"));
+    assert_eq!(volume.real_name("/letter~1/other"), Err(FsError::NotFound));
+    assert_eq!(volume.real_name("/letter~1/bruno.txt/other"), Err(FsError::NotAFolder));
+
+    // Whoever opens it by one of them has it open under the others.
+    let program = Program { number: 7, name: "Anna's editor" };
+    for opened in names {
+        let mut open = OpenFiles::new();
+        let number = open.enter(0, &real_path(&mut volume, opened).unwrap(), program, false).unwrap();
+        for name in names.into_iter().chain(["/LETTER~1", "/"]) {
+            let path = real_path(&mut volume, name).unwrap();
+            assert_eq!(open.who_has(0, &path), Some(program.name), "{opened}, {name}");
+        }
+        for name in ["/letter~1/other", "/other", "/letter~1/bruno.txt/other"] {
+            let path = real_path(&mut volume, name).unwrap();
+            assert_eq!((path.as_str(), open.who_has(0, &path)), (name, None));
+        }
+        assert!(open.enter(0, &real_path(&mut volume, real).unwrap(), program, false) == Ok(number));
+    }
+    check(&unmount(volume), Strictness::Clean);
+}
+
 // --- Space ---------------------------------------------------------------------
 
 #[test]
@@ -1162,6 +1208,79 @@ fn folders_grow_and_reuse_freed_entries() {
 }
 
 #[test]
+fn bytes_can_be_written_anywhere_and_files_get_any_length() {
+    for cluster_bytes in [512, 2048] {
+        let mut volume = mount(format_small_with(1200, cluster_bytes));
+        places_and_lengths(&mut volume, &[SECTOR_SIZE, cluster_bytes]);
+        volume.write("/file.txt", &[7; 1000], WriteMode::Replace).unwrap();
+        what_does_not_fit(&mut volume);
+        a_gap_that_is_too_large(&mut volume);
+        assert_eq!(check(&unmount(volume), Strictness::Clean).files, 1);
+    }
+}
+
+#[test]
+fn a_file_that_gets_shorter_gives_its_clusters_back() {
+    let mut volume = mount(format_small(2000));
+    let contents = Rng::new(3).bytes(20_000);
+    let free = |volume: &mut Fat32<MemoryDisk>| volume.info().unwrap().free_bytes as usize;
+    let empty = free(&mut volume);
+    volume.write("/file", &contents, WriteMode::Replace).unwrap();
+    volume.write("/behind it", &contents, WriteMode::Replace).unwrap();
+    for size in [19_969usize, 19_968, 10_000, 513, 512, 1, 0] {
+        volume.set_len("/file", size as u64).unwrap();
+        assert_eq!(free(&mut volume), empty - 20_480 - size.next_multiple_of(512), "{size}");
+        assert!(read_all(&mut volume, "/file") == contents[..size]);
+    }
+    // The clusters are there for others, and what belongs to others is as it was.
+    volume.write("/new", b"", WriteMode::Replace).unwrap();
+    volume.set_len("/new", (empty - 20_480) as u64).unwrap();
+    assert_eq!(free(&mut volume), 0);
+    assert!(read_all(&mut volume, "/new").iter().all(|&byte| byte == 0));
+    assert!(read_all(&mut volume, "/behind it") == contents);
+    check(&unmount(volume), Strictness::Clean);
+}
+
+#[test]
+fn the_time_of_a_change_is_that_of_the_last_one_or_what_somebody_says() {
+    let mut volume = Fat32::mount(MemoryDisk::from_vec(format_small(2000)), running_clock).unwrap();
+    volume.create_dir("/folder").unwrap();
+    volume.write("/folder/file", &[1; 3000], WriteMode::Replace).unwrap();
+    let time = |volume: &mut Fat32<MemoryDisk>, path: &str| volume.metadata(path).unwrap().modified.unwrap();
+    let mut before = time(&mut volume, "/folder/file");
+    type Change = fn(&mut Fat32<MemoryDisk>) -> Result<(), FsError>;
+    let changes: [Change; 4] = [
+        |volume| volume.write_at("/folder/file", 10, b"in the middle"),
+        |volume| volume.write_at("/folder/file", 5000, b"behind the end"),
+        |volume| volume.set_len("/folder/file", 100),
+        |volume| volume.set_len("/folder/file", 0),
+    ];
+    for (index, change) in changes.into_iter().enumerate() {
+        change(&mut volume).unwrap();
+        let now = time(&mut volume, "/folder/file");
+        assert!(now > before, "change {index}");
+        before = now;
+    }
+    volume.write_at("/folder/file", 10, b"").unwrap();
+    volume.set_len("/folder/file", 0).unwrap();
+    assert_eq!(time(&mut volume, "/folder/file"), before);
+
+    let said = Timestamp { year: 1999, month: 2, day: 28, hour: 23, minute: 59, second: 58 };
+    let odd = Timestamp { second: 59, ..said };
+    for path in ["/folder", "/folder/file"] {
+        volume.set_modified(path, odd).unwrap();
+        assert_eq!(time(&mut volume, path), said);
+    }
+    // What FAT32 cannot say is as near as it can be.
+    volume.set_modified("/folder/file", Timestamp { year: 1950, ..said }).unwrap();
+    assert_eq!(time(&mut volume, "/folder/file"), Timestamp { year: 1980, ..said });
+    let mut volume = Fat32::mount(MemoryDisk::from_vec(unmount(volume)), running_clock).unwrap();
+    assert_eq!(time(&mut volume, "/folder"), said);
+    assert_eq!(read_all(&mut volume, "/folder/file"), b"");
+    check(&unmount(volume), Strictness::Clean);
+}
+
+#[test]
 fn mounts_through_a_partition_view() {
     let small = format_small(4096);
     let mut disk = MemoryDisk::new(10_000);
@@ -1206,12 +1325,8 @@ fn operations_the_driver_does_not_offer_say_so() {
     volume.write("/a", b"text", WriteMode::Replace).unwrap();
     let before = volume.health();
     let refused = [
-        volume.real_name("/A").map(drop),
         volume.access("/a").map(drop),
         volume.rights("/a", &Who::SYSTEM).map(drop),
-        volume.write_at("/a", 1, b"x"),
-        volume.set_len("/a", 1),
-        volume.set_modified("/a", CLOCK),
     ];
     for result in refused {
         assert!(matches!(result, Err(FsError::Unsupported(_))), "{result:?}");
@@ -1291,6 +1406,43 @@ fn the_dirty_flag_follows_the_session() {
     let image = unmount(volume);
     check(&image, Strictness::Clean);
     assert!(!mount(image).was_dirty());
+}
+
+/// The specification has another place for it, which Windows uses: one of two bits is taken
+/// out of the second entry of every FAT.
+#[test]
+fn the_note_of_another_system_counts_as_the_dirty_flag() {
+    for bit in [0x0800_0000u32, 0x0400_0000] {
+        let mut volume = mount(format_small(4096));
+        volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
+        let mut image = unmount(volume);
+        let number = |at: usize| u16::from_le_bytes([image[at], image[at + 1]]) as usize;
+        let fat_bytes = u32::from_le_bytes(image[36..40].try_into().unwrap()) as usize * 512;
+        let entries = [0, 1].map(|copy| number(14) * 512 + copy * fat_bytes + 4);
+        let entry = |image: &[u8], at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap());
+        for at in entries {
+            let open = entry(&image, at) & !bit;
+            image[at..at + 4].copy_from_slice(&open.to_le_bytes());
+        }
+
+        // It is noticed, and stays with what was changed, until somebody has looked.
+        let mut volume = mount(image);
+        assert!(volume.was_dirty() && volume.health().marked);
+        volume.write("/b.txt", b"b", WriteMode::Replace).unwrap();
+        volume.unmount().unwrap();
+        let image = volume.into_device().into_vec();
+        assert_eq!(image[0x41] & 1, 1);
+        assert!(entries.iter().all(|&at| entry(&image, at) & bit == 0));
+
+        let mut volume = mount(image);
+        assert_eq!(volume.check().unwrap().damage, None);
+        assert!(volume.health().marked);
+        let image = unmount(volume);
+        assert_eq!(image[0x41] & 1, 0);
+        assert!(entries.iter().all(|&at| entry(&image, at) == 0x0FFF_FFFF), "both FATs say so again");
+        check(&image, Strictness::Clean);
+        assert!(!mount(image).was_dirty());
+    }
 }
 
 #[test]

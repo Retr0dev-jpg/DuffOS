@@ -26,6 +26,7 @@ use super::mouse::{Drag, Shown};
 use super::sound::SoundPanel;
 use super::tray::Hint;
 use super::windows::Managed;
+use crate::drivers::screen as display_adapter;
 use crate::gui::canvas::Rect;
 use crate::gui::font::{self, CELL_W, Weight};
 use crate::gui::icons::{self, Icon};
@@ -309,6 +310,7 @@ impl Desktop {
     /// Paints everything that is damaged and the pointer, and copies it to the screen.
     pub(super) fn update_screen(&mut self) {
         if !self.has_news() {
+            display_adapter::present(&[]);
             return;
         }
         // The back buffer is taken out for the time of the painting, so that
@@ -330,6 +332,7 @@ impl Desktop {
                 unsafe { Screen::from_raw(self.fb.base as *mut u32, self.fb.width, self.fb.height, self.fb.stride) };
             let picture = back.picture();
             painted.parts.parts().iter().for_each(|&part| screen.show(&picture, part));
+            display_adapter::present(painted.parts.parts());
             #[cfg(feature = "test-mirror")]
             timing::painted(
                 (painted.drawn, drawn.wrapping_sub(began)),

@@ -6,7 +6,7 @@
 option features test-mirror,start-windows,crash-test
 option acpi-table ec-quiet
 option qemu -smp 2,maxcpus=4 -chardev null,id=ec -device isa-debugcon,iobase=0x66,readback=0x01,chardev=ec
-option cpu qemu64,+rdrand
+option cpu qemu64
 wait-serial "[  OK  ] Started embedded controller driver (\\_SB.PCI0.EC3, ports 0xe0 and 0x66, event 0x2)" 120
 wait-serial "shell? /> " 120
 wait-log "[  OK  ] Started ACPI events (" 20

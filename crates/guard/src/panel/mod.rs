@@ -9,13 +9,21 @@
 //! each answer ([`Panel::busy`]) and is told what came of it
 //! ([`Panel::wrong`], [`Panel::say`]), or is taken away.
 //!
+//! A window that somebody works in is suddenly behind the panel when it comes, and
+//! suddenly there when it goes. So in the first moment the panel takes nothing for
+//! an answer ([`MOMENT_MS`]), and in the moment after the last one it still has the
+//! keys and clicks that were meant for it ([`Meant`]).
+//!
 //! There are two forms. A **question** stands over what is on the screen, which
 //! is darkened. A **full** panel is all there is: nobody is signed in, or nobody
 //! is to see what is behind it.
 
+mod after;
 mod arrange;
+mod network;
 mod paint;
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -24,21 +32,29 @@ use core::{fmt, mem};
 use duffos_gfx::canvas::Rect;
 use duffos_gfx::controls::{Edited, TextField};
 use duffos_gfx::icons::{Icon, PEOPLE};
+use duffos_kcore::display::Size;
 use duffos_kcore::keyboard::{Key, KeyEvent};
 use duffos_lang::{t, tf, tr};
 use zeroize::Zeroizing;
 
 use crate::asks::Asks;
+use crate::reach::{Asked, Choice, Protocol, Reaches};
 use crate::users::{User, Users};
 
+pub use after::Meant;
 pub use arrange::{Item, STRIP, Tone, What};
+pub use network::{Asking, MOST_SERVERS, Other};
 
-/// How long a question is on the screen before it can be answered, in
-/// milliseconds: whoever was typing when it came has answered nothing. The time
-/// begins again with each key that comes too early and could be an answer, so
-/// nobody types on into it, and a key that is held does nothing until it was
-/// let go.
-const TOO_EARLY_MS: u64 = 500;
+/// How long the panel is on the screen before one of its buttons does anything,
+/// in milliseconds, whatever it asks: whoever was typing or clicking when it came
+/// has answered nothing, and has not shut the computer down. The time begins again
+/// with each key that comes too early and could be an answer, so nobody types on
+/// into it, and a key that is held does nothing until it was let go.
+///
+/// It is the time of a double click as well. So the second click of one on a
+/// button of the panel is not for what is there when the panel has gone
+/// ([`Meant`]).
+pub const MOMENT_MS: u64 = 500;
 /// A password with fewer characters is accepted, with a word about it.
 const SHORT: usize = 8;
 
@@ -86,8 +102,16 @@ pub enum Question {
     Elevate { program: String, reason: String, who: Vec<PanelUser>, own: bool, holds: bool },
     /// Whether a program is given the permissions it asks for. `file` is where
     /// it was started from, as it is shown. `maker` is who has signed the package
-    /// it was installed from, as it follows "signed by"; nothing if nobody has.
-    Permission { program: String, icon: Icon, file: String, maker: Option<String>, asks: Asks },
+    /// it was installed from, as it follows "signed by"; nothing if nobody has. `servers` are those of its note
+    /// that nothing was said about yet, [`MOST_SERVERS`] at the most: a yes to the network is one to them.
+    Permission { program: String, icon: Icon, file: String, maker: Option<String>, asks: Asks, servers: Reaches },
+    /// Whether a program may connect to a server, or to a device in the own network.
+    Server { by: Box<Asking>, to: Asked },
+    /// Whether others may connect to a program, which waits for them at this port.
+    Entrance { by: Box<Asking>, port: u16, protocol: Protocol },
+    /// Whether a network that nobody has said anything about is one at home. `network` is what tells it from
+    /// others: the addresses it has. Yes is for at home, no for a public one.
+    Network { network: String },
     /// A new password, typed twice, and the present one before it if `old`.
     NewPassword { whose: Whose, old: bool },
     /// The password of an encrypted disk with this name. Full. If `bluetooth_waits`, a
@@ -101,6 +125,9 @@ pub enum Question {
     /// What opens the disk of the system today, before another recovery key takes the place of
     /// the one there is.
     NewRecoveryKey,
+    /// Whether the screen stays as large as it has just become. Nobody may see anything of it, so without
+    /// an answer by `until_ms` it is a no.
+    ScreenSize { size: Size, until_ms: u64 },
     /// Something that cannot be gone on from: the computer can be restarted or
     /// shut down. Full.
     Notice { heading: String, text: String },
@@ -136,9 +163,13 @@ impl Question {
             self,
             Question::Elevate { .. }
                 | Question::Permission { .. }
+                | Question::Server { .. }
+                | Question::Entrance { .. }
+                | Question::Network { .. }
                 | Question::NewPassword { .. }
                 | Question::Volume { .. }
                 | Question::NewRecoveryKey
+                | Question::ScreenSize { .. }
         )
     }
 
@@ -153,6 +184,11 @@ impl Question {
     /// Whether what is to be typed is a recovery key.
     fn wants_key(&self) -> bool {
         matches!(self, Question::RecoveryKey | Question::Volume { by_key: true, .. })
+    }
+
+    /// Whether the user says to what his answer is, and for how long.
+    fn is_about_reach(&self) -> bool {
+        matches!(self, Question::Server { .. } | Question::Entrance { .. })
     }
 
     /// The users one of whom is chosen on the panel.
@@ -204,6 +240,9 @@ pub enum Answer {
     NewPassword { old: Option<Secret>, new: Secret },
     Yes,
     No,
+    /// What the user has said about a server, or about those who come to a program. `for_now`: it holds until
+    /// the program ends, and is written down nowhere.
+    Reach { choice: Choice, for_now: bool },
     Restart,
     ShutDown,
     /// The recovery key is to be asked for in place of the password,
@@ -272,6 +311,24 @@ pub enum Button {
     RecoveryKey,
     /// The password in place of the recovery key.
     Password,
+    /// This server, or all there are on the Internet,
+    ThisServer,
+    AllServers,
+    /// this device at home, or an address there that more than one of them listens to, or all of them,
+    ThisDevice,
+    ThisAddress,
+    AllDevices,
+    /// those at home, or anybody,
+    FromHome,
+    FromAnywhere,
+    /// or none of it.
+    No,
+    /// What a network is.
+    AtHome,
+    Public,
+    /// The size of the screen stays, or it is what it was before.
+    Keep,
+    GoBack,
     Restart,
     ShutDown,
 }
@@ -288,6 +345,18 @@ impl Button {
             Button::ChangeUser => t!("Change user"),
             Button::RecoveryKey => t!("Use the recovery key"),
             Button::Password => t!("Use the password"),
+            Button::ThisServer => t!("Only this server"),
+            Button::AllServers => t!("All of the Internet"),
+            Button::ThisDevice => t!("Only this device"),
+            Button::ThisAddress => t!("Only this address"),
+            Button::AllDevices => t!("All devices at home"),
+            Button::FromHome => t!("Only from my home network"),
+            Button::FromAnywhere => t!("From anywhere"),
+            Button::No => t!("No"),
+            Button::AtHome => t!("At home"),
+            Button::Public => t!("Public"),
+            Button::Keep => t!("Keep"),
+            Button::GoBack => t!("Go back"),
             Button::Restart => t!("Restart"),
             Button::ShutDown => t!("Shut down"),
         })
@@ -302,6 +371,8 @@ pub enum Part {
     Field(usize),
     /// The name of the layout of the keyboard, at the right end of the field.
     Layout,
+    /// The box for an answer that does not hold for longer than the program runs.
+    Tick,
     Button(Button),
 }
 
@@ -315,6 +386,8 @@ pub struct Panel {
     fields: Vec<TextField>,
     /// The user who is chosen, among those of the question.
     chosen: usize,
+    /// The answer holds until the program ends.
+    for_now: bool,
     focus: Option<Part>,
     hovered: Option<Part>,
     /// What the mouse button went down on, while it is held.
@@ -349,6 +422,7 @@ impl Panel {
             items: Vec::new(),
             fields: Vec::new(),
             chosen,
+            for_now: false,
             focus: None,
             hovered: None,
             pressed: None,
@@ -385,7 +459,8 @@ impl Panel {
         let fields = match &self.question {
             Question::NewPassword { old, .. } => 2 + usize::from(*old),
             question if question.is_about_a_disk() => 1,
-            Question::Permission { .. } | Question::Notice { .. } => 0,
+            Question::Permission { .. } | Question::Network { .. } | Question::Notice { .. } => 0,
+            question if question.is_about_reach() => 0,
             _ => usize::from(self.person().is_some_and(|user| user.has_password)),
         };
         let hint = self.hint();
@@ -403,6 +478,9 @@ impl Panel {
             Part::Button(match self.question {
                 Question::Elevate { .. } => Button::Cancel,
                 Question::Permission { .. } => Button::Refuse,
+                Question::Server { .. } | Question::Entrance { .. } => Button::No,
+                Question::Network { .. } => Button::Public,
+                Question::ScreenSize { .. } => Button::GoBack,
                 Question::Notice { .. } => Button::Restart,
                 Question::Unlock { .. } => Button::Unlock,
                 _ => Button::SignIn,
@@ -538,12 +616,24 @@ impl Panel {
     }
 
     /// Tells the time. To be called now and then: somebody who has to wait is
-    /// told for how long.
+    /// told for how long, and a question that has its time is answered with no when that
+    /// is over.
     pub fn tick(&mut self, now_ms: u64) -> Step {
-        let before = self.wait_left();
+        let before = (self.wait_left(), self.time_left());
         self.now_ms = now_ms;
-        let changed = self.wait_left() != before;
-        self.after(changed)
+        let now = (self.wait_left(), self.time_left());
+        if now.1 == Some(0) {
+            return Step::Answered(self.no());
+        }
+        self.after(now != before)
+    }
+
+    /// How many seconds there are left to answer, if the question has its time.
+    fn time_left(&self) -> Option<u64> {
+        match self.question {
+            Question::ScreenSize { until_ms, .. } => Some(until_ms.saturating_sub(self.now_ms).div_ceil(1000)),
+            _ => None,
+        }
     }
 
     /// How many seconds the one who is chosen still has to wait.
@@ -555,8 +645,9 @@ impl Panel {
 
     // --- What the user does ----------------------------------------------------
 
+    /// Whether the panel is so new that nobody can have meant it.
     fn is_early(&self) -> bool {
-        !self.question.is_full() && self.now_ms < self.since_ms + TOO_EARLY_MS
+        self.now_ms < self.since_ms + MOMENT_MS
     }
 
     /// Whether a part can be used now.
@@ -577,7 +668,8 @@ impl Panel {
             Part::Person(_) => 0,
             Part::Field(_) => 1,
             Part::Layout => 2,
-            Part::Button(_) => 3,
+            Part::Tick => 3,
+            Part::Button(_) => 4,
         });
         parts
     }
@@ -628,12 +720,12 @@ impl Panel {
         if key.modifiers.alt || key.modifiers.ctrl && !is_for_field {
             return Step::Nothing;
         }
-        if self.is_early() {
-            // What goes into the field answers nothing by itself.
-            if !is_for_field {
-                self.since_ms = now_ms;
-                return Step::Nothing;
-            }
+        // What goes into the field answers nothing by itself. And whoever has typed a password into the
+        // field of a full panel, where there is nothing else to be seen, does mean the Enter behind it.
+        let is_meant = is_for_field || in_field && self.question.is_full();
+        if self.is_early() && !is_meant {
+            self.since_ms = now_ms;
+            return Step::Nothing;
         }
         let has_people = self.question.people().len() > 1;
         match key.key {
@@ -668,7 +760,7 @@ impl Panel {
     /// Escape says no where there is a no, and otherwise empties the field.
     fn escape(&mut self) -> Step {
         if !self.question.is_full() {
-            return Step::Answered(Answer::No);
+            return Step::Answered(self.no());
         }
         if self.fields.is_empty() {
             return Step::Nothing;
@@ -678,10 +770,20 @@ impl Panel {
         self.redraw()
     }
 
+    /// The answer that changes nothing.
+    fn no(&self) -> Answer {
+        if self.question.is_about_reach() { self.reach(Choice::No) } else { Answer::No }
+    }
+
+    fn reach(&self, choice: Choice) -> Answer {
+        Answer::Reach { choice, for_now: self.for_now }
+    }
+
     /// Enter goes from field to field, and behind the last one it is the button
-    /// that answers. On a button it is that button.
+    /// that answers. On a button it is that button. On the box to tick it is a no: the blank ticks it.
     fn enter(&mut self) -> Step {
         match self.focus {
+            Some(Part::Tick) => Step::Answered(self.no()),
             Some(Part::Field(index)) if index + 1 < self.fields.len() => {
                 self.set_focus(Some(Part::Field(index + 1)));
                 Step::Redraw
@@ -692,12 +794,16 @@ impl Panel {
         }
     }
 
-    /// The button that takes what is in the fields.
+    /// The button that takes what is in the fields, or allows no more than what was asked.
     fn answers_with(&self) -> Button {
-        match self.question {
+        match &self.question {
             Question::SignIn { .. } => Button::SignIn,
             Question::Elevate { .. } | Question::Permission { .. } => Button::Allow,
             Question::NewPassword { .. } | Question::NewRecoveryKey => Button::Ok,
+            Question::Server { to, .. } => network::this(to),
+            Question::Entrance { .. } => Button::FromHome,
+            Question::Network { .. } => Button::AtHome,
+            Question::ScreenSize { .. } => Button::Keep,
             _ => Button::Unlock,
         }
     }
@@ -710,6 +816,10 @@ impl Panel {
         let answer = match part {
             Part::Field(_) => return Step::Nothing,
             Part::Layout => return Step::NextLayout,
+            Part::Tick => {
+                self.for_now = !self.for_now;
+                return Step::Redraw;
+            }
             Part::Person(person) => {
                 if person != self.chosen {
                     self.choose(person);
@@ -728,7 +838,10 @@ impl Panel {
                 Button::Ok => return self.answer_new(),
                 Button::Allow if matches!(self.question, Question::Permission { .. }) => Answer::Yes,
                 Button::SignIn | Button::Unlock | Button::Allow => return self.answer_password(),
-                Button::Cancel | Button::Refuse => Answer::No,
+                Button::ThisServer | Button::ThisDevice | Button::ThisAddress | Button::FromHome => self.reach(Choice::This),
+                Button::AllServers | Button::AllDevices | Button::FromAnywhere => self.reach(Choice::All),
+                Button::AtHome | Button::Keep => Answer::Yes,
+                Button::Cancel | Button::Refuse | Button::No | Button::Public | Button::GoBack => self.no(),
                 Button::ChangeUser => Answer::OtherUser,
                 Button::RecoveryKey => Answer::UseRecoveryKey,
                 Button::Password => Answer::UsePassword,
@@ -801,7 +914,8 @@ impl Panel {
                 _ => Step::Nothing,
             },
             Press::Down { clicks } => {
-                self.pressed = under.filter(|part| self.works(*part) && !self.is_early());
+                let is_early = self.is_early();
+                self.pressed = under.filter(|part| self.works(*part) && (!is_early || matches!(part, Part::Field(_))));
                 match self.pressed {
                     Some(Part::Field(index)) => {
                         self.set_focus(self.pressed);
@@ -834,14 +948,18 @@ impl Panel {
 
     /// What is on the panel in one line, for the lines a test build writes:
     /// `sign in: Anna, field empty`. Never what is in a field, nor how long it
-    /// is.
+    /// is. It can name a server, which the log of a usual build never does.
     pub fn state(&self) -> String {
         let name = self.person().map_or("", |user| &user.name);
         let mut state = match &self.question {
             Question::SignIn { .. } => format!("sign in: {name}"),
             Question::Unlock { .. } => format!("locked: {name}"),
             Question::Elevate { program, reason, .. } => format!("administrator: {program} ({reason}), {name}"),
-            Question::Permission { program, asks, .. } => format!("permission: {program} ({asks})"),
+            Question::Permission { program, asks, servers, .. } if servers.is_empty() => format!("permission: {program} ({asks})"),
+            Question::Permission { program, asks, servers, .. } => format!("permission: {program} ({asks}; {servers})"),
+            Question::Server { by, to } => format!("server: {by} to {}", network::place(to)),
+            Question::Entrance { by, port, protocol } => format!("way in: {by} at {port}/{}", network::name_of(*protocol)),
+            Question::Network { network } => format!("network: {network}"),
             Question::NewPassword { whose: Whose::User(user), .. } => format!("new password: {user}"),
             Question::NewPassword { whose: Whose::Disk, .. } => String::from("new password: the disk"),
             Question::Disk { label, .. } => format!("disk: {label}"),
@@ -849,10 +967,14 @@ impl Panel {
             Question::Volume { name, by_key: false } => format!("volume: {name}"),
             Question::Volume { name, by_key: true } => format!("volume: {name}, recovery key"),
             Question::NewRecoveryKey => String::from("new recovery key"),
+            Question::ScreenSize { size, .. } => format!("screen size: {size}"),
             Question::Notice { heading, .. } => format!("notice: {heading}"),
         };
         for field in &self.fields {
             state += if field.is_empty() { ", field empty" } else { ", field filled" };
+        }
+        if self.for_now {
+            state += ", until it ends";
         }
         if self.busy {
             state += ", busy";

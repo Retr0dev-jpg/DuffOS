@@ -1,7 +1,8 @@
 # Phase 6: adapters DuffOS has no driver for. The machine has a virtio
 # adapter and an AMD PCnet, each with a cable in it. The log names each in
 # one line and says it is not used; nothing warns, and the system starts as
-# it does without an adapter: the commands say that there is none.
+# it does without an adapter: the commands say that there is none that DuffOS
+# knows, and "ipconfig" and the sign in the taskbar which one there is.
 option features test-mirror,start-windows
 option network silent
 option adapter pcnet
@@ -21,10 +22,14 @@ reject-serial "Started network"
 reject-serial "No network adapter found"
 line "ipconfig"
 wait-serial "shell| This computer has no network adapter that DuffOS knows." 20
+wait-serial "shell| DuffOS has no driver for Ethernet controller [1af4:10" 10
+wait-serial "] (PCI 00:02.0)." 5
 wait-serial "shell? /> " 10
 line "ping 10.0.2.2"
 wait-serial "shell| ping: This computer has no network adapter that DuffOS knows" 20
 wait-serial "shell? /> " 10
+mouse-to 1101 779
+wait-serial "desktop| network sign says: No network: DuffOS has no driver for Ethernet controller [1af4:10" 10
 line "shutdown"
 wait-serial "[  OK  ] Stopped desktop" 60
 wait-serial "[  OK  ] Stopped input subsystem" 20

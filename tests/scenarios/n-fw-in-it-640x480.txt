@@ -1,0 +1,38 @@
+# Phase 7, step 7.17: the questions about the way in, and what the prompt says about networks and doors, in Italian and
+# on a screen of 640x480. The pictures are there to be looked at.
+option features test-mirror,start-windows,small-screen
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "reg set system/language = it; cp samples/knock.app Home/mio.app; echo . >> Home/mio.app"
+wait-serial "[  OK  ] Changed the language of the desktop (Italiano, " 20
+wait-serial "shell? /> " 20
+line "Home/mio.app guests 5000 > /tmp/ospiti.txt &"
+wait-serial "guard| way in: Knock at 5000/TCP\n" 30
+wait-idle
+shot n-fw-in-it-1-program
+sleep 1500
+key tab
+key tab
+key ret
+wait-serial "guard| network: 10.77.0.0/24\n" 30
+wait-idle
+shot n-fw-in-it-2-network
+sleep 1500
+key esc
+wait-serial "[ INFO ] The network is a public one (the user has said so)" 20
+wait-idle
+line "clear; firewall network; firewall connections; firewall network home"
+wait-serial "[ INFO ] Network is one at home (" 20
+wait-serial "shell? /> " 20
+lab connect 5000 "da fuori" from 203.0.113.7
+wait-lab "connect 5000: no answer" 20
+line "firewall connections; firewall kept"
+wait-serial "203.0.113.7" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot n-fw-in-it-3-prompt
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

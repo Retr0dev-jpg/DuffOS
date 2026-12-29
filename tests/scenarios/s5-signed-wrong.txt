@@ -5,11 +5,11 @@
 # they are believed: one that is named after another key than the one in it, one that calls
 # its key DuffOS, and one that wants it to count for the system.
 option features test-mirror,start-windows
-option signed-package /samples/clock-2.0.0.duff test-maker /Home/bit.duff wrong-signature
-option signed-package /samples/clock-2.0.0.duff test-maker+eve /Home/second.duff wrong-signature
-option signed-package /samples/clock-2.0.0.duff test-maker /Home/update.duff for-an-update
-option signed-package /samples/clock-2.0.0.duff test-maker /Home/longer.duff longer
-option signed-package /samples/clock-2.0.0.duff eve /Home/eve.duff
+option signed-package /samples/clock-2.2.0.duff test-maker /Home/bit.duff wrong-signature
+option signed-package /samples/clock-2.2.0.duff test-maker+eve /Home/second.duff wrong-signature
+option signed-package /samples/clock-2.2.0.duff test-maker /Home/update.duff for-an-update
+option signed-package /samples/clock-2.2.0.duff test-maker /Home/longer.duff longer
+option signed-package /samples/clock-2.2.0.duff eve /Home/eve.duff
 option add-file tests/keys/lies/another-key.txt /System/Keys/fe812c12f3ab4ce6.txt
 option add-file tests/keys/lies/name-of-the-system.txt /System/Keys/dbc298251c51321b.txt
 option add-file tests/keys/lies/for-the-system.txt /System/Keys/more.txt
@@ -46,7 +46,7 @@ wait-aside "[ WARN ] Installer — /System/Keys/fe812c12f3ab4ce6.txt is not beli
 wait-aside "[ WARN ] Installer — /System/Keys/dbc298251c51321b.txt is not believed: its name is not one a maker can have" 20
 wait-aside "[ WARN ] Installer — /System/Keys/more.txt is not believed: a key that a user has added counts for packages only" 20
 wait-serial "installer| signed by somebody unknown (dbc2 9825 1c51 321b)" 20
-wait-serial "installer| asks: Install Clock 2.0.0? This computer does not know who signed it. " 10
+wait-serial "installer| asks: Install Clock 2.2.0? This computer does not know who signed it. " 10
 key esc
 wait-serial "installer| left /Home/eve.duff alone" 10
 wait-serial "shell? /> " 20

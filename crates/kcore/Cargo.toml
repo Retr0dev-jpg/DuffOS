@@ -11,6 +11,6 @@ publish.workspace = true
 duffos-hid = { path = "../hid", features = ["samples"] }
 
 [features]
-# For tests alone: an I2C controller and a touchpad that are played (`src/i2c_played.rs`),
-# also for the kernel of a test build.
+# For tests alone: an I2C controller and a touchpad that are played (`src/i2c_played.rs`), and
+# PCI devices that sleep (`src/pci_played.rs`), also for the kernel of a test build.
 played = []

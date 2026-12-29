@@ -24,14 +24,14 @@ line "mkdir /Home/Work"
 wait-serial "shell? /> " 20
 line "echo in it > /Home/Work/paper.txt"
 wait-serial "shell? /> " 20
-line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+line "/System/Apps/installer.app /samples/clock-2.2.0.duff"
 wait-serial "[Install | Cancel] (x) Put a shortcut on the desktop" 20
 key shift-tab
 key spc
 wait-serial "installer| box ( )" 10
 key ret
 wait-serial "installer| answer: Install, box ( )" 10
-wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu now. [Close]" 30
+wait-serial "installer| says: Clock 2.2.0 is installed. It is in the Menu now. [Close]" 30
 wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator, Player, Camera, Settings, Task Manager, Registry Editor, Disks, Backup, Install DuffOS, Programs and Updates, Clock)" 30
 key ret
 wait-serial "shell? /> " 10
@@ -139,7 +139,8 @@ key down
 key down
 key down
 key down
-wait-serial "settings| Apps: 1 installed (Clock 2.0.0 in /Apps/Clock, 3 files, {n} KB), marked Clock, keyboard on Pages" 10
+key down
+wait-serial "settings| Apps: 1 installed (Clock 2.2.0 in /Apps/Clock, 4 files, {n} KB), marked Clock, keyboard on Pages" 10
 key tab
 key tab
 key tab

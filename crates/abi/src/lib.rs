@@ -83,11 +83,14 @@ mod libraries;
 mod network;
 mod plain;
 mod program;
+mod starting;
 mod system;
 mod threads;
 mod time;
+mod traffic;
 mod users;
 mod volumes;
+mod waiting;
 
 pub use audio::*;
 pub use battery::*;
@@ -101,11 +104,14 @@ pub use libraries::*;
 pub use network::*;
 pub use plain::*;
 pub use program::*;
+pub use starting::*;
 pub use system::*;
 pub use threads::*;
 pub use time::*;
+pub use traffic::*;
 pub use users::*;
 pub use volumes::*;
+pub use waiting::*;
 
 /// The version of this contract. It goes up by one with every release of the
 /// system that adds something to it; an executable names the version it was
@@ -138,6 +144,8 @@ mod tests {
         assert_eq!(VolumeRecord::HEADER, 72);
         assert_eq!(VolumeRecord::record_len(0), 72);
         assert_eq!(VolumeRecord::record_len("STICK/Volumes/STICK".len()), 96);
+        assert_eq!((TrafficRecord::HEADER, ConnectionRecord::HEADER, KeptOutRecord::HEADER), (32, 64, 40));
+        assert_eq!((TrafficRecord::record_len(0), ConnectionRecord::record_len(1), KeptOutRecord::record_len(9)), (32, 72, 56));
         assert_eq!(core::mem::size_of::<ExitInfo>(), 176);
         assert_eq!(core::mem::size_of::<StartInfo>(), 48);
     }
@@ -161,8 +169,15 @@ mod tests {
         assert_eq!(size_of::<TaskList>(), 8 + 2 * 4);
         assert_eq!(size_of::<TaskRecord>(), 2 * 8 + 7 * 4 + TaskRecord::NAME_BYTES);
         assert_eq!(size_of::<ThreadSpec>(), 5 * 8 + 4 * 4);
+        assert_eq!(size_of::<Text>(), 2 * 8);
+        assert_eq!(size_of::<StartRecord>(), 4 * size_of::<Text>() + 3 * 4 + 4);
+        assert_eq!(size_of::<PollRecord>(), 4 * 4);
         assert_eq!(size_of::<NetInfo>(), 5 * 8 + 12 * 4 + 4 * 4 + 3 * 4 + 6 + 2 + 48 + 12 + 64);
         assert_eq!(size_of::<Endpoint>(), 4 + 2 * 2);
+        assert_eq!(size_of::<Endpoint6>(), 16 + 2 + 6);
+        assert_eq!(size_of::<PeerRecord>(), 2 * 16 + 2 * 2 + 4 + 3 + 6 + 3 + 4 + SocketRecord::NAME_BYTES);
+        assert_eq!(size_of::<Address6>(), 16 + 4 + 2 + 2);
+        assert_eq!(size_of::<NetInfo6>(), 4 * 4 + 3 * 16 + 6 * size_of::<Address6>());
         assert_eq!(size_of::<PingReply>(), 3 * 4 + 4);
         assert_eq!(size_of::<NeighbourRecord>(), 4 + 6 + 2 + 4);
         assert_eq!(size_of::<SocketRecord>(), 4 + 2 * 2 + 2 * 4 + 4 + SocketRecord::NAME_BYTES);
@@ -170,11 +185,16 @@ mod tests {
         assert_eq!(size_of::<StreamState>(), 2 * 8 + 4 * 4);
         assert_eq!(size_of::<SoundRecord>(), 6 * 4 + SoundRecord::NAME_BYTES);
         assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24 + 2 * 4);
+        assert_eq!(size_of::<ScreenRecord>(), 6 * 4);
         assert_eq!(size_of::<UsbRecord>(), 4 + 2 * 2 + 6 + 2 + 24 + 56 + 16);
         assert_eq!(size_of::<BluetoothInfo>(), 2 * 8 + 4 + 4 + 24 + 64);
         assert_eq!(size_of::<BluetoothRecord>(), 8 + 4 + 4 + 112);
         assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
         assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 4 * 8 + 3 * 4 + 2 * 2);
+        assert_eq!(size_of::<TrafficRecord>(), 2 * 8 + 2 * 4 + 2 * 2 + 4);
+        assert_eq!(size_of::<ConnectionRecord>(), 3 * 8 + 2 * 4 + 16 + 2 * 2 + 4 + 4 * 2);
+        assert_eq!(size_of::<KeptOutRecord>(), size_of::<DateTime>() + 16 + 4 + 2 + 2 + 4 * 2);
+        assert_eq!(size_of::<NetworkRecord>(), 16 + 2 + 6);
         assert_eq!(size_of::<NewDiskLock>(), 8 + 48 + 64 + 4096);
         assert_eq!(size_of::<DiskLockInfo>(), 2 * 4);
     }

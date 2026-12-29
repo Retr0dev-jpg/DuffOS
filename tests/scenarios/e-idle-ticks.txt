@@ -1,0 +1,18 @@
+# Phase 7, step 6.13: a processor that does not say that its counter always goes at one speed.
+# Nobody could tell then how far the clock is while its timer stands still, so it ticks on as
+# before: a hundred times in a second on every processor.
+option features test-mirror,start-windows,crash-test
+option cpu max,-hypervisor
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started processor power management (C1 by HLT: the firmware names nothing deeper; speed as the firmware has set it; the clock ticks on: the time-stamp counter does not always go at one speed)" 30
+wait-idle
+line "crash idle"
+wait-serial "The timers interrupt {n:ticks} times in a second. The clock went on by {n:clock} ms, the counter by {n:counter} ms." 60
+at-most 80 ticks
+at-most clock counter 1 20
+at-most counter clock 1 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

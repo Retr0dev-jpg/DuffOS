@@ -53,7 +53,7 @@ use core::fmt;
 
 pub use duffos_kcore::mouse::Speed;
 pub use duffos_kcore::settings::{
-    AUTOMATIC, Accent, Backdrop, DeviceName, Language, PowerAction, Scale, Settings, Sound, Theme, Touchpad,
+    AUTOMATIC, Accent, Backdrop, DeviceName, Language, Pace, PowerAction, Scale, Settings, Sound, Theme, Touchpad,
 };
 
 use crate::{Value, key};
@@ -292,7 +292,8 @@ mod tests {
 
     #[test]
     fn a_user_has_a_place_of_his_own_for_what_is_a_matter_of_taste() {
-        let for_all = [SCREEN_SIZE, SCALE, PROCESSORS, SWAP, POWER_BUTTON, LID, BRIGHTNESS, OPEN_REMOVABLE_DISKS, BLUETOOTH_ON];
+        let for_all =
+            [SCREEN_SIZE, SCALE, PROCESSORS, SWAP, POWER_BUTTON, LID, BRIGHTNESS, PROCESSOR, OPEN_REMOVABLE_DISKS, BLUETOOTH_ON];
         for Setting { key, .. } in all() {
             let own = personal(key);
             assert_eq!(own.is_none(), for_all.contains(key), "{key}");
@@ -447,6 +448,7 @@ mod tests {
             lid: PowerAction::ShutDown,
             battery_percentage: true,
             brightness: Some(60),
+            pace: Pace::Saving,
             sound: Sound {
                 volume: 0,
                 headphones: 5,

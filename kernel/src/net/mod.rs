@@ -7,8 +7,11 @@
 //! * `port` hands frames between the adapter and the stack,
 //! * `address` gets the computer its address (DHCP, or set by hand) and
 //!   follows the cable,
+//! * [`six`] gets it those of IPv6,
 //! * `names` asks the name servers,
 //! * [`clock`] sets the clock from a time server,
+//! * [`firewall`] keeps what comes of the rules about who may go where,
+//! * [`whereabouts`] knows which network it is in, and whether that is one at home,
 //! * [`zone`] knows the zone it stands in, and when the clocks change there,
 //! * [`sockets`] is the network of the programs.
 //!
@@ -34,37 +37,48 @@
 pub mod adapter;
 pub mod address;
 pub mod clock;
+pub mod firewall;
 pub mod interrupt;
 pub mod names;
 mod port;
 pub mod rings;
+pub mod six;
 pub mod sockets;
+pub mod whereabouts;
 pub mod zone;
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 
+use duffos_guard::firewall::Mode;
 use duffos_net::status::Clock as ClockStatus;
 use duffos_net::time::Zone;
-use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status};
+use duffos_net::{Counters, IpAddress, Ipv4, Link, Mac, Source, State, Status, Unused};
 use duffos_registry::network::{Address, Network};
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::socket::{dhcpv4, dns};
 use smoltcp::time::Instant;
 use smoltcp::wire::{EthernetAddress, HardwareAddress};
 
-use self::adapter::{Peek, Place};
+use self::adapter::{ADAPTER_BYTES, NotUsed, Peek, Place};
 use self::port::Port;
 use crate::boot;
-use crate::irq::Mode;
+use crate::gui::desktop::guard;
+use crate::irq;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::random;
-use crate::room;
+use crate::rights::entrance::Door;
+use crate::room::{self, NoMemory};
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{self, Level, TaskId};
 use crate::time;
 use crate::util::FixedString;
+
+use self::firewall::{Attempt, Program};
+use self::six::{Secret, Subnets};
+use self::whereabouts::{Said, Whereabouts};
 
 /// The version of `smoltcp`, for the log. `kernel/Cargo.toml` pins it.
 const STACK: &str = "smoltcp 0.14.0";
@@ -86,6 +100,8 @@ const ADDRESS_WAIT_MS: u64 = 5000;
 const TIME_WAIT_MS: u64 = 2000;
 /// How long the shutdown waits for the task to end.
 const STOP_WAIT_MS: u64 = 2000;
+/// How often the firewall is told who was kept from coming in: somebody can knock ten thousand times a second.
+const KNOCKS_MS: u64 = 250;
 /// How many name queries can be under way at once.
 const NAME_QUERIES: usize = 6;
 
@@ -113,6 +129,10 @@ struct Net {
     iface: Interface,
     sockets: SocketSet<'static>,
     dns: SocketHandle,
+    /// How many name servers that one asks.
+    servers: usize,
+    /// What the addresses of IPv6 are made from.
+    secret: Secret,
     /// The DHCP client, while it is at work.
     dhcp: Option<SocketHandle>,
     /// The DHCP client, while it is not: the address is set by hand, or
@@ -140,8 +160,14 @@ struct Net {
     told_unusable: String,
     /// The computer has an adapter for Wi-Fi as well, which nobody drives.
     wifi_unused: bool,
+    /// The firewall blocks everything: it is as if the cable was out. And it was so when the cable was last found out.
+    is_blocked: bool,
+    was_blocked: bool,
     time: clock::Sync,
     table: sockets::Table,
+    whereabouts: Whereabouts,
+    /// When the firewall was told last who was kept out.
+    knocks_told_ms: u64,
 }
 
 /// How the clock stands with the network, as [`Snapshot`] carries it.
@@ -163,7 +189,7 @@ pub enum ClockNow {
 pub struct Snapshot {
     pub state: State,
     pub source: Source,
-    pub adapter: &'static str,
+    pub adapter: FixedString<ADAPTER_BYTES>,
     pub place: Option<Place>,
     pub mac: Mac,
     pub link: Link,
@@ -173,6 +199,9 @@ pub struct Snapshot {
     pub dns: [Ipv4; 3],
     pub dns_count: usize,
     pub dhcp_server: Option<Ipv4>,
+    pub subnets: Subnets,
+    /// A router hands on what is sent to addresses of sixteen bytes.
+    pub six_leads_out: bool,
     pub lease: u32,
     pub lease_since_ms: u64,
     pub counters: Counters,
@@ -184,15 +213,19 @@ pub struct Snapshot {
     pub released: bool,
     /// The computer has an adapter for Wi-Fi, which nobody drives.
     pub wifi_unused: bool,
+    /// Why the adapter is not used that `adapter` and `place` are about.
+    pub unused: Option<Unused>,
     /// Nobody has looked for an adapter, because the system is in safe mode.
     pub safe_mode: bool,
+    /// The firewall blocks everything.
+    pub blocked: bool,
 }
 
 impl Snapshot {
     const NONE: Snapshot = Snapshot {
         state: State::NoAdapter,
         source: Source::Nobody,
-        adapter: "",
+        adapter: FixedString::new(),
         place: None,
         mac: Mac([0; 6]),
         link: Link {
@@ -206,6 +239,8 @@ impl Snapshot {
         dns: [Ipv4::UNSPECIFIED; 3],
         dns_count: 0,
         dhcp_server: None,
+        subnets: Subnets::NONE,
+        six_leads_out: false,
         lease: 0,
         lease_since_ms: 0,
         counters: Counters {
@@ -220,8 +255,24 @@ impl Snapshot {
         automatic: true,
         released: false,
         wifi_unused: false,
+        unused: None,
         safe_mode: false,
+        blocked: false,
     };
+
+    /// Of a computer that has an adapter which is not used.
+    fn without(adapter: NotUsed) -> Self {
+        Self { adapter: adapter.name, place: Some(adapter.place), unused: Some(adapter.why), ..Self::NONE }
+    }
+
+    /// Whether there is a way to an address. Where nobody knows it yet, because it is that of a name, one of either kind will do.
+    pub fn leads_to(&self, address: Option<IpAddress>) -> bool {
+        match address {
+            None => self.state == State::Connected,
+            Some(IpAddress::V4(_)) => self.link.up && self.address.is_some(),
+            Some(IpAddress::V6(address)) => self.link.up && self.subnets.lead_to(address, self.six_leads_out),
+        }
+    }
 
     /// How much of the lease is left, in seconds.
     pub fn lease_left(&self) -> u32 {
@@ -238,7 +289,7 @@ impl Snapshot {
         }
         Status {
             state: self.state,
-            adapter: String::from(self.adapter),
+            adapter: String::from(self.adapter.as_str()),
             place,
             mac: self.mac,
             link: self.link,
@@ -254,7 +305,9 @@ impl Snapshot {
             automatic: self.automatic,
             released: self.released,
             wifi_unused: self.wifi_unused,
+            unused: self.unused,
             safe_mode: self.safe_mode,
+            blocked: self.blocked,
             counters: self.counters,
             clock: match self.clock {
                 ClockNow::Off => ClockStatus::Off,
@@ -348,6 +401,11 @@ pub fn on_tick() {
     }
 }
 
+/// Whether [`on_tick`] has something to look at.
+pub fn wants_the_tick() -> bool {
+    is_available() && !interrupt::arrives()
+}
+
 /// Wakes the network's task: there is something to send, or to look at.
 pub fn kick() {
     let task = *TASK.lock();
@@ -389,6 +447,10 @@ struct Turn {
     busy: bool,
     /// Something may have happened to a socket.
     changed: bool,
+    /// Who was kept from coming to a program, and how often.
+    kept_out: Vec<(Arc<Program>, Attempt, u32)>,
+    /// To be written to the volume.
+    secret: Option<Secret>,
 }
 
 impl Net {
@@ -410,6 +472,8 @@ impl Net {
             iface,
             sockets,
             dns,
+            servers: 0,
+            secret: Secret::read(),
             dhcp: None,
             parked_dhcp: None,
             settings: Network::default(),
@@ -426,15 +490,19 @@ impl Net {
             grants: 0,
             told_unusable: String::new(),
             wifi_unused,
+            is_blocked: firewall::mode() == Mode::Blocked,
+            was_blocked: false,
             time: clock::Sync::new(),
             table: sockets::Table::new(),
+            whereabouts: Whereabouts::default(),
+            knocks_told_ms: 0,
         }
     }
 
     fn state(&self) -> State {
         if !self.link.up {
             State::NoCable
-        } else if self.lease.is_none() {
+        } else if self.lease.is_none() && !self.six_leads_out().0 {
             State::NoAddress
         } else {
             State::Connected
@@ -455,23 +523,32 @@ impl Net {
         if now_ms.saturating_sub(self.link_checked_ms) >= LINK_CHECK_MS || !self.link_seen && !self.link.up {
             self.check_link(now_ms);
         }
-        self.port.now_us = now_us;
-        self.port.sent = false;
-        self.port.received = false;
+        self.port.begin(now_us);
+        // Before anything is sent or taken: the judge of the frames goes by these.
+        let is_elsewhere = self.find_out_where(now_ms);
+        self.tell_ports();
         let result = self.iface.poll(instant(now_us), &mut self.port, &mut self.sockets);
         self.dhcp_events(now_ms);
         self.address_upkeep(now_ms);
+        let (secret, has_six_changed) = self.six_turn(now_ms);
         self.clock_turn(now_ms);
         self.table_upkeep(now_ms);
         self.publish();
+        let has_changed = self.sockets_changed();
         let due = self.iface.poll_delay(instant(now_us), &self.sockets);
+        let is_time_to_tell = now_ms.saturating_sub(self.knocks_told_ms) >= KNOCKS_MS;
+        let kept_out = if is_time_to_tell { self.kept_out(now_ms) } else { Vec::new() };
+        let sleep_ms = due
+            .map_or(MAX_SLEEP_MS, |delay| delay.total_millis())
+            .min(if unsettled && settle_in > 0 { settle_in } else { MAX_SLEEP_MS })
+            .min(self.six_sleep(now_ms));
         Turn {
-            sleep_ms: due
-                .map_or(MAX_SLEEP_MS, |delay| delay.total_millis())
-                .min(MAX_SLEEP_MS)
-                .min(if unsettled && settle_in > 0 { settle_in } else { MAX_SLEEP_MS }),
+            kept_out,
+            secret,
+            // What the registry says about another network is read at once.
+            sleep_ms: if is_elsewhere || has_six_changed { 0 } else { sleep_ms },
             busy: self.port.sent || self.port.received,
-            changed: result == smoltcp::iface::PollResult::SocketStateChanged || self.port.received,
+            changed: has_changed || result == smoltcp::iface::PollResult::SocketStateChanged || self.port.received,
         }
     }
 
@@ -486,7 +563,7 @@ impl Net {
         name.push_str(&self.settings.computer_name);
         let mut snapshot = Snapshot {
             state: self.state(),
-            adapter: self.port.adapter.name(),
+            adapter: self.port.adapter.name().into(),
             place: Some(self.port.adapter.place()),
             mac: self.port.adapter.mac(),
             link: self.link,
@@ -496,6 +573,9 @@ impl Net {
             automatic: !matches!(self.settings.address, Address::Manual(_)),
             released: self.released,
             wifi_unused: self.wifi_unused,
+            blocked: self.is_blocked,
+            subnets: self.subnets(),
+            six_leads_out: self.six_leads_out().0,
             ..Snapshot::NONE
         };
         if let Some(lease) = &self.lease {
@@ -513,6 +593,7 @@ impl Net {
             let mut current = SNAPSHOT.lock();
             // What the sign in the taskbar shows and says.
             let changed = current.state != snapshot.state
+                || current.blocked != snapshot.blocked
                 || current.address != snapshot.address
                 || current.automatic != snapshot.automatic
                 || current.released != snapshot.released;
@@ -525,6 +606,45 @@ impl Net {
     }
 }
 
+/// Judges again what the programs have open, because something has changed that the rules depend on. What is not allowed
+/// any more ends.
+fn look_again() {
+    // Before everything that is judged: whatever changes from here on is another change.
+    let change = firewall::changes();
+    let is_blocked = firewall::mode() == Mode::Blocked;
+    let Some(place) = with(|net| {
+        if net.is_blocked != is_blocked {
+            net.is_blocked = is_blocked;
+            net.check_link(millis());
+        }
+        net.whereabouts.place
+    }) else {
+        return;
+    };
+    // Without the lock: whoever judges reads the registry, and that can be slow.
+    let said = Said::about(place);
+    let found = with(|net| {
+        net.has_read(&said);
+        Ok((net.judged()?, net.doors()?))
+    });
+    let (judged, doors) = match found {
+        None => return,
+        Some(Err(NoMemory)) => return firewall::look_later(),
+        Some(Ok(found)) => found,
+    };
+    for line in judged.iter().filter(|line| !line.may_stay()) {
+        if with(|net| net.cut(line)) == Some(true) {
+            line.tell();
+        }
+    }
+    for waits in &doors {
+        let door = Door { open: waits.is_open_to(), change };
+        with(|net| net.set_door(waits, door));
+    }
+    // Whoever is asked what kind of network this is may be asked about another one than it is by now.
+    guard::ask_whether_it_is_over();
+}
+
 /// The task of the network.
 fn run() {
     while !ANNOUNCED.load(Ordering::Acquire) && !STOPPING.load(Ordering::Relaxed) {
@@ -532,11 +652,18 @@ fn run() {
     }
     let mut awake_until_us = 0;
     while !STOPPING.load(Ordering::Relaxed) {
+        if firewall::is_to_look() {
+            look_again();
+        }
         let Some(turn) = with(Net::turn) else {
             break;
         };
         if turn.changed {
             WAITERS.wake_all();
+        }
+        firewall::kept_out(turn.kept_out);
+        if let Some(secret) = turn.secret {
+            secret.write();
         }
         let now_us = micros();
         if turn.busy {
@@ -582,7 +709,8 @@ pub fn start() {
     let found = adapter::probe();
     let Some(mut adapter) = found.adapter else {
         // Nothing else is ever said about the network of this computer.
-        SNAPSHOT.lock().wifi_unused = found.wifi_unused;
+        let snapshot = found.unused.map_or(Snapshot::NONE, Snapshot::without);
+        *SNAPSHOT.lock() = Snapshot { wifi_unused: found.wifi_unused, ..snapshot };
         return;
     };
     let (receive, transmit) = adapter.rings();
@@ -596,7 +724,7 @@ pub fn start() {
     net.publish();
     *NET.lock() = Some(net);
     let woken = match mode {
-        Mode::Polled => alloc::format!("polled {} times a second; no interrupt line", time::TICK_HZ),
+        irq::Mode::Polled => alloc::format!("polled {} times a second; no interrupt line", time::TICK_HZ),
         mode => alloc::format!("interrupts by {mode}"),
     };
     log_ok!("Started network adapter ({receive} receive and {transmit} transmit descriptors, {woken})");
@@ -608,9 +736,11 @@ pub fn start() {
             // The adapter runs. It has to stand still before its memory is
             // given back.
             if let Some(mut net) = NET.lock().take() {
-                net.port.adapter.stop();
+                let adapter = &mut net.port.adapter;
+                adapter.stop();
+                let unused = NotUsed { name: adapter.name().into(), place: adapter.place(), why: Unused::NoTask };
+                *SNAPSHOT.lock() = Snapshot::without(unused);
             }
-            *SNAPSHOT.lock() = Snapshot::NONE;
             return;
         }
     }
@@ -618,8 +748,12 @@ pub fn start() {
         "Started network ({STACK}; computer name {name}; address {})",
         if by_hand { "set by hand" } else { "from DHCP" }
     );
+    firewall::log_start();
     ANNOUNCED.store(true, Ordering::Release);
 
+    if info().blocked {
+        return;
+    }
     // The rest comes by itself. The start waits a little for it, so that
     // the log on the screen says how it went. Where there were several
     // adapters it has waited for a cable before, to choose one of them.
@@ -628,7 +762,7 @@ pub fn start() {
         log_info!("Network cable is not connected; the network starts when it is");
         return;
     }
-    if !wait_until(ADDRESS_WAIT_MS, || info().state == State::Connected) {
+    if !wait_until(ADDRESS_WAIT_MS, || info().address.is_some()) {
         log_info!("No address from a DHCP server yet; the network goes on asking");
         return;
     }
@@ -655,7 +789,7 @@ pub fn stop() {
     let closed = net.table.abort_all(&mut net.sockets);
     // One last look, so that the other ends are told.
     let now_us = micros();
-    net.port.now_us = now_us;
+    net.port.begin(now_us);
     let _ = net.iface.poll(instant(now_us), &mut net.port, &mut net.sockets);
     let counters = net.port.adapter.counters();
     let place = net.port.adapter.place();
@@ -676,6 +810,7 @@ pub fn stop() {
     } else {
         log_warn!("Network — its task did not end in {STOP_WAIT_MS} ms; the adapter is stopped under it ({sockets})");
     }
+    firewall::log_stop();
     if stopped {
         log_ok!("Stopped network adapter at {place}");
     } else {

@@ -49,6 +49,7 @@
 //! * `windows`: the windows, their order, their places, and their buttons on
 //!   the taskbar,
 //! * `snap`: the places a window can be put in,
+//! * `resolution`: another size for the screen, and what hangs on it,
 //! * `menus`, `notices` and `tray`: the menus, what the user is told in panels
 //!   of its own, and the right end of the taskbar,
 //! * `history`: the list of what the user was told, above the clock,
@@ -64,9 +65,14 @@
 /// the automated tests can follow it. Every line starts with `desktop| `.
 #[cfg(feature = "test-mirror")]
 macro_rules! mirror {
-    ($($arg:tt)*) => {
-        crate::klog::show_aside(alloc::format!("desktop| {}", format_args!($($arg)*)))
-    };
+    ($($arg:tt)*) => {{
+        // Some of them have a word for every program that is installed. Where there is no memory for that, the line is
+        // missing, and the desktop goes on.
+        let words = format_args!($($arg)*);
+        if let Ok(line) = crate::room::text(|line| core::fmt::Write::write_fmt(line, format_args!("desktop| {words}"))) {
+            crate::klog::show_aside(line)
+        }
+    }};
 }
 #[cfg(not(feature = "test-mirror"))]
 macro_rules! mirror {
@@ -84,14 +90,17 @@ mod menus;
 mod mouse;
 mod notices;
 mod paint;
+pub mod resolution;
 mod snap;
 mod sound;
 mod tray;
 mod windows;
 
 pub use notices::{
-    Notification, keep_answer, log_start, log_stop, notice, notify, notify_as, notify_from, notify_with_folder, withdraw,
+    Notification, keep_answer, log_start, log_stop, notice, notify, notify_as, notify_from, notify_with_folder,
+    notify_with_page, withdraw, withdraw_about,
 };
+pub use tray::FIREWALL_PAGE;
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
@@ -109,7 +118,7 @@ use duffos_kcore::mouse::{Buttons, Travel};
 use self::geometry::Hit;
 use self::guard::Guard;
 use self::history::History;
-use self::menus::MenuOwner;
+use self::menus::{MenuOwner, ProgramsMenu};
 use self::mouse::{Click, Drag, Shown};
 use self::notices::Toast;
 use self::paint::Pointer;
@@ -241,6 +250,8 @@ pub enum Command {
     Carry(u32),
     /// The user has signed out: nothing on the screen is to say what he did.
     ForgetTheUser,
+    /// Something about the size of the screen ([`resolution::try_size`]).
+    Resolution(Arc<resolution::Order>),
 }
 
 fn desktop_task() -> Option<TaskId> {
@@ -431,9 +442,8 @@ pub struct Desktop {
     /// The pointer has not moved since the menu came up. If it lies where the menu is, it has
     /// chosen nothing there: the keys begin at the end of the menu, wherever the pointer was left.
     menu_untouched: bool,
-    /// The programs of the list of programs, as they were when it was last
-    /// opened: what is chosen there is looked up here.
-    listed: Vec<Arc<Identity>>,
+    /// The Menu as it was made last: what is chosen there is looked up here.
+    programs_menu: ProgramsMenu,
     /// The notices on the screen, the oldest first.
     toasts: Vec<Toast>,
     /// The user has moved the pointer onto one of them: they stay. (One that
@@ -484,6 +494,8 @@ pub struct Desktop {
     guard: Guard,
     /// The desktop is there for that panel alone: the real one has not started yet.
     is_alone: bool,
+    /// What comes back if the size of the screen that is being tried does not stay.
+    old_size: Option<resolution::Old>,
 }
 
 impl Desktop {
@@ -518,7 +530,7 @@ impl Desktop {
             menu: None,
             menu_rest: None,
             menu_untouched: false,
-            listed: Vec::new(),
+            programs_menu: ProgramsMenu::default(),
             toasts: Vec::new(),
             notices_held: false,
             history: None,
@@ -543,6 +555,7 @@ impl Desktop {
             hint: None,
             guard: Guard::default(),
             is_alone: false,
+            old_size: None,
         })
     }
 
@@ -583,6 +596,7 @@ impl Desktop {
                     self.make_way();
                     self.update_notices();
                 }
+                Command::Resolution(order) => self.follow_order(&order),
             }
         }
     }
@@ -772,6 +786,7 @@ impl Desktop {
         self.dismiss_preview();
         if LANGUAGE_CHANGED.swap(false, Ordering::AcqRel) || before.shortcut_hints != self.settings.shortcut_hints {
             self.close_menu(None);
+            self.reword_programs_menu();
         }
         // The menu of the background says whether its icons show.
         if before.desktop_icons != self.settings.desktop_icons

@@ -148,12 +148,13 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
             (abi::REMOVABLE, about.removable),
             (abi::HOLDS_ROOT, root == Some(disk.number())),
             (abi::STARTED_FROM, origin::disk() == Some(disk.number())),
+            (abi::WRITE_PROTECTED, disk.is_write_protected()),
         ] {
             if is_set {
                 record.flags |= flag;
             }
         }
-        records.push(record);
+        room::push(&mut records, record).map_err(|_| Error::NoMemory)?;
     }
     let bytes = records_out(process, &records, buffer, buffer_len)?;
     if bytes <= buffer_len {

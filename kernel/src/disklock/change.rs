@@ -34,7 +34,7 @@ use crate::klog::{log_ok, log_warn};
 use crate::password::{self, Trouble};
 use crate::user::Process;
 use crate::user::syscall::failed;
-use crate::{random, rights};
+use crate::{fs, random, rights};
 
 /// What a new volume of the system is called in front of its encryption.
 const LABEL: &str = "DuffOS";
@@ -212,6 +212,10 @@ fn ask_and_change(
 ) -> Result<(), Error> {
     if !is_root_encrypted() {
         return Err(Error::NotOffered);
+    }
+    // Before anybody types a password for nothing.
+    if LOCK.lock().as_ref().is_some_and(|locked| locked.disk.is_write_protected()) {
+        return Err(failed(process, fs::WRITE_PROTECTED));
     }
     rights::allow_for_users(process, wish)?;
     let mut result = Err(cancelled(process));

@@ -21,7 +21,9 @@ use duffos_fs::FsError;
 use duffos_lang::{Plain, Say, Speaker, Word, said, say, shown, t, tf, tr};
 
 use crate::commands::{Command, all_about};
-use crate::io::{Io, Lost, Source, Target};
+use crate::io::{Filled, Io, Lost, Source, Target};
+use crate::jobs::{self, Jobs};
+use crate::programs::{Await, Passed};
 use crate::run::{Leave, State, run_inside};
 use crate::{Env, Shell};
 
@@ -124,7 +126,7 @@ pub(crate) struct Output<'a> {
     /// How the command ends as far as it is known: zero until something
     /// goes wrong.
     status: i32,
-    decoder: Utf8Decoder,
+    pub decoder: Utf8Decoder,
 }
 
 impl<'a> Output<'a> {
@@ -196,8 +198,7 @@ impl<'a> Output<'a> {
 
     /// The same with any input.
     pub fn read_from(&mut self, input: &RefCell<Source>, buffer: &mut [u8]) -> usize {
-        let read = input.borrow_mut().read(buffer, self.env);
-        read.unwrap_or_else(|lost| self.unreadable(lost))
+        if self.fill(input, false) { input.borrow_mut().take(buffer) } else { 0 }
     }
 
     /// Reads one line with its end, or its first `most` bytes. Without any
@@ -205,16 +206,12 @@ impl<'a> Output<'a> {
     /// there is no more.
     pub fn read_line(&mut self, most: usize) -> Vec<u8> {
         let Some(input) = self.io.input.clone() else {
-            self.state.at_line_start = true;
-            return match self.env.read_line() {
+            return match self.typed_line() {
                 Some(mut line) => {
                     line.push('\n');
                     line.into_bytes()
                 }
-                None => {
-                    self.state.interrupted = true;
-                    Vec::new()
-                }
+                None => Vec::new(),
             };
         };
         self.read_line_from(&input, most)
@@ -222,8 +219,83 @@ impl<'a> Output<'a> {
 
     /// The same with any input.
     pub fn read_line_from(&mut self, input: &RefCell<Source>, most: usize) -> Vec<u8> {
-        let read = input.borrow_mut().read_line(most, self.env);
-        read.unwrap_or_else(|lost| self.unreadable(lost))
+        let mut line = Vec::new();
+        while line.len() < most && line.last() != Some(&b'\n') && self.fill(input, true) {
+            input.borrow_mut().take_line(most - line.len(), &mut line);
+        }
+        line
+    }
+
+    /// Lets the user type a line. `None` if he has pressed Ctrl+C instead.
+    fn typed_line(&mut self) -> Option<String> {
+        self.state.at_line_start = true;
+        let line = self.env.read_line(&self.state.jobs.clone());
+        self.state.interrupted |= line.is_none();
+        line
+    }
+
+    /// Gets something that can be read, and waits for whoever writes it.
+    /// `false`: there is no more, or it cannot be read, which has been told
+    /// then, or Ctrl+C was pressed.
+    fn fill(&mut self, input: &RefCell<Source>, for_a_line: bool) -> bool {
+        loop {
+            let filled = input.borrow_mut().fill(for_a_line, self.env);
+            match filled {
+                Ok(Filled::Something) => return true,
+                Ok(Filled::End) => return false,
+                Ok(Filled::Later(stream)) => {
+                    if !self.wait_for(&Await::Read(stream)) {
+                        return false;
+                    }
+                }
+                Err((shown, error)) => {
+                    self.error(&shown, &error);
+                    return false;
+                }
+            }
+        }
+    }
+
+    /// Waits for this, and hands on what other programs read and write
+    /// meanwhile. `false`: Ctrl+C was pressed first. That can have been before
+    /// this wait, by a command that has not looked for it yet, and is not told a
+    /// second time.
+    fn wait_for(&mut self, what: &Await) -> bool {
+        while !self.state.interrupted {
+            if jobs::carry_on(Some(what), true, self.env, self.state) {
+                return true;
+            }
+            self.interrupted();
+        }
+        false
+    }
+
+    fn interrupted(&mut self) -> bool {
+        self.state.interrupted |= self.env.interrupted();
+        self.state.interrupted
+    }
+
+    /// The programs that run beside this command.
+    pub fn jobs(&self) -> Jobs {
+        self.state.jobs.clone()
+    }
+
+    /// Waits until the job `id` is over. `false`: Ctrl+C was pressed first.
+    /// If the job is `in_front`, that is what ends it.
+    pub fn wait_for_job(&mut self, id: u32, in_front: bool) -> bool {
+        jobs::wait_until_over(id, in_front, self.env, self.state)
+    }
+
+    /// Ends the programs of the job `id`.
+    pub fn end_job(&mut self, id: u32) {
+        self.jobs().end(id, self.env);
+    }
+
+    /// Takes a job that is over out of the list, and says how its programs have
+    /// ended as if they had been in front. With `tested`, only what the
+    /// number does not say. Answers how the last one has ended.
+    pub fn close_job(&mut self, id: u32, tested: bool) -> i32 {
+        jobs::close(id, tested, self.env, self.state).pop().unwrap_or(0)
     }
 
     /// Whether somebody is there who can answer a question: what runs was
@@ -241,14 +313,7 @@ impl<'a> Output<'a> {
             self.terminal("\n");
         }
         self.terminal(&question);
-        self.state.at_line_start = true;
-        match self.env.read_line() {
-            Some(answer) => is_a_yes(&answer),
-            None => {
-                self.state.interrupted = true;
-                false
-            }
-        }
+        self.typed_line().is_some_and(|answer| is_a_yes(&answer))
     }
 
     /// Runs another command while this one waits for it, with the streams of
@@ -257,11 +322,6 @@ impl<'a> Output<'a> {
     /// told so ([`crate::run::Request::Leave`]).
     pub fn run(&mut self, shell: &Shell, words: &[String]) -> Result<i32, Leave> {
         run_inside(shell, words, self.env, self.state, &self.io)
-    }
-
-    fn unreadable<T: Default>(&mut self, (shown, error): (String, FsError)) -> T {
-        self.error(&shown, &error);
-        T::default()
     }
 
     fn terminal(&mut self, text: &str) {
@@ -275,13 +335,43 @@ impl<'a> Output<'a> {
     /// another command; shows them as text (UTF-8) when it goes to the
     /// terminal.
     pub fn bytes(&mut self, data: &[u8]) {
+        if let Err(lost) = self.write(data) {
+            self.lost(lost);
+        }
+    }
+
+    /// The same, and whoever calls says what was lost.
+    pub fn write(&mut self, data: &[u8]) -> Result<(), Lost> {
         if self.io.out.is_screen() {
             let mut text = String::with_capacity(data.len());
             self.decoder.push(data, &mut text);
             self.terminal(&text);
-        } else if let Err(lost) = self.io.out.write(data, self.env) {
-            self.lost(lost);
+            return Ok(());
         }
+        self.put(&self.io.out.clone(), data)
+    }
+
+    /// Writes bytes to something other than the terminal, and waits for room.
+    fn put(&mut self, target: &Target, mut data: &[u8]) -> Result<(), Lost> {
+        let Target::Stream(to) = target else {
+            return target.write(data, self.env);
+        };
+        while !data.is_empty() && !to.is_over.get() {
+            match to.stream.write(data) {
+                Passed::Bytes(count) => data = &data[count.min(data.len())..],
+                Passed::Nothing => {
+                    if !self.wait_for(&Await::Write(to.stream.clone())) {
+                        break;
+                    }
+                }
+                // Whoever has read it has seen enough. That needs no words.
+                Passed::Over => {
+                    to.is_over.set(true);
+                    self.status = FAILED;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Marks the end of a run of [`Output::bytes`] that belongs together
@@ -330,7 +420,7 @@ impl<'a> Output<'a> {
     }
 
     /// Says that output did not get where it was to go.
-    fn lost(&mut self, lost: Lost) {
+    pub fn lost(&mut self, lost: Lost) {
         match lost {
             Lost::File(shown, error) => self.error(&shown, &error),
             Lost::TooLong => self.failure(&Word(t!("the output is too long to be handed on"))),
@@ -401,7 +491,7 @@ impl<'a> Output<'a> {
     /// Shows a line where the error messages go.
     pub fn remark(&mut self, line: &str) {
         if !self.io.err.is_screen() && !self.io.err.failed() {
-            match self.io.err.write(line.as_bytes(), self.env) {
+            match self.put(&self.io.err.clone(), line.as_bytes()) {
                 Ok(()) => return,
                 Err(lost) => self.lost(lost),
             }
@@ -413,10 +503,12 @@ impl<'a> Output<'a> {
     }
 
     /// Whether the command should stop: Ctrl+C was pressed, or its output can
-    /// no longer be written. Commands ask this between the steps of long work.
+    /// no longer be written. Commands ask this between the steps of long work,
+    /// so it is also when the programs that run beside them get what they need.
     pub fn stopped(&mut self) -> bool {
-        if !self.state.interrupted && self.env.interrupted() {
-            self.state.interrupted = true;
+        if !self.state.interrupted {
+            jobs::carry_on(None, false, self.env, self.state);
+            self.interrupted();
         }
         self.state.interrupted || self.io.out.failed()
     }

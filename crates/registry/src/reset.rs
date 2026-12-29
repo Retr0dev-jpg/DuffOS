@@ -12,10 +12,13 @@ use alloc::string::String;
 use crate::{Registry, clock, first_start, key, network, programs, system};
 
 /// The keys that stay, each with everything below it.
-const KEPT: [&str; 11] = [
+const KEPT: [&str; 12] = [
     programs::BRANCH,
     // What `duffos_pack` knows of what it has installed.
     "system/installed",
+    // Whose the files are that one has left which was taken off: without it a program that only says
+    // that it has the same id would get them.
+    "system/left",
     system::LANGUAGE,
     system::KEYBOARD_LAYOUT,
     system::OTHER_LAYOUTS,
@@ -74,7 +77,7 @@ mod tests {
             (
                 "system",
                 "Display/screen size = 640x480\nlanguage = it\nkeyboard/layout = it\nkeyboard/other layouts = [us]\n\
-                 desktop/colour = Mist\nprograms/clock = /Apps/Clock/clock.app\ninstalled/clock/name = Clock\n\
+                 desktop/colour = Mist\nprograms/clock = /Apps/Clock/clock.app\ninstalled/clock/name = Clock\nleft/knock = nobody\n\
                  network/address = 10.0.0.300\nnetwork/time zone = Rome\nclock/hardware = local\nclock/ahead = +01:00\n\
                  first start = everything\nprinters/default = one\nbackup/target = /Volumes/STICK\n\
                  security/last user = 2\nprogramsx = 1\n",
@@ -96,6 +99,7 @@ mod tests {
             "keyboard/layout = it",
             "keyboard/other layouts = [us]",
             "language = it",
+            "left/knock = nobody",
             "network/time zone = Rome",
             "programs/clock = /Apps/Clock/clock.app",
             "security/last user = 2",

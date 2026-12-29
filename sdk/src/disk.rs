@@ -66,6 +66,8 @@ pub struct Disk {
     pub holds_root: bool,
     /// The firmware has started this system from it.
     pub started_from: bool,
+    /// Its medium is write-protected: whoever writes to it gets [`BlockError::WriteProtected`].
+    pub is_write_protected: bool,
 }
 
 impl From<DiskRecord> for Disk {
@@ -87,6 +89,7 @@ impl From<DiskRecord> for Disk {
             removable: has(abi::REMOVABLE),
             holds_root: has(abi::HOLDS_ROOT),
             started_from: has(abi::STARTED_FROM),
+            is_write_protected: has(abi::WRITE_PROTECTED),
         }
     }
 }
@@ -159,7 +162,7 @@ pub struct NotTaken {
 
 impl NotTaken {
     /// To be made right after the call that has failed.
-    fn of(error: Error) -> Self {
+    pub fn of(error: Error) -> Self {
         let by = if error == Error::InUse { fs::error_detail() } else { String::new() };
         Self { error, by: Some(by).filter(|by| !by.is_empty()) }
     }
@@ -213,7 +216,7 @@ impl OpenDisk {
             volume.disk == disk.number && volume.path.is_some() && !volume.is_root && parts.iter().any(holds)
         };
         for volume in volumes::list().map_err(NotTaken::of)?.iter().filter(|volume| is_in_the_way(volume)) {
-            volumes::close(volume.id).map_err(|error| NotTaken { error, by: None })?;
+            volumes::close(volume.id).map_err(NotTaken::of)?;
             open.closed.push(volume.id);
         }
         open.claim_all(parts)?;
@@ -267,6 +270,8 @@ fn device_error(error: Error) -> BlockError {
         Error::DiskTimeout => BlockError::Timeout,
         Error::DiskRemoved => BlockError::Removed,
         Error::Unsupported => BlockError::Unsupported,
+        Error::ReadOnlyVolume => BlockError::WriteProtected,
+        Error::NoMemory => BlockError::NoMemory,
         _ => BlockError::DeviceError,
     }
 }
@@ -335,7 +340,9 @@ mod tests {
         let disk = Disk::from(record);
         assert_eq!((disk.name.as_str(), disk.serial.as_str()), ("QEMU HARDDISK", "QM00001"));
         assert_eq!((disk.number, disk.bus, disk.sectors), (3, Bus::Usb, 4096));
-        assert!(disk.removable && disk.started_from && !disk.holds_root);
+        assert!(disk.removable && disk.started_from && !disk.holds_root && !disk.is_write_protected);
+        record.flags = abi::WRITE_PROTECTED;
+        assert!(Disk::from(record).is_write_protected);
         record.bus = 77;
         assert_eq!(Disk::from(record).bus, Bus::Other);
     }
@@ -372,6 +379,8 @@ mod tests {
             (Error::DiskTimeout, BlockError::Timeout),
             (Error::DiskDeviceError, BlockError::DeviceError),
             (Error::NotAllowed, BlockError::OutOfRange),
+            (Error::ReadOnlyVolume, BlockError::WriteProtected),
+            (Error::NoMemory, BlockError::NoMemory),
             (Error::Interrupted, BlockError::DeviceError),
         ] {
             assert_eq!(device_error(error), block);

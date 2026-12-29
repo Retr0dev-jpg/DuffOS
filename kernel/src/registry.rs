@@ -44,6 +44,7 @@ use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use duffos_fs::{FsError, Listing, Metadata, WriteMode};
+use duffos_guard::firewall::{shown_in_log, tells_where};
 use duffos_kcore::keyboard::layout::{Choice, Layout};
 use duffos_registry::system::KEYBOARD_LAYOUT;
 use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, key, old_settings, reset, system};
@@ -52,6 +53,7 @@ use zeroize::Zeroize;
 use crate::klog::{MAX_LINE, log_ok, log_warn};
 use crate::room::{self, NoMemory};
 use crate::sync::Mutex;
+use crate::user::telling::{self, About};
 use crate::util::FixedString;
 use crate::{apps, fs, settings, task, time, users};
 
@@ -223,6 +225,11 @@ fn save_for(whose: &Whose, branch: &str, path: &mut String) -> Result<(), FsErro
 /// names the change for the log.
 fn changed(branch: &str, what: &str) -> Result<(), FsError> {
     CHANGES.fetch_add(1, Ordering::Relaxed);
+    if [key::SYSTEM, key::USER].contains(&branch) {
+        // What was said about the programs and the network is in both. The disk can take its time, and whom the user has
+        // forbidden something is not to go on until then.
+        crate::net::firewall::rules_changed();
+    }
     let mut path = String::new();
     let stored = save(branch, &mut path);
     {
@@ -238,7 +245,10 @@ fn changed(branch: &str, what: &str) -> Result<(), FsError> {
     match &stored {
         Ok(()) if of_the_system => log_ok!("Changed registry ({what}; saved to {path})"),
         Ok(()) => {}
-        Err(error) => log_warn!("Registry — {what} is in use, but {path} cannot be written ({error})"),
+        // Every program can change what it keeps for itself, however full the disk is.
+        Err(error) => telling::caller_tells(About::Files, || {
+            log_warn!("Registry — {what} is in use, but {path} cannot be written ({error})");
+        }),
     }
     if [key::SYSTEM, key::USER].contains(&branch) {
         settings::refresh();
@@ -283,11 +293,11 @@ pub fn lines(prefix: &str, may_read: &dyn Fn(&str) -> bool) -> Result<Result<Str
 }
 
 /// Adds to a line of the log that `value` was stored at `key`, a normalized one. The log is there
-/// for whoever sits before the computer: what a user has set, and what is secret, is not told
-/// in it. What is too long for a line is left out.
+/// for whoever sits before the computer: what a user has set, what is secret, and where programs go on the
+/// network is not told in it. What is too long for a line is left out.
 fn tell(line: &mut FixedString<MAX_LINE>, key: &str, value: &Value) {
     let _ = match key::place(key) {
-        Ok((branch, _)) if [key::USER, key::SECRET].contains(&branch.as_str()) => line.write_str(key),
+        Ok((branch, _)) if [key::USER, key::SECRET].contains(&branch.as_str()) || tells_where(key) => line.write_str(shown_in_log(key)),
         _ => write!(line, "{key} = {value}"),
     };
 }
@@ -331,11 +341,10 @@ pub fn write_together(values: &[(&str, Value)]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Stores texts that belong together, all of them in one branch, and takes others out of it, as one
+/// Stores values that belong together, all of them in one branch, and takes others out of it, as one
 /// change that the log calls `what`. An error says that there is no room for all of them; then everything is
 /// as it was.
-pub fn write_texts(texts: Vec<(String, String)>, gone: &[String], what: &str) -> Result<(), Error> {
-    let values = texts.into_iter().map(|(key, text)| (key, Value::Text(text))).collect();
+pub fn replace_together(values: Vec<(String, Value)>, gone: &[String], what: &str) -> Result<(), Error> {
     let branch = REGISTRY.lock().set_together(values, gone)?;
     if let Some(branch) = branch {
         // As above: what does not get to the disk is in use, and the log says so.
@@ -362,7 +371,7 @@ pub fn key_to_write(key: &str) -> String {
 pub fn remove(key: &str) -> Result<Option<Result<(), FsError>>, Error> {
     let key = key::normalize(key)?;
     let removed = REGISTRY.lock().remove(&key)?;
-    Ok(removed.map(|branch| changed(&branch, &format!("{key} removed"))))
+    Ok(removed.map(|branch| changed(&branch, &format!("{} removed", shown_in_log(&key)))))
 }
 
 /// Why a wait for a change ended without one.
@@ -720,6 +729,7 @@ pub fn put_back() -> Result<Vec<String>, FsError> {
     settings::refresh();
     apps::registry_changed();
     crate::net::settings_changed();
+    crate::net::firewall::rules_changed();
     result.map(|()| olds)
 }
 

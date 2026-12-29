@@ -165,6 +165,38 @@ fn story() -> Vec<Step> {
     ]
 }
 
+/// One about files that are changed in the middle and get other lengths.
+fn story_of_lengths() -> Vec<Step> {
+    let mut dice = Rng::new(5);
+    vec![
+        // Within a block, across several pieces, and more than goes to the disk at once.
+        Step::WriteAt("/doomed.bin".into(), 100, dice.bytes(50)),
+        Step::WriteAt("/pieces.bin".into(), 5000, dice.bytes(20_000)),
+        Step::WriteAt("/pieces.bin".into(), 1001, dice.bytes(64_000)),
+        Step::Sync,
+        // Across the end, right behind it, and behind a gap.
+        Step::WriteAt("/hello.txt".into(), 700, dice.bytes(900)),
+        Step::WriteAt("/hello.txt".into(), 1600, dice.bytes(300)),
+        Step::WriteAt("/hello.txt".into(), 9000, dice.bytes(700)),
+        Step::Sync,
+        // The log has the sum of what is cut off here, and other bytes come in its place.
+        Step::Append("/dir/sub/deep.txt".into(), dice.bytes(700)),
+        Step::SetLen("/dir/sub/deep.txt".into(), 1300),
+        Step::Append("/dir/sub/deep.txt".into(), dice.bytes(500)),
+        Step::SetLen("/dir/sub/deep.txt".into(), 1500),
+        Step::SetLen("/dir/sub/deep.txt".into(), 6000),
+        Step::Sync,
+        // At the end of a block, to nothing, and what was cut off does not come back.
+        Step::SetLen("/doomed.bin".into(), 8192),
+        Step::SetLen("/pieces.bin".into(), 0),
+        Step::SetLen("/pieces.bin".into(), 5000),
+        Step::Settle,
+        Step::SetLen("/crowd/3".into(), 1200),
+        Step::WriteAt("/crowd/4".into(), 0, dice.bytes(600)),
+        Step::Overwrite("/crowd/4".into(), 10, dice.bytes(100)),
+    ]
+}
+
 fn session(steps: Vec<Step>) -> Session {
     Session::record(volume_with_a_history(), start, steps)
 }
@@ -314,6 +346,17 @@ fn a_power_cut_at_any_moment_leaves_a_volume_that_was_there() {
 }
 
 #[test]
+fn a_power_cut_while_a_file_gets_another_length_or_other_contents() {
+    let session = session(story_of_lengths());
+    hold_to_the_promise(&session, Order::Any, NOW_AND_THEN).unwrap();
+    // Without the rule that has the log emptied before bytes go that it has a sum of, what
+    // was synced is lost.
+    let zeal = Zeal { again: 1000, go_on: 1000 };
+    let broken = while_broken(Rule::InPlace, || self::session(story_of_lengths()[8..].to_vec()));
+    assert!(is_wrong(|| hold_to_the_promise(&broken, Order::Any, zeal)));
+}
+
+#[test]
 #[ignore = "takes many minutes"]
 fn a_power_cut_at_any_moment_of_many_more_stories() {
     // Starts that are cut short in turn take most of the time, so there are
@@ -357,6 +400,17 @@ fn it_does_not_matter_in_which_order_the_driver_writes() {
     assert!(tried > 15, "only {tried} writes could be delayed");
 }
 
+/// Whether a step writes contents to sectors that have some already: behind the end of a
+/// file, or in place. What is written inside of a file goes to other blocks.
+fn shares_a_sector(step: &Step, moment: &Moment<'_>) -> bool {
+    match step {
+        Step::Append(..) | Step::Overwrite(..) | Step::SetLen(..) => true,
+        // With the last event of the step it is over.
+        Step::WriteAt(path, at, _) => contents_in(moment.before(), path).len() <= *at || moment.is_between(),
+        _ => false,
+    }
+}
+
 #[test]
 fn a_sector_that_was_being_written_when_the_power_went_may_be_lost() {
     // Most disks write a sector as a whole or not at all, and some destroy it.
@@ -372,7 +426,7 @@ fn a_sector_that_was_being_written_when_the_power_went_may_be_lost() {
                     return Ok(());
                 };
                 let step = session.step_of(moment.cut.told - 1);
-                if matches!(step, Step::Append(..) | Step::Overwrite(..)) && lba >= layout.data as u64 * BLOCK_SECTORS {
+                if shares_a_sector(step, moment) && lba >= layout.data as u64 * BLOCK_SECTORS {
                     return Ok(());
                 }
                 count += 1;
@@ -435,7 +489,7 @@ fn a_sector_that_cannot_be_read_after_a_power_cut() {
                 let step = session.step_of(moment.cut.told - 1);
                 let block = (lba / BLOCK_SECTORS) as u32;
                 let is_contents = block >= layout.data && left.sector(lba)[4] != b'D';
-                if matches!(step, Step::Append(..) | Step::Overwrite(..)) && is_contents {
+                if shares_a_sector(step, moment) && is_contents {
                     return Ok(());
                 }
                 let scar = lba + Rng::new(moment.cut.told as u64).below(sectors) as u64;
@@ -669,10 +723,15 @@ fn a_file_that_is_scattered_all_over_the_disk_goes_by_way_of_the_attic() {
     assert!(with < without - 4000);
 
     // The disk stops at every place in turn, and what comes next is a start.
-    for removed in [true, false] {
-        let action = |volume: &mut Duff<Limited>| match removed {
-            true => volume.remove("/scattered"),
-            false => volume.write("/scattered", b"", WriteMode::Replace),
+    // Where more of the file is left there is a block that says where, too.
+    for (way, kept, extents) in
+        [("remove", 0, 0), ("write anew", 0, 0), ("cut", 0, 0), ("cut", 3, 0), ("cut", 100, 1)]
+    {
+        let without = without - kept - extents;
+        let action = |volume: &mut Duff<Limited>| match way {
+            "remove" => volume.remove("/scattered"),
+            "write anew" => volume.write("/scattered", b"", WriteMode::Replace),
+            _ => volume.set_len("/scattered", kept as u64 * BLOCK_BYTES as u64),
         };
         let mut volume = Duff::mount(Limited { disk: disk.clone(), writes: usize::MAX }, clock).unwrap();
         action(&mut volume).unwrap();

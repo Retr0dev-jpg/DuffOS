@@ -31,10 +31,11 @@
 //! 2. If there is no list, or the volume cannot find its way to it, and there is
 //!    nothing on the disk that a user would have left behind, then there never
 //!    were any: the computer is used without accounts, as it was.
-//! 3. The installation medium. The panel says so. What starts from there makes
-//!    a new list of what is left of the old one and of the folders on the disk
-//!    ([`rebuild`]), and gives one administrator another password. Whoever can
-//!    start the computer from another medium holds everything on its disk
+//! 3. The installation medium. The panel does not say so: only that nobody can
+//!    sign in, and that the files are still there. What starts from the medium
+//!    makes a new list of what is left of the old one and of the folders on the
+//!    disk ([`rebuild`]), and gives one administrator another password. Whoever
+//!    can start the computer from another medium holds everything on its disk
 //!    anyway; if the disk is encrypted, he has to open it first.
 
 use alloc::collections::BTreeSet;
@@ -258,7 +259,9 @@ fn read_file(volume: &mut (impl Volume + ?Sized), file: &str) -> Result<Vec<u8>,
     if found.is_dir || found.size > MAX_FILE_BYTES {
         return Err(Unread::Damage(Damage::NotWhole));
     }
-    let mut bytes = alloc::vec![0; found.size as usize];
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(found.size as usize).map_err(|_| Unread::Volume(FsError::NoMemory))?;
+    bytes.resize(found.size as usize, 0);
     let length = volume.read(file, &mut bytes).map_err(Unread::Volume)?;
     bytes.truncate(length);
     Ok(bytes)
@@ -502,7 +505,7 @@ pub fn finish(volume: &mut (impl Volume + ?Sized), users: &mut Users, mut done: 
         }
     }
     let mut trouble = Ok(());
-    let going: Vec<User> = users.list.iter().filter(|user| user.leaving.is_some()).cloned().collect();
+    let going: Vec<User> = users.going().cloned().collect();
     for user in going {
         match clear_away(volume, users, &user) {
             Ok(did) => done(did),
@@ -531,6 +534,18 @@ pub fn finish(volume: &mut (impl Volume + ?Sized), users: &mut Users, mut done: 
 /// Does what is still to be done for a user who goes, and takes him out of the
 /// list.
 fn clear_away(volume: &mut (impl Volume + ?Sized), users: &mut Users, user: &User) -> Result<Did, FsError> {
+    let did = take_files(volume, users, user)?;
+    forget(volume, users, user.number)?;
+    Ok(did)
+}
+
+/// Does on the disk what is still to be done for a user who goes: his files are
+/// deleted, or somebody else gets them. That can take long, and nothing in the list
+/// changes meanwhile. He stands in it until [`forget`] takes him out, so nobody gets
+/// his number or his folder.
+///
+/// It is not to be done twice at the same time, nor together with [`finish`].
+pub fn take_files(volume: &mut (impl Volume + ?Sized), users: &Users, user: &User) -> Result<Did, FsError> {
     let name = user.name.clone();
     let did = match user.leaving {
         Some(Leaving::Home) => Did::WithoutAccounts { home: move_back(volume, user)?, name },
@@ -547,9 +562,13 @@ fn clear_away(volume: &mut (impl Volume + ?Sized), users: &mut Users, user: &Use
     };
     volume.sync()?;
     remove_tree(volume, &kept_of(user.number))?;
-    users.forget(user.number);
-    save(volume, users)?;
     Ok(did)
+}
+
+/// Takes a user out of the list of whom nothing is left on the disk ([`take_files`]).
+pub fn forget(volume: &mut (impl Volume + ?Sized), users: &mut Users, number: u16) -> Result<(), FsError> {
+    users.forget(number);
+    save(volume, users)
 }
 
 /// Removes the folder with the list, once that says that there are no users.

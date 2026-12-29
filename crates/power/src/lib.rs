@@ -20,5 +20,5 @@ mod status;
 mod words;
 
 pub use minutes::Minutes;
-pub use status::{Battery, Charge, LOW_PERCENT, Status};
+pub use status::{Battery, Charge, LOW_PERCENT, Speed, Status};
 pub use words::{Contents, Degrees, Level, MadeBy, Span};

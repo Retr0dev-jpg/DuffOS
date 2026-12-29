@@ -35,6 +35,7 @@ use duffos_kcore::usb::{ClassCode, Setup, Speed, class};
 
 use crate::boot;
 use crate::gui::desktop;
+use crate::room::{self, NoMemory};
 use crate::sync::{Mutex, WaitList};
 use crate::task;
 use crate::time;
@@ -124,10 +125,11 @@ pub fn have_a_use_for(info: &DeviceInfo, taken: &[(u8, &'static str)]) -> bool {
     interfaces_of(info, taken).any(|interface| matches!(interface.holder, Holder::Nobody))
 }
 
-/// Puts a device into the list. `taken` is as above.
-pub fn add(info: &Arc<DeviceInfo>, taken: &[(u8, &'static str)]) {
-    let interfaces = interfaces_of(info, taken).collect();
-    DEVICES.lock().push(Device {
+/// Puts a device into the list. `taken` is as above. A device can say that it has very many interfaces: if there
+/// is no memory for them, it is not in the list.
+pub fn add(info: &Arc<DeviceInfo>, taken: &[(u8, &'static str)]) -> Result<(), NoMemory> {
+    let interfaces = room::gather(interfaces_of(info, taken))?;
+    room::push(&mut DEVICES.lock(), Device {
         number: NEXT_NUMBER.fetch_add(1, Ordering::Relaxed),
         shared: Arc::new(Shared {
             info: info.clone(),
@@ -135,7 +137,7 @@ pub fn add(info: &Arc<DeviceInfo>, taken: &[(u8, &'static str)]) {
             is_gone: AtomicBool::new(false),
         }),
         interfaces,
-    });
+    })
 }
 
 /// Takes the device at a place out of the list. Returns the programs that have an interface of
@@ -174,7 +176,7 @@ pub fn with_a_camera() -> Vec<String> {
 }
 
 /// Every interface of every device that is there, in the order of their numbers.
-pub fn list() -> Vec<UsbRecord> {
+pub fn list() -> Result<Vec<UsbRecord>, NoMemory> {
     let mut records = Vec::new();
     for Device { number, shared, interfaces } in DEVICES.lock().iter() {
         let info = &shared.info;
@@ -208,11 +210,11 @@ pub fn list() -> Vec<UsbRecord> {
                 Holder::Program(_, name) => name,
             };
             record.set_texts(&place, name, driver);
-            records.push(record);
+            room::push(&mut records, record)?;
         }
     }
-    records.sort_by_key(|record| (record.device, record.interface));
-    records
+    records.sort_unstable_by_key(|record| (record.device, record.interface));
+    Ok(records)
 }
 
 /// Why something with a device did not work.

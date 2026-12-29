@@ -1,0 +1,125 @@
+# Step 9.25: a program at the prompt that asks something. A line is typed for it as one is
+# for the prompt, with the arrow keys and all; Ctrl+D says that no more comes, Ctrl+C ends the
+# program. What is typed while a program works and asks for nothing waits for the prompt, as before.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/faults.app asks"
+wait-serial "shell| faults: somebody can type for me" 20
+wait-serial "shell| Your name? " 20
+type "Anna"
+wait-idle
+shot a9-pipes-prompt-1
+key ret
+wait-serial "shell! Anna" 20
+wait-serial "shell| Hello Anna, you are number 1." 20
+wait-serial "shell| Your name? " 20
+# The line from before, and another end for it.
+key up
+type " and Eve"
+key ret
+wait-serial "shell! Anna and Eve" 20
+wait-serial "shell| Hello Anna and Eve, you are number 2." 20
+wait-serial "shell| Your name? " 20
+# An empty line is a line.
+key ret
+wait-serial "shell| Hello , you are number 3." 20
+wait-serial "shell| Your name? " 20
+# What stands there when Ctrl+D comes is the last line.
+type "Bruno"
+key ctrl-d
+wait-serial "shell! ^D" 20
+wait-serial "shell| Hello Bruno, you are number 4." 20
+wait-serial "shell| Your name? Those were 4." 20
+wait-serial "shell? /> " 20
+wait-idle
+shot a9-pipes-prompt-2
+
+# The lines of the prompt are its own.
+key up
+wait-idle
+key ret
+wait-serial "shell! /samples/faults.app asks" 20
+wait-serial "shell| Your name? " 20
+key ctrl-d
+wait-serial "shell| Those were 0." 20
+wait-serial "shell? /> " 20
+
+# Ctrl+C in the middle of a line, and the next program begins with an empty one.
+line "/samples/faults.app asks"
+wait-serial "shell| Your name? " 20
+type "Nobo"
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /> " 20
+line "/samples/faults.app asks 4"
+wait-serial "shell| Your name? " 20
+type "Bru"
+wait-serial "shell| Too late." 20
+wait-serial "shell| /samples/faults.app: ended with code 1" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot a9-pipes-prompt-3
+
+# It is the same program in a loop, in a list of commands, and where what it writes goes elsewhere.
+line "for n in 1 2; do /samples/faults.app asks > /tmp/said.txt; done; tail -n 1 /tmp/said.txt; rm /tmp/said.txt"
+wait-serial "shell? " 20
+type "Eve"
+key ret
+wait-serial "shell! Eve" 20
+wait-serial "shell? " 20
+key ctrl-d
+wait-serial "shell! ^D" 20
+wait-serial "shell? " 20
+key ctrl-d
+wait-serial "shell! ^D" 20
+wait-serial "shell| Your name? Those were 0." 20
+wait-serial "shell? /> " 20
+
+# A program that asks for nothing: what is typed is for the prompt.
+line "/samples/beep.app 440 1500"
+wait-serial "shell| Playing 440 Hz" 20
+type "echo later"
+key ret
+wait-serial "shell| Played 1500 ms." 20
+wait-serial "shell? /> " 20
+wait-serial "shell! echo later" 20
+wait-serial "shell| later" 20
+wait-serial "shell? /> " 20
+# What was typed too early for one that does ask is there when it asks.
+line "/samples/beep.app 440 1500; /samples/faults.app asks"
+wait-serial "shell| Playing 440 Hz" 20
+type "Anna"
+key ret
+key ctrl-d
+wait-serial "shell| Your name? " 30
+wait-serial "shell! Anna" 20
+wait-serial "shell| Hello Anna, you are number 1." 20
+wait-serial "shell! ^D" 20
+wait-serial "shell| Those were 1." 20
+wait-serial "shell? /> " 20
+
+# A program with a window of its own, which waits for a pipe and hears nothing but what is pressed there:
+# Ctrl+C ends its wait, or is what it has waited for, and so does closing the window.
+line "/samples/faults.app pipes window"
+wait-serial "shell| faults: I read what nobody writes" 20
+wait-log "desktop| focus {n} Pipes" 20
+wait-idle
+key ctrl-c
+wait-serial "shell| faults: that was Ctrl+C, and I wait for the window as well now" 20
+key ctrl-c
+wait-serial "shell| faults: that was Ctrl+C again, and I wait without it" 20
+key alt-f4
+wait-serial "shell| faults: that was the end, as it should be" 20
+wait-serial "shell? /> " 20
+wait-log "desktop| focus {n} Command Prompt" 20
+
+# The window goes while a line is typed, and the program with it.
+line "/samples/faults.app asks"
+wait-serial "shell| Your name? " 20
+type "Bru"
+key alt-f4
+wait-serial "Stopped Faults (program {n}; it was ended from outside; " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

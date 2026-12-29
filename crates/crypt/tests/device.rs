@@ -9,6 +9,7 @@ use std::rc::Rc;
 use duffos_crypt::{Encrypted, UNIT, UNITS_AT_ONCE, UNITS_WITHOUT_HEAP};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{Fat32, Format, format};
+use duffos_fs::parts;
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{FileSystem, Timestamp, WriteMode};
 use duffos_secrets::keyarea::{self, AREA_BYTES, DATA_START, KeyArea, KeyAreaError, Kind, Slot, VolumeKey};
@@ -336,6 +337,26 @@ fn errors_come_through() {
 }
 
 #[test]
+fn it_is_opened_once_more_without_the_key() {
+    let mut disk = MemoryDisk::new(80);
+    let told = [7; 2 * SECTOR_SIZE];
+    let (cipher, place) = {
+        let mut encrypted = Encrypted::open(&mut disk, &key(), 8192..40960).unwrap();
+        encrypted.write(3, &told).unwrap();
+        (encrypted.cipher(), encrypted.place())
+    };
+    let plain = contents(&mut Encrypted::open(&mut disk, &key(), 8192..40960).unwrap());
+    let mut again = Encrypted::with_cipher(&mut disk, cipher.clone(), place).unwrap();
+    assert_eq!(contents(&mut again), plain);
+    assert_eq!(plain[3 * SECTOR_SIZE..][..told.len()], told);
+    // Another disk may be smaller than the one of before.
+    for place in [(16, 65), (81, 0), (u64::MAX, 2)] {
+        let refused = Encrypted::with_cipher(MemoryDisk::new(80), cipher.clone(), place).map(|_| ());
+        assert_eq!(refused, Err(BlockError::OutOfRange), "{place:?}");
+    }
+}
+
+#[test]
 fn units_from_many_places_are_what_a_long_piece_is() {
     const UNITS: usize = 20;
     let old = Rng(3).bytes(24 * UNIT);
@@ -482,6 +503,10 @@ fn a_volume_is_locked_and_opened_with_the_password_and_with_the_recovery_key() {
         disk.flush()
     })
     .unwrap();
+
+    // It is told from others by its number, whoever looks at the disk from outside.
+    let found = parts::find(&mut disk).unwrap();
+    assert_eq!(found.iter().map(|part| part.id).collect::<Vec<_>>(), [Some(area.volume())]);
 
     let layout = Format { label: "Secret", serial: 1, hidden_sectors: 0, cluster_bytes: None, made: MADE };
     let mut encrypted = Encrypted::open(&mut disk, &key, data.clone()).unwrap();
