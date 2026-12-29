@@ -68,11 +68,11 @@ key tab
 type "Slow"
 key ret
 wait-serial "dialog| Make a new partition table?: " 10
+monitor "block_set_io_throttle target2 0 0 200000 0 0 0"
 type "erase"
 key ret
 wait-serial "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
-# From here on it writes to the place of the volume, and not only before it.
-monitor "block_set_io_throttle target2 0 0 200000 0 0 0"
+# With this step it begins to write to the place of the volume, and not only before it.
 wait-serial "disks| step: Making the volume" 60
 monitor "block_set_io_throttle target2 0 0 20000 0 0 0"
 sleep 3000
