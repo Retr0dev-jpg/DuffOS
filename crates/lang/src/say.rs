@@ -93,6 +93,28 @@ impl Say for Day {
     }
 }
 
+/// The bytes that something needs ([`Locale::size_needed`]): "21.7 MB".
+#[derive(Clone, Copy, Debug)]
+pub struct Needed(pub u64);
+
+impl Say for Needed {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        let size = to.locale().size_needed(self.0);
+        to.out.write_str(&size)
+    }
+}
+
+/// The bytes that are free ([`Locale::size_free`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Free(pub u64);
+
+impl Say for Free {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        let size = to.locale().size_free(self.0);
+        to.out.write_str(&size)
+    }
+}
+
 /// Where words go, and the language they are said in.
 pub struct Speaker<'a> {
     out: &'a mut dyn Write,

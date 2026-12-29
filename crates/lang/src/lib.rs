@@ -67,7 +67,7 @@ pub use fill::{fill, fits};
 pub use lines::{BadLine, Problem};
 pub use load::Loaded;
 pub use locale::{ENGLISH, Locale, Moment};
-pub use say::{Day, Name, Plain, Said, Say, Shown, Speaker, Word, shown};
+pub use say::{Day, Free, Name, Needed, Plain, Said, Say, Shown, Speaker, Word, shown};
 
 /// What separates a text from the word that tells it apart.
 const APART: char = '|';

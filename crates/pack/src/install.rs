@@ -80,7 +80,7 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::fmt;
 
-use duffos_lang::{Name, Plain, Said, Say, Speaker, said, say};
+use duffos_lang::{Free, Name, Needed, Plain, Said, Say, Speaker, said, say};
 use duffos_registry::programs;
 
 #[cfg(any(test, feature = "signatures"))]
@@ -332,11 +332,6 @@ pub enum Refusal {
     System(Failure),
 }
 
-/// Bytes as kilobytes, rounded up.
-pub(crate) fn kilobytes(bytes: u64) -> u64 {
-    bytes.div_ceil(1024)
-}
-
 impl Say for Refusal {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
@@ -371,9 +366,9 @@ impl Say for Refusal {
             Refusal::Needs(lacks) => say!(to, "something it needs is missing: {what}", what = Lacks(lacks)),
             Refusal::NoRoom { needs, free } => say!(
                 to,
-                "it needs {needs} KB on the volume, and {free} KB are free",
-                needs = Plain(kilobytes(*needs)),
-                free = Plain(free / 1024)
+                "it needs {needs} on the volume, and {free} are free",
+                needs = Needed(*needs),
+                free = Free(*free)
             ),
             Refusal::Busy => say!(to, "another installation has not ended yet"),
             Refusal::System(failure) => failure.say(to),

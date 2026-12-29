@@ -1,6 +1,8 @@
 //! Tests of updates: made, read, and taken on a volume in memory, where the power goes at
 //! every step and every change fails once.
 
+use duffos_lang::ENGLISH;
+
 use super::*;
 use crate::install::tests::{Fake, State};
 use crate::keys::OF_TESTS;
@@ -510,7 +512,8 @@ fn too_little_room_is_known_before_anything_is_written() {
     let before = fake.state();
     fake.free = needs - 1;
     let why = take(&mut fake, &update).unwrap_err();
-    assert_eq!(why, format!("it needs {} KB on the volume, and {} KB are free", needs.div_ceil(1024), (needs - 1) / 1024));
+    let (needed, free) = (ENGLISH.size_needed(needs), ENGLISH.size_free(needs - 1));
+    assert_eq!(why, format!("it needs {needed} on the volume, and {free} are free"));
     assert_eq!(fake.state(), before);
 }
 

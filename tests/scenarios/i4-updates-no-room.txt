@@ -16,8 +16,8 @@ key ret
 wait-serial "explorer| kind of next.dsu: Update, picture " 10
 key ret
 wait-serial "update| opens /Home/next.dsu" 20
-wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: the partition the computer starts from has not enough room: {n} KB are needed, and {n} KB can be made free" 60
-wait-serial "update| shows what went wrong: the partition the computer starts from has not enough room: {n} KB are needed, and {n} KB can be made free [From a file... | Try again | OK], keyboard on Try again" 10
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: the partition the computer starts from has not enough room: {n} MB are needed, and {n} KB can be made free" 60
+wait-serial "update| shows what went wrong: the partition the computer starts from has not enough room: {n} MB are needed, and {n} KB can be made free [From a file... | Try again | OK], keyboard on Try again" 10
 wait-idle
 shot i4-updates-no-room
 key esc

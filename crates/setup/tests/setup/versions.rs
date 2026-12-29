@@ -420,7 +420,7 @@ fn an_update_that_does_not_fit_leaves_the_volume_as_it_was() {
         let mut root = mount(kind, updated(kind, 70 * 2048));
         root.fill_up();
         let why = root.take(&update).unwrap_err();
-        assert!(why.starts_with("it needs ") && why.ends_with(" KB are free"), "{why}");
+        assert!(why.starts_with("it needs ") && why.ends_with(" are free"), "{why}");
         // The room is gone after the check: somebody else has taken it meanwhile.
         for pieces in [1, 8, 20] {
             let mut root = mount(kind, updated(kind, 70 * 2048));

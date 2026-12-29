@@ -36,9 +36,9 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 use core::fmt;
 
-use duffos_lang::{Plain, Say, Speaker, Word, said, say, t};
+use duffos_lang::{Free, Needed, Plain, Say, Speaker, Word, said, say, t};
 
-use crate::install::{CopyError, Failure, System, copy_files, ensure_folder, kilobytes, needs_bytes, remove_tree};
+use crate::install::{CopyError, Failure, System, copy_files, ensure_folder, needs_bytes, remove_tree};
 use crate::keys::Keyring;
 use crate::sign::{Kind, Maker, Signature};
 use crate::versions::{
@@ -157,9 +157,9 @@ impl Say for Refusal {
             ),
             Refusal::NoRoom { needs, free } => say!(
                 to,
-                "it needs {needs} KB on the volume, and {free} KB are free",
-                needs = Plain(kilobytes(*needs)),
-                free = Plain(free / 1024)
+                "it needs {needs} on the volume, and {free} are free",
+                needs = Needed(*needs),
+                free = Free(*free)
             ),
             Refusal::System(failure) => failure.say(to),
         }
