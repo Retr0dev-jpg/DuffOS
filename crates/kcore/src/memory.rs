@@ -57,6 +57,31 @@ pub struct Candidate {
 /// So many pages that are lost on the disk weigh as much as one that comes back.
 const LOST_FOR_ONE: i128 = 16;
 
+/// The place on the disk for the memory of programs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Swap {
+    /// There is room.
+    Goes,
+    Full,
+    /// It could not be written, and nothing more goes there. Or there never was such a place.
+    GivenUp,
+}
+
+impl Candidate {
+    /// The same program, which has `pages` in memory and `away` on the disk.
+    ///
+    /// Of a full disk both count alike: where pages of this one were, those of others can go. And if nothing more can be
+    /// written, what is there can only come back. Whoever has much of it will want the memory for that, and if somebody
+    /// else went instead, he would have to go as well a moment later. Then only somebody goes who has something in memory.
+    pub fn with_memory(self, pages: u64, away: u64, swap: Swap) -> Candidate {
+        match swap {
+            Swap::Full => Candidate { pages: pages + away, away: 0, ..self },
+            Swap::GivenUp if pages != 0 => Candidate { pages: pages + away, away: 0, ..self },
+            Swap::Goes | Swap::GivenUp => Candidate { pages, away, ..self },
+        }
+    }
+}
+
 /// The program to end, or none.
 ///
 /// Never the one that draws the background: the system would start it again. One that is
@@ -119,6 +144,21 @@ mod tests {
         assert!(can_wait(256, 1024));
         assert!(!can_wait(255, 1024));
         assert!(can_wait(0, 0));
+    }
+
+    #[test]
+    fn whoever_has_most_on_a_disk_that_was_given_up_goes_first() {
+        // A small one with all it has in memory, and one that has nine times as much, most of it away.
+        let [small, large] = [(1, 2070, 0), (2, 2200, 15_600)].map(|(number, pages, away)| {
+            move |swap| Candidate { number, ..PLAIN }.with_memory(pages, away, swap)
+        });
+        assert_eq!(choose(&[small(Swap::GivenUp), large(Swap::GivenUp)]), Some(2));
+        assert_eq!(choose(&[small(Swap::Full), large(Swap::Full)]), Some(2));
+        // While the disk is good the large one would lose much, and give no more.
+        assert_eq!(choose(&[small(Swap::Goes), large(Swap::Goes)]), Some(1));
+        // One that is away as a whole gives nothing back, unless others wait for its places on the disk.
+        let gone = |swap| PLAIN.with_memory(0, 500, swap);
+        assert_eq!([Swap::Goes, Swap::GivenUp, Swap::Full].map(|swap| choose(&[gone(swap)]).is_some()), [false, false, true]);
     }
 
     #[test]

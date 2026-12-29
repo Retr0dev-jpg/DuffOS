@@ -259,7 +259,7 @@ pub(super) enum Wish {
 }
 
 /// Whether pages can be moved out at all.
-pub(super) fn is_on() -> bool {
+pub fn is_on() -> bool {
     IS_ON.load(Ordering::Acquire)
 }
 

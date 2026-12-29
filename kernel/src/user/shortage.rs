@@ -25,7 +25,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::Ordering;
 
 use duffos_desk::notices::Kind;
-use duffos_kcore::memory::{self, Candidate};
+use duffos_kcore::memory::{self, Candidate, Swap};
 use duffos_lang::{shown, tf, tr};
 
 use super::telling::About;
@@ -56,8 +56,12 @@ pub fn is_any_ended() -> bool {
 
 /// The program that has to go next. Not one of `tried`, which have done what they could.
 pub fn next_to_go(tried: &[u32]) -> Option<Program> {
-    // Then what comes back on the disk is as good as memory: pages of others can go there.
-    let is_disk_full = swap::is_full();
+    let swap = match (swap::is_full(), swap::is_on()) {
+        (true, _) => Swap::Full,
+        (false, true) => Swap::Goes,
+        // Or there is none: then nobody has anything there.
+        (false, false) => Swap::GivenUp,
+    };
     let mut candidates = [Candidate::default(); MAX_PROGRAMS];
     let mut count = 0;
     for_each_thread(|process| {
@@ -65,16 +69,16 @@ pub fn next_to_go(tried: &[u32]) -> Option<Program> {
         if count < MAX_PROGRAMS && !is_known && !tried.contains(&process.id) {
             let pages = process.pages_to_come_back() as u64;
             let away = process.away.load(Ordering::Relaxed) as u64;
-            candidates[count] = Candidate {
+            let program = Candidate {
                 number: process.id,
-                pages: if is_disk_full { pages + away } else { pages },
-                away: if is_disk_full { 0 } else { away },
                 system: process.system,
                 front: level::is_in_front(process),
                 unsaved: process.windows.all().any(|window| window.has_unsaved()),
                 ending: process.is_killed(),
                 backdrop: process.backdrop,
+                ..Candidate::default()
             };
+            candidates[count] = program.with_memory(pages, away, swap);
             count += 1;
         }
     });
