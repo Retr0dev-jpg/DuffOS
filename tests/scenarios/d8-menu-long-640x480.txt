@@ -1,0 +1,55 @@
+# The Menu when it is longer than the screen is high, on the smallest screen and on a computer with
+# users: the 17 items of the system and ten programs that were installed. The programs move below the
+# pointer and with the keys, and what a user does who goes away stands below them all the
+# time, down to "Shut down". The mark that the keys have set stays where it is while a
+# pointer that nobody moves lies over the Menu. Every picture is painted twice here.
+option features test-mirror,small-screen,check-painting
+option users Anna:Quark-7-Zebra
+option add-file tests/files/registry-menu-long.txt /System/Registry/system.txt
+wait-serial "guard| sign in: Anna, field empty" 240
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-serial "icons| /Home/Desktop: 7 icons" 60
+wait-idle
+mouse-to 620 20
+key ctrl-esc
+wait-serial "desktop| menu at 8 4: Notepad | File Explorer | Command Prompt | Calculator | Player | Camera | Beep | Copies | Curves | Faults | Hello | Knock | Peek | Pictures | PDF Viewer | Threads | Settings | Task Manager | Registry Editor | Disks | Backup | Install DuffOS | Programs and Updates | Lock | Sign out | Restart | Shut down" 20
+wait-idle
+shot d8-menu-long-1-top
+
+# From below: past what always shows to the last program, and to the one above the line.
+key up
+key up
+key up
+key up
+key up
+wait-serial "desktop| menu shows Copies to Programs and Updates" 10
+wait-idle
+shot d8-menu-long-2-end
+key ret
+wait-serial "desktop| menu chose Programs and Updates" 10
+wait-log "desktop| window 1 opened: " 60
+key alt-f4
+wait-serial "desktop| window 1 closed" 20
+
+# Page by page: a page ends where the programs do, and the next one is at the very end.
+key ctrl-esc
+wait-serial "desktop| menu at 8 4: " 10
+key pgdn
+key pgdn
+wait-serial "desktop| menu shows File Explorer to Settings" 10
+key pgdn
+wait-serial "desktop| menu shows Copies to Programs and Updates" 10
+key pgdn
+key pgup
+key pgup
+wait-serial "desktop| menu shows Beep to Install DuffOS" 10
+key home
+wait-serial "desktop| menu shows Notepad to Threads" 10
+key end
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

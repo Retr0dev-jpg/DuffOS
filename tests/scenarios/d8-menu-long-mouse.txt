@@ -1,0 +1,65 @@
+# The Menu that is longer than the screen is high, with the mouse and with letters: the wheel moves the
+# programs, and so does a click on the arrow above them or below. What is under the pointer then is what
+# is marked. After a key it is not: the mark stays where the key has put it, whatever has come under
+# the pointer, which nobody has moved.
+option features test-mirror,small-screen,start-windows
+option add-file tests/files/registry-menu-long.txt /System/Registry/system.txt
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 60
+wait-idle
+mouse-to 60 122
+
+# A letter goes to the next one that begins with it: Player, Peek, Pictures, PDF Viewer, and the one
+# that is hidden below.
+key ctrl-esc
+wait-serial "desktop| menu at 8 4: Notepad | File Explorer | Command Prompt | Calculator | Player | Camera | Beep | " 10
+key p
+key p
+key p
+key p
+key p
+wait-serial "desktop| menu shows Camera to Programs and Updates" 10
+wait-idle
+shot d8-menu-long-mouse-1-letters
+key ret
+wait-serial "desktop| menu chose Programs and Updates" 10
+wait-log "desktop| window 3 opened: " 60
+key alt-f4
+wait-serial "desktop| window 3 closed" 20
+
+# The wheel, and what has come under the pointer. Beside the Menu it does nothing.
+key ctrl-esc
+wait-serial "desktop| menu at 8 4: " 10
+mouse-wheel -1
+wait-serial "desktop| menu shows Calculator to Backup" 10
+wait-idle
+shot d8-menu-long-mouse-2-wheel
+key ret
+wait-serial "desktop| menu chose Curves" 10
+wait-log "desktop| window 4 opened: " 60
+key alt-f4
+wait-serial "desktop| window 4 closed" 20
+
+# The arrows.
+key ctrl-esc
+wait-serial "desktop| menu at 8 4: " 10
+mouse-to 60 379
+mouse-click
+wait-serial "desktop| press Left at 60 379: Menu(None)" 10
+wait-serial "desktop| menu shows Camera to Programs and Updates" 10
+wait-idle
+shot d8-menu-long-mouse-3-arrow
+mouse-to 60 16
+mouse-click
+wait-serial "desktop| menu shows Notepad to Task Manager" 10
+# There is nothing more above, and the wheel beside the Menu is not for it.
+mouse-click
+mouse-to 500 100
+mouse-wheel -1
+mouse-to 60 422
+mouse-click
+wait-serial "desktop| press Left at 60 422: Menu(Some(26))" 10
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

@@ -34,7 +34,8 @@
 //!   that crosses the border between the kernel and a program.
 //! * [`inbox`]: what of that waits for the program, and what is given up if it
 //!   does not keep up.
-//! * [`menu`]: the items of a menu, which a program hands to the desktop.
+//! * [`menu`]: the items of a menu, which a program hands to the desktop, and [`rows`]: where they
+//!   are on the screen, and what of a menu shows that is longer than the screen is high.
 //!
 //! Whole numbers only: the kernel does not use floating point, and most programs
 //! are built without the registers for it.
@@ -59,6 +60,7 @@ mod once;
 pub mod painter;
 pub mod pointer;
 pub mod resize;
+pub mod rows;
 pub mod scene;
 pub mod screen;
 pub mod scroll;

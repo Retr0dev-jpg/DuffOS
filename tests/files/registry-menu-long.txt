@@ -1,0 +1,11 @@
+# Programs that were installed, ten of them: for a Menu that is longer than the smallest screen is high.
+programs/beep = /samples/beep.app
+programs/copies = /samples/copies.app
+programs/curves = /samples/curves.app
+programs/faults = /samples/faults.app
+programs/hello = /samples/hello.app
+programs/knock = /samples/knock.app
+programs/peek = /samples/peek.app
+programs/pictures-too = /System/Apps/pictures.app
+programs/reader = /System/Apps/pdf.app
+programs/threads = /samples/threads.app

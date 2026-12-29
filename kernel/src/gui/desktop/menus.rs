@@ -18,7 +18,7 @@ use super::{Desktop, notice};
 use crate::apps::{self, Identity, Listed};
 use crate::gui::canvas::Rect;
 use crate::gui::icons::Icon;
-use crate::gui::menu::{Menu, MenuItem};
+use crate::gui::menu::{Menu, MenuItem, Move};
 use crate::gui::window::WindowEvent;
 use crate::power::{self, Action};
 use crate::room::{self, Joined, NoMemory};
@@ -49,6 +49,9 @@ const MOST_OTHER_ITEMS: usize = 6;
 #[derive(Default)]
 pub(super) struct ProgramsMenu {
     items: Arc<Vec<MenuItem>>,
+    /// How many of them, at the end, are for whoever goes away, with the line above them: they always show,
+    /// however many programs there are.
+    foot: usize,
     /// The programs of the items from [`DO_PROGRAM`] on.
     programs: Vec<Arc<Identity>>,
     /// The list it was made of. `None` if it has to be made anew in any case.
@@ -60,6 +63,16 @@ pub(super) struct ProgramsMenu {
 fn labels_of(menu: &Menu) -> impl fmt::Display + '_ {
     let labels = move || menu.items.iter().filter(|item| !item.separator).map(|item| item.label.as_str());
     Joined(" | ", labels)
+}
+
+/// Says which items show after some have moved, for the tests.
+fn tell_ends(menu: &Menu, has_moved: bool) {
+    if cfg!(feature = "test-mirror")
+        && has_moved
+        && let Some((first, last)) = menu.ends()
+    {
+        mirror!("menu shows {first} to {last}");
+    }
 }
 
 /// Whom the open menu belongs to.
@@ -103,17 +116,18 @@ fn keys_in_words(keys: &str) -> String {
 impl Desktop {
     pub(super) fn open_menu(&mut self, owner: MenuOwner, mut items: Vec<MenuItem>, x: i32, y: i32, above: bool) {
         self.settle_keys(&mut items);
-        self.show_menu(owner, Arc::new(items), x, y, above);
+        self.show_menu(owner, Arc::new(items), 0, x, y, above);
     }
 
-    /// The same for items whose keys are named already.
-    fn show_menu(&mut self, owner: MenuOwner, items: Arc<Vec<MenuItem>>, x: i32, y: i32, above: bool) {
+    /// The same for items whose keys are named already. The last `foot` of them show even if there is
+    /// no room for all.
+    fn show_menu(&mut self, owner: MenuOwner, items: Arc<Vec<MenuItem>>, foot: usize, x: i32, y: i32, above: bool) {
         self.close_panels();
         if items.is_empty() {
             return;
         }
         let bounds = if above { self.work() } else { self.room_for_menus() };
-        let menu = Menu::new(items, x, y, above, bounds);
+        let menu = Menu::new(items, foot, x, y, above, bounds);
         self.add_damage(menu.outer());
         // The button that opens the list of programs shows that it is open.
         self.add_damage(self.launcher());
@@ -217,6 +231,62 @@ impl Desktop {
         if matches!(self.hover, Hit::Submenu(_)) {
             self.hover = Hit::Background;
         }
+        self.refresh_hover();
+    }
+
+    /// A key moves the mark in the open menu, or in the menu of one of its items.
+    pub(super) fn move_mark(&mut self, wish: Move) {
+        let Some((_, menu)) = self.menu.as_mut() else {
+            return;
+        };
+        let menu = menu.innermost();
+        let has_moved = menu.go(wish);
+        tell_ends(menu, has_moved);
+        let rect = menu.rect;
+        self.add_damage(rect);
+        if has_moved {
+            // Another item lies under the pointer now. Nobody has pointed at it, so the mark
+            // stays where the key has put it.
+            self.menu_untouched = true;
+            self.refresh_hover();
+        }
+    }
+
+    /// The wheel is turned while a menu is open: if there was no room for all items of the one
+    /// under the pointer, they move.
+    pub(super) fn wheel_menu(&mut self, notches: i32) {
+        self.move_items(|menu| menu.turn(notches));
+    }
+
+    /// A press on a menu, but on none of its items: on an arrow it moves them by a page.
+    pub(super) fn press_menu_arrow(&mut self) {
+        let (x, y) = self.pointer;
+        self.move_items(|menu| menu.arrow_at(x, y).is_some_and(|down| menu.turn_page(down)));
+    }
+
+    /// Has the mouse move the items of the menu under the pointer; `act` says whether they have moved.
+    fn move_items(&mut self, act: impl FnOnce(&mut Menu) -> bool) {
+        let is_inner = match self.hit(self.pointer.0, self.pointer.1) {
+            Hit::Menu(_) => false,
+            Hit::Submenu(_) => true,
+            _ => return,
+        };
+        let Some((_, menu)) = self.menu.as_mut() else {
+            return;
+        };
+        let menu = if is_inner { menu.innermost() } else { menu };
+        if !act(menu) {
+            return;
+        }
+        tell_ends(menu, true);
+        let rect = menu.rect;
+        self.add_damage(rect);
+        if !is_inner {
+            // The item it stands beside is not there any more.
+            self.close_submenu();
+        }
+        // What lies under the pointer now is what is marked.
+        self.menu_untouched = false;
         self.refresh_hover();
     }
 
@@ -394,6 +464,8 @@ impl Desktop {
             }
             items.push(MenuItem::separator());
         }
+        // From the last line on.
+        let of_programs = items.len() - 1;
         if has_accounts {
             items.push(MenuItem::new(DO_LOCK, tr("Lock")).shortcut("System+L").icon(Icon::Lock));
             items.push(MenuItem::new(DO_SIGN_OUT, tr("Sign out")).icon(Icon::User));
@@ -401,7 +473,8 @@ impl Desktop {
         items.push(MenuItem::new(DO_RESTART, tr("Restart")).icon(Icon::Restart));
         items.push(MenuItem::new(DO_SHUT_DOWN, tr("Shut down")).icon(Icon::Power));
         self.settle_keys(&mut items);
-        Ok(ProgramsMenu { items: Arc::new(items), programs, listed: Some(listed), has_accounts })
+        let foot = items.len() - of_programs;
+        Ok(ProgramsMenu { items: Arc::new(items), foot, programs, listed: Some(listed), has_accounts })
     }
 
     pub(super) fn toggle_launcher(&mut self) {
@@ -410,8 +483,8 @@ impl Desktop {
             return;
         }
         self.renew_programs_menu();
-        let (launcher, items) = (self.launcher(), self.programs_menu.items.clone());
-        self.show_menu(MenuOwner::Programs, items, launcher.x, self.taskbar().y - 6, true);
+        let (launcher, items, foot) = (self.launcher(), self.programs_menu.items.clone(), self.programs_menu.foot);
+        self.show_menu(MenuOwner::Programs, items, foot, launcher.x, self.taskbar().y - 6, true);
     }
 
     pub(super) fn frame_menu(&mut self, id: u32, x: i32, y: i32, above: bool) {

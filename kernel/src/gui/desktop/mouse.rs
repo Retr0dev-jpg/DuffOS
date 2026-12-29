@@ -385,7 +385,12 @@ impl Desktop {
                     }
                     return;
                 }
-                Hit::Menu(None) | Hit::Submenu(None) => return,
+                Hit::Menu(None) | Hit::Submenu(None) => {
+                    if button == MouseButton::Left {
+                        self.press_menu_arrow();
+                    }
+                    return;
+                }
                 _ => {
                     let was_launcher = matches!(self.menu, Some((MenuOwner::System | MenuOwner::Programs, _)));
                     self.close_menu(None);
@@ -714,7 +719,9 @@ impl Desktop {
             self.on_side_button(Key::Right);
         }
         self.tell_holder();
-        if wheel != 0 && self.menu.is_none() {
+        if wheel != 0 && self.menu.is_some() {
+            self.wheel_menu(wheel.into());
+        } else if wheel != 0 {
             let (x, y) = self.pointer;
             let hit = self.hit(x, y);
             match hit {

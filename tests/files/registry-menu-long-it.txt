@@ -1,0 +1,23 @@
+# Twenty programs that were installed, Italian and the dark theme: for a Menu that is longer than a screen of 800x600 is high.
+language = it
+appearance/theme = dark
+programs/archive-too = /System/Apps/archive.app
+programs/beep = /samples/beep.app
+programs/copies = /samples/copies.app
+programs/curves = /samples/curves.app
+programs/faults = /samples/faults.app
+programs/hello = /samples/hello.app
+programs/hello-1 = /samples/hello.app
+programs/hello-2 = /samples/hello.app
+programs/hello-3 = /samples/hello.app
+programs/hello-4 = /samples/hello.app
+programs/hello-5 = /samples/hello.app
+programs/hello-6 = /samples/hello.app
+programs/hello-7 = /samples/hello.app
+programs/hello-8 = /samples/hello.app
+programs/hello-9 = /samples/hello.app
+programs/knock = /samples/knock.app
+programs/peek = /samples/peek.app
+programs/pictures-too = /System/Apps/pictures.app
+programs/reader = /System/Apps/pdf.app
+programs/threads = /samples/threads.app
