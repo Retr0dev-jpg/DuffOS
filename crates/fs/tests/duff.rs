@@ -1514,11 +1514,21 @@ fn damaged_volumes(count: usize, seed: u64) {
             }
             disk.put(place, &bytes);
         }
+        // A volume that says that it has come to its last epoch is never changed: nothing is
+        // written down there, and nothing repaired (section 7.1 of docs/DUFFFS.md).
+        let is_at_its_end = [1, 2].iter().any(|header| {
+            let mut epoch = [0; 8];
+            disk.get(header * BLOCK as u64 + 8, &mut epoch);
+            epoch == [0xFF; 8]
+        });
         match Duff::mount(disk, clock) {
             Err(FsError::Corrupt(_) | FsError::Unsupported(_)) => refused += 1,
             Err(error) => panic!("{error}"),
             Ok(mut volume) => {
                 let is_noticed = exercise(&mut volume, &mut rng);
+                if is_at_its_end {
+                    continue;
+                }
                 let mut volume = Duff::mount(volume.into_device(), clock).unwrap();
                 assert!(!is_noticed || volume.needs_check(), "it is forgotten that the volume is damaged");
                 noticed += usize::from(is_noticed);
