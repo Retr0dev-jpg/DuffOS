@@ -10,6 +10,7 @@
 //! wait-log "<text>" [secs]      wait until the serial log contains <text> anywhere
 //! expect-serial "<text>"        fail unless the serial log contains <text>
 //! reject-serial "<text>"        fail if the serial log contains <text>
+//! at-most-lines <count> "<text>"  fail if more lines of the serial log than that contain <text>
 //! at-most <number> <limit> [<times> [<more>]]
 //!                               fail unless the first number is no larger than the
 //!                               second one, taken so many times and with so many more
@@ -82,6 +83,7 @@ pub(super) const AREA: Area = Area {
         ("wait-log", |runner, words| wait(runner, words, Look::Anywhere)),
         ("expect-serial", expect_serial),
         ("reject-serial", reject_serial),
+        ("at-most-lines", at_most_lines),
         ("at-most", at_most),
         ("sleep", sleep),
         ("shot", shot),
@@ -217,6 +219,11 @@ impl Expected {
     /// Whether the text is in `log`.
     pub fn is_in(&self, log: &str, known: &Numbers) -> bool {
         self.find(log, known).is_some()
+    }
+
+    /// How many lines of `log` the text is in.
+    fn lines_in(&self, log: &str, known: &Numbers) -> u64 {
+        log.lines().filter(|line| self.is_in(line, known)).count() as u64
     }
 
     /// Whether the text stands in `log` at `start`: where it ends there, and
@@ -536,6 +543,16 @@ fn reject_serial(runner: &mut Runner, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn at_most_lines(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (most, text) = (words.number(0)?, words.text(1)?);
+    let count = Expected::new(text).lines_in(&runner.log.text(), &runner.numbers);
+    runner.say(&format!("{count} lines contain {text:?}, which may be {most} at most"));
+    if count > most {
+        return Err(format!("{count} lines of the serial log contain {text:?}, and not {most} at most").into());
+    }
+    Ok(())
+}
+
 fn sleep(_: &mut Runner, words: &Words) -> Result<()> {
     pause(words.number(0)?);
     Ok(())
@@ -725,6 +742,13 @@ mod tests {
         assert_eq!(of("a"), None);
         assert_eq!(of("a two"), Some(Screen { device: "two".into(), head: 0 }));
         assert_eq!(of("a two 1"), Some(Screen { device: "two".into(), head: 1 }));
+    }
+
+    #[test]
+    fn lines_are_counted_and_not_places() {
+        let log = "window 3 writes to window 3\nwindow 12 writes\nnobody writes\n";
+        let lines = |text: &str| Expected::new(text).lines_in(log, &Numbers::new());
+        assert_eq!((lines("window"), lines("window {n} writes"), lines("window 3"), lines("somebody")), (2, 2, 1, 0));
     }
 
     #[test]

@@ -109,6 +109,10 @@ pub mod boot {
     pub const WENT_BACK: u32 = 1 << 4;
     /// The volume of the system is in memory: it was started from a live medium.
     pub const LIVE: u32 = 1 << 5;
+    /// This is the first start of a new version, and it has not shown yet that it works:
+    /// if it ends now in any other way than it should, the next start is one of the version
+    /// before.
+    pub const ON_TRIAL: u32 = 1 << 6;
 
     /// Whether the firmware only starts what is signed: it knows no such thing, it
     /// starts anything, it does not, or it has no keys yet.
