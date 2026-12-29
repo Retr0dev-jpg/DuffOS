@@ -36,7 +36,8 @@
 //! them in the real one. They are for what is not the same for a server as for a
 //! device in the own network. They have no names before a scenario gives them some.
 //!
-//! Whoever knocks at the guest, to find out what it lets in, is in `lab_knocks.rs`.
+//! Whoever knocks at the guest, to find out what it lets in, is in `lab_knocks.rs`. A scenario can have it be a router for
+//! IPv6 as well (`lab_six.rs`): then all of this is there for these addresses too.
 //!
 //! What happens there, the lab says in lines that begin with what said it
 //! (`DHCP:`, `DNS:`, `time:`, `web:`, `https:`, `echo:`, `print:`, `connect`). A scenario waits
@@ -45,7 +46,7 @@
 
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -68,6 +69,7 @@ use smoltcp::wire::{
 
 use crate::lab_knocks::{Ends, Knocks, Wish};
 use crate::lab_printer::{self, Printers, Stock};
+use crate::lab_six::{self, Six};
 use crate::lab_tls::{self, Shown};
 use crate::{Output, Result, catalogue, signing};
 
@@ -151,8 +153,8 @@ pub enum Order {
     Dhcp(bool),
     /// The length of the leases from now on, in seconds.
     Lease(u32),
-    /// A name the name server knows.
-    Name(String, Ipv4Addr),
+    /// A name the name server knows. It can have one address of each kind.
+    Name(String, IpAddr),
     /// A file of the web server.
     File(String, Vec<u8>),
     /// A file of that many bytes, whose content is [`known_bytes`].
@@ -190,6 +192,8 @@ pub enum Order {
     Echo(String),
     /// The machine has its other adapter from now on, or its own one again.
     Router(bool),
+    /// The router for IPv6 does something.
+    Router6(lab_six::Wish),
 }
 
 /// What the lab says to a port of the guest.
@@ -204,7 +208,7 @@ pub struct Hello {
     /// The lab says when the connection stands, and stays until the guest ends it.
     stays: bool,
     /// Which of its addresses the lab connects from.
-    from: Ipv4Addr,
+    from: IpAddr,
 }
 
 impl Hello {
@@ -216,7 +220,7 @@ impl Hello {
         let how: Vec<&str> = how.iter().map(String::as_str).collect();
         let (how, from) = match how[..] {
             [ref how @ .., "from", address] => (how, address.parse().map_err(|_| format!("lab: {address:?} is not an address"))?),
-            ref how => (how, GATEWAY),
+            ref how => (how, GATEWAY.into()),
         };
         let (is_last, stays) = match how {
             [] => (false, false),
@@ -315,8 +319,9 @@ impl Order {
                 _ => return Err("lab: the paper of a printer is in or out".into()),
             },
             "connect" => Order::Connect(Hello::parse(&words[1..])?),
-            "knock" | "heard" | "flood" => Order::Knock(Wish::parse(words, GATEWAY)?),
+            "knock" | "heard" | "flood" => Order::Knock(Wish::parse(words, GATEWAY.into())?),
             "echo" => Order::Echo(word(1)?.to_string()),
+            "router6" => Order::Router6(lab_six::Wish::parse(&words[1..])?),
             "router" => match word(1)? {
                 "other" => Order::Router(true),
                 "own" => Order::Router(false),
@@ -372,7 +377,7 @@ struct Shared {
     mute: bool,
     dhcp: bool,
     lease: u32,
-    names: Vec<(String, Ipv4Addr)>,
+    names: Vec<(String, IpAddr)>,
     pages: Vec<(String, Page)>,
     /// How the web server encrypts, if it does.
     https: Option<Arc<ServerConfig>>,
@@ -388,6 +393,7 @@ struct Shared {
     echoes: VecDeque<String>,
     /// The machine has its other adapter.
     is_other: bool,
+    routers: VecDeque<lab_six::Wish>,
     /// What the lab has said, a line each.
     said: Vec<String>,
     /// Where what it says is shown: with the lines of its scenario.
@@ -401,14 +407,16 @@ impl Shared {
             mute,
             dhcp: true,
             lease: LEASE_SECONDS,
-            names: vec![
-                ("gateway.lab".into(), GATEWAY),
-                ("files.lab".into(), GATEWAY),
-                ("time.lab".into(), GATEWAY),
-                ("silent.lab".into(), NOBODY),
-                ("printer.lab".into(), GATEWAY),
-                ("old-printer.lab".into(), lab_printer::LISTENER),
-            ],
+            names: [
+                ("gateway.lab", GATEWAY),
+                ("files.lab", GATEWAY),
+                ("time.lab", GATEWAY),
+                ("silent.lab", NOBODY),
+                ("printer.lab", GATEWAY),
+                ("old-printer.lab", lab_printer::LISTENER),
+            ]
+            .map(|(name, address)| (name.into(), address.into()))
+            .into(),
             pages: Vec::new(),
             https: None,
             clock: None,
@@ -418,6 +426,7 @@ impl Shared {
             knocks: VecDeque::new(),
             echoes: VecDeque::new(),
             is_other: false,
+            routers: VecDeque::new(),
             said: Vec::new(),
         }
     }
@@ -433,7 +442,7 @@ impl Shared {
             Order::Dhcp(on) => self.dhcp = on,
             Order::Lease(seconds) => self.lease = seconds,
             Order::Name(name, address) => {
-                self.names.retain(|(known, _)| *known != name);
+                self.names.retain(|(known, other)| *known != name || other.is_ipv4() != address.is_ipv4());
                 self.names.push((name, address));
             }
             Order::File(path, body) => page(&mut self.pages, path, file(body, false)),
@@ -467,6 +476,7 @@ impl Shared {
             Order::Knock(wish) => self.knocks.push_back(wish),
             Order::Echo(text) => self.echoes.push_back(text),
             Order::Router(is_other) => self.is_other = is_other,
+            Order::Router6(wish) => self.routers.push_back(wish),
         }
         Ok(())
     }
@@ -628,7 +638,7 @@ fn split_frames(pending: &mut Vec<u8>) -> Option<Vec<Vec<u8>>> {
 struct Talker {
     handle: SocketHandle,
     /// Who is connected, once somebody is.
-    peer: Option<Ipv4Addr>,
+    peer: Option<IpAddress>,
     /// What still has to be sent back.
     pending: Vec<u8>,
 }
@@ -693,6 +703,7 @@ struct Machine {
     printers: Printers,
     call: Option<Call>,
     knocks: Knocks,
+    six: Six,
     /// Who has spoken to the echo over UDP last.
     spoke: Option<udp::UdpMetadata>,
     /// Who has which address.
@@ -720,18 +731,26 @@ fn tcp_socket() -> tcp::Socket<'static> {
     socket
 }
 
+/// Gives the lab's machine its addresses: those it always has, and those of the router for IPv6.
+fn set_addresses(iface: &mut Interface, six: &Six) {
+    let own = [GATEWAY, lab_printer::LISTENER].map(|address| (address, PREFIX));
+    let four = own.into_iter().chain(ELSEWHERE.map(|address| (address, 32)));
+    let four = four.map(|(address, prefix)| IpCidr::new(IpAddress::Ipv4(address), prefix));
+    let six = six.addresses().into_iter().map(|(address, prefix)| IpCidr::new(IpAddress::Ipv6(address), prefix));
+    iface.update_ip_addrs(|addresses| {
+        addresses.clear();
+        four.chain(six).for_each(|address| addresses.push(address).expect("room for eight addresses"));
+    });
+}
+
 impl Machine {
     fn new(shared: Arc<Mutex<Shared>>) -> Self {
         let mut cable = Cable::default();
         let mut config = Config::new(HardwareAddress::Ethernet(MAC));
         config.random_seed = 0x4C41_4221_D0FF_0506;
         let mut iface = Interface::new(config, &mut cable, Moment::from_millis(0));
-        iface.update_ip_addrs(|addresses| {
-            let own = [GATEWAY, lab_printer::LISTENER].map(|address| (address, PREFIX));
-            for (address, prefix) in own.into_iter().chain(ELSEWHERE.map(|address| (address, 32))) {
-                addresses.push(IpCidr::new(IpAddress::Ipv4(address), prefix)).expect("room for four addresses");
-            }
-        });
+        let six = Six::new();
+        set_addresses(&mut iface, &six);
         let mut sockets = SocketSet::new(Vec::new());
         let dhcp = sockets.add(udp_socket(DHCP_SERVER_PORT));
         let dns = sockets.add(udp_socket(DNS_PORT));
@@ -767,6 +786,7 @@ impl Machine {
             printers,
             call: None,
             knocks: Knocks::new(),
+            six,
             spoke: None,
             leases: Vec::new(),
             guest: None,
@@ -779,7 +799,31 @@ impl Machine {
         if let Some(line) = self.knocks.look(&frame) {
             say(&self.shared, line);
         }
+        if !locked(&self.shared).mute {
+            let done = self.six.look(&frame, self.mac());
+            self.six_has_done(done);
+        }
         self.waiting.push_back(frame);
+    }
+
+    /// The address of its adapter.
+    fn mac(&self) -> EthernetAddress {
+        if locked(&self.shared).is_other { OTHER_MAC } else { MAC }
+    }
+
+    fn six_has_done(&mut self, done: lab_six::Done) {
+        done.said.into_iter().for_each(|line| say(&self.shared, line));
+        self.cable.outgoing.extend(done.frames);
+    }
+
+    /// Does what the scenario wants of the router for IPv6.
+    fn serve_router(&mut self, own: EthernetAddress) {
+        let wishes = std::mem::take(&mut locked(&self.shared).routers);
+        for wish in wishes {
+            let done = self.six.take(wish, own);
+            set_addresses(&mut self.iface, &self.six);
+            self.six_has_done(done);
+        }
     }
 
     /// The frames for the guest.
@@ -797,10 +841,11 @@ impl Machine {
         }
         let mut busy = !self.waiting.is_empty();
         let now = Moment::from_millis(now_ms as i64);
-        let mac = if locked(&self.shared).is_other { OTHER_MAC } else { MAC };
+        let mac = self.mac();
         if self.iface.hardware_addr() != HardwareAddress::Ethernet(mac) {
             self.iface.set_hardware_addr(HardwareAddress::Ethernet(mac));
         }
+        self.serve_router(mac);
         self.serve_knocks(mac, now_ms);
         // One frame at a time, with a look at every socket after each: a
         // connection that comes with one frame and is cut off with the
@@ -834,10 +879,12 @@ impl Machine {
 
     fn serve_knocks(&mut self, own: EthernetAddress, now_ms: u64) {
         // Without an address nobody can be knocked at. The scenario waits for that itself.
-        let guest = self.leases.iter().find(|(_, address)| Some(*address) == self.guest);
-        let Some(ends) = guest.map(|&(guest, address)| Ends { own, guest, address }) else {
+        let (six, adapter) = self.six.guest();
+        let leased = self.leases.iter().find(|(_, address)| Some(*address) == self.guest).map(|(guest, _)| *guest);
+        let Some(guest) = leased.or(adapter.filter(|_| six.is_some())) else {
             return;
         };
+        let ends = Ends { own, guest, four: self.guest, six };
         let outgoing = &mut self.cable.outgoing;
         let said = self.knocks.poll(ends, now_ms, |frame| outgoing.push_back(frame));
         said.into_iter().for_each(|line| say(&self.shared, line));
@@ -1023,14 +1070,16 @@ impl Machine {
                 return;
             };
             let port = hello.port;
-            let Some(guest) = self.guest else {
+            let (six, _) = self.six.guest();
+            let guest = if hello.from.is_ipv4() { self.guest.map(IpAddr::from) } else { six.map(IpAddr::from) };
+            let Some(guest) = guest else {
                 say(&self.shared, format!("connect {port}: the guest has no address from here"));
                 return;
             };
             self.last_port += 1;
             let mut socket = tcp_socket();
-            let to = IpEndpoint::new(IpAddress::Ipv4(guest), port);
-            let own = IpEndpoint::new(IpAddress::Ipv4(hello.from), self.last_port);
+            let to = IpEndpoint::new(guest.into(), port);
+            let own = IpEndpoint::new(hello.from.into(), self.last_port);
             if socket.connect(self.iface.context(), to, own).is_err() {
                 say(&self.shared, format!("connect {port}: {guest} cannot be connected to"));
                 return;
@@ -1114,6 +1163,7 @@ impl Machine {
 fn name_answer(shared: &Mutex<Shared>, question: &[u8], from: IpAddress) -> Option<Vec<u8>> {
     const HEADER: usize = 12;
     const A: u16 = 1;
+    const AAAA: u16 = 28;
     const INTERNET: u16 = 1;
     const NO_SUCH_NAME: u8 = 3;
     // An answer, or more or fewer questions than one.
@@ -1141,15 +1191,19 @@ fn name_answer(shared: &Mutex<Shared>, question: &[u8], from: IpAddress) -> Opti
     let kind = u16::from_be_bytes([*question.get(at)?, *question.get(at + 1)?]);
     let class = u16::from_be_bytes([*question.get(at + 2)?, *question.get(at + 3)?]);
     at += 4;
-    let known = locked(shared).names.iter().find(|(known, _)| known.eq_ignore_ascii_case(&name)).map(|(_, address)| *address);
-    let address = known.filter(|_| kind == A && class == INTERNET);
+    let known: Vec<IpAddr> = {
+        let shared = locked(shared);
+        shared.names.iter().filter(|(known, _)| known.eq_ignore_ascii_case(&name)).map(|(_, address)| *address).collect()
+    };
+    let is_wanted = |address: &IpAddr| class == INTERNET && kind == if address.is_ipv4() { A } else { AAAA };
+    let address = known.iter().copied().find(is_wanted);
 
     let mut answer = Vec::with_capacity(at + 16);
     answer.extend_from_slice(&question[..2]);
     // An answer, from the server that keeps the names; "recursion desired"
     // as the question had it, and available.
     answer.push(0x84 | (question[2] & 0x01));
-    answer.push(0x80 | if known.is_some() { 0 } else { NO_SUCH_NAME });
+    answer.push(0x80 | if known.is_empty() { NO_SUCH_NAME } else { 0 });
     answer.extend_from_slice(&1u16.to_be_bytes());
     answer.extend_from_slice(&(address.is_some() as u16).to_be_bytes());
     answer.extend_from_slice(&[0; 4]);
@@ -1157,16 +1211,20 @@ fn name_answer(shared: &Mutex<Shared>, question: &[u8], from: IpAddress) -> Opti
     if let Some(address) = address {
         // The name: a pointer to the one in the question.
         answer.extend_from_slice(&[0xC0, HEADER as u8]);
-        answer.extend_from_slice(&A.to_be_bytes());
+        answer.extend_from_slice(&kind.to_be_bytes());
         answer.extend_from_slice(&INTERNET.to_be_bytes());
         answer.extend_from_slice(&60u32.to_be_bytes());
-        answer.extend_from_slice(&4u16.to_be_bytes());
-        answer.extend_from_slice(&address.octets());
+        let bytes = match address {
+            IpAddr::V4(address) => address.octets().to_vec(),
+            IpAddr::V6(address) => address.octets().to_vec(),
+        };
+        answer.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
+        answer.extend_from_slice(&bytes);
     }
-    let what = match (known, address) {
-        (None, _) => String::from("no such name"),
-        (Some(_), None) => String::from("nothing of the kind that was asked for"),
-        (_, Some(address)) => address.to_string(),
+    let what = match address {
+        _ if known.is_empty() => String::from("no such name"),
+        None => String::from("nothing of the kind that was asked for"),
+        Some(address) => address.to_string(),
     };
     say(shared, format!("DNS: {from} asked for {name}: {what}"));
     Some(answer)
@@ -1181,11 +1239,7 @@ fn serve_talker(sockets: &mut SocketSet<'static>, shared: &Mutex<Shared>, talker
                 let _ = socket.listen(ECHO_PORT);
             }
             tcp::State::Established | tcp::State::CloseWait => {
-                if let Some(IpEndpoint {
-                    addr: IpAddress::Ipv4(peer),
-                    ..
-                }) = socket.remote_endpoint()
-                {
+                if let Some(IpEndpoint { addr: peer, .. }) = socket.remote_endpoint() {
                     talker.peer = Some(peer);
                     say(shared, format!("echo: {peer} connected"));
                 }
@@ -1668,7 +1722,7 @@ mod tests {
     }
 
     fn connect(port: u16, text: &str, is_last: bool) -> Order {
-        Order::Connect(Hello { port, text: text.into(), is_last, stays: false, from: GATEWAY })
+        Order::Connect(Hello { port, text: text.into(), is_last, stays: false, from: GATEWAY.into() })
     }
 
     #[test]
@@ -1679,7 +1733,7 @@ mod tests {
         assert_eq!(order(&["lease", "20"]).unwrap(), Order::Lease(20));
         assert_eq!(
             order(&["name", "Printer.Lab.", "10.77.0.7"]).unwrap(),
-            Order::Name("printer.lab".into(), Ipv4Addr::new(10, 77, 0, 7))
+            Order::Name("printer.lab".into(), Ipv4Addr::new(10, 77, 0, 7).into())
         );
         assert_eq!(order(&["file", "/a.txt", "hello"]).unwrap(), Order::File("/a.txt".into(), b"hello".to_vec()));
         assert_eq!(order(&["bytes", "/big", "4096"]).unwrap(), Order::Bytes("/big".into(), 4096));
@@ -1695,7 +1749,7 @@ mod tests {
         assert_eq!(order(&["https", "off"]).unwrap(), Order::Https(None));
         assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), connect(5000, "hello there", false));
         assert_eq!(order(&["connect", "5000", "that was all", "last"]).unwrap(), connect(5000, "that was all", true));
-        let stays = Hello { port: 5000, text: String::new(), is_last: false, stays: true, from: ELSEWHERE[0] };
+        let stays = Hello { port: 5000, text: String::new(), is_last: false, stays: true, from: ELSEWHERE[0].into() };
         assert_eq!(order(&["connect", "5000", "", "stay", "from", "203.0.113.7"]).unwrap(), Order::Connect(stays));
         assert_eq!(order(&["echo", "late"]).unwrap(), Order::Echo("late".into()));
         assert_eq!((order(&["router", "other"]).unwrap(), order(&["router", "own"]).unwrap()), (Order::Router(true), Order::Router(false)));
