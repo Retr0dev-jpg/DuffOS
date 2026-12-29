@@ -8,7 +8,7 @@ use alloc::vec;
 use duffos_guard::panel::Press;
 use duffos_kcore::drag::{Effect, Over, Rested, Step, Steps};
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
-use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket, pixel_at};
+use duffos_kcore::mouse::{Buttons, MousePacket, Path, PointerPacket, Turns, pixel_at};
 use duffos_kcore::places::{self, Edges};
 use duffos_lang::tr;
 
@@ -227,11 +227,10 @@ impl Desktop {
         (x - client.x, y - client.y)
     }
 
-    /// Moves the pointer by so much, as far as the screen goes.
-    fn move_pointer(&mut self, dx: i32, dy: i32) {
+    /// Moves the pointer along this path, as far as the screen goes.
+    fn move_pointer(&mut self, path: Path) {
         let screen = self.screen();
-        let x = (self.pointer.0.saturating_add(dx)).clamp(0, (screen.w - 1).max(0));
-        let y = (self.pointer.1.saturating_add(dy)).clamp(0, (screen.h - 1).max(0));
+        let (x, y) = path.from(self.pointer, (screen.w, screen.h));
         self.move_pointer_to(x, y);
     }
 
@@ -654,11 +653,9 @@ impl Desktop {
     }
 
     /// A mouse was moved, or something on it was pressed or turned.
-    pub(super) fn on_mouse(&mut self, packet: MousePacket) {
-        let (dx, dy) = self.travel.go(packet.dx, packet.dy, self.settings.mouse_speed);
-        if dx != 0 || dy != 0 {
-            self.move_pointer(dx, dy);
-        }
+    pub(super) fn on_mouse(&mut self, packet: MousePacket, turns: Turns) {
+        let path = self.travel.follow(&packet, turns, self.settings.mouse_speed);
+        self.move_pointer(path);
         // Not while a button is held: the click that chooses the other hand in
         // Settings would end as one of the other button.
         if self.buttons == Buttons::NONE {
@@ -670,10 +667,8 @@ impl Desktop {
 
     /// The same on a touchpad. What the user has chosen about the mouse does not hold for it: it has a
     /// speed of its own, and it lies in the middle, where a finger is a finger of either hand.
-    pub(super) fn on_touchpad(&mut self, packet: MousePacket) {
-        if packet.dx != 0 || packet.dy != 0 {
-            self.move_pointer(packet.dx.into(), packet.dy.into());
-        }
+    pub(super) fn on_touchpad(&mut self, packet: MousePacket, turns: Turns) {
+        self.move_pointer(Path::in_pixels(&packet, turns));
         self.apply_buttons(packet.buttons, packet.wheel);
     }
 

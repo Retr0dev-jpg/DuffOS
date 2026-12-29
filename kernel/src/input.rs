@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 pub use duffos_hid::Control;
 use duffos_kcore::keyboard::{Key, KeyEvent, Keyboard, Modifiers, Special, led};
-use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket};
+use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket, Turns};
 
 #[cfg(feature = "test-mirror")]
 use crate::gui::timing::Moment;
@@ -91,6 +91,8 @@ struct Queue {
     events: [Event; CAPACITY],
     /// The tick at which each of them came.
     ticks: [u64; CAPACITY],
+    /// How the movements went that were added up in each of them.
+    turns: [Turns; CAPACITY],
     /// Test builds only: when that was, more exactly.
     #[cfg(feature = "test-mirror")]
     came: [Moment; CAPACITY],
@@ -113,6 +115,7 @@ static QUEUE: SpinLock<Queue> = SpinLock::new(
     Queue {
         events: [NOTHING; CAPACITY],
         ticks: [0; CAPACITY],
+        turns: [Turns::NONE; CAPACITY],
         #[cfg(feature = "test-mirror")]
         came: [Moment::NONE; CAPACITY],
         head: 0,
@@ -126,11 +129,13 @@ static QUEUE: SpinLock<Queue> = SpinLock::new(
 );
 
 impl Queue {
-    fn newest(&mut self) -> Option<&mut Event> {
+    /// The newest event, and what belongs to it if that is movement.
+    fn newest(&mut self) -> Option<(&mut Event, &mut Turns)> {
         if self.len == 0 {
             return None;
         }
-        Some(&mut self.events[(self.head + self.len - 1) % CAPACITY])
+        let slot = (self.head + self.len - 1) % CAPACITY;
+        Some((&mut self.events[slot], &mut self.turns[slot]))
     }
 
     /// Throws away whatever waits.
@@ -195,12 +200,14 @@ pub fn push(event: Event) {
             return;
         }
         // Movement that nobody has looked at yet is added up instead of
-        // queued, so that a fast mouse cannot fill the queue.
+        // queued, so that a fast mouse cannot fill the queue. How far it went
+        // before it turned round is kept beside the sum: at the edge of the
+        // screen that makes a difference.
         let before = queue.buttons_before;
         let merged = match (queue.newest(), &event) {
-            (Some(Event::Mouse(last)), Event::Mouse(new)) => last.add(new, before),
-            (Some(Event::Touchpad(last)), Event::Touchpad(new)) => last.add(new, before),
-            (Some(Event::Pointer(last)), Event::Pointer(new)) => last.follow(new, before),
+            (Some((Event::Mouse(last), turns)), Event::Mouse(new)) => last.add(turns, new, before),
+            (Some((Event::Touchpad(last), turns)), Event::Touchpad(new)) => last.add(turns, new, before),
+            (Some((Event::Pointer(last), _)), Event::Pointer(new)) => last.follow(new, before),
             _ => false,
         };
         if !merged {
@@ -211,6 +218,7 @@ pub fn push(event: Event) {
             let slot = (queue.head + queue.len) % CAPACITY;
             queue.events[slot] = event;
             queue.ticks[slot] = time::ticks();
+            queue.turns[slot] = Turns::NONE;
             #[cfg(feature = "test-mirror")]
             {
                 queue.came[slot] = came;
@@ -229,19 +237,20 @@ pub fn push(event: Event) {
 }
 
 /// Takes the oldest event out of the queue, with the tick at which it came: whoever takes it
-/// may have been busy since.
-pub fn pop() -> Option<(Event, u64)> {
+/// may have been busy since. For a mouse and a touchpad there is with it how the movements went
+/// that were added up in it.
+pub fn pop() -> Option<(Event, u64, Turns)> {
     let mut queue = QUEUE.lock();
     if queue.len == 0 {
         return None;
     }
     let head = queue.head;
     let event = core::mem::replace(&mut queue.events[head], NOTHING);
-    let came = queue.ticks[head];
+    let (came, turns) = (queue.ticks[head], queue.turns[head]);
     #[cfg(feature = "test-mirror")]
     crate::gui::timing::looks_at(queue.came[head]);
     queue.head = (head + 1) % CAPACITY;
     queue.len -= 1;
-    Some((event, came))
+    Some((event, came, turns))
 }
 

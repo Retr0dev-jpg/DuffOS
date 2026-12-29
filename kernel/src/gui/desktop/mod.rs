@@ -854,7 +854,7 @@ impl Desktop {
             // The keys that wait in the queue are for the window that is in
             // front now, also when it has only just been put there.
             self.update_focus();
-            while let Some((event, came)) = input::pop() {
+            while let Some((event, came, turns)) = input::pop() {
                 self.touched = time::ticks();
                 self.came = came;
                 match event {
@@ -869,12 +869,12 @@ impl Desktop {
                     Event::Mouse(packet) => {
                         #[cfg(feature = "test-mirror")]
                         super::timing::pointer_moved();
-                        self.on_mouse(packet);
+                        self.on_mouse(packet, turns);
                     }
                     Event::Touchpad(packet) => {
                         #[cfg(feature = "test-mirror")]
                         super::timing::pointer_moved();
-                        self.on_touchpad(packet);
+                        self.on_touchpad(packet, turns);
                     }
                     Event::Pointer(packet) => {
                         #[cfg(feature = "test-mirror")]
