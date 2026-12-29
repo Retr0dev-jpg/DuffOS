@@ -17,6 +17,7 @@ expect-serial "[  OK  ] Started notifications (50 are kept)"
 line "/samples/faults.app notify"
 wait-serial "shell| faults: a notification from memory of the kernel: refused (" 20
 wait-serial "shell| faults: taking back one that nobody has made: refused (" 10
+wait-serial "shell| faults: another size for the screen: refused (not allowed)" 10
 wait-serial "shell| faults: notification 1 of 5: told, with the number 1" 10
 wait-serial "shell| faults: notification 5 of 5: told, with the number 5" 10
 wait-serial "shell| faults: notification 6: refused (too much at once)" 10

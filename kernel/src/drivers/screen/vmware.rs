@@ -142,11 +142,11 @@ impl Adapter {
         self.tell(&mut STATE.lock(), parts);
     }
 
-    pub fn present_after_panic(&self) {
+    pub fn present_after_panic(&self, all: Rect) {
         // The other processors have stopped. If one of them was at the queue, there is no
         // command in it but whole ones: see `Queue::update`.
         if let Some(mut state) = STATE.take_after_panic() {
-            self.tell(&mut state, &[Rect::new(0, 0, i32::MAX, i32::MAX)]);
+            self.tell(&mut state, &[all]);
         }
     }
 

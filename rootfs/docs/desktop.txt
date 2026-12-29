@@ -328,8 +328,11 @@ Dragging
 
 Settings
 
-  Display                 the size of the screen; another size is used
-                          after a restart
+  Display                 the size of the screen; in a virtual machine
+                          another size is there at once, and the old one
+                          comes back unless you say "Keep" within 15
+                          seconds; on other computers it is used after a
+                          restart
   Desktop                 the icons, on or off; the colour of the
                           desktop; "Put the standard icons back", for
                           those of the seven that are gone

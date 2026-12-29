@@ -15,7 +15,8 @@ macro_rules! screen_size_in_branch {
     };
 }
 
-/// The size of the screen for the next start: `1920x1080`, or `automatic`.
+/// The size of the screen that a start gives it: `1920x1080`, or `automatic`. Another value alone does
+/// not change the size of the screen as it is.
 pub const SCREEN_SIZE: &str = concat!("system/", screen_size_in_branch!());
 /// The same key as the file of the branch has it, from below the branch
 /// on. The kernel looks for it there at boot, while only the firmware can

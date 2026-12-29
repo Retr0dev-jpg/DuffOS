@@ -111,6 +111,8 @@ pub struct Adapter {
     capabilities: u32,
     /// What it had in [`register::ENABLE`], [`register::WIDTH`] and [`register::HEIGHT`].
     found: [u32; 3],
+    /// And in [`register::LINE_LOCK`], if it has that.
+    line_lock: Option<u32>,
 }
 
 /// Asks the adapter with these registers what it is. `region` is how many bytes its memory
@@ -125,12 +127,14 @@ pub fn look(registers: &impl Registers, region: u64, queue_region: u64) -> Optio
     if u64::from(queue_bytes) > queue_region || queue_bytes < NUMBERS_BYTES + LEAST_COMMANDS {
         return None;
     }
+    let capabilities = registers.read(register::CAPABILITIES);
     Some(Adapter {
         memory: u64::from(registers.read(register::PICTURE_MEMORY)).min(region),
         largest: Size::new(registers.read(register::MOST_WIDTH), registers.read(register::MOST_HEIGHT)),
         queue_bytes,
-        capabilities: registers.read(register::CAPABILITIES),
+        capabilities,
         found: [register::ENABLE, register::WIDTH, register::HEIGHT].map(|register| registers.read(register)),
+        line_lock: (capabilities & capability::LINE_LOCK != 0).then(|| registers.read(register::LINE_LOCK)),
     })
 }
 
@@ -152,7 +156,7 @@ impl Adapter {
         if !self.takes(size) {
             return Err(Trouble::NotOffered);
         }
-        if self.capabilities & capability::LINE_LOCK != 0 {
+        if self.line_lock.is_some() {
             registers.write(register::LINE_LOCK, 0);
         }
         registers.write(register::WIDTH, size.width);
@@ -160,6 +164,9 @@ impl Adapter {
         registers.write(register::BITS_PER_PIXEL, 32);
         registers.write(register::ENABLE, 1);
         if queue.is_none() {
+            // The firmware may have had one of its own: while the numbers of the new one are written
+            // the adapter is not to look at them.
+            registers.write(register::QUEUE_ON, 0);
             let numbers = match self.capabilities & capability::LONG_QUEUE {
                 0 => 0,
                 _ => registers.read(register::QUEUE_NUMBERS),
@@ -194,6 +201,9 @@ impl Adapter {
     pub fn undo(&self, registers: &impl Registers) {
         let [enable, width, height] = self.found;
         registers.write(register::QUEUE_ON, 0);
+        if let Some(line) = self.line_lock {
+            registers.write(register::LINE_LOCK, line);
+        }
         registers.write(register::WIDTH, width);
         registers.write(register::HEIGHT, height);
         registers.write(register::ENABLE, enable);
@@ -285,6 +295,8 @@ mod tests {
         updates: RefCell<Vec<Rect>>,
         /// It does not take commands any more.
         stuck: Cell<bool>,
+        /// Somebody has said anew where the commands are while it was looking at them.
+        was_disturbed: Cell<bool>,
         /// What is written to these registers is lost.
         deaf: Vec<u32>,
     }
@@ -314,6 +326,7 @@ mod tests {
                 queue: RefCell::new(vec![0; QUEUE_BYTES as usize / 4]),
                 updates: RefCell::new(Vec::new()),
                 stuck: Cell::new(false),
+                was_disturbed: Cell::new(false),
                 deaf: Vec::new(),
             }
         }
@@ -377,6 +390,9 @@ mod tests {
         }
 
         fn put(&self, number: usize, value: u32) {
+            if [FIRST, END, TAKEN].contains(&number) && self.read(register::QUEUE_ON) != 0 {
+                self.was_disturbed.set(true);
+            }
             self.queue.borrow_mut()[number] = value;
         }
     }
@@ -454,12 +470,28 @@ mod tests {
 
     #[test]
     fn after_the_first_size_it_can_be_left_as_the_firmware_had_it() {
-        let played = Played::new(ALL);
+        // With lines of its own length, too, which the picture of the firmware goes on with.
+        let played = Played::new(ALL).with(register::LINE_LOCK, 6144);
         let adapter = played.look().unwrap();
         adapter.set(&played, &played, &mut None, Size::new(1024, 768)).unwrap();
+        assert_eq!(played.read(register::LINE_BYTES), 4096);
         adapter.undo(&played);
         let left = [register::ENABLE, register::WIDTH, register::HEIGHT, register::QUEUE_ON].map(|register| played.read(register));
         assert_eq!(left, [0, 1280, 800, 0]);
+        assert_eq!(played.read(register::LINE_BYTES), 6144);
+    }
+
+    #[test]
+    fn a_queue_of_the_firmware_is_off_before_there_is_another_one() {
+        let played = Played::new(ALL).with(register::QUEUE_ON, 1);
+        // The firmware had come somewhere else with its commands.
+        played.queue.borrow_mut()[..4].copy_from_slice(&[1024, QUEUE_BYTES, 9000, 9000]);
+        let mut queue = None;
+        played.look().unwrap().set(&played, &played, &mut queue, Size::new(1024, 768)).unwrap();
+        assert!(!played.was_disturbed.get());
+        assert!(queue.as_mut().unwrap().update(&played, Rect::new(1, 2, 3, 4)));
+        played.write(register::SYNC, 1);
+        assert_eq!(*played.updates.borrow(), [Rect::new(1, 2, 3, 4)]);
     }
 
     /// An adapter with a queue, and how many commands go into it.

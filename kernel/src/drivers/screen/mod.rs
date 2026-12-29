@@ -83,6 +83,21 @@ struct Screen {
     bytes: u64,
 }
 
+impl Screen {
+    /// Makes the place for a picture of this size black, before the adapter is told of the size. What
+    /// is left there of pictures from before would be seen for a moment otherwise, also in front of a screen
+    /// that was locked meanwhile. The adapters of the Bochs kind do it themselves.
+    fn blacken(&self, size: Size) {
+        if let Adapter::Vmware(_) = self.adapter {
+            let pixels = (size.area() as usize).min(self.bytes as usize / 4);
+            // SAFETY: the memory of the adapter is mapped from here on for so many bytes, and only
+            // pictures are in it. Nobody else draws there: this is the start or the desktop's
+            // own task, and a panic does not as long as the size changes.
+            unsafe { core::ptr::write_bytes(self.memory as *mut u32, 0, pixels) };
+        }
+    }
+}
+
 static SCREEN: InitCell<Screen> = InitCell::new();
 
 /// The memory region of a device: where it begins and how many bytes it has.
@@ -115,12 +130,14 @@ pub fn attach() {
     let Some(picture) = framebuffer::info() else {
         return;
     };
-    let known = |device: &&'static Device| {
+    let is_known = |device: &&'static Device| {
         bochs::IDS.contains(&(device.vendor_id, device.device_id)) || vmware::ID == (device.vendor_id, device.device_id)
     };
-    let Some(device) = pci::devices().iter().find(known) else {
+    // There can be several, and the picture is on one of them.
+    let known = || pci::devices().iter().filter(is_known);
+    if known().next().is_none() {
         return;
-    };
+    }
     // A build for the smallest screen has that and no other.
     if cfg!(feature = "small-screen") {
         return;
@@ -133,13 +150,16 @@ pub fn attach() {
         log_info!("Display driver — not started: the firmware has laid the pixels out as {}", picture.layout.name());
         return;
     }
-    let found = if vmware::ID == (device.vendor_id, device.device_id) {
-        vmware::find(device, &picture).map(|(adapter, region)| (Adapter::Vmware(adapter), region))
-    } else {
-        bochs::find(device, &picture).map(|(adapter, region)| (Adapter::Bochs(adapter), region))
+    let find = |device: &'static Device| {
+        let (adapter, region) = if vmware::ID == (device.vendor_id, device.device_id) {
+            vmware::find(device, &picture).map(|(adapter, region)| (Adapter::Vmware(adapter), region))
+        } else {
+            bochs::find(device, &picture).map(|(adapter, region)| (Adapter::Bochs(adapter), region))
+        }?;
+        Some((device, adapter, region))
     };
-    let Some((adapter, region)) = found else {
-        log_info!("Display driver — not started: PCI {} is not what it is taken for, or the picture is on another adapter", device.location);
+    let Some((device, adapter, region)) = known().find_map(find) else {
+        log_info!("Display driver — not started: the picture is on another adapter, or this one is not what it is taken for");
         return;
     };
     let all = region.bytes.div_ceil(PAGE_SIZE);
@@ -194,6 +214,7 @@ pub fn set(size: Size) -> Result<FramebufferInfo, Trouble> {
         layout: before.layout,
     };
     framebuffer::begin_change();
+    screen.blacken(size);
     let done = screen.adapter.set(size).map(as_framebuffer);
     let now = done.unwrap_or_else(|_| {
         let old = Size::new(before.width as u32, before.height as u32);
@@ -225,8 +246,8 @@ pub fn present(parts: &[Rect]) {
 
 /// The same for all of the screen, on the way of a panic.
 pub fn present_after_panic() {
-    if let Some(Screen { adapter: Adapter::Vmware(adapter), .. }) = SCREEN.get() {
-        adapter.present_after_panic();
+    if let (Some(Screen { adapter: Adapter::Vmware(adapter), .. }), Some(picture)) = (SCREEN.get(), framebuffer::after_panic()) {
+        adapter.present_after_panic(Rect::new(0, 0, picture.width as i32, picture.height as i32));
     }
 }
 
