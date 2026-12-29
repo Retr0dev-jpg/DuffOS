@@ -7,6 +7,7 @@ use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use super::Desktop;
 use super::menus::DO_TASK_MANAGER;
 use crate::acpi::devices;
+use crate::gui::menu::Move;
 use crate::gui::window::{Media, WindowEvent};
 use crate::input::Control;
 use crate::{apps, audio, settings, users};
@@ -118,7 +119,7 @@ impl Desktop {
             _ => {}
         }
         if self.menu.is_some() {
-            self.menu_key(event.key);
+            self.menu_key(event);
             return;
         }
         if self.preview.as_ref().is_some_and(|preview| preview.pinned) {
@@ -176,8 +177,9 @@ impl Desktop {
     /// A key while a menu is open: the menu takes it, or the menu of one
     /// of its items if that is open. The arrow to the right and Enter open
     /// the menu of the item the mark is on, the arrow to the left and
-    /// Escape put it away again.
-    fn menu_key(&mut self, key: Key) {
+    /// Escape put it away again. A letter goes to the next item that begins with it.
+    fn menu_key(&mut self, event: KeyEvent) {
+        let KeyEvent { key, modifiers, character, .. } = event;
         let Some((_, menu)) = self.menu.as_mut() else {
             return;
         };
@@ -192,12 +194,12 @@ impl Desktop {
                 self.close_submenu();
             }
             Key::Escape => self.close_menu(None),
-            Key::Up | Key::Down => {
-                let menu = menu.innermost();
-                menu.step(key == Key::Down);
-                let rect = menu.rect;
-                self.add_damage(rect);
-            }
+            Key::Up => self.move_mark(Move::Previous),
+            Key::Down => self.move_mark(Move::Next),
+            Key::Home => self.move_mark(Move::First),
+            Key::End => self.move_mark(Move::Last),
+            Key::PageUp => self.move_mark(Move::PageUp),
+            Key::PageDown => self.move_mark(Move::PageDown),
             Key::Right | Key::Enter if opens.is_some() => {
                 self.menu_rest = None;
                 if let Some(index) = opens {
@@ -207,6 +209,11 @@ impl Desktop {
             Key::Enter => {
                 if let Some(index) = menu.innermost().hovered {
                     self.end_menu(Some(index), inner);
+                }
+            }
+            Key::Character(_) if !modifiers.ctrl && !modifiers.alt => {
+                if let Some(letter) = character.filter(|character| character.is_alphanumeric()) {
+                    self.move_mark(Move::Letter(letter));
                 }
             }
             _ => {}

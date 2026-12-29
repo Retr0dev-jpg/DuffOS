@@ -10,7 +10,7 @@
 //! ([`PointerPacket`]).
 //!
 //! How far the pointer goes for a movement is up to the user ([`Speed`],
-//! [`Travel`]).
+//! [`Travel`]), and where it ends up is a matter of the screen ([`Path`]).
 
 /// The buttons that are held down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -78,18 +78,63 @@ pub struct MousePacket {
     pub buttons: Buttons,
 }
 
+/// How far movements that were added up went in between, on their way from where they began to where
+/// they ended: to the left and up, which is less than nothing, and to the right and down.
+///
+/// The pointer stops at the edge of the screen while the hand goes on. When the hand turns round, the
+/// pointer comes back from the edge at once. The sum of both movements does not say that, and whoever adds
+/// them up does not know the edges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Turns {
+    least: (i16, i16),
+    most: (i16, i16),
+}
+
+impl Turns {
+    pub const NONE: Turns = Turns { least: (0, 0), most: (0, 0) };
+
+    /// A movement that goes this far back is not added to what was before it. The pointer could reach the edge
+    /// on the other side as well, and nobody would know any more which of the two it
+    /// was at last. The smallest screen is 480 pixels high, and the pointer goes four pixels for
+    /// a step at the most.
+    const FAR_BACK: i16 = 480 / 4;
+
+    /// Takes in where the movement is before the `next` one, in one direction: there it may turn round. `None`
+    /// if they cannot be added up.
+    fn passes(least: i16, most: i16, sum: i16, next: i16) -> Option<(i16, i16)> {
+        let end = sum.saturating_add(next);
+        let (least, most) = (least.min(sum), most.max(sum));
+        let (first, last) = (least.min(end), most.max(end));
+        let is_far = |from: i16, to: i16| to.saturating_sub(from) >= Self::FAR_BACK;
+        // To one side only a movement may go as far as it likes: the pointer was on the screen before it.
+        let goes_back_far = match (first, last) {
+            (0, _) => is_far(end, last),
+            (_, 0) => is_far(first, end),
+            _ => is_far(first, last),
+        };
+        (!goes_back_far).then_some((least, most))
+    }
+}
+
 impl MousePacket {
     /// Adds the report that came `next` to this one, if the two together say
     /// the same as one after the other: both are plain movement. `before` is
-    /// what was held down before this report. Returns whether they were added.
+    /// what was held down before this report, and `turns` belongs to this one and says how the
+    /// movements went that are in it. Returns whether they were added.
     ///
     /// Where the pointer is when a button goes down or is let go is what
     /// counts for the button. A report that says so stays by itself: what
     /// comes after it would move the pointer first.
-    pub fn add(&mut self, next: &MousePacket, before: Buttons) -> bool {
+    pub fn add(&mut self, turns: &mut Turns, next: &MousePacket, before: Buttons) -> bool {
         if self.buttons != before || next.buttons != before || self.wheel != 0 || next.wheel != 0 {
             return false;
         }
+        let across = Turns::passes(turns.least.0, turns.most.0, self.dx, next.dx);
+        let down = Turns::passes(turns.least.1, turns.most.1, self.dy, next.dy);
+        let (Some(across), Some(down)) = (across, down) else {
+            return false;
+        };
+        *turns = Turns { least: (across.0, down.0), most: (across.1, down.1) };
         self.dx = self.dx.saturating_add(next.dx);
         self.dy = self.dy.saturating_add(next.dy);
         true
@@ -188,6 +233,46 @@ impl Travel {
             eighths.div_euclid(8)
         };
         (along(&mut self.rest.0, dx), along(&mut self.rest.1, dy))
+    }
+
+    /// The same for movements that were added up.
+    pub fn follow(&mut self, packet: &MousePacket, turns: Turns, speed: Speed) -> Path {
+        let at = |(dx, dy): (i16, i16)| Self::go(&mut self.clone(), dx, dy, speed);
+        let (least, most) = (at(turns.least), at(turns.most));
+        Path { end: self.go(packet.dx, packet.dy, speed), least, most }
+    }
+}
+
+/// A movement of the pointer in pixels: how far it goes, and the furthest that it has gone on the way to the left and
+/// up, and to the right and down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Path {
+    end: (i32, i32),
+    least: (i32, i32),
+    most: (i32, i32),
+}
+
+impl Path {
+    /// Of a device whose reports are in pixels already.
+    pub fn in_pixels(packet: &MousePacket, turns: Turns) -> Self {
+        let wide = |(dx, dy): (i16, i16)| (i32::from(dx), i32::from(dy));
+        Self { end: wide((packet.dx, packet.dy)), least: wide(turns.least), most: wide(turns.most) }
+    }
+
+    /// Where the pointer is after it on a screen of this size, if it was at `at` before: the edges have
+    /// stopped it, and it came back from there as soon as the hand did.
+    pub fn from(&self, at: (i32, i32), screen: (i32, i32)) -> (i32, i32) {
+        let along = |at: i32, end: i32, least: i32, most: i32, pixels: i32| {
+            let last = (pixels - 1).max(0);
+            // What the hand did beyond an edge is gone.
+            let beyond_first = (at + least.min(end)).min(0);
+            let beyond_last = (at + most.max(end) - last).max(0);
+            (at + end - beyond_first - beyond_last).clamp(0, last)
+        };
+        (
+            along(at.0, self.end.0, self.least.0, self.most.0, screen.0),
+            along(at.1, self.end.1, self.least.1, self.most.1, screen.1),
+        )
     }
 }
 
@@ -318,14 +403,108 @@ mod tests {
         let held = Buttons { left: true, ..Buttons::default() };
         for buttons in [Buttons::default(), held] {
             let step = |dx, dy| MousePacket { dx, dy, wheel: 0, buttons };
-            let mut sum = step(3, -4);
-            assert!(sum.add(&step(10, 1), buttons) && sum.add(&step(-1, 0), buttons));
+            let (mut sum, mut turns) = (step(3, -4), Turns::NONE);
+            assert!(sum.add(&mut turns, &step(10, 1), buttons) && sum.add(&mut turns, &step(-1, 0), buttons));
             assert_eq!(sum, step(12, -3));
+            assert_eq!(turns, Turns { least: (0, -4), most: (13, 0) });
             // A pointer that has gone further than the numbers reach stops at
             // the edge of the screen in any case.
-            assert!(sum.add(&step(i16::MAX, i16::MIN), buttons));
+            assert!(sum.add(&mut turns, &step(i16::MAX, i16::MIN), buttons));
             assert_eq!(sum, step(i16::MAX, i16::MIN));
         }
+    }
+
+    /// The queue of the kernel, as far as it is about a mouse whose buttons are left alone.
+    fn queued(moves: &[(i16, i16)]) -> Vec<(MousePacket, Turns)> {
+        let mut queue: Vec<(MousePacket, Turns)> = Vec::new();
+        for &(dx, dy) in moves {
+            let next = MousePacket { dx, dy, ..MousePacket::default() };
+            if !queue.last_mut().is_some_and(|(last, turns)| last.add(turns, &next, Buttons::NONE)) {
+                queue.push((next, Turns::NONE));
+            }
+        }
+        queue
+    }
+
+    #[test]
+    fn a_hand_that_turns_round_beyond_an_edge_takes_the_pointer_along() {
+        let screen = (640, 480);
+        // Pushed far beyond each of the four edges, and back a little; and once more, in a corner.
+        let cases = [
+            ((600, 200), vec![(100, 0), (400, 0), (-50, 0)], (589, 200)),
+            ((30, 200), vec![(-500, 0), (-1, 0), (50, 0)], (50, 200)),
+            ((300, 470), vec![(0, 300), (0, -7)], (300, 472)),
+            ((300, 5), vec![(0, -9000), (0, 100), (0, 11)], (300, 111)),
+            ((600, 470), vec![(300, 300), (-10, -20), (-10, -20)], (619, 439)),
+            // Further than it came from there: nothing is left of what was beyond.
+            ((600, 200), vec![(60, 0), (-20, 0), (-60, 0)], (559, 200)),
+        ];
+        for (at, moves, end) in cases {
+            let queue = queued(&moves);
+            assert_eq!(queue.len(), 1, "{moves:?}");
+            let (packet, turns) = queue[0];
+            assert_eq!(Travel::default().follow(&packet, turns, Speed::AS_IT_COMES).from(at, screen), end);
+            assert_eq!(Path::in_pixels(&packet, turns).from(at, screen), end);
+            // Without that the hand would have to come back all of it first.
+            assert_ne!(Path::in_pixels(&packet, Turns::NONE).from(at, screen), end);
+        }
+    }
+
+    /// Movements of every kind, made by chance: a hand that trembles, strokes, and jumps to and fro.
+    fn hand(seed: u32, count: usize) -> Vec<(i16, i16)> {
+        let mut state = seed;
+        let mut next = move |range: u32| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state % (2 * range + 1)) as i16 - range as i16
+        };
+        let mut stroke = (0, 0);
+        let step = |number: usize| {
+            if number.is_multiple_of(20) {
+                let range = [2, 15, 150][number / 20 % 3];
+                stroke = (next(range), next(range));
+            }
+            (stroke.0 + next(2), stroke.1 + next(2))
+        };
+        (0..count).map(step).collect()
+    }
+
+    #[test]
+    fn what_was_added_up_ends_where_each_of_the_movements_would_have() {
+        for screen in [(640, 480), (1280, 800), (3840, 2160)] {
+            for seed in 1..=40 {
+                let moves = hand(seed * 7919, 600);
+                for speed in (1..=9).filter_map(Speed::new) {
+                    // The desktop looks now and then only, and finds as many as have come meanwhile.
+                    let (mut at, mut one_by_one) = ((100, 100), (100, 100));
+                    let (mut travel, mut each) = (Travel::default(), Travel::default());
+                    for some in moves.chunks(97) {
+                        for (packet, turns) in queued(some) {
+                            at = travel.follow(&packet, turns, speed).from(at, screen);
+                        }
+                        for &(dx, dy) in some {
+                            let (dx, dy) = each.go(dx, dy, speed);
+                            one_by_one = ((one_by_one.0 + dx).clamp(0, screen.0 - 1), (one_by_one.1 + dy).clamp(0, screen.1 - 1));
+                        }
+                        assert_eq!((at, travel), (one_by_one, each), "seed {seed}, {speed:?}, {screen:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_hand_that_trembles_does_not_fill_the_queue() {
+        // Along a line, with every second report a little up and the next a little down.
+        let line: Vec<(i16, i16)> = (0..10_000).map(|number| (3, if number % 2 == 0 { 2 } else { -2 })).collect();
+        assert_eq!(queued(&line).len(), 1);
+        // On the spot.
+        let spot: Vec<(i16, i16)> = (0..10_000).map(|number| [(1, 0), (0, 1), (-1, 0), (0, -1)][number % 4]).collect();
+        assert_eq!(queued(&spot).len(), 1);
+        // From one side of the desk to the other and back: a few for each time.
+        let swings: Vec<(i16, i16)> = (0..10_000).map(|number| (if number / 100 % 2 == 0 { 20 } else { -20 }, 0)).collect();
+        assert!(queued(&swings).len() <= 200, "{}", queued(&swings).len());
     }
 
     #[test]
@@ -336,17 +515,17 @@ mod tests {
         // same as it is let go.
         for (before, after) in [(up, down), (down, up)] {
             let mut report = step(0, after);
-            assert!(!report.add(&step(100, after), before));
+            assert!(!report.add(&mut Turns::default(), &step(100, after), before));
             assert_eq!(report, step(0, after));
             // Before the button changes the mouse has moved.
             let mut report = step(5, before);
-            assert!(!report.add(&step(0, after), before));
+            assert!(!report.add(&mut Turns::default(), &step(0, after), before));
             assert_eq!(report, step(5, before));
         }
         // Turns of the wheel are for what lies under the pointer.
         let turned = MousePacket { wheel: 1, ..step(0, up) };
-        assert!(!step(1, up).add(&turned, up));
-        assert!(!{ turned }.add(&step(1, up), up));
+        assert!(!step(1, up).add(&mut Turns::default(), &turned, up));
+        assert!(!{ turned }.add(&mut Turns::default(), &step(1, up), up));
     }
 
     #[test]

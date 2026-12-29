@@ -9,7 +9,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_desk::notices::{Kind, Notice};
+use duffos_desk::notices::{Kind, Notice, moved_down};
 use duffos_gfx::controls::{self, Look, SWITCH_SIZE, Scrollbar, Touch};
 use duffos_kcore::keyboard::{Key, KeyEvent};
 use duffos_lang::{locale, tr};
@@ -107,6 +107,16 @@ impl History {
         let list = self.list();
         let bar = if self.scrollbar.needed() { theme::SCROLLBAR } else { 0 };
         Rect::new(list.x + 4, list.y + entry.top - self.offset + 1, list.w - 8 - bar, entry.height - 2)
+    }
+
+    /// Where each notice begins in the list, and which of them has to stay where it is when the list
+    /// changes: the one under this point of the screen, or else the first that shows.
+    fn places(&self, (x, y): (i32, i32)) -> (Vec<(u32, i32)>, usize) {
+        let places = self.entries.iter().map(|entry| (entry.number, entry.top)).collect();
+        let pointed = self.entries.iter().position(|entry| self.entry_rect(entry).contains(x, y));
+        let at = pointed.filter(|_| self.list().contains(x, y));
+        let first = || self.entries.iter().position(|entry| entry.top + entry.height > self.offset);
+        (places, at.or_else(first).unwrap_or(0))
     }
 
     fn cross(&self, entry: &Entry) -> Rect {
@@ -282,6 +292,8 @@ impl Desktop {
             return;
         };
         let now = moment();
+        let (before, at) = history.places(self.pointer);
+        let list_before = history.list().y;
         let mut top = 0;
         history.entries = self.kept_notices(|notice: &Notice<Source>| {
             let body = Body::new(notice, COLUMNS, TEXT_LINES);
@@ -306,7 +318,11 @@ impl Desktop {
         self.add_damage(history.outer());
         history.rect = rect;
         self.add_damage(history.outer());
-        history.scroll_to(history.offset);
+        // While there is room the list grows upwards, and what is in it stays where it is. After that it is
+        // moved for that: somebody may be about to click.
+        let (after, _) = history.places(self.pointer);
+        let offset = moved_down(&before, at, &after).map_or(history.offset, |by| history.offset + by + history.list().y - list_before);
+        history.scroll_to(offset);
         let stops = history.stops();
         history.cursor = history.cursor.filter(|cursor| stops.contains(cursor));
 

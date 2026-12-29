@@ -1,0 +1,66 @@
+# The list of the notifications is as high as it gets, and new ones come while the pointer is on the cross of
+# one: that one stays where it is, and it is the one that a click throws away. The same with a list that was moved,
+# and with one that a program takes back above it. What is new is above, a turn of the wheel away.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 60
+
+# A program may tell five things within ten seconds, and it takes back the first of them. Twelve stay of the
+# first three rounds.
+line "for n in 1 2 3; do /samples/faults.app notify; sleep 12; done; sleep 15; /samples/faults.app notify; sleep 25; /samples/faults.app notify"
+wait-serial "notification 5 of 5: told, with the number 15" 120
+wait-serial "shell| faults: what was too much was refused, and nothing else." 20
+key meta_l-n
+wait-serial "desktop| history at 932 220 340 528: The fifth of five" 10
+mouse-to 1240 413
+wait-idle
+shot d8-notify-stays-1-before
+wait-serial "notification 5 of 5: told, with the number 20" 120
+wait-serial "shell| faults: what was too much was refused, and nothing else." 20
+wait-idle
+shot d8-notify-stays-2-after
+mouse-click
+wait-serial "desktop| press Left at 1240 413: History(Some(Close(14)))" 10
+wait-serial "desktop| notice 14: thrown away" 10
+# The one below has come up to its place, under the pointer. The list is moved now, and five more come.
+wait-serial "notification 5 of 5: told, with the number 25" 120
+wait-serial "shell| faults: what was too much was refused, and nothing else." 20
+mouse-click
+wait-serial "desktop| press Left at 1240 413: History(Some(Close(13)))" 10
+wait-serial "desktop| notice 13: thrown away" 10
+wait-idle
+shot d8-notify-stays-3-two-gone
+
+# Above are the new ones, and at the very top the list looks as it always does.
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+wait-idle
+shot d8-notify-stays-4-top
+mouse-click
+wait-serial "desktop| press Left at 1240 413: History(Some(Close(24)))" 10
+wait-serial "desktop| notice 24: thrown away" 10
+key esc
+wait-serial "desktop| history closed" 10
+wait-log "shell? /> " 30
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

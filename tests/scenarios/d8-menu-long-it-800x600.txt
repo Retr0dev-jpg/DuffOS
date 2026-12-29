@@ -1,0 +1,30 @@
+# The Menu when it is longer than the screen is high, at 800x600, in Italian and in the dark: twenty programs were
+# installed. The pictures are there to be looked at.
+option features test-mirror
+option start-settings "screen size = 800x600"
+option add-file tests/files/registry-menu-long-it.txt /System/Registry/system.txt
+wait-serial "Started desktop (800x600, no window is open)" 180
+wait-log "icons| /Home/Desktop: 7 icons" 60
+screen 800 600
+wait-idle
+mouse-to 780 20
+key ctrl-esc
+wait-serial "desktop| menu at 8 4: Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Lettore | Fotocamera | " 10
+wait-idle
+shot d8-menu-long-it-1-top
+key pgdn
+key pgdn
+key pgdn
+wait-serial "desktop| menu shows Copie to Programmi e aggiornamenti" 10
+wait-idle
+shot d8-menu-long-it-2-end
+key g
+key pgdn
+key pgdn
+wait-idle
+shot d8-menu-long-it-3-foot
+key ret
+wait-serial "desktop| menu chose Spegni" 10
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
