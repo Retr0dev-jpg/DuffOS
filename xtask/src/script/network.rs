@@ -65,7 +65,8 @@
 //!                               with stay the lab says when the connection stands, and keeps it until
 //!                               the guest ends it. It connects from this one of its addresses: 10.77.0.1
 //!                               (default) or 10.77.0.9 in the network of the machine, 203.0.113.7 or
-//!                               203.0.113.8 on the Internet
+//!                               203.0.113.8 on the Internet; with `lab router6` also from 2001:db8:77::1,
+//!                               fe80::1 and 2001:db8:99::7, to the address of IPv6 of the machine
 //! lab knock tcp <port> | udp <port> | ping [again] [from <address>]
 //!                               a single frame goes to the machine, and the lab says what came back:
 //!                               open, closed, unreachable, answered, or no answer (`lab_knocks.rs`).
@@ -76,6 +77,12 @@
 //!                               all ports and from everywhere
 //! lab echo "<text>"             the echo on port 7 sends this to whoever has spoken to it last over UDP
 //! lab router other | own        the gateway has another adapter from now on, or its own one again
+//! lab router6 on [<network>] | off | dhcp  the gateway is a router for IPv6 too, and says that the addresses
+//!                               of the network begin like this (2001:db8:77:: by itself), it is one no more,
+//!                               or it wants addresses to be asked for
+//! lab router6 taken <count> | many | rubbish  somebody has the next so many addresses that the machine wants;
+//!                               another router announces hundreds of networks; what is announced
+//!                               is wrong in many ways (`lab_six.rs`)
 //! wait-lab "<text>" [secs]      wait until what the lab says after the text of the
 //!                               previous wait-lab contains <text>
 //! expect-lab "<text>"           fail unless the lab has said <text>

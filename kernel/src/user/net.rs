@@ -27,7 +27,8 @@ use duffos_net::{IpAddress, Ipv4};
 use super::Process;
 use super::access::{check, copy_out, records_out, text_in};
 use crate::net::firewall::{self, KeptOut};
-use crate::net::{self, ClockNow, address, names, sockets, whereabouts};
+use crate::net::names::{self, Kinds};
+use crate::net::{self, ClockNow, address, six, sockets, whereabouts};
 use crate::rights::entrance;
 use crate::rights::reach::{self, To};
 use crate::room::{self, NoMemory};
@@ -64,6 +65,15 @@ fn port(value: u64) -> Result<u16, Error> {
 /// An address that came as a number with its first byte highest.
 fn address_of(value: u64) -> Result<Ipv4, Error> {
     u32::try_from(value).map(Ipv4::from_bits).map_err(|_| Error::BadArgument)
+}
+
+/// The state of the network where addresses have sixteen bytes. Answers how many bytes there are of it.
+pub(super) fn info6(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let info = six::info();
+    let bytes = duffos_abi::bytes_of(&info);
+    let fits = usize::try_from(buffer_len).unwrap_or(usize::MAX).min(bytes.len());
+    copy_out(process, buffer, &bytes[..fits])?;
+    Ok(bytes.len() as u64)
 }
 
 /// The state of the network.
@@ -164,13 +174,14 @@ pub(super) fn resolve(
     let name = text_in(process, name, name_len)?;
     let holds = usize::try_from(holds).unwrap_or(usize::MAX).min(abi::MAX_ADDRESSES);
     check(process, buffer, holds * 4, true)?;
-    let addresses = lookup(process, &name, None, milliseconds)?;
-    let mut bytes = Vec::new();
-    for address in addresses.iter().take(holds) {
-        bytes.extend_from_slice(&address.0);
-    }
-    copy_out(process, buffer, &bytes)?;
-    Ok((bytes.len() / 4) as u64)
+    let addresses = lookup(process, &name, None, Kinds::OfFour, milliseconds)?;
+    let of_four = addresses.iter().filter_map(|address| match address {
+        IpAddress::V4(address) => Some(address.0),
+        IpAddress::V6(_) => None,
+    });
+    let bytes: Vec<[u8; 4]> = of_four.take(holds).collect();
+    copy_out(process, buffer, bytes.as_flattened())?;
+    Ok(bytes.len() as u64)
 }
 
 /// The addresses of a name, sixteen bytes each. `on` is the port that the program wants to connect to there, or zero.
@@ -185,31 +196,39 @@ pub(super) fn resolve_all(
 ) -> Result<u64, Error> {
     let name = text_in(process, name, name_len)?;
     let on = Some(port(on)?).filter(|port| *port != 0);
-    let holds = usize::try_from(holds).unwrap_or(usize::MAX).min(abi::MAX_ADDRESSES);
+    let holds = usize::try_from(holds).unwrap_or(usize::MAX).min(abi::MAX_ADDRESSES_OF_BOTH);
     check(process, buffer, holds * 16, true)?;
-    let addresses = lookup(process, &name, on, milliseconds)?;
-    let bytes: Vec<[u8; 16]> = addresses.iter().take(holds).map(|address| IpAddress::V4(*address).to_mapped()).collect();
+    let addresses = lookup(process, &name, on, Kinds::Both, milliseconds)?;
+    // If there is not room for all, those of sixteen bytes leave half of it for the others.
+    let is_six = |address: &IpAddress| matches!(address, IpAddress::V6(_));
+    let of_six = addresses.iter().filter(|address| is_six(address)).count();
+    let mut six_left = holds.saturating_sub(addresses.len() - of_six).max(holds / 2);
+    let fits = |address: &&IpAddress| {
+        let has_room = !is_six(address) || six_left > 0;
+        six_left = six_left.saturating_sub(usize::from(is_six(address)));
+        has_room
+    };
+    let bytes: Vec<[u8; 16]> = addresses.iter().filter(fits).take(holds).map(|address| address.to_mapped()).collect();
     copy_out(process, buffer, bytes.as_flattened())?;
     Ok(bytes.len() as u64)
 }
 
-/// The addresses of a name, if the program may go to that computer: whoever asks for a name tells it to somebody.
-fn lookup(process: &Process, name: &str, port: Option<u16>, milliseconds: u64) -> Result<Vec<Ipv4>, Error> {
+/// The addresses of a name, if the program may go to that computer: whoever asks for a name tells it to somebody. The user
+/// is asked once for it, whatever kinds of addresses it has.
+fn lookup(process: &Process, name: &str, port: Option<u16>, kinds: Kinds, milliseconds: u64) -> Result<Vec<IpAddress>, Error> {
     let name = match Host::read(name).ok_or(Error::BadArgument)? {
         Host::Name(name) => name,
         // Nobody is asked for it, and it is judged when the program goes there.
         Host::Address(address) => {
             rights::socket(process)?;
-            let IpAddress::V4(address) = address.plain() else {
-                return Err(Error::NameNotKnown);
-            };
-            return Ok(Vec::from([address]));
+            let address = address.plain();
+            let is_of_use = kinds == Kinds::Both || matches!(address, IpAddress::V4(_));
+            return if is_of_use { Ok(Vec::from([address])) } else { Err(Error::NameNotKnown) };
         }
     };
     reach::go(process, To::Name(&name), port, None)?;
-    let addresses = names::resolve(name.as_str(), milliseconds, &|| stopped(process))?;
-    let known = room::gather(addresses.iter().map(|address| IpAddress::V4(*address))).map_err(no_memory)?;
-    reach::has_learned(process, &name, &known)?;
+    let addresses = names::resolve(name.as_str(), kinds, milliseconds, &|| stopped(process))?;
+    reach::has_learned(process, &name, &addresses)?;
     Ok(addresses)
 }
 

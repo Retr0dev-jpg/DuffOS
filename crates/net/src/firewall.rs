@@ -9,7 +9,8 @@
 //!   closed or whether there is a computer at all. So the answers that the stack would give are held back as well.
 //! * What answers somebody here comes in. For that the table of [`Flow`]s has written down to whom something was
 //!   sent. **Only what goes out makes such a line**, never what comes in.
-//! * Finding addresses on the cable (ARP) and getting an address of one's own (DHCP) always work.
+//! * Finding addresses on the cable (ARP, and what IPv6 has for it) and getting an address of one's own (from a DHCP server,
+//!   or from what a router says) always work. That a router says there is a better way than by itself is not heard.
 //! * What is cut into pieces does not come in: only the first piece says to whom it is.
 //!
 //! The table has an end, and each program has its own part of it ([`MOST_FLOWS`]). A program that sends to a
@@ -25,9 +26,9 @@ use alloc::vec::Vec;
 use crate::addr6::IpAddress;
 use crate::scope::{Scope, Subnet, scope_of_guest};
 
-mod frame;
+pub(crate) mod frame;
 
-use frame::{Content, Packet};
+use frame::{Content, Packet, Talk};
 
 /// How a program talks to another machine: over a connection, or with datagrams.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -69,6 +70,16 @@ pub struct Port {
     /// For whom it is open, if the program waits there for others. `None` for a port that is only there for
     /// what the program has begun itself.
     pub open: Option<Open>,
+    /// The program knows what to make of somebody with an address of sixteen bytes. To one that does not nobody comes in who has
+    /// one.
+    pub hears_both: bool,
+}
+
+impl Port {
+    /// Whether somebody with such an address can come to the program at all.
+    fn hears(&self, from: IpAddress) -> bool {
+        self.hears_both || matches!(from, IpAddress::V4(_))
+    }
 }
 
 /// Who may come in at a port, by where he is.
@@ -228,7 +239,7 @@ struct Doors<'a> {
 impl Doors<'_> {
     /// Whether the other side of this line could send something there without having been sent anything.
     fn are_open_to(&self, flow: &Flow) -> bool {
-        let is_it = |port: &&Port| port.protocol == Protocol::Udp && port.number == flow.port;
+        let is_it = |port: &&Port| port.protocol == Protocol::Udp && port.number == flow.port && flow.to.is_none_or(|to| port.hears(to));
         let is_open = |open: Open| flow.to.map_or(open != Open::default(), |to| open.to(scope_of_guest(to, self.own)));
         flow.kind == Kind::Udp && self.network == Network::Home && self.ports.iter().filter(is_it).filter_map(|port| port.open).any(is_open)
     }
@@ -309,6 +320,9 @@ impl Firewall {
             Ok(None) => return Judged::PASSES,
             Err(why) => return Judged::no(why),
         };
+        if let Content::Neighbour(talk) = packet.content {
+            return if self.is_from_the_cable(talk, &packet) { Judged::PASSES } else { Judged::no(Why::Unreadable) };
+        }
         if !self.can_be_from(packet.from) || is_of_this_computer(packet.to) {
             return Judged::no(Why::Unreadable);
         }
@@ -331,7 +345,7 @@ impl Firewall {
                     return self.connection(&packet, from, to);
                 }
                 // At home the stack says that there is no such connection.
-                if is_at_home { Judged::PASSES } else { Judged::no(Why::Unasked) }
+                if is_at_home && !self.is_from_afar(packet.from) { Judged::PASSES } else { Judged::no(Why::Unasked) }
             }
             Content::Echo { is_answer: false, .. } => {
                 let is_answered = is_at_home && self.answers_pings && scope_of_guest(packet.from, &self.own) == Scope::Local;
@@ -343,7 +357,7 @@ impl Firewall {
                 let (kind, port, to, to_port) = about;
                 if self.find(kind, port, to, to_port, now_ms).is_some() { Judged::PASSES } else { Judged::no(Why::Unasked) }
             }
-            Content::Trouble { about: None } | Content::Other => Judged::no(Why::Useless),
+            Content::Trouble { about: None } | Content::Neighbour(_) | Content::Other => Judged::no(Why::Useless),
         }
     }
 
@@ -377,6 +391,8 @@ impl Firewall {
                     flow.has_ended = if begins { [false; 2] } else { [flow.has_ended[HERE] | ends, flow.has_ended[THERE]] };
                 }
             }
+            // Who has asked for an address gets an answer on a public network too, as with ARP.
+            Content::Neighbour(_) => {}
             // An answer to a ping, or that something was not right with what somebody has sent.
             Content::Echo { .. } | Content::Trouble { .. } | Content::Other if is_silent => return Judged::no(Why::Silent),
             Content::Echo { .. } | Content::Trouble { .. } | Content::Other => {}
@@ -390,6 +406,17 @@ impl Firewall {
         !address.is_for_many() && !is_of_this_computer(address) && !self.own.iter().any(|own| own.address.plain() == address || own.is_for_all(address))
     }
 
+    /// Whether one machine on the cable can have said this to another.
+    fn is_from_the_cable(&self, talk: Talk, packet: &Packet) -> bool {
+        let IpAddress::V6(from) = packet.from else { return false };
+        match talk {
+            Talk::IsRouter => from.is_link_local() && self.can_be_from(packet.from),
+            // Whoever is about to take an address has none yet, and asks all who could have it.
+            Talk::AsksWhoHas if from.is_unspecified() => packet.to.is_for_many(),
+            Talk::AsksWhoHas | Talk::Has => self.can_be_from(packet.from),
+        }
+    }
+
     fn port(&self, protocol: Protocol, number: u16) -> impl Iterator<Item = &Port> + Clone {
         self.ports.iter().filter(move |port| port.protocol == protocol && port.number == number)
     }
@@ -397,14 +424,14 @@ impl Firewall {
     /// Judges a datagram that has come in.
     fn datagram(&mut self, packet: &Packet, from: u16, to: u16, now_ms: u64) -> Judged {
         let is_of_the_system = self.port(Protocol::Udp, to).next().is_none();
-        if (from, to) == DHCP && is_of_the_system {
+        if (from, to) == DHCP && is_of_the_system && matches!(packet.from, IpAddress::V4(_)) {
             return Judged::PASSES;
         }
         let answered = self.answer(Kind::Udp, to, packet.from, from, now_ms);
         if answered.passes() {
             return answered;
         }
-        let waits = self.port(Protocol::Udp, to).find_map(|port| Some((port.owner, port.open?)));
+        let waits = self.port(Protocol::Udp, to).filter(|port| port.hears(packet.from)).find_map(|port| Some((port.owner, port.open?)));
         let Some((owner, open)) = waits else {
             return answered;
         };
@@ -420,16 +447,23 @@ impl Firewall {
         let scope = scope_of_guest(packet.from, &self.own);
         let is_at_home = self.network == Network::Home;
         // Several sockets can wait at one port. The stack has those that somebody may come to.
-        let mut waiting = self.port(Protocol::Tcp, to).filter_map(|port| Some((port.owner, port.open?)));
+        let mut waiting = self.port(Protocol::Tcp, to).filter(|port| port.hears(packet.from)).filter_map(|port| Some((port.owner, port.open?)));
         if is_at_home && waiting.clone().any(|(_, open)| open.to(scope)) {
             return Judged::PASSES;
         }
-        let is_heard = waiting.clone().any(|(_, open)| open != Open::default());
+        let is_heard = self.port(Protocol::Tcp, to).filter_map(|port| port.open).any(|open| open != Open::default());
         let knock = waiting.next().map(|(owner, _)| Knock { protocol: Protocol::Tcp, from: packet.from, from_port: from, port: to, owner });
         // At home the stack says that the port is closed, whether somebody has wanted to wait there or not. It
         // would let him in if it listens for others there.
-        let why = (!is_at_home || is_heard).then_some(Why::Unasked);
+        let why = (!is_at_home || is_heard || self.is_from_afar(packet.from)).then_some(Why::Unasked);
         Judged { why, knock }
+    }
+
+    /// Whether this is somebody on the Internet with an address of IPv6. With that he can speak to this computer itself, and
+    /// not only to its router: nothing tells him that a port is closed or that there is no connection, or he would know who
+    /// is at home.
+    fn is_from_afar(&self, from: IpAddress) -> bool {
+        matches!(from, IpAddress::V6(_)) && scope_of_guest(from, &self.own) == Scope::Internet
     }
 
     /// Judges something that can only be an answer.

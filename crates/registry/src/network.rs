@@ -1,9 +1,9 @@
 //! The settings of the network, as the registry holds them.
 //!
-//! Eight values under `system/network`: the address of the computer (from
+//! Nine values under `system/network`: the address of the computer (from
 //! the network, or set by hand with its mask, its gateway and its name
-//! server), the name of the computer, and three about the time from the
-//! network. This module names them, reads them into the one structure the
+//! server), whether it has addresses of IPv6 as well, the name of the
+//! computer, and three about the time from the network. This module names them, reads them into the one structure the
 //! kernel works with ([`Network`]), and gives the values to write when
 //! Settings changes one. The kernel and the Settings program both read the
 //! values here, in the same way.
@@ -34,6 +34,8 @@ pub const MASK: &str = "system/network/mask";
 pub const GATEWAY: &str = "system/network/gateway";
 /// The name server that goes with an address set by hand, or `none`.
 pub const DNS: &str = "system/network/dns";
+/// Whether the computer has addresses of IPv6 as well, where a router offers them: yes or no.
+pub const IPV6: &str = "system/network/ipv6";
 /// The name of the computer on the network.
 pub const COMPUTER_NAME: &str = "system/network/computer name";
 /// Whether the clock is set from the network: yes or no.
@@ -45,11 +47,12 @@ pub const TIME_SERVER: &str = "system/network/time server";
 pub const TIME_ZONE: &str = "system/network/time zone";
 
 /// Every key of the network, for those who watch them.
-pub const KEYS: [&str; 8] = [
+pub const KEYS: [&str; 9] = [
     ADDRESS,
     MASK,
     GATEWAY,
     DNS,
+    IPV6,
     COMPUTER_NAME,
     TIME_FROM_NETWORK,
     TIME_SERVER,
@@ -84,6 +87,7 @@ pub enum Address {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Network {
     pub address: Address,
+    pub ipv6: bool,
     pub computer_name: String,
     pub time_from_network: bool,
     /// The server to ask for the time; `None` for the one the DHCP server
@@ -97,6 +101,7 @@ impl Default for Network {
     fn default() -> Self {
         Network {
             address: Address::Automatic,
+            ipv6: true,
             computer_name: String::from(addr::DEFAULT_COMPUTER_NAME),
             time_from_network: true,
             time_server: None,
@@ -209,6 +214,12 @@ pub fn read(mut lookup: impl FnMut(&str) -> Option<Value>) -> (Network, Vec<Unus
         }
     }
 
+    if let Some(value) = lookup(IPV6) {
+        match value.as_yes_no() {
+            Some(yes) => network.ipv6 = yes,
+            None => pass_over(IPV6, value, "yes or no"),
+        }
+    }
     if let Some(value) = lookup(COMPUTER_NAME) {
         match text_of(&value).filter(|name| addr::computer_name_ok(name)) {
             Some(name) => network.computer_name = name,
@@ -294,6 +305,7 @@ pub fn zone_value(zone: TimeZone) -> (&'static str, Value) {
 pub fn defaults() -> Vec<(&'static str, Value)> {
     vec![
         (ADDRESS, Value::from(AUTOMATIC)),
+        (IPV6, Value::YesNo(true)),
         (COMPUTER_NAME, Value::from(addr::DEFAULT_COMPUTER_NAME)),
         (TIME_FROM_NETWORK, Value::YesNo(true)),
         (TIME_SERVER, Value::from(AUTOMATIC)),
@@ -333,7 +345,7 @@ mod tests {
         assert_eq!(network, Network::default());
         assert_eq!(network.address, Address::Automatic);
         assert_eq!(network.computer_name, "duffos");
-        assert!(network.time_from_network);
+        assert!(network.time_from_network && network.ipv6);
         assert_eq!(network.time_server, None);
         assert_eq!(network.zone, TimeZone::Automatic);
         assert!(unusable.is_empty());
@@ -345,7 +357,7 @@ mod tests {
             .into_iter()
             .map(|(key, value)| (key.to_string(), value))
             .collect();
-        assert_eq!(values.len(), 5);
+        assert_eq!(values.len(), 6);
         let (network, unusable) = read(|key| values.get(key).cloned());
         assert_eq!(network, Network::default());
         assert!(unusable.is_empty());
@@ -370,6 +382,7 @@ mod tests {
             (MASK, "255.255.0.0"),
             (GATEWAY, "192.168.0.1"),
             (DNS, "8.8.8.8"),
+            (IPV6, "no"),
             (COMPUTER_NAME, "Study-PC"),
             (TIME_FROM_NETWORK, "no"),
             (TIME_SERVER, "Time.Example.ORG"),
@@ -385,6 +398,7 @@ mod tests {
                     gateway: Some(Ipv4::new(192, 168, 0, 1)),
                     dns: Some(Ipv4::new(8, 8, 8, 8)),
                 }),
+                ipv6: false,
                 computer_name: String::from("Study-PC"),
                 time_from_network: false,
                 time_server: Some(String::from("time.example.org")),
@@ -463,16 +477,17 @@ mod tests {
             (TIME_FROM_NETWORK, "sometimes"),
             (TIME_SERVER, "not a name"),
             (TIME_ZONE, "+25:00"),
+            (IPV6, "6"),
         ]);
         assert_eq!(network, Network::default());
         let keys: Vec<&str> = unusable.iter().map(|one| one.key.as_str()).collect();
         assert_eq!(
             keys,
-            [COMPUTER_NAME, TIME_FROM_NETWORK, TIME_SERVER, TIME_ZONE]
+            [IPV6, COMPUTER_NAME, TIME_FROM_NETWORK, TIME_SERVER, TIME_ZONE]
         );
         // The line for the log names the key, the value and what it is for.
         assert_eq!(
-            describe(&unusable[1]),
+            describe(&unusable[2]),
             "system/network/time from the network = sometimes is not yes or no"
         );
     }

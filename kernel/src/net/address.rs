@@ -17,7 +17,7 @@ use duffos_abi::Error;
 use duffos_net::addr::{Manual, mask_of};
 use duffos_net::{Ipv4, Source, words};
 use duffos_registry::network::{self, Address, Network};
-use smoltcp::socket::{Socket, dhcpv4, dns, udp};
+use smoltcp::socket::{Socket, dhcpv4, udp};
 use smoltcp::time::Duration;
 use smoltcp::wire::{
     DHCP_CLIENT_PORT, DHCP_SERVER_PORT, DhcpMessageType, DhcpOption, DhcpPacket, DhcpRepr, EthernetAddress, IpAddress,
@@ -101,6 +101,7 @@ impl Net {
         }
         let before: Network = core::mem::replace(&mut self.settings, wanted);
 
+        self.set_six(self.settings.ipv6);
         let name_changed = before.computer_name != self.settings.computer_name;
         if first || name_changed {
             self.name_the_computer();
@@ -228,8 +229,9 @@ impl Net {
         let changed = self.lease.as_ref().is_none_or(|old| old.address != lease.address);
         let address = IpCidr::new(IpAddress::Ipv4(to_v4(lease.address)), lease.prefix);
         self.iface.update_ip_addrs(|addresses| {
-            addresses.clear();
-            let _ = addresses.push(address);
+            addresses.retain(|own| !matches!(own, IpCidr::Ipv4(_)));
+            // It goes to the front, where there is always room: the others have their own.
+            let _ = addresses.insert(0, address);
         });
         match lease.gateway {
             Some(gateway) => {
@@ -239,21 +241,20 @@ impl Net {
                 self.iface.routes_mut().remove_default_ipv4_route();
             }
         }
-        let servers: Vec<IpAddress> = lease.dns.iter().map(|&server| IpAddress::Ipv4(to_v4(server))).collect();
-        self.sockets.get_mut::<dns::Socket>(self.dns).update_servers(&servers);
         if changed {
             self.port.forget();
         }
         self.lease = Some(lease);
+        self.use_servers();
     }
 
     /// The computer has no address any more.
     pub(super) fn drop_address(&mut self) {
-        self.iface.update_ip_addrs(|addresses| addresses.clear());
+        self.iface.update_ip_addrs(|addresses| addresses.retain(|own| !matches!(own, IpCidr::Ipv4(_))));
         self.iface.routes_mut().remove_default_ipv4_route();
-        self.sockets.get_mut::<dns::Socket>(self.dns).update_servers(&[]);
         self.port.forget();
         self.lease = None;
+        self.use_servers();
     }
 
     /// Looks at the cable, and acts when it went in or out.

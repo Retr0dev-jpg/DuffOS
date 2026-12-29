@@ -28,16 +28,17 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use duffos_abi::{Endpoint, Error, NeighbourRecord, NetInfo, PingReply, Plain, SocketRecord, call, net as abi, poll};
+use duffos_abi::{Address6, Endpoint, Error, NeighbourRecord, NetInfo, NetInfo6, PingReply, Plain, SocketRecord, call, net as abi, poll};
 use duffos_lang::tr;
-pub use duffos_abi::net::{MAX_ADDRESSES, MAX_DATAGRAM, MAX_SOCKETS, PING_BYTES};
+pub use duffos_abi::net::{MAX_ADDRESSES, MAX_ADDRESSES_OF_BOTH, MAX_DATAGRAM, MAX_SOCKETS, PING_BYTES};
 pub use duffos_net::peers::{End, Neighbour, Pong, SocketInfo, SocketKind, SocketState};
 pub use duffos_net::addr::{DEFAULT_COMPUTER_NAME, MAX_COMPUTER_NAME, Manual, ManualError, computer_name_of, mask_of};
 pub use duffos_net::status::Clock;
 pub use duffos_net::time::Zone;
 /// Amounts of bytes and spans of time in words, as the system says them.
 pub use duffos_net::words;
-pub use duffos_net::{Counters, IpAddress, Ipv4, Link, Mac, Source, State, Status, Unused};
+pub use duffos_net::status::{State6, Status6};
+pub use duffos_net::{Counters, IpAddress, Ipv4, Ipv6, Link, Mac, Source, State, Status, Unused};
 
 use crate::poll::Awaited;
 use crate::sys;
@@ -106,6 +107,35 @@ pub fn status() -> Status {
     }
 }
 
+/// How the network stands where addresses have sixteen bytes. A system that does not know of them says that there are none.
+pub fn status6() -> Status6 {
+    let mut info = NetInfo6::default();
+    // SAFETY: the kernel writes no more bytes to the address than are said, and it is that of a `NetInfo6` of this function.
+    let answer = unsafe { sys::ask(call::NET_INFO6, [(&raw mut info) as u64, size_of::<NetInfo6>() as u64, 0, 0, 0, 0]) };
+    if answer.is_err() {
+        return Status6::default();
+    }
+    let has = |flag: u32| info.flags & flag != 0;
+    let address = |own: &Address6| duffos_net::status::Address6 {
+        address: Ipv6(own.address),
+        prefix: own.prefix,
+        state: match own.state {
+            abi::SIX_CHECKED => State6::Checked,
+            abi::SIX_TAKEN => State6::Taken,
+            abi::SIX_OLD => State6::Old,
+            _ => State6::Used,
+        },
+        valid_left: (own.valid_left != u32::MAX).then_some(own.valid_left),
+    };
+    Status6 {
+        is_on: has(abi::SIX_ON),
+        addresses: info.addresses.iter().take(info.address_count as usize).map(address).collect(),
+        router: has(abi::SIX_ROUTER).then_some(Ipv6(info.router)),
+        dns: info.dns.iter().take(info.dns_count as usize).map(|&server| Ipv6(server)).collect(),
+        wants_dhcp: has(abi::SIX_WANTS_DHCP),
+    }
+}
+
 /// Asks the DHCP server for the address anew and waits for its answer.
 /// For the programs of the system. [`Error::NotAllowed`] where the address
 /// is set by hand, [`Error::NoNetwork`] without a cable.
@@ -143,21 +173,29 @@ pub fn resolve(name: &str, timeout_ms: u64) -> Result<Vec<Ipv4>, Error> {
 
 /// The addresses of a name like [`resolve`], for a program that wants to connect to this port there.
 pub fn resolve_for(name: &str, port: u16, timeout_ms: u64) -> Result<Vec<Ipv4>, Error> {
-    let mut addresses = [[0u8; 16]; MAX_ADDRESSES];
+    let of_four = |address| match address {
+        IpAddress::V4(address) => Some(address),
+        IpAddress::V6(_) => None,
+    };
+    let addresses: Vec<Ipv4> = resolve_all(name, port, timeout_ms)?.into_iter().filter_map(of_four).collect();
+    // Whoever asks for a name takes the first address of it, so there is one if there is no error.
+    if addresses.is_empty() { Err(Error::NameNotKnown) } else { Ok(addresses) }
+}
+
+/// The addresses of both kinds that a name has, [`MAX_ADDRESSES_OF_BOTH`] at most, in the order in which they are to be tried.
+/// Those of sixteen bytes are only among them if the computer has a way there.
+pub fn resolve_all(name: &str, port: u16, timeout_ms: u64) -> Result<Vec<IpAddress>, Error> {
+    let mut addresses = [[0u8; 16]; MAX_ADDRESSES_OF_BOTH];
     let (name_at, name_len) = sys::span(name.as_bytes());
-    // SAFETY: the kernel writes at most `MAX_ADDRESSES` addresses of sixteen
+    // SAFETY: the kernel writes at most `MAX_ADDRESSES_OF_BOTH` addresses of sixteen
     // bytes each, which is the size of the array.
     let count = unsafe {
         sys::ask(
             call::NET_RESOLVE_ALL,
-            [name_at, name_len, addresses.as_mut_ptr() as u64, MAX_ADDRESSES as u64, timeout_ms, port.into()],
+            [name_at, name_len, addresses.as_mut_ptr() as u64, MAX_ADDRESSES_OF_BOTH as u64, timeout_ms, port.into()],
         )
     }?;
-    let of_four = |&address: &[u8; 16]| match IpAddress::from_mapped(address) {
-        IpAddress::V4(address) => Some(address),
-        IpAddress::V6(_) => None,
-    };
-    Ok(addresses.iter().take(count as usize).filter_map(of_four).collect())
+    Ok(addresses.iter().take(count as usize).map(|&address| IpAddress::from_mapped(address)).collect())
 }
 
 /// Sends one echo request to an address and waits for the answer. `number`

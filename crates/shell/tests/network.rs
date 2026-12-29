@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, VecDeque};
 
 use duffos_fs::{FsError, Metadata, WriteMode};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo, SocketKind, SocketState};
-use duffos_net::status::{Clock, Counters, Link};
+use duffos_net::status::{Address6, Clock, Counters, Link, State6, Status6};
 use duffos_net::time::Date;
 use duffos_net::firewall::Open;
 use duffos_net::network::Place as Whereabouts;
 use duffos_net::traffic::{Connection, Here, KeptOut, Place, Traffic};
-use duffos_net::{IpAddress, Ipv4, Mac, Source, State, Status, Unused};
+use duffos_net::{IpAddress, Ipv4, Ipv6, Mac, Source, State, Status, Unused};
 use duffos_shell::net::NetError;
 use duffos_shell::{Env, Outcome, ProgramEnd, Shell, Start, Started};
 
@@ -63,6 +63,7 @@ fn connected() -> Status {
 struct Lab {
     screen: String,
     status: Status,
+    six: Status6,
     /// What the status is after a renewal that worked.
     renewed: Option<Status>,
     renew: Result<(), NetError>,
@@ -97,6 +98,7 @@ impl Lab {
         Self {
             screen: String::new(),
             status,
+            six: Status6::default(),
             renewed: None,
             renew: Ok(()),
             release: Ok(()),
@@ -264,6 +266,10 @@ impl Env for Lab {
 
     fn net_status(&mut self) -> Status {
         self.status.clone()
+    }
+
+    fn net_status6(&mut self) -> Status6 {
+        self.six.clone()
     }
 
     fn net_renew(&mut self) -> Result<(), NetError> {
@@ -441,6 +447,48 @@ fn ipconfig_shows_the_network() {
         "ipconfig: unexpected argument \"/flushdns\" (usage: ipconfig [/all | /renew | /release])\n"
     );
     assert!(lab.run("ipconfig /all /renew").starts_with("ipconfig: too many arguments"));
+}
+
+#[test]
+fn ipconfig_shows_ipv6_only_where_a_router_offers_it() {
+    let at = |text| Ipv6::parse(text).unwrap();
+    let own = |address, prefix, state, valid_left| Address6 { address: at(address), prefix, state, valid_left };
+    let mut lab = Lab::new(connected());
+    let (short, long) = (lab.run("ipconfig"), lab.run("ipconfig /all"));
+    // The address of the cable is there in any case, and says nothing about the network.
+    lab.six = Status6 { is_on: true, addresses: vec![own("fe80::5:6", 64, State6::Used, None)], ..Status6::default() };
+    assert_eq!(lab.run("ipconfig"), short);
+    lab.six.addresses.push(own("2001:db8:77::1:2", 64, State6::Checked, Some(90)));
+    assert_eq!(lab.run("ipconfig /all"), long);
+    lab.six.addresses[1].state = State6::Used;
+    lab.six.addresses.push(own("fd00:77::3", 64, State6::Taken, Some(90)));
+    lab.six.addresses.push(own("2001:db8:76::1:2", 64, State6::Old, Some(7200)));
+    lab.six.router = Some(at("fe80::1"));
+    lab.six.dns = vec![at("2001:db8:77::1"), at("fe80::1")];
+    assert_eq!(
+        lab.run("ipconfig").strip_prefix(&short),
+        Some(
+            "IPv6 address      2001:db8:77::1:2\n\
+             IPv6 address      2001:db8:76::1:2\n\
+             IPv6 router       fe80::1\n\
+             IPv6 DNS          2001:db8:77::1, fe80::1\n"
+        )
+    );
+    lab.six.router = None;
+    lab.six.dns.clear();
+    lab.six.addresses.push(own("fd00:78::3", 64, State6::Used, None));
+    assert!(lab.run("ipconfig /all").contains(
+        "DNS               10.77.0.1\n\
+         IPv6 address      2001:db8:77::1:2\n\
+         IPv6 valid for    1 min 30 s\n\
+         IPv6 address      2001:db8:76::1:2\n\
+         IPv6 valid for    2 h, and for nothing new\n\
+         IPv6 address      fd00:78::3\n\
+         IPv6 valid for    no end\n\
+         IPv6 link-local   fe80::5:6\n\
+         IPv6 router       none\n\
+         Address from      DHCP server 10.77.0.1\n"
+    ));
 }
 
 #[test]

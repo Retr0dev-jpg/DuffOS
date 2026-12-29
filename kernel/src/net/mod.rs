@@ -7,6 +7,7 @@
 //! * `port` hands frames between the adapter and the stack,
 //! * `address` gets the computer its address (DHCP, or set by hand) and
 //!   follows the cable,
+//! * [`six`] gets it those of IPv6,
 //! * `names` asks the name servers,
 //! * [`clock`] sets the clock from a time server,
 //! * [`firewall`] keeps what comes of the rules about who may go where,
@@ -41,6 +42,7 @@ pub mod interrupt;
 pub mod names;
 mod port;
 pub mod rings;
+pub mod six;
 pub mod sockets;
 pub mod whereabouts;
 pub mod zone;
@@ -75,6 +77,7 @@ use crate::time;
 use crate::util::FixedString;
 
 use self::firewall::{Attempt, Program};
+use self::six::{Secret, Subnets};
 use self::whereabouts::{Said, Whereabouts};
 
 /// The version of `smoltcp`, for the log. `kernel/Cargo.toml` pins it.
@@ -126,6 +129,10 @@ struct Net {
     iface: Interface,
     sockets: SocketSet<'static>,
     dns: SocketHandle,
+    /// How many name servers that one asks.
+    servers: usize,
+    /// What the addresses of IPv6 are made from.
+    secret: Secret,
     /// The DHCP client, while it is at work.
     dhcp: Option<SocketHandle>,
     /// The DHCP client, while it is not: the address is set by hand, or
@@ -192,6 +199,7 @@ pub struct Snapshot {
     pub dns: [Ipv4; 3],
     pub dns_count: usize,
     pub dhcp_server: Option<Ipv4>,
+    pub subnets: Subnets,
     pub lease: u32,
     pub lease_since_ms: u64,
     pub counters: Counters,
@@ -229,6 +237,7 @@ impl Snapshot {
         dns: [Ipv4::UNSPECIFIED; 3],
         dns_count: 0,
         dhcp_server: None,
+        subnets: Subnets::NONE,
         lease: 0,
         lease_since_ms: 0,
         counters: Counters {
@@ -428,6 +437,8 @@ struct Turn {
     changed: bool,
     /// Who was kept from coming to a program, and how often.
     kept_out: Vec<(Arc<Program>, Attempt, u32)>,
+    /// To be written to the volume.
+    secret: Option<Secret>,
 }
 
 impl Net {
@@ -449,6 +460,8 @@ impl Net {
             iface,
             sockets,
             dns,
+            servers: 0,
+            secret: Secret::read(),
             dhcp: None,
             parked_dhcp: None,
             settings: Network::default(),
@@ -505,6 +518,7 @@ impl Net {
         let result = self.iface.poll(instant(now_us), &mut self.port, &mut self.sockets);
         self.dhcp_events(now_ms);
         self.address_upkeep(now_ms);
+        let (secret, has_six_changed) = self.six_turn(now_ms);
         self.clock_turn(now_ms);
         self.table_upkeep(now_ms);
         self.publish();
@@ -514,11 +528,13 @@ impl Net {
         let kept_out = if is_time_to_tell { self.kept_out(now_ms) } else { Vec::new() };
         let sleep_ms = due
             .map_or(MAX_SLEEP_MS, |delay| delay.total_millis())
-            .min(if unsettled && settle_in > 0 { settle_in } else { MAX_SLEEP_MS });
+            .min(if unsettled && settle_in > 0 { settle_in } else { MAX_SLEEP_MS })
+            .min(self.six_sleep(now_ms));
         Turn {
             kept_out,
+            secret,
             // What the registry says about another network is read at once.
-            sleep_ms: if is_elsewhere { 0 } else { sleep_ms },
+            sleep_ms: if is_elsewhere || has_six_changed { 0 } else { sleep_ms },
             busy: self.port.sent || self.port.received,
             changed: has_changed || result == smoltcp::iface::PollResult::SocketStateChanged || self.port.received,
         }
@@ -546,6 +562,7 @@ impl Net {
             released: self.released,
             wifi_unused: self.wifi_unused,
             blocked: self.is_blocked,
+            subnets: self.subnets(),
             ..Snapshot::NONE
         };
         if let Some(lease) = &self.lease {
@@ -632,6 +649,9 @@ fn run() {
             WAITERS.wake_all();
         }
         firewall::kept_out(turn.kept_out);
+        if let Some(secret) = turn.secret {
+            secret.write();
+        }
         let now_us = micros();
         if turn.busy {
             awake_until_us = now_us + LINGER_US;

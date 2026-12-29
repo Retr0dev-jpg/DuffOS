@@ -6,7 +6,8 @@
 //! live of an answer to an echo request. Both are in the frames that pass
 //! here, so they are read here: [`Seen`] keeps who answered an ARP request
 //! (for `arp`), the answers to echo requests (for `ping`), and the address of the
-//! router's adapter, by which a network is known (`whereabouts`).
+//! router's adapter, by which a network is known (`whereabouts`). And [`Slaac`] hears what
+//! routers and neighbours say about IPv6 (`six`).
 //!
 //! Every frame passes the firewall here, on its way in and on its way out
 //! (`duffos_net::firewall`). What that does not let through the stack never sees, and the cable
@@ -16,6 +17,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use duffos_net::firewall::{Firewall, Knock};
+use duffos_net::slaac::Slaac;
 use duffos_net::{Ipv4, Mac};
 use smoltcp::phy::{self, Device, DeviceCapabilities, Medium};
 use smoltcp::time::Instant;
@@ -184,6 +186,8 @@ pub struct Port {
     incoming: Box<[u8; FRAME]>,
     outgoing: Box<[u8; FRAME]>,
     pub seen: Seen,
+    /// The addresses of IPv6 and the routers for them, if the computer is to have any.
+    pub six: Option<Slaac>,
     /// The judge of all frames.
     pub firewall: Firewall,
     /// Who was kept from coming to a program, and how often.
@@ -208,6 +212,7 @@ impl Port {
             incoming: Box::new([0; FRAME]),
             outgoing: Box::new([0; FRAME]),
             seen: Seen::default(),
+            six: None,
             firewall: Firewall::new(),
             knocks: Vec::new(),
             left: 0,
@@ -258,6 +263,9 @@ impl Port {
             }
             if judged.passes() {
                 self.seen.look(&self.incoming[..length], self.now_us);
+                if let Some(six) = &mut self.six {
+                    six.heard(&self.incoming[..length], self.now_us / 1000);
+                }
                 return Some(length);
             }
         }

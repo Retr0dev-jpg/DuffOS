@@ -244,6 +244,10 @@ impl Adapter for Realtek {
         sent
     }
 
+    fn hear_groups(&mut self, on: bool) {
+        self.chip.hear_groups(on);
+    }
+
     fn counters(&mut self) -> Counters {
         // What the adapter had no room for while nobody looked. It takes a
         // moment to write that down: what is read here is from the last time

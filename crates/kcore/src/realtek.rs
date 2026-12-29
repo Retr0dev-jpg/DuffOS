@@ -162,6 +162,9 @@ pub mod reg {
     /// The adapter's address on the cable, six bytes.
     pub const IDR0: usize = 0x00;
     pub const IDR4: usize = 0x04;
+    /// Which groups of machines the adapter belongs to: 64 bits, four bytes at a time.
+    pub const MAR0: usize = 0x08;
+    pub const MAR4: usize = 0x0C;
     /// Where the adapter writes its counters (low and high half).
     pub const TALLY: usize = 0x10;
     /// The transmit ring (low and high half).
@@ -318,6 +321,8 @@ pub mod rcr {
     use super::rtl8125::Kind;
 
     const OWN_ADDRESS: u32 = 1 << 1;
+    /// Frames to the groups that `MAR0` and `MAR4` name.
+    const GROUPS: u32 = 1 << 2;
     const BROADCAST: u32 = 1 << 3;
     /// Everything that says which frames are received.
     pub const ACCEPT: u32 = 0x3F;
@@ -336,6 +341,11 @@ pub mod rcr {
     const READ_AHEAD: u32 = 8 << 27;
     /// All but the 8125A: ask the other end for a pause when the ring is full.
     const PAUSE: u32 = 1 << 11;
+
+    /// The same settings, with the frames to groups or without them.
+    pub const fn with_groups(held: u32, on: bool) -> u32 {
+        if on { held | GROUPS } else { held & !GROUPS }
+    }
 
     pub const fn on(generation: Generation) -> u32 {
         let how = match generation {

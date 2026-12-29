@@ -36,6 +36,7 @@ mod iso;
 mod lab;
 mod lab_knocks;
 mod lab_printer;
+mod lab_six;
 mod lab_tls;
 mod languages;
 mod licences;

@@ -124,8 +124,7 @@ const HOMES_V4: [(Ipv4, u8); 4] =
 pub fn scope_of_guest(address: IpAddress, own: &[Subnet]) -> Scope {
     let is_of_a_home = match address.plain() {
         IpAddress::V4(address) => is_in(address, &HOMES_V4),
-        // fc00::/7 and fe80::/10.
-        IpAddress::V6(address) => address.groups()[0] >> 9 == 0xfc00 >> 9 || address.groups()[0] >> 6 == 0xfe80 >> 6,
+        IpAddress::V6(address) => address.is_unique_local() || address.is_link_local(),
     };
     if is_of_a_home || own.iter().any(|subnet| subnet.has(address)) { Scope::Local } else { Scope::Internet }
 }

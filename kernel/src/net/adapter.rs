@@ -145,6 +145,8 @@ pub trait Adapter: Send {
     fn can_transmit(&mut self) -> bool;
     /// Hands a frame to the adapter to send. `false` if it has no room.
     fn transmit(&mut self, frame: &[u8]) -> bool;
+    /// Has it take the frames that are for a group of machines as well, or leave them. As it is started it leaves them.
+    fn hear_groups(&mut self, on: bool);
     /// What went over the cable since the adapter was started.
     fn counters(&mut self) -> Counters;
     /// Where the timer can see that a frame waits.

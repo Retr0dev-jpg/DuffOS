@@ -151,8 +151,9 @@ fn networks_in(bytes: &[u8]) -> Vec<Here> {
     let read = |record: NetworkRecord| {
         let address = IpAddress::from_mapped(record.address);
         let place = match address {
-            IpAddress::V4(address) if record.flags & abi::IS_KNOWN != 0 => Whereabouts::new(Mac(record.router), address, record.prefix),
-            _ => None,
+            _ if record.flags & abi::IS_KNOWN == 0 => None,
+            IpAddress::V4(address) => Whereabouts::new(Mac(record.router), address, record.prefix),
+            IpAddress::V6(_) => Whereabouts::of_router(Mac(record.router)),
         };
         let (is_home, is_said) = (record.flags & abi::HOME != 0, record.flags & abi::SAID != 0);
         Here { address, prefix: record.prefix, place, is_home, is_said }
@@ -234,10 +235,13 @@ mod tests {
         let router = Mac([2, 0x4c, 0x41, 0x42, 0, 1]);
         let record = NetworkRecord { address: address.to_mapped(), prefix: 24, flags: abi::HOME | abi::SAID | abi::IS_KNOWN, router: router.0 };
         let unknown = NetworkRecord { flags: 0, router: [0; 6], ..record };
-        let found = networks_in(&[written(&record, &[]), written(&unknown, &[])].concat());
+        let long = IpAddress::parse("2001:db8:77::5").unwrap();
+        let alone = NetworkRecord { address: long.to_mapped(), prefix: 64, ..record };
+        let found = networks_in(&[written(&record, &[]), written(&unknown, &[]), written(&alone, &[])].concat());
         let place = Whereabouts::new(router, Ipv4::new(10, 77, 0, 50), 24);
         assert_eq!(found[0], Here { address, prefix: 24, place, is_home: true, is_said: true });
         assert_eq!(found[1], Here { address, prefix: 24, place: None, is_home: false, is_said: false });
+        assert_eq!(found[2], Here { address: long, prefix: 64, place: Whereabouts::of_router(router), is_home: true, is_said: true });
         assert_eq!(place.map(|place| place.key()).as_deref(), Some("system/firewall/networks/02-4c-41-42-00-01 10.77.0.0-24"));
     }
 }

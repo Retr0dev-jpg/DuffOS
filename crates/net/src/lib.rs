@@ -8,6 +8,8 @@
 //! * [`addr`]: addresses, masks and the address of an adapter, as numbers
 //!   and as text, and whether an address set by hand makes sense,
 //! * [`addr6`]: addresses of sixteen bytes, and of either kind,
+//! * [`ndisc`]: what neighbours and routers tell each other on a cable with IPv6,
+//! * [`slaac`]: how the computer gets addresses of its own by that,
 //! * [`scope`]: whether an address is in the own network or on the Internet,
 //! * [`firewall`]: which frames of the cable get in and out,
 //! * [`heard`]: from whom a program has had datagrams,
@@ -36,10 +38,12 @@ pub mod clock;
 pub mod firewall;
 pub mod heard;
 pub mod http;
+pub mod ndisc;
 pub mod network;
 pub mod peers;
 pub mod places;
 pub mod scope;
+pub mod slaac;
 pub mod sntp;
 pub mod status;
 pub mod summer;

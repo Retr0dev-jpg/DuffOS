@@ -23,6 +23,8 @@ pub mod net {
     pub const MAX_DATAGRAM: usize = 1472;
     /// The most addresses [`crate::call::NET_RESOLVE`] gives for a name.
     pub const MAX_ADDRESSES: usize = 4;
+    /// The most addresses [`crate::call::NET_RESOLVE_ALL`] gives for a name, of both kinds together.
+    pub const MAX_ADDRESSES_OF_BOTH: usize = 8;
     /// The bytes an echo request carries.
     pub const PING_BYTES: usize = 32;
 
@@ -76,6 +78,22 @@ pub mod net {
     pub const CLOCK_OFF: u32 = 0;
     pub const CLOCK_WAITING: u32 = 1;
     pub const CLOCK_SET: u32 = 2;
+
+    /// Flags of a [`crate::NetInfo6`]: the computer has such addresses where a router offers them. Without this one that is
+    /// switched off, or there is no network.
+    pub const SIX_ON: u32 = 1 << 0;
+    /// There is a router that hands on what goes out of the own network. It is the one in the record.
+    pub const SIX_ROUTER: u32 = 1 << 1;
+    /// The router gives out no addresses by itself, and would have them asked for from a DHCP server, which the system does
+    /// not do.
+    pub const SIX_WANTS_DHCP: u32 = 1 << 2;
+
+    /// What an [`crate::Address6`] says of its address: it is being found out whether somebody else has it, it is in use,
+    /// others have it, or it is in use only for what has begun with it.
+    pub const SIX_CHECKED: u8 = 0;
+    pub const SIX_USED: u8 = 1;
+    pub const SIX_TAKEN: u8 = 2;
+    pub const SIX_OLD: u8 = 3;
 }
 
 /// The state of the network, as [`crate::call::NET_INFO`] writes it.
@@ -199,6 +217,43 @@ impl NetInfo {
         self.name_len = SystemInfo::put_text(&mut self.name, name);
     }
 }
+
+/// An address of sixteen bytes that the computer has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Address6 {
+    pub address: [u8; 16],
+    /// For how many seconds more it is good; `u32::MAX` if there is no end.
+    pub valid_left: u32,
+    /// The mask, as the number of bits it leaves standing.
+    pub prefix: u8,
+    /// One of [`net::SIX_CHECKED`], [`net::SIX_USED`], [`net::SIX_TAKEN`], [`net::SIX_OLD`].
+    pub state: u8,
+    pub reserved: [u8; 2],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for Address6 {}
+
+/// The state of the network where addresses have sixteen bytes, as [`crate::call::NET_INFO6`] writes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct NetInfo6 {
+    /// Flags of [`net`]: [`net::SIX_ON`] and the ones after it.
+    pub flags: u32,
+    /// How many of `addresses` and of `dns` there are.
+    pub address_count: u32,
+    pub dns_count: u32,
+    pub reserved: u32,
+    pub router: [u8; 16],
+    /// The name servers that routers have named.
+    pub dns: [[u8; 16]; 2],
+    /// The address that is good on this cable only comes first, and then those in use.
+    pub addresses: [Address6; 6],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for NetInfo6 {}
 
 /// A machine and a port of it, as the calls for sockets write it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

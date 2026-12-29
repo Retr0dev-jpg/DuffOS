@@ -3,6 +3,8 @@ use std::vec::Vec;
 use super::*;
 use crate::addr::Ipv4;
 
+mod six;
+
 const OWN: [u8; 4] = [192, 168, 1, 10];
 const ROUTER: [u8; 4] = [192, 168, 1, 1];
 const NEIGHBOUR: [u8; 4] = [192, 168, 1, 20];
@@ -67,7 +69,7 @@ fn in_public() -> Firewall {
 }
 
 fn port(protocol: Protocol, number: u16, owner: u32, open: Option<(bool, bool)>) -> Port {
-    Port { protocol, number, owner, open: open.map(|(local, internet)| Open { local, internet }) }
+    Port { protocol, number, owner, open: open.map(|(local, internet)| Open { local, internet }), hears_both: false }
 }
 
 const NOBODY: Option<(bool, bool)> = Some((false, false));
@@ -521,7 +523,7 @@ fn what_cannot_be_read_does_not_pass() {
     wrong("a packet shorter than its header", &|bytes| bytes[17] = 19);
     wrong("half of the ports", &|bytes| bytes[17] = 22);
     wrong("a datagram without all of its header", &|bytes| bytes[17] = 27);
-    wrong("IPv6, which the system does not have yet", &|bytes| bytes[12..14].copy_from_slice(&[0x86, 0xDD]));
+    wrong("version 4 in a frame for version 6", &|bytes| bytes[12..14].copy_from_slice(&[0x86, 0xDD]));
     wrong("a network within the network", &|bytes| bytes[12..14].copy_from_slice(&[0x81, 0]));
     wrong("half of a segment", &|bytes| bytes[23] = 6);
     // Options in the header move what is behind it.
@@ -596,7 +598,7 @@ fn no_frame_stops_the_judge() {
                         Content::Tcp { to, .. } => is_known(Kind::Tcp, to),
                         Content::Echo { number, is_answer } => is_answer && is_known(Kind::Echo, number),
                         Content::Trouble { about } => about.is_some_and(|(kind, port, ..)| is_known(kind, port)),
-                        Content::Other => false,
+                        Content::Neighbour(_) | Content::Other => false,
                     },
                     "{packet:?}"
                 );
@@ -611,7 +613,7 @@ fn no_frame_stops_the_judge() {
 
 #[test]
 fn it_knows_the_ports_it_was_told() {
-    let port = |number, open| Port { protocol: Protocol::Tcp, number, owner: 7, open };
+    let port = |number, open| Port { protocol: Protocol::Tcp, number, owner: 7, open, hears_both: false };
     let ports = [port(5000, Some(Open::default())), port(50_000, None)];
     let mut firewall = Firewall::new();
     assert!(firewall.has_ports([].into_iter()) && !firewall.has_ports(ports.into_iter()));

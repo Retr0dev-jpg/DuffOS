@@ -31,7 +31,6 @@ use smoltcp::socket::dns::{self, GetQueryResultError, QueryHandle};
 use smoltcp::socket::udp;
 use smoltcp::wire::{DnsQueryType, IpAddress};
 
-use super::names::v4_of;
 use super::{ClockNow, Net, micros, millis, sockets, zone};
 use crate::drivers::rtc::{self, DateTime, RtcError};
 use crate::klog::{log_info, log_ok, log_warn};
@@ -255,6 +254,14 @@ impl Sync {
     }
 }
 
+/// Time servers are asked at their addresses of four bytes only: that is what they were asked for.
+fn v4_of(address: &IpAddress) -> Option<Ipv4> {
+    match address {
+        IpAddress::Ipv4(address) => Some(Ipv4(address.octets())),
+        IpAddress::Ipv6(_) => None,
+    }
+}
+
 impl Net {
     /// Takes back whatever the asking has under way.
     fn clock_abandon(&mut self) {
@@ -369,7 +376,7 @@ impl Net {
             Stage::Rest { .. } => {
                 let named = self.settings.time_server.clone();
                 let from_dhcp = lease.time_servers.first().copied();
-                let has_name_server = !lease.dns.is_empty();
+                let has_name_server = self.servers > 0;
                 let name = match (&named, from_dhcp) {
                     (Some(name), _) => name.clone(),
                     (None, Some(server)) => server.to_string(),
@@ -393,8 +400,8 @@ impl Net {
             }
             Stage::Naming { query, since_ms, name } => {
                 match self.sockets.get_mut::<dns::Socket>(self.dns).get_query_result(query) {
-                    Ok(addresses) => match addresses.first() {
-                        Some(&server) => self.clock_ask(v4_of(server), name, 1, now_ms),
+                    Ok(addresses) => match addresses.iter().find_map(v4_of) {
+                        Some(server) => self.clock_ask(server, name, 1, now_ms),
                         None => self.clock_failed(now_ms, &format!("the name servers know no address of {name}")),
                     },
                     Err(GetQueryResultError::Pending) if now_ms.saturating_sub(since_ms) < NAME_MS => Stage::Naming {

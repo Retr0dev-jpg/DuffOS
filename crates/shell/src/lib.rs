@@ -67,6 +67,7 @@ use duffos_fs::{Access, FsError, Metadata, Timestamp, WriteMode, path};
 use duffos_lang::{shown, tr};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::traffic::{Connection, Here, KeptOut, Traffic};
+use duffos_net::status::Status6;
 use duffos_net::{Ipv4, Status};
 use duffos_pack::install::{Installed, UninstallError};
 
@@ -307,6 +308,11 @@ pub trait Env {
     /// How the network stands.
     fn net_status(&mut self) -> Status {
         Status::default()
+    }
+
+    /// How it stands where addresses have sixteen bytes.
+    fn net_status6(&mut self) -> Status6 {
+        Status6::default()
     }
 
     /// Asks the DHCP server for the address anew and waits for the answer.

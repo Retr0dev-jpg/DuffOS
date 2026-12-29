@@ -35,8 +35,8 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, ConnectionRecord, DateTime, DirEntry, DiskLockInfo,
-    DiskRecord, Endpoint, Error, ExitInfo, HandleState, KeptOutRecord, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo,
+    Address6, Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, ConnectionRecord, DateTime, DirEntry, DiskLockInfo,
+    DiskRecord, Endpoint, Error, ExitInfo, HandleState, KeptOutRecord, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NetInfo6,
     NetworkRecord, NewDiskLock, PickRequest, PingReply, PollRecord, PowerInfo, SocketRecord, SoundRecord, StartInfo,
     StartRecord, StreamState, SystemInfo, SystemState, TaskList, TaskRecord, Text, ThreadSpec, TlsTable, TlsTrouble,
     TrafficRecord, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call,
@@ -343,7 +343,10 @@ pub const NUMBERS: &[Number] = numbers! {
         user::HAS_PASSWORD, user::KEEP_FILES, user::KIND, user::NAME, user::PICTURE, user::SIGNED_IN, user::STANDARD,
     ],
     // The network.
-    2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED, net::STATE_BLOCKED],
+    2 => [
+        net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED, net::STATE_BLOCKED, net::SIX_ON, net::SIX_ROUTER,
+        net::SIX_WANTS_DHCP, net::SIX_CHECKED, net::SIX_USED, net::SIX_TAKEN, net::SIX_OLD,
+    ],
     // The firewall.
     2 => [
         firewall::PROGRAMS, firewall::CONNECTIONS, firewall::KEPT_OUT, firewall::NETWORKS, firewall::END, firewall::FORGET,
@@ -430,6 +433,8 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [volume::MAX_REPORT_BYTES],
     // Random numbers.
     2 => [random::MAX_BYTES],
+    // The network.
+    2 => [net::MAX_ADDRESSES_OF_BOTH],
     // Security and users.
     2 => [user::MOST, user::MAX_NAME_BYTES],
     // The desktop.
@@ -529,6 +534,12 @@ pub const RECORDS: &[Record] = records! {
     2 => VolumeRecord {
         id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,
         first_sector: u64, sectors: u64, cluster_bytes: u32, name_len: u16, path_len: u16,
+    },
+    // The network.
+    2 => Address6 { address: [u8; 16], valid_left: u32, prefix: u8, state: u8, reserved: [u8; 2] },
+    2 => NetInfo6 {
+        flags: u32, address_count: u32, dns_count: u32, reserved: u32, router: [u8; 16], dns: [[u8; 16]; 2],
+        addresses: [Address6; 6],
     },
     // The firewall.
     2 => TrafficRecord {
