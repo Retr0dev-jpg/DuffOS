@@ -19,7 +19,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_fs::path;
+use duffos_fs::block::BlockError;
+use duffos_fs::{FsError, path};
 
 use crate::{Error, fs};
 
@@ -73,6 +74,17 @@ impl Follower {
     pub fn and_whether_there_is(&mut self, place: &str) {
         let folder = Some(fs::changes(path::parent(place)));
         self.places.push(Place { path: place.into(), before: fs::changes(place), folder });
+    }
+
+    /// What it has just looked at could not be read. A reason that lies in the place is there until
+    /// something is done to that. Any other one, such as no memory or a disk that does not answer, can
+    /// be over at any time, and nothing says so: then every change is news, until the program has
+    /// looked again.
+    pub fn was_refused(&mut self, error: FsError) {
+        self.follows_everything |= !matches!(
+            error,
+            FsError::NotFound | FsError::NotAFolder | FsError::NotAllowed(_) | FsError::Disk(BlockError::Removed)
+        );
     }
 
     /// It is about to look at so many places, or at such, that every change is news: at how much
@@ -130,6 +142,8 @@ fn is_the_same(before: Said, now: Said) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use duffos_fs::words::NO_PROGRAM;
+
     use super::*;
 
     #[test]
@@ -150,6 +164,21 @@ mod tests {
     fn is_news(folder: Option<Said>, now: [Said; 2]) -> bool {
         let place = Place { path: "/Home/Trip".into(), before: Ok(1), folder };
         place.is_news(&|asked| if asked == "/Home" { now[1] } else { now[0] })
+    }
+
+    #[test]
+    fn what_could_not_be_read_for_a_reason_that_passes_is_looked_at_again() {
+        let follows_everything = |error| {
+            let mut follower = Follower::new();
+            follower.was_refused(error);
+            follower.follows_everything
+        };
+        for lasting in [FsError::NotFound, FsError::NotAllowed(NO_PROGRAM), FsError::Disk(BlockError::Removed)] {
+            assert!(!follows_everything(lasting), "{lasting:?}");
+        }
+        for passing in [FsError::NoMemory, FsError::Disk(BlockError::Timeout), FsError::NotMounted] {
+            assert!(follows_everything(passing), "{passing:?}");
+        }
     }
 
     #[test]
