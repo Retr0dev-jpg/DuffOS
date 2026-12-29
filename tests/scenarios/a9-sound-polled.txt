@@ -1,8 +1,10 @@
 # A controller for sound that has nothing but a line to interrupt with, in a start that
 # does not ask the firmware where that ends. The codec is asked again and again for its
-# answers, and the sound is the same.
+# answers, and the sound is the same. The time of the machine goes by the instructions it has
+# done, so that a busy computer takes none from the sound: it never runs dry.
 option sound hda-line
 option boot-options acpi=off
+option qemu -icount shift=1
 option features test-mirror,crash-test,start-windows
 wait-serial "[  OK  ] Detected sound controller at " 120
 wait-serial "[ INFO ] The sound controller at " 20
@@ -15,6 +17,7 @@ wait-serial "shell| Played 1000 ms." 20
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-serial "[  OK  ] Stopped sound (" 30
+wait-serial " played, ran dry 0 times)" 5
 wait-exit 60
 host-sound 440 900 alone
 reject-serial "[ WARN ] Sound — "
