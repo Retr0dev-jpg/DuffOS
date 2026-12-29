@@ -104,6 +104,24 @@ wait-serial "disks| says: Il disco ha la sua nuova tabella delle partizioni." 90
 wait-serial "disks| disk 2: 1 VIAGGIO, FAT32, " 20
 wait-idle
 shot a9-disks-it-15-done
+# The disk of the system is checked when the computer starts. Whoever asks for that reads what
+# can become of files that are damaged.
+mouse-to 100 68
+mouse-click
+wait-serial "disks| disk 0: 1 " 10
+mouse-to 300 205
+mouse-click
+wait-serial "disks| marked: DUFFOS [" 10
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "dialog| Controllare se DUFFOS ha errori?: DuffOS è in esecuzione da questo disco, perciò si controlla al prossimo avvio del computer, e si ripara se è danneggiato. Se è troppo pieno per ripararlo, i file che sono comunque danneggiati vengono eliminati. [Riavvia ora | Al prossimo avvio | Annulla]" 10
+wait-idle
+shot a9-disks-it-16-check
+key esc
+wait-serial "dialog| answer: " 10
 key alt-f4
 wait-serial "disks| closed" 10
 key ctrl-esc

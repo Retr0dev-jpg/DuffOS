@@ -22,8 +22,14 @@ key spc
 wait-serial "; next choices, on choices, keyboard on Next" 20
 wait-idle
 shot i3-next-it-2-choices
-key up
-key up
+# This one has the longest sentence.
+key end
+key spc
+wait-serial "; next check, on check, keyboard on Next" 20
+wait-idle
+shot i3-next-it-2-check
+key home
+key down
 key ret
 wait-serial "; next safe, on safe, keyboard on Next" 20
 wait-idle
