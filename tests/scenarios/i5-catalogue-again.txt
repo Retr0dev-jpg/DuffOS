@@ -98,8 +98,9 @@ wait-serial "shell? /> " 20
 reject-serial "shell| download"
 line "shutdown"
 wait-exit 60
-# It would stand there if somebody had waited until the server was given up.
-reject-serial "Peek 0.7.0 was not fetched"
+# The user has stopped it: nobody has waited until the server was given up.
+expect-serial "[ INFO ] Update — Peek 0.7.0 was not fetched: stopped"
+reject-serial "[ WARN ] Update — Peek 0.7.0 was not fetched"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 host-missing "/Apps/Peek"
