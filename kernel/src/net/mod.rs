@@ -55,7 +55,7 @@ use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use duffos_guard::firewall::Mode;
 use duffos_net::status::Clock as ClockStatus;
 use duffos_net::time::Zone;
-use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status, Unused};
+use duffos_net::{Counters, IpAddress, Ipv4, Link, Mac, Source, State, Status, Unused};
 use duffos_registry::network::{Address, Network};
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::socket::{dhcpv4, dns};
@@ -260,6 +260,17 @@ impl Snapshot {
     /// Of a computer that has an adapter which is not used.
     fn without(adapter: NotUsed) -> Self {
         Self { adapter: adapter.name, place: Some(adapter.place), unused: Some(adapter.why), ..Self::NONE }
+    }
+
+    /// Whether there is a way to an address: the computer has one of the same kind. Where nobody knows the address yet, because
+    /// it is that of a name, one of either kind will do.
+    pub fn leads_to(&self, address: Option<IpAddress>) -> bool {
+        let has_one = match address {
+            None => true,
+            Some(IpAddress::V4(_)) => self.address.is_some(),
+            Some(IpAddress::V6(_)) => self.subnets.iter().any(|own| matches!(own.address, IpAddress::V6(_))),
+        };
+        self.state == State::Connected && has_one
     }
 
     /// How much of the lease is left, in seconds.
@@ -490,7 +501,7 @@ impl Net {
     fn state(&self) -> State {
         if !self.link.up {
             State::NoCable
-        } else if self.lease.is_none() {
+        } else if self.lease.is_none() && !self.six_leads_out().0 {
             State::NoAddress
         } else {
             State::Connected
@@ -749,7 +760,7 @@ pub fn start() {
         log_info!("Network cable is not connected; the network starts when it is");
         return;
     }
-    if !wait_until(ADDRESS_WAIT_MS, || info().state == State::Connected) {
+    if !wait_until(ADDRESS_WAIT_MS, || info().address.is_some()) {
         log_info!("No address from a DHCP server yet; the network goes on asking");
         return;
     }

@@ -10,24 +10,29 @@
 //! being ended or its user wants it to stop (see [`stopped`]). What a
 //! program has open when it ends is closed by [`closed`], which the end of
 //! every program passes through.
+//!
+//! Most of them there are twice: with addresses of four bytes, as programs have known them since the first release, and with
+//! those of either kind, in a record ([`Endpoint6`]). Both come to the same function. An address of four bytes in such a
+//! record is that one ([`IpAddress::from_mapped`]), so what the firewall has to say is about the machine and not about how somebody has written it.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::{
-    ConnectionRecord, DateTime, Endpoint, Error, KeptOutRecord, NeighbourRecord, NetInfo, NetworkRecord, PingReply, Plain,
-    SocketRecord, TrafficRecord, firewall as abi_firewall, net as abi,
+    ConnectionRecord, DateTime, Endpoint, Endpoint6, Error, KeptOutRecord, NetInfo, NetworkRecord, PingReply, Plain,
+    TrafficRecord, firewall as abi_firewall, net as abi,
 };
 use duffos_guard::asks::Word;
 use duffos_guard::firewall::Network;
 use duffos_guard::reach::{Host, Protocol};
 use duffos_kcore::rtc;
-use duffos_net::{IpAddress, Ipv4};
+use duffos_net::{IpAddress, Ipv4, State};
 
 use super::Process;
-use super::access::{check, copy_out, records_out, text_in};
+use super::access::{check, copy_out, record_in, records_out, text_in};
 use crate::net::firewall::{self, KeptOut};
 use crate::net::names::{self, Kinds};
+use crate::net::sockets::End;
 use crate::net::{self, ClockNow, address, six, sockets, whereabouts};
 use crate::rights::entrance;
 use crate::rights::reach::{self, To};
@@ -67,6 +72,30 @@ fn address_of(value: u64) -> Result<Ipv4, Error> {
     u32::try_from(value).map(Ipv4::from_bits).map_err(|_| Error::BadArgument)
 }
 
+/// A place that came as a record: a machine with an address of either kind, and a port of it.
+fn place_of(process: &Process, address: u64) -> Result<End, Error> {
+    let place: Endpoint6 = record_in(process, address, size_of::<Endpoint6>() as u64)?;
+    if place.reserved != [0; 6] {
+        return Err(Error::BadArgument);
+    }
+    Ok((IpAddress::from_mapped(place.address), place.port))
+}
+
+/// Writes down a place as the calls for both kinds have it.
+fn place_out(process: &Process, buffer: u64, (address, port): End) -> Result<(), Error> {
+    let place = Endpoint6 { address: address.to_mapped(), port, reserved: [0; 6] };
+    copy_out(process, buffer, duffos_abi::bytes_of(&place))
+}
+
+/// The same for a program that knows addresses of four bytes only. A socket of it has no other.
+fn endpoint_out(process: &Process, buffer: u64, place: Option<End>) -> Result<(), Error> {
+    let endpoint = match place {
+        Some((IpAddress::V4(address), port)) => Endpoint { address: address.0, port, reserved: 0 },
+        _ => Endpoint::default(),
+    };
+    copy_out(process, buffer, duffos_abi::bytes_of(&endpoint))
+}
+
 /// The state of the network where addresses have sixteen bytes. Answers how many bytes there are of it.
 pub(super) fn info6(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let info = six::info();
@@ -85,7 +114,8 @@ pub(super) fn info(process: &Process, buffer: u64) -> Result<u64, Error> {
     info.received_frames = now.counters.received_frames;
     info.received_bytes = now.counters.received_bytes;
     info.dropped = now.counters.dropped;
-    info.state = now.state.number();
+    // With an address of the other kind alone there is nothing here that a program could do with this record.
+    info.state = if now.state == State::Connected && now.address.is_none() { State::NoAddress } else { now.state }.number();
     info.source = now.source.number();
     info.speed = now.link.speed;
     info.lease = now.lease;
@@ -234,13 +264,24 @@ fn lookup(process: &Process, name: &str, port: Option<u16>, kinds: Kinds, millis
 
 /// One echo request, and its answer.
 pub(super) fn ping(process: &Process, address: u64, number: u64, milliseconds: u64, buffer: u64) -> Result<u64, Error> {
-    let address = address_of(address)?;
+    ask_for_an_echo(process, address_of(address)?.into(), number, milliseconds, buffer)
+}
+
+pub(super) fn ping_to(process: &Process, place: u64, number: u64, milliseconds: u64, buffer: u64) -> Result<u64, Error> {
+    let (address, port) = place_of(process, place)?;
+    if port != 0 {
+        return Err(Error::BadArgument);
+    }
+    ask_for_an_echo(process, address, number, milliseconds, buffer)
+}
+
+fn ask_for_an_echo(process: &Process, address: IpAddress, number: u64, milliseconds: u64, buffer: u64) -> Result<u64, Error> {
     check(process, buffer, size_of::<PingReply>(), true)?;
-    if address.is_loopback() || Some(address) == net::info().address {
+    if sockets::answers_itself(address) {
         // Nothing goes over the cable. The system answers itself.
         rights::permission(process, Word::Network)?;
     } else {
-        reach::go(process, To::Address(IpAddress::V4(address)), None, None)?;
+        reach::go(process, To::Address(address), None, None)?;
         process.standing().way().own().program().uses(abi::PING_BYTES, 0);
     }
     let pong = sockets::ping(process.id(), &process.name, address, number as u16, milliseconds, &|| stopped(process))?;
@@ -249,7 +290,7 @@ pub(super) fn ping(process: &Process, address: u64, number: u64, milliseconds: u
         micros: pong.micros,
         ttl: pong.ttl as u32,
         bytes: pong.bytes,
-        from: pong.from.0,
+        from: if let IpAddress::V4(from) = pong.from { from.0 } else { [0; 4] },
     };
     copy_out(process, buffer, duffos_abi::bytes_of(&reply))?;
     Ok(0)
@@ -258,15 +299,29 @@ pub(super) fn ping(process: &Process, address: u64, number: u64, milliseconds: u
 /// The machines on the cable the system has heard from.
 pub(super) fn neighbours(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     rights::permission(process, Word::Network)?;
-    let records: Vec<NeighbourRecord> = sockets::neighbours();
+    records_out(process, &sockets::neighbours(), buffer, buffer_len)
+}
+
+/// The same, or every socket, with addresses of both kinds.
+pub(super) fn peers(process: &Process, what: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let records = match what {
+        abi::NEIGHBOURS => {
+            rights::permission(process, Word::Network)?;
+            sockets::all_neighbours()
+        }
+        abi::SOCKETS => {
+            system_only(process)?;
+            sockets::all()
+        }
+        _ => return Err(Error::BadArgument),
+    };
     records_out(process, &records, buffer, buffer_len)
 }
 
 /// Every socket and whose it is.
 pub(super) fn all_sockets(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     system_only(process)?;
-    let records: Vec<SocketRecord> = sockets::list();
-    records_out(process, &records, buffer, buffer_len)
+    records_out(process, &sockets::list(), buffer, buffer_len)
 }
 
 pub(super) fn open(process: &Process, kind: u64) -> Result<u64, Error> {
@@ -294,14 +349,22 @@ pub(super) fn bind(process: &Process, socket: u64, to: u64) -> Result<u64, Error
 }
 
 pub(super) fn connect(process: &Process, socket: u64, address: u64, to: u64, milliseconds: u64) -> Result<u64, Error> {
-    let (socket, address, to) = (socket_id(socket)?, address_of(address)?, port(to)?);
-    if to == 0 || !address.is_host() {
+    connect_with(process, socket_id(socket)?, (address_of(address)?.into(), port(to)?), milliseconds)
+}
+
+pub(super) fn connect_to(process: &Process, socket: u64, place: u64, milliseconds: u64) -> Result<u64, Error> {
+    connect_with(process, socket_id(socket)?, place_of(process, place)?, milliseconds)
+}
+
+fn connect_with(process: &Process, socket: u32, to: End, milliseconds: u64) -> Result<u64, Error> {
+    let (address, port) = to;
+    if port == 0 || !address.is_host() {
         return Err(Error::BadArgument);
     }
     sockets::can_connect(process.id(), socket)?;
-    let pass = reach::go(process, To::Address(IpAddress::V4(address)), Some(to), Some(Protocol::Tcp))?;
+    let pass = reach::go(process, To::Address(address), Some(port), Some(Protocol::Tcp))?;
     process.standing().way().own().program().uses(0, 0);
-    sockets::connect(process.id(), socket, address, to, pass, milliseconds, &|| stopped(process))?;
+    sockets::connect(process.id(), socket, to, pass, milliseconds, &|| stopped(process))?;
     Ok(0)
 }
 
@@ -317,15 +380,21 @@ pub(super) fn listen(process: &Process, socket: u64, on: u64) -> Result<u64, Err
 }
 
 pub(super) fn accept(process: &Process, socket: u64, milliseconds: u64, buffer: u64) -> Result<u64, Error> {
+    let socket = socket_id(socket)?;
     rights::accept(process)?;
     check(process, buffer, size_of::<Endpoint>(), true)?;
-    let (address, port) = sockets::accept(process.id(), socket_id(socket)?, milliseconds, &|| stopped(process))?;
-    let from = Endpoint {
-        address: address.0,
-        port,
-        reserved: 0,
-    };
-    copy_out(process, buffer, duffos_abi::bytes_of(&from))?;
+    // Before anybody is let in who could not be named here.
+    sockets::is_for_four_only(process.id(), socket)?;
+    let from = sockets::accept(process.id(), socket, milliseconds, &|| stopped(process))?;
+    endpoint_out(process, buffer, Some(from))?;
+    Ok(0)
+}
+
+pub(super) fn accept_from(process: &Process, socket: u64, place: u64, milliseconds: u64) -> Result<u64, Error> {
+    rights::accept(process)?;
+    check(process, place, size_of::<Endpoint6>(), true)?;
+    let from = sockets::accept(process.id(), socket_id(socket)?, milliseconds, &|| stopped(process))?;
+    place_out(process, place, from)?;
     Ok(0)
 }
 
@@ -338,12 +407,26 @@ pub(super) fn send(
     address: u64,
     to: u64,
 ) -> Result<u64, Error> {
-    let socket = socket_id(socket)?;
     let to = match (address, to) {
         // Whoever answers on a connection that he may have may answer. To say who is to get it is another matter.
         (0, 0) => None,
-        (address, to) => Some((address_of(address)?, port(to)?)),
+        (address, to) => Some((address_of(address)?.into(), port(to)?)),
     };
+    send_with(process, socket_id(socket)?, bytes, bytes_len, milliseconds, to)
+}
+
+pub(super) fn send_to(process: &Process, socket: u64, bytes: u64, bytes_len: u64, place: u64, milliseconds: u64) -> Result<u64, Error> {
+    send_with(process, socket_id(socket)?, bytes, bytes_len, milliseconds, Some(place_of(process, place)?))
+}
+
+fn send_with(
+    process: &Process,
+    socket: u32,
+    bytes: u64,
+    bytes_len: u64,
+    milliseconds: u64,
+    to: Option<End>,
+) -> Result<u64, Error> {
     // A connection takes a part and says how much; a datagram that is
     // longer than this is too long anyway.
     let length = usize::try_from(bytes_len).map_err(|_| Error::BadAddress)?.min(MAX_BYTES);
@@ -351,7 +434,7 @@ pub(super) fn send(
     process.with_memory(|memory| if memory.space.read(bytes, &mut data) { Ok(()) } else { Err(Error::BadAddress) })?;
     if let Some((address, on)) = to {
         while !sockets::is_passed(process.id(), socket, (address, on), data.len())? {
-            let pass = reach::go(process, To::Address(IpAddress::V4(address)), Some(on), Some(Protocol::Udp))?;
+            let pass = reach::go(process, To::Address(address), Some(on), Some(Protocol::Udp))?;
             sockets::passes(process.id(), socket, (address, on), pass)?;
         }
     }
@@ -369,29 +452,51 @@ pub(super) fn receive(
     from: u64,
 ) -> Result<u64, Error> {
     let socket = socket_id(socket)?;
+    if from != 0 {
+        check(process, from, size_of::<Endpoint>(), true)?;
+        sockets::is_for_four_only(process.id(), socket)?;
+    }
+    let (taken, sender) = receive_with(process, socket, buffer, buffer_len, milliseconds)?;
+    if from != 0 {
+        endpoint_out(process, from, sender)?;
+    }
+    Ok(taken)
+}
+
+pub(super) fn receive_from(
+    process: &Process,
+    socket: u64,
+    buffer: u64,
+    buffer_len: u64,
+    place: u64,
+    milliseconds: u64,
+) -> Result<u64, Error> {
+    check(process, place, size_of::<Endpoint6>(), true)?;
+    let (taken, sender) = receive_with(process, socket_id(socket)?, buffer, buffer_len, milliseconds)?;
+    // On a connection everything comes from the one other end.
+    place_out(process, place, sender.unwrap_or((IpAddress::V4(Ipv4::UNSPECIFIED), 0)))?;
+    Ok(taken)
+}
+
+/// Receives, and says how many bytes there were and from whom a datagram came.
+fn receive_with(
+    process: &Process,
+    socket: u32,
+    buffer: u64,
+    buffer_len: u64,
+    milliseconds: u64,
+) -> Result<(u64, Option<End>), Error> {
     // As long as nobody has said that it may go somewhere, or that somebody may come to it, there is nothing to take.
     rights::socket(process)?;
     let length = usize::try_from(buffer_len).map_err(|_| Error::BadAddress)?.min(MAX_BYTES);
     // Checked before anything is taken off the socket: bytes that cannot
     // be handed over would be lost.
     check(process, buffer, length, true)?;
-    if from != 0 {
-        check(process, from, size_of::<Endpoint>(), true)?;
-    }
     let mut data = room::zeros(length).map_err(|_| Error::NoMemory)?;
     let (taken, sender) = sockets::receive(process.id(), socket, &mut data, milliseconds, &|| stopped(process))?;
     process.standing().way().own().program().uses(0, taken);
     copy_out(process, buffer, &data[..taken])?;
-    if from != 0 {
-        let (address, port) = sender.unwrap_or_default();
-        let sender = Endpoint {
-            address: address.0,
-            port,
-            reserved: 0,
-        };
-        copy_out(process, from, duffos_abi::bytes_of(&sender))?;
-    }
-    Ok(taken as u64)
+    Ok((taken as u64, sender))
 }
 
 pub(super) fn flush(process: &Process, socket: u64, milliseconds: u64) -> Result<u64, Error> {
