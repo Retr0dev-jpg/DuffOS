@@ -10256,3 +10256,36 @@ from the live medium or are about memory: 113 scenarios, each with one processor
 * A socket that listens takes one connection at a time. Somebody who is let in and connects under a false address holds
   the port for up to half a minute.
 * Nothing of this was on a real computer or in a real network.
+
+## What was built (phase 7, wave 13, first part: IPv6 for the system)
+
+* **An address by what the router says** (7.12). One for the cable, and one for each network that is announced, at most four. The second half
+  of each is made of the network, the adapter and a secret of this computer: it stays the same in one network, and says
+  nothing in another one. Each is asked for before it is used. Lifetimes, routers and name servers as announced. All of it is a machine of
+  states in `crates/net`, tested without a kernel, for everything it reads comes from whoever is on the cable.
+* **The firewall reads both kinds.** In a public network nobody gets an answer; at home the neighbours do, and the Internet does not, not even
+  that a port is closed. What has to pass is what ARP is for the old addresses.
+* **A network is known by its router**, also where there is IPv6 only or where the provider gives another network.
+* Names are asked for in both kinds at once. `ipconfig` shows what there is; `system/network/ipv6` switches it off.
+* The lab of the scenarios is a router for IPv6.
+
+**Scenarios**: 978, of which 6 are new. Three older ones have a line more, for the new value in the registry.
+
+## Found on the way (phase 7, wave 13, first part)
+
+* The stack forgets who its neighbours are with every address it gets. A second after the start a ping went unanswered, without any router
+  for IPv6. It is told of IPv6 only where there is a router now.
+* The review found that a stray segment from the Internet was answered over IPv6, and that `firewall network home` had no effect in a network that is known by
+  its router for IPv6 alone.
+
+## Final checks (phase 7, wave 13, first part)
+
+The six new scenarios and 107 older ones of the network with one processor and with four, the tests of the build machine, Clippy and the Italian
+texts. The complete suite runs on GitHub after this was published.
+
+## Missing / open (phase 7, wave 13, first part)
+
+* **Programs do not use IPv6 yet** (7.13): their sockets hear the old addresses only.
+* No DHCPv6, no addresses that change every day (RFC 8981), no reports about groups (MLD).
+* The stack does nothing with "packet too big".
+* Not tried in a real network, nor with the router of a provider.

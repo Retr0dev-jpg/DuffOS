@@ -149,7 +149,8 @@ of them can be installed from packages.
   have sockets. `ipconfig`, `ping`, `nslookup`, `arp`, `netstat` and
   `curl` are commands of the prompt. A program can fetch over HTTPS, and
   `curl` does; the cryptography for it is the work of others, and **most of it
-  was never audited**. No Wi-Fi and no IPv6.
+  was never audited**. Where a router offers IPv6 the computer has addresses of that kind
+  too, but programs do not use them yet. No Wi-Fi.
 * A firewall: a program is asked about before it reaches a server for the first time, by the name of
   the server; nobody gets in unless the user has said so, and nobody at all in a public network
   (see [Firewall](#firewall)).
@@ -3987,6 +3988,7 @@ use: its one other machine is 10.77.0.1 and knows the names that end in
 | `system/network/gateway` | the gateway of an address set by hand, or `none` | `none` |
 | `system/network/dns` | the name server of an address set by hand, or `none` | `none` |
 | `system/network/computer name` | the name the DHCP server is told: letters, digits and `-`, 63 at most | `duffos` |
+| `system/network/ipv6` | `yes` or `no`: whether the computer has addresses of [IPv6](#ipv6) too | `yes` |
 | `system/network/time from the network` | `yes` or `no` | `yes` |
 | `system/network/time server` | the name or the address of a time server, or `automatic` | `automatic` |
 | `system/network/time zone` | `automatic`; or a place, such as `Rome`, with its summer time (other places of the same line do as well, `Berlin` for example); or what the clock is ahead of UTC all year, as `+01:00` | `automatic` |
@@ -4045,12 +4047,31 @@ What to know before relying on it:
   cannot be read, the Command Prompt fetches nothing and says so.
 
 **What the network of this version does not do:** Wi-Fi; any other adapter
-(those of other makers, virtio, USB adapters, VMware's own); IPv6;
+(those of other makers, virtio, USB adapters, VMware's own); [IPv6 for programs](#ipv6);
 a proxy on the way;
 shared folders in the File Explorer; a browser. The computer
 answers echo requests at home (it can be pinged there), and nobody at all in a public network; what
 else gets in and out is the matter of the [firewall](#firewall). Programs from the network are there as far as
 [Programs and Updates](#programs-and-updates) says, once there is an address.
+
+### IPv6
+
+The addresses that the network has had so far, four numbers with points, have run out. IPv6 has more of them, and most
+providers give both. DuffOS takes one by itself where the router offers it, beside the other one. There is nothing to
+set.
+
+* `ipconfig` shows it, if there is one, and `ipconfig /all` says also for how long it is good. **Programs still use the
+  old addresses**; that comes with a later version.
+* **Nobody on the Internet gets to the computer by it.** Such an address can be spoken to from everywhere, and the
+  [firewall](#firewall) answers nobody who does, not even that a port is closed. At home, others on the same router can ping
+  it, unless that is switched off; in a public network nobody can.
+* **It does not say who you are.** The number of the network adapter is not in it. In your network it stays the same, and in every
+  other one it is another one.
+* `reg set system/network/ipv6 = no` switches it off, at once.
+* A router that gives out such addresses only by a server of its own (DHCPv6) is named in the log, and the old
+  addresses are used. There are no addresses that change by themselves every day.
+
+DuffOS has never been in a real network with IPv6: it was tried with the router that the build tool plays.
 
 ### Firewall
 
@@ -8529,9 +8550,9 @@ form without vector instructions, which the kernel does not touch
 (0BSD), `heapless` with `hash32` and `stable_deref_trait` (each MIT or
 Apache-2.0), beside `byteorder` (Unlicense or MIT), `bitflags` and `cfg-if`
 (each MIT or Apache-2.0), which were here before. It is built with a fixed list
-of features (`kernel/Cargo.toml`): IPv4 over Ethernet, the sockets for ICMP,
-UDP, TCP, DHCP and DNS, and the answer to echo requests; no IPv6, no logging,
-and no floating point. `Cargo.lock` also names the crates of its optional
+of features (`kernel/Cargo.toml`): IPv4 and IPv6 over Ethernet, the sockets for ICMP,
+UDP, TCP, DHCP and DNS, and the answer to echo requests; not its way to find an address of IPv6, which is
+our own (`crates/net/src/slaac.rs`); no logging, and no floating point. `Cargo.lock` also names the crates of its optional
 features (`defmt` and what that needs), which are not built. `uefi` is a
 dependency of `crates/bootui` too, which asks the firmware for keys and is part
 of the kernel and of the boot manager. The font and `zeroize` are dependencies
@@ -9077,7 +9098,7 @@ In short:
   damaged data. (`cargo test` counts 4411, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 972 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 978 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,

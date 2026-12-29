@@ -726,6 +726,12 @@ with the number of the area behind the letter:
 | `n-fw-page-nothing` | nothing to show, no network, and everything blocked from the page; the sign in the taskbar leads there |
 | `n-fw-page-users`, `-ways`, `-it-640x480` | the page on a computer with two users; the ways to it from *Permissions*, *Network* and a notice; all of it in Italian on the smallest screen, dark and light |
 | `n-fw-install`, `-it-640x480`, `-catalogue` | the servers of a program in the Installer, sixteen of them with long names on the smallest screen, and in *Programs and Updates* before anything is fetched; with a newer version what is new |
+| `n-six-address` | a router that speaks IPv6: the address made of what it says, `ipconfig`, names in both kinds, an old program that is told the old kind only, the same address after the next start, and a secret that no program can read |
+| `n-six-router-leaves` | the provider gives another network, the router leaves and comes back, a router that wants addresses to be asked for by DHCPv6: the network stays the one at home, and names are found all the time |
+| `n-six-cable` | the cable out and in; addresses that somebody else has; the switch in the registry |
+| `n-six-only` | a network with IPv6 and nothing else, and an address set by hand without a gateway: which network it is, and that it can be made one at home |
+| `n-six-way-in` | nobody gets an answer over IPv6 in a public network; at home the neighbours do and the Internet does not |
+| `n-six-rubbish` | advertisements in which one thing is wrong, a flood, and a router that announces hundreds of networks |
 | `p6-net-renew` | `ipconfig /release`: the lab is told, the computer has no address and says so; `ipconfig /renew`: an address again; a renewal with an address, which keeps it; an address set by hand in the registry: in use at once, `ipconfig /all` names where it is from, `/renew` and `/release` say that there is nobody to ask, a ping by name; back to the DHCP server; a value that is no address, passed over with a warning; and a renewal nobody answers: the address lost after twelve seconds, with the warning, and the command says that nobody answered |
 | `p6-net-commands-offline` | a machine without an adapter: one line of information in the log; each of the six commands, and `knock`, says that there is no adapter and does nothing; no line of the network at the shutdown; nothing warns |
 | `p6-net-no-adapter` | the same machine on the desktop: the sign of the taskbar says "No network adapter" when the pointer rests on it, a click opens Settings on the page "Network", which shows that there is none and offers no renewal, and the box of the Task Manager says "no adapter" |
@@ -1373,6 +1379,7 @@ What the lab is, to the machine:
 | Name server | knows `gateway.lab`, `files.lab`, `time.lab` and `printer.lab` (all 10.77.0.1), `old-printer.lab` (10.77.0.9) and `silent.lab` (10.77.0.99, an address nobody has); every other name is answered with "no such name" | `lab name <name> <address>` |
 | Two servers on its Internet, 203.0.113.7 and 203.0.113.8 | have the echo and nothing else, and no names: a scenario gives them some. 10.77.0.1 is a device at home for the firewall | `lab name <name> 203.0.113.7` |
 | A router | is 10.77.0.1, whose hardware address tells the machine which network it is in | `lab router other` and `own` |
+| A router for IPv6, `fe80::1` | is none until a scenario says so; then it announces 2001:db8:77::/64 and itself as the name server, and echo, web and names are there over IPv6 as well | `lab router6 on [<network>]`, `off`, `dhcp`, `taken <count>`, `many`, `rubbish` |
 | Time server (SNTP) | says the time of the build machine | `lab time <date> <time>` for another time, which then runs on; `lab time off` and `on` |
 | Web server, port 80 | has no file until a scenario gives it one; answers 404 otherwise; sends the rest of a file to whoever has its beginning | `lab file <path> "<text>"`; `lab bytes <path> <count>` for a file whose bytes the runner can check on the disk later (`host-bytes`); `lab chunks <path> "<text>"` for an answer in pieces; `lab page <path> redirect <to>` for one that sends on; `lab page <path> cut <count>` for a file that ends after so many bytes, each time it is asked for, `stall <count>` for one where nothing more comes then, `endless` for one that goes on for ever, and `spoil` for one with a wrong byte in the middle; `lab catalogue <folder> <date>` for a signed list of the packages and updates in that folder, by other makers, with a wrong signature or without one of the files, if the words behind it say so |
 | The same, encrypted, port 443 | nobody is there until a scenario says so; shows the certificate it names (`good`, `expired`, `othername` and 17 more in `xtask/src/lab_tls.rs`). `option add-file tests/certificates/root.der /System/Certificates/lab.der` has the machine trust whoever signed the good ones | `lab https <certificate>`, with `1.2` behind it for a server that knows nothing newer; `lab https off` |
@@ -1424,7 +1431,7 @@ is in `PROGRESS.md`.
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
 fifth, the 112 of the sixth, the 48 of the seventh, the 65 of the eighth, the 29 of the ninth,
-the 22 of the tenth, the 17 of the first part of the eleventh and the 28 of the twelfth, with which there are 972, are there too.
+the 22 of the tenth, the 17 of the first part of the eleventh the 28 of the twelfth and the 6 of the first part of the thirteenth, with which there are 978, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -2676,6 +2683,10 @@ network, which `cargo xtask run` sets)
 - [ ] `/Home/mine.app listen 5000` and *Only from my home network*: DuffOS asks whether this network is at home.
       With *Public*, another computer in the network gets no answer from this one, neither to a ping nor at port
       5000. With the switch *Home network* on, it gets both. (DuffOS was never in a real network with a firewall.)
+- [ ] In a network whose provider gives IPv6: `ipconfig` has lines that begin with `IPv6`, with the network that other computers there
+      have too; `ipconfig /all` names the router and a name server; from another computer at home `ping -6` with this
+      address gets an answer, and from a telephone in the network of its provider none; after a restart the address
+      is the same. (DuffOS was never in such a network.)
 - [ ] `nslookup example.com` gives addresses, and `ping example.com` names
       one of them (whether it answers depends on the network).
 - [ ] `curl http://example.com/` prints a page, and so does
