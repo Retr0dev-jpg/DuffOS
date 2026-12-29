@@ -148,6 +148,8 @@ struct Entry {
     gone: (u64, u64),
     /// TCP: it has been connected at some time.
     was_connected: bool,
+    /// TCP: its connection is still being made, and the program comes back to wait for it.
+    is_connecting: bool,
     /// Who has to be allowed to go where it leads.
     way: Arc<Way>,
     line: Line,
@@ -601,7 +603,7 @@ impl Net {
         let line = self.table.new_line();
         let entry = self.table.entry(program, id)?;
         self.sockets.get_mut::<tcp::Socket>(entry.handle).set_timeout(Some(TCP_SILENCE));
-        (entry.listening, entry.port, entry.door) = (false, 0, None);
+        (entry.listening, entry.port, entry.door, entry.is_connecting) = (false, 0, None, false);
         entry.line = line;
         Ok(())
     }
@@ -687,6 +689,7 @@ pub fn open(program: u32, name: &str, kind: u64, way: Arc<Way>) -> Result<u32, E
             heard: Heard::default(),
             gone: (0, millis()),
             was_connected: false,
+            is_connecting: false,
             way,
             line,
         });
@@ -754,16 +757,14 @@ pub fn can_connect(program: u32, id: u32) -> Result<(), Error> {
         .ok_or(Error::NoNetwork)?
 }
 
-/// Connects a socket to a port of a machine, and waits until the
-/// connection stands. The program may go there: `pass` says so.
-pub fn connect(
-    program: u32,
-    id: u32,
-    (address, port): End,
-    pass: Pass,
-    timeout_ms: u64,
-    stop: &dyn Fn() -> bool,
-) -> Result<(), Error> {
+/// Whether the socket is being connected to that place already, for a program that comes back to wait for it.
+pub fn is_connecting(program: u32, id: u32, to: End) -> bool {
+    with(|net| net.table.entry(program, id).is_ok_and(|entry| entry.is_connecting && entry.line.to == Some(to))).unwrap_or(false)
+}
+
+/// Begins to connect a socket to a port of a machine. The program may go there: `pass` says so. [`stands`] waits
+/// until the connection stands.
+pub fn connect(program: u32, id: u32, (address, port): End, pass: Pass) -> Result<(), Error> {
     let change = pass.change;
     with(|net| {
         if port == 0 || !address.is_host() {
@@ -789,6 +790,12 @@ pub fn connect(
         firewall::look_again();
     }
     kick();
+    Ok(())
+}
+
+/// Waits until the connection stands that [`connect`] has begun, and says whether it does. If the time is over it is not
+/// made any more, or, with `goes_on`, it is all the same, for whoever comes back and waits again.
+pub fn stands(program: u32, id: u32, timeout_ms: u64, goes_on: bool, stop: &dyn Fn() -> bool) -> Result<bool, Error> {
     let result = wait_for(timeout_ms.min(MAX_CONNECT_MS), stop, |net| {
         let entry = net.table.entry(program, id)?;
         let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
@@ -796,24 +803,37 @@ pub fn connect(
             tcp::State::SynSent | tcp::State::SynReceived => Ok(None),
             // Somebody here has ended it, the other side said no, or the cable went out.
             tcp::State::Closed | tcp::State::Listen => {
-                Err(entry.line.ended.unwrap_or(if net.link.up { Error::Refused } else { Error::NoNetwork }))
+                // The stack has given it up by itself.
+                let was_silent = millis().saturating_sub(entry.line.since_ms) >= TCP_SILENCE.total_millis();
+                Ok(Some(Err(entry.line.ended.unwrap_or(match net.link.up {
+                    true if was_silent => Error::TimedOut,
+                    true => Error::Refused,
+                    false => Error::NoNetwork,
+                }))))
             }
             _ => {
                 socket.set_timeout(Some(TCP_PATIENCE));
-                Ok(Some(()))
+                Ok(Some(Ok(true)))
             }
         }
     });
-    if matches!(result, Err(Error::TimedOut | Error::Interrupted)) {
-        // It is not to stand later, when nobody waits for it any more.
-        with(|net| {
-            if let Ok(entry) = net.table.entry(program, id) {
+    let is_open = matches!(result, Err(Error::TimedOut | Error::Interrupted));
+    with(|net| {
+        if let Ok(entry) = net.table.entry(program, id) {
+            entry.is_connecting = is_open && goes_on;
+            if is_open && !goes_on {
+                // It is not to stand later, when nobody waits for it any more.
                 net.sockets.get_mut::<tcp::Socket>(entry.handle).abort();
             }
-        });
+        }
+    });
+    if is_open && !goes_on {
         kick();
     }
-    result
+    match result {
+        Err(Error::TimedOut) if goes_on => Ok(false),
+        result => result?,
+    }
 }
 
 /// Fails if a program cannot wait at this port with this socket at all, whoever may come. The user is not asked about
@@ -1170,6 +1190,7 @@ pub fn close(program: u32, id: u32) -> Result<(), Error> {
 /// cut. Returns how many sockets it had.
 pub fn close_all(program: u32) -> usize {
     let closed = with(|net| {
+        net.forget_names(program);
         let mut closed = 0;
         let table = &mut net.table;
         let sockets = &mut net.sockets;

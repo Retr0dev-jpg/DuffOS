@@ -17,7 +17,8 @@ const STALL_MS: u64 = 5000;
 /// sent was taken.
 ///
 /// While it waits it asks `goes_on` again and again whether to go on. If not, that is
-/// [`WireError::Stopped`]. (A name is looked for and a connection made without that.)
+/// [`WireError::Stopped`]. While a name is looked for and a connection made that is for the
+/// [`Network`] to ask.
 pub struct PatientWire<N: Network, G: FnMut() -> bool> {
     plain: PlainWire<N>,
     goes_on: G,

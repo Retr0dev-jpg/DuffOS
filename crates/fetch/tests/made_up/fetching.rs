@@ -446,7 +446,7 @@ fn a_server_that_takes_its_time_is_given_up() {
     let (result, kept) = get(&mut web, &begun);
     assert_eq!(result, Err(FetchError::Server { server: "files.lab".into(), trouble: Trouble::NoAnswer(30_000) }));
     assert_eq!(web.now_ms, 31_000);
-    assert_eq!(kept.progress.len(), 300, "whoever looks on is asked ten times a second");
+    assert_eq!(kept.progress.len(), 1 + 300, "whoever looks on is asked before the server is, and then ten times a second");
     assert!(kept.progress.iter().all(|&progress| progress == (0, None)));
 
     // One byte of the head every twenty seconds.

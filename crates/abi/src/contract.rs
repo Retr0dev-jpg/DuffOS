@@ -347,7 +347,7 @@ pub const NUMBERS: &[Number] = numbers! {
     2 => [
         net::WIFI_UNUSED, net::STATE_SAFE_MODE, net::STATE_ADAPTER_UNUSED, net::STATE_BLOCKED, net::SIX_ON, net::SIX_ROUTER,
         net::SIX_WANTS_DHCP, net::SIX_CHECKED, net::SIX_USED, net::SIX_TAKEN, net::SIX_OLD, net::BOTH, net::NEIGHBOURS,
-        net::SOCKETS,
+        net::SOCKETS, net::GOES_ON,
     ],
     // The firewall.
     2 => [

@@ -17,13 +17,15 @@
 //! program has to say itself is how long the thing may be.
 //!
 //! Every call returns when all has come, or when something is wrong. On the
-//! way it asks the program, ten times a second at the least, whether to go on;
-//! only while the server is looked for and connected to it does not, which can
-//! take twenty seconds. A program with a window handles there what waits for
-//! it. A request to end the program ends the fetching as well, with
-//! [`FetchError::Stopped`], and so does Ctrl+C. A program that fetches in a
-//! thread of its own says so with [`Options::beside`]: those two are for the
-//! thread that looks after the window, then.
+//! way it asks the program, ten times a second at the least, whether to go on,
+//! also while the server is looked for and connected to. (Only while the user
+//! is asked whether the program may go there it waits for his answer.) A program
+//! with a window handles there what waits for it. What was given up leaves
+//! nothing behind: no question to a name server and no connection. A request to
+//! end the program ends the fetching as well, with [`FetchError::Stopped`], and
+//! so does Ctrl+C. A program that fetches in a thread of its own says so with
+//! [`Options::beside`]: those two are for the thread that looks after the window,
+//! then.
 //!
 //! # HTTPS
 //!
@@ -41,9 +43,12 @@
 //! older than what this SDK was made for, what is not encrypted is fetched all the same, and the
 //! error for the rest says why.
 
+use alloc::boxed::Box;
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use duffos_abi::{Error, TlsTable};
 pub use duffos_fetch::{Done, FetchError, Trouble, Wire, WireError};
@@ -112,8 +117,9 @@ pub fn to_memory(
     options: &Options,
     watch: &mut dyn FnMut(&Progress) -> bool,
 ) -> Result<(Done, Vec<u8>), FetchError> {
-    let mut memory = Memory { bytes: Vec::new(), watch, started_ms: time::uptime_ms() };
-    let done = duffos_fetch::fetch(&mut Connection::over(options), &mut memory, &options.wanted(url))?;
+    let watched = Watched::new(watch);
+    let mut memory = Memory { bytes: Vec::new(), watched: &watched };
+    let done = duffos_fetch::fetch(&mut watched.wire(options), &mut memory, &options.wanted(url))?;
     Ok((done, memory.bytes))
 }
 
@@ -130,14 +136,14 @@ pub fn to_file(
     options: &Options,
     watch: &mut dyn FnMut(&Progress) -> bool,
 ) -> Result<Done, FetchError> {
-    let started_ms = time::uptime_ms();
+    let watched = Watched::new(watch);
     duffos_fetch::to_file(
-        &mut Connection::over(options),
+        &mut watched.wire(options),
         &mut Files,
         &options.wanted(url),
         path,
         options.resume,
-        &mut |done, total| watch(&Progress { done, total, since_ms: time::uptime_ms().saturating_sub(started_ms) }),
+        &mut |done, total| watched.tell(done, total),
     )
 }
 
@@ -163,11 +169,42 @@ pub fn fetch(url: &str, sink: &mut dyn FnMut(&[u8]) -> bool) -> Result<Done, Fet
     duffos_fetch::fetch(&mut Connection::new(), &mut Pieces(sink), &Wanted::new(url, AGENT))
 }
 
+/// Whoever looks on: he is told how far it is by what takes the bytes, and asked by what waits for them.
+struct Watched<'a> {
+    watch: RefCell<&'a mut dyn FnMut(&Progress) -> bool>,
+    /// What was told last: the bytes that are there, and how many there will be.
+    far: Cell<(u64, Option<u64>)>,
+    started_ms: u64,
+}
+
+impl<'a> Watched<'a> {
+    fn new(watch: &'a mut dyn FnMut(&Progress) -> bool) -> Self {
+        Self { watch: RefCell::new(watch), far: Cell::new((0, None)), started_ms: time::uptime_ms() }
+    }
+
+    /// Tells how far it is, and says whether to go on.
+    fn tell(&self, done: u64, total: Option<u64>) -> bool {
+        self.far.set((done, total));
+        self.goes_on()
+    }
+
+    fn goes_on(&self) -> bool {
+        let (done, total) = self.far.get();
+        let since_ms = time::uptime_ms().saturating_sub(self.started_ms);
+        (self.watch.borrow_mut())(&Progress { done, total, since_ms })
+    }
+
+    /// The way to the server, which asks in all its waits.
+    fn wire(&self, options: &Options) -> SecureWire<PlainWire<Sockets<'_>>, ThisComputer> {
+        let sockets = Sockets { beside: options.beside, ..Sockets::asking(|| self.goes_on()) };
+        SecureWire::new(PlainWire::new(sockets), ThisComputer)
+    }
+}
+
 /// Keeps what comes.
 struct Memory<'a> {
     bytes: Vec<u8>,
-    watch: &'a mut dyn FnMut(&Progress) -> bool,
-    started_ms: u64,
+    watched: &'a Watched<'a>,
 }
 
 impl Sink for Memory<'_> {
@@ -186,27 +223,29 @@ impl Sink for Memory<'_> {
     }
 
     fn progress(&mut self, done: u64, total: Option<u64>) -> Result<(), Stop> {
-        let since_ms = time::uptime_ms().saturating_sub(self.started_ms);
-        if (self.watch)(&Progress { done, total, since_ms }) { Ok(()) } else { Err(Stop::ByUser) }
+        if self.watched.tell(done, total) { Ok(()) } else { Err(Stop::ByUser) }
     }
 }
 
 /// A connection to a server, for a program that speaks something else than
 /// HTTP with it: [`Wire`] has what it can do, encrypted or not. It ends when it
 /// goes out of scope.
-pub struct Connection(SecureWire<PlainWire<Sockets>, ThisComputer>);
+pub struct Connection(SecureWire<PlainWire<Sockets<'static>>, ThisComputer>);
 
 impl Connection {
-    /// One that is connected to nothing yet.
+    /// One that is connected to nothing yet. Its waits end when the window of the program is to be
+    /// closed, and with Ctrl+C.
     pub fn new() -> Self {
-        Self::with(Sockets::new(false))
+        Self::with(Sockets::new())
     }
 
-    fn over(options: &Options) -> Self {
-        Self::with(Sockets::new(options.beside))
+    /// The same, and while it waits for anything it asks `goes_on` ten times a second whether to go
+    /// on. If not, that is [`WireError::Stopped`].
+    pub fn asking(goes_on: impl FnMut() -> bool + 'static) -> Self {
+        Self::with(Sockets::asking(goes_on))
     }
 
-    fn with(sockets: Sockets) -> Self {
+    fn with(sockets: Sockets<'static>) -> Self {
         Self(SecureWire::new(PlainWire::new(sockets), ThisComputer))
     }
 }
@@ -246,8 +285,12 @@ impl Wire for Connection {
 /// A connection to a machine that takes its time: a printer that has to print what it has got
 /// before there is room for more. While it waits it asks `goes_on` a few times a second whether to
 /// go on. [`PatientWire`] says what else is different.
-pub fn patient(goes_on: impl FnMut() -> bool) -> impl Wire {
-    SecureWire::new(PatientWire::new(Sockets::new(false), goes_on), ThisComputer)
+pub fn patient<'a>(goes_on: impl FnMut() -> bool + 'a) -> impl Wire + 'a {
+    // It asks between its own waits, and the way to the network in the middle of them.
+    let goes_on = Rc::new(RefCell::new(goes_on));
+    let asks = goes_on.clone();
+    let sockets = Sockets::asking(move || (asks.borrow_mut())());
+    SecureWire::new(PatientWire::new(sockets, move || (goes_on.borrow_mut())()), ThisComputer)
 }
 
 /// What the encryption needs of the system.
@@ -294,41 +337,74 @@ impl Computer for ThisComputer {
 /// So long the thread of the window has for taking an event out of the queue, before a call that
 /// ended because of it is made again.
 const TAKEN_MS: u64 = 10;
+/// How often it is asked whether to go on.
+const ASKED_MS: u64 = 100;
+/// What a call takes beyond its time is the user's if it is more than this. Less is the computer's, which is busy.
+const LATE_MS: u64 = 500;
 
 /// The network as the system calls have it.
-struct Sockets {
+struct Sockets<'a> {
     /// [`Options::beside`].
     beside: bool,
+    /// Whether to go on, if there is somebody who can be asked for it.
+    goes_on: Option<Box<dyn FnMut() -> bool + 'a>>,
     /// How long the user has taken to say whether the program may go somewhere.
     asked_ms: u64,
 }
 
-impl Sockets {
-    fn new(beside: bool) -> Self {
-        Self { beside, asked_ms: 0 }
+impl<'a> Sockets<'a> {
+    fn new() -> Self {
+        Self { beside: false, goes_on: None, asked_ms: 0 }
     }
 
-    /// Waits so long for something, with a system call. The system cuts every such call of a
-    /// program short while a request to close its window, or Ctrl+C, is among the events; beside
-    /// the window it is made again then. (In a program that is being ended no thread comes back
-    /// from the sleep.)
+    fn asking(goes_on: impl FnMut() -> bool + 'a) -> Self {
+        Self { goes_on: Some(Box::new(goes_on)), ..Self::new() }
+    }
+
+    /// Waits so long for something, with a system call that is made again and again for a short time, and asks in between
+    /// whether to go on. `call` says `None` if it has not happened yet. [`Error::Interrupted`]: it is not wanted any more.
+    ///
+    /// The system cuts every such call of a program short while a request to close its window, or Ctrl+C, is among the
+    /// events; beside the window it is made again then. (In a program that is being ended no thread comes back from the
+    /// sleep.)
     ///
     /// A call takes no longer than it is told, but for one thing: the firewall asks the user first. What it took beyond
     /// its time was his.
-    fn wait<T>(&mut self, ms: u64, mut call: impl FnMut(u64) -> Result<T, Error>) -> Result<T, Error> {
+    fn wait<T>(&mut self, ms: u64, mut call: impl FnMut(u64) -> Result<Option<T>, Error>) -> Result<T, Error> {
         let end_ms = self.now_ms().saturating_add(ms);
         loop {
             let left_ms = end_ms.saturating_sub(self.now_ms());
+            let step_ms = left_ms.min(ASKED_MS);
             let began_ms = time::uptime_ms();
-            let result = call(left_ms);
-            let took_ms = time::uptime_ms().saturating_sub(began_ms);
-            self.asked_ms += took_ms.saturating_sub(left_ms);
-            match result {
-                Err(Error::Interrupted) if self.beside && left_ms > 0 => time::sleep_ms(TAKEN_MS)?,
-                Err(Error::Interrupted) if self.beside => return Err(Error::TimedOut),
-                other => return other,
+            let result = call(step_ms);
+            let late_ms = time::uptime_ms().saturating_sub(began_ms).saturating_sub(step_ms);
+            if late_ms > LATE_MS {
+                self.asked_ms += late_ms;
+            }
+            let was_cut_short = match result {
+                Ok(Some(value)) => return Ok(value),
+                Ok(None) => false,
+                Err(Error::Interrupted) if self.beside => true,
+                Err(error) => return Err(error),
+            };
+            if left_ms == step_ms {
+                return Err(Error::TimedOut);
+            }
+            if self.goes_on.as_mut().is_some_and(|goes_on| !goes_on()) {
+                return Err(Error::Interrupted);
+            }
+            if was_cut_short {
+                time::sleep_ms(TAKEN_MS)?;
             }
         }
+    }
+}
+
+/// What a call says that can be made again as if nothing had been, once its time is over.
+fn or_not_yet<T>(result: Result<T, Error>) -> Result<Option<T>, Error> {
+    match result {
+        Err(Error::TimedOut) => Ok(None),
+        other => other.map(Some),
     }
 }
 
@@ -340,7 +416,7 @@ fn wire_error(error: Error) -> WireError {
     }
 }
 
-impl Network for Sockets {
+impl Network for Sockets<'_> {
     type Socket = Tcp;
 
     fn offline(&mut self) -> Option<&'static str> {
@@ -349,11 +425,26 @@ impl Network for Sockets {
     }
 
     fn resolve(&mut self, name: &str, port: u16, ms: u64) -> Result<Vec<IpAddress>, WireError> {
-        self.wait(ms, |ms| net::resolve_all(name, port, ms)).map_err(wire_error)
+        let found = self.wait(ms, |ms| net::look_for(name, port, ms));
+        if matches!(found, Err(Error::TimedOut | Error::Interrupted)) {
+            net::give_up_name(name);
+        }
+        found.map_err(wire_error)
     }
 
     fn connect(&mut self, address: IpAddress, port: u16, ms: u64) -> Result<Tcp, WireError> {
-        self.wait(ms, |ms| Tcp::connect_any(address, port, ms)).map_err(|error| match error {
+        // One that is given up on the way goes with its socket.
+        let mut socket = None;
+        let connected = self.wait(ms, |ms| {
+            let mut opened = match socket.take() {
+                Some(opened) => opened,
+                None => Tcp::open()?,
+            };
+            let stands = opened.go_on_to(address, port, ms);
+            socket = Some(opened);
+            Ok(if stands? { socket.take() } else { None })
+        });
+        connected.map_err(|error| match error {
             // There is a network, and the computer has no address of that kind in it.
             Error::NoNetwork if net::status().is_connected() => {
                 WireError::Failed(said!("this network has no way to an address of that kind"))
@@ -363,15 +454,15 @@ impl Network for Sockets {
     }
 
     fn send(&mut self, socket: &mut Tcp, bytes: &[u8], ms: u64) -> Result<usize, WireError> {
-        self.wait(ms, |ms| socket.send(bytes, ms)).map_err(wire_error)
+        self.wait(ms, |ms| or_not_yet(socket.send(bytes, ms))).map_err(wire_error)
     }
 
     fn flush(&mut self, socket: &mut Tcp, ms: u64) -> Result<(), WireError> {
-        self.wait(ms, |ms| socket.flush(ms)).map_err(wire_error)
+        self.wait(ms, |ms| or_not_yet(socket.flush(ms))).map_err(wire_error)
     }
 
     fn receive(&mut self, socket: &mut Tcp, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
-        match self.wait(ms, |ms| socket.receive(buffer, ms)) {
+        match self.wait(ms, |ms| or_not_yet(socket.receive(buffer, ms))) {
             Err(Error::ConnectionClosed) => Err(WireError::Failed(said!("the connection was cut before the end"))),
             other => other.map_err(wire_error),
         }

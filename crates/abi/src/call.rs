@@ -787,6 +787,11 @@ pub const NET_INFO6: u64 = 256;
 /// fewer than there are, some of both kinds are among them. The port is the one that the program wants to connect
 /// to there, or zero: the firewall asks the user about the name before anybody else is asked for
 /// it, and shows him the port. It allows nothing by itself.
+///
+/// With [`super::net::GOES_ON`] added to the port, no addresses at all (zero) say that the time is over and
+/// nobody has answered yet. The same thread goes on with the same call. If it does not within two seconds, or
+/// asks for another name, nobody looks for this one any more; and so it is at once with the same call without
+/// `GOES_ON` and without any time, which asks nobody.
 pub const NET_RESOLVE_ALL: u64 = 257;
 /// `(address of a place, number, milliseconds, buffer for a PingReply)`: like
 /// [`NET_PING`], for an address of either kind. The port of the place is zero.
@@ -803,8 +808,11 @@ pub const FIREWALL_LIST: u64 = 260;
 /// `(what, value)`: programs of the system only: [`super::firewall::END`] or [`super::firewall::FORGET`].
 /// [`super::Error::NotFound`] for a connection that has ended.
 pub const FIREWALL_CONTROL: u64 = 261;
-/// `(socket, address of a place, milliseconds)`: like [`SOCKET_CONNECT`], for
+/// `(socket, address of a place, milliseconds, flags)`: like [`SOCKET_CONNECT`], for
 /// an address of either kind. A place is a [`super::Endpoint6`].
+///
+/// With [`super::net::GOES_ON`] as the flags it answers 1 if the time is over and nobody has answered yet, and the
+/// same call goes on waiting for the same connection. Whoever does not want it any more closes the socket.
 pub const SOCKET_CONNECT_TO: u64 = 264;
 /// `(socket, address of a place, milliseconds)`: like [`SOCKET_ACCEPT`]: the
 /// place says who has connected. A socket that was opened with

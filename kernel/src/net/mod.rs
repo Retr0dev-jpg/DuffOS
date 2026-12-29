@@ -165,6 +165,7 @@ struct Net {
     was_blocked: bool,
     time: clock::Sync,
     table: sockets::Table,
+    names: Vec<names::Kept>,
     whereabouts: Whereabouts,
     /// When the firewall was told last who was kept out.
     knocks_told_ms: u64,
@@ -494,6 +495,7 @@ impl Net {
             was_blocked: false,
             time: clock::Sync::new(),
             table: sockets::Table::new(),
+            names: Vec::new(),
             whereabouts: Whereabouts::default(),
             knocks_told_ms: 0,
         }
@@ -533,6 +535,7 @@ impl Net {
         let (secret, has_six_changed) = self.six_turn(now_ms);
         self.clock_turn(now_ms);
         self.table_upkeep(now_ms);
+        self.names_upkeep(now_ms);
         self.publish();
         let has_changed = self.sockets_changed();
         let due = self.iface.poll_delay(instant(now_us), &self.sockets);

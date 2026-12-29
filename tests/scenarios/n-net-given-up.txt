@@ -1,0 +1,82 @@
+# Whoever has a program wait for the network can give it up at once: while a name is looked for that no
+# server answers, while a computer is connected to that says nothing at all, and while a server that has
+# begun says nothing more. Nothing of it stays behind: no question for the name, no connection, and not
+# a piece of a file. The next attempt is one like any other.
+option features test-mirror,start-windows
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab time 2026-12-22 12:00:00
+option signed-package /samples/clock-2.2.0.duff test-maker lab:/duffos/clock.duff
+option lab catalogue /duffos 2026-12-20
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "reg set system/update/source = http://updates.lab/duffos"
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock [Check now | Install], keyboard on the search box" 30
+
+# The server has another address now, and that is nobody's.
+lab name updates.lab 10.77.0.99
+key ret
+wait-serial "update| asks about clock 2.2.0" 10
+key ret
+wait-serial "update| fetches http://updates.lab/duffos/clock.duff" 10
+wait-lab "asked for updates.lab: 10.77.0.99" 10
+sleep 2000
+shot n-net-given-up-1-connects
+key ret
+wait-serial "update| pressed Cancel" 10
+wait-serial "[ INFO ] Update — Clock 2.2.0 was not fetched: stopped" 2
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock [Check now | Install]" 10
+
+# Nobody answers the question for the name.
+lab names off
+key ret
+wait-serial "update| asks about clock 2.2.0" 10
+key ret
+wait-serial "update| fetches http://updates.lab/duffos/clock.duff" 10
+wait-lab "DNS: did not answer 10.77.0.50 (switched off)" 10
+sleep 2000
+key ret
+wait-serial "update| pressed Cancel" 10
+wait-serial "[ INFO ] Update — Clock 2.2.0 was not fetched: stopped" 2
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock [Check now | Install]" 10
+
+# The list of what there is, too: the window goes at once, although nobody answers.
+key alt-f4
+wait-aside "desktop| focus 2" 4
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows that it looks which programs there are " 20
+wait-lab "DNS: did not answer 10.77.0.50 (switched off)" 10
+key alt-f4
+wait-aside "desktop| focus 2" 4
+
+# As long as nobody gives it up, the question goes on until there is an answer.
+line "curl http://updates.lab/duffos/catalogue.txt"
+wait-lab "DNS: did not answer 10.77.0.50 (switched off)" 10
+sleep 3000
+lab name updates.lab 10.77.0.1
+lab names on
+wait-serial "shell| " 20
+wait-serial "shell? /> " 20
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+line "ls /System/Installer"
+wait-serial "shell? /> " 20
+
+# And everything is as before.
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows the programs: clock 2.2.0 (new); marked clock [Check now | Install], keyboard on the search box" 30
+key ret
+wait-serial "update| asks about clock 2.2.0" 10
+key ret
+wait-serial "[  OK  ] Installed Clock 2.2.0 in /Apps/Clock (from http://updates.lab/duffos/clock.duff), signed by Test maker" 60
+wait-serial "update| shows what came of it: installed (clock 2.2.0), not () [OK], keyboard on OK" 10
+key ret
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -20,6 +20,7 @@
 //! lab lease <seconds>           the length of the leases it gives from now on
 //! lab name <name> <address>     a name its name server knows from now on; 203.0.113.7 and
 //!                               203.0.113.8 are two servers on the Internet of the lab
+//! lab names off | on            the name server stops answering, answers again
 //! lab file <path> "<text>"      a file of its web server
 //! lab bytes <path> <count>      a file of that many bytes, whose content the runner
 //!                               knows (see `host-bytes`)
