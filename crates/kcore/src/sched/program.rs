@@ -33,6 +33,11 @@ impl Program {
         self.by_user.min(self.by_itself) == Level::Background
     }
 
+    /// Whether it says so itself. Then the user cannot give it another level.
+    pub fn has_lowered_itself(self) -> bool {
+        self.by_itself == Level::Background
+    }
+
     /// The level at which it is to run.
     ///
     /// The one whose window the user works in goes before its equals: it is to answer
@@ -69,6 +74,17 @@ mod tests {
         ] {
             assert_eq!(said(by_user, by_itself).level(false, false), level, "{by_user:?} and {by_itself:?}");
         }
+    }
+
+    #[test]
+    fn what_a_program_says_of_itself_the_user_cannot_take_back() {
+        let low = said(Level::Normal, Level::Background);
+        assert!(low.is_low() && low.has_lowered_itself());
+        assert!(Program { by_user: Level::Normal, ..low }.is_low());
+        // What he has said himself he can.
+        let low = said(Level::Background, Level::Normal);
+        assert!(low.is_low() && !low.has_lowered_itself());
+        assert!(!Program { by_user: Level::Normal, ..low }.is_low());
     }
 
     #[test]

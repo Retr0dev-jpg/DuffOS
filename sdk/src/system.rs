@@ -272,6 +272,8 @@ pub struct Task {
     pub unsaved: bool,
     /// A program that has only what the others leave ([`Level::Background`]).
     pub low_priority: bool,
+    /// It has said so of itself. Then [`set_program_level`] does not give it another one.
+    pub lowered_itself: bool,
     /// How long the program has left what happened to its window waiting,
     /// in milliseconds.
     pub unanswered_ms: u32,
@@ -335,6 +337,7 @@ pub fn tasks() -> Result<Tasks, Error> {
             ending: has(task::ENDING),
             unsaved: has(task::UNSAVED),
             low_priority: has(task::LOW_PRIORITY),
+            lowered_itself: has(task::LOWERED_ITSELF),
             unanswered_ms: record.unanswered_ms,
             cpu_time: record.cpu_time,
             memory_bytes: record.memory_bytes,

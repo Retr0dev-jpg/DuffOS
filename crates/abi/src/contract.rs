@@ -320,6 +320,7 @@ pub const NUMBERS: &[Number] = numbers! {
         test::PANIC_IN_A_LINE, test::LEND_REGISTERS, test::REFUSE_MEMORY,
         test::TAKE_THE_MOST, test::TAKE_TOO_MUCH,
         test::WAYS_TO_THE_SCREEN, task::LOW_PRIORITY, level::BACKGROUND, level::NORMAL, level::FRONT, level::SYSTEM, level::URGENT,
+        task::LOWERED_ITSELF,
         thread::WITH_LEVEL, thread::LEAST_STACK_BYTES, window::OPEN_TOOL,
     ],
     // Libraries, and what is said about an encrypted connection.

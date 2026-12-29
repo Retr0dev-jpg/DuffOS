@@ -2,7 +2,7 @@
 # network adapter: first as wide as it opens, in the dark as well, then as narrow as
 # its window can be. The pictures are there to be looked at. (The Task Manager
 # measures once a second; the pixel is a quarter along the bar of the processor.)
-option features test-mirror,small-screen
+option features test-mirror,crash-test,small-screen
 wait-serial "Started desktop (640x480, no window is open)" 120
 wait-log "desktop| focus desktop" 10
 screen 640 480
@@ -31,6 +31,25 @@ key alt-tab
 wait-serial "desktop| focus 2" 10
 sleep 2500
 shot d8-taskmgr-small-it-02-dark
+# A program that has asked for a low priority itself. The list says so where the state of the others
+# stands, and the menu why nobody else can change that.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "crash detached /samples/faults.app loop-low"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key home
+key down
+key down
+key down
+wait-serial "on Faults (no window, low priority); keyboard on List" 20
+key shift-f10
+wait-serial "Passa a | Termina attività | Priorità bassa | Priorità normale (il programma stesso ne vuole una bassa)" 10
+sleep 1500
+shot d8-taskmgr-small-it-04-low
+key esc
+wait-serial "desktop| menu closed" 10
 # As narrow and as low as its window can be: the column that says what is a program is
 # gone, so that the names can be told from each other; below the table there is only
 # room for how many programs there are; the box about the network keeps its words.

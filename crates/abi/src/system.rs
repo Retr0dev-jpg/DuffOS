@@ -218,6 +218,8 @@ pub mod task {
     pub const UNSAVED: u32 = 1 << 4;
     /// A program that has only what the others leave ([`super::level::BACKGROUND`]).
     pub const LOW_PRIORITY: u32 = 1 << 5;
+    /// It has said so of itself, and keeps it whatever level the user gives it.
+    pub const LOWERED_ITSELF: u32 = 1 << 6;
 }
 
 /// How urgent a program or a thread is, for [`crate::call::PROGRAM_LEVEL`] and
