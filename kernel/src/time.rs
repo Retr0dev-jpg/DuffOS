@@ -52,7 +52,7 @@ use crate::drivers::usb;
 use crate::klog::{log_info, log_warn};
 use crate::mm::tlb;
 use crate::sync::SpinLock;
-use crate::{net, random, task};
+use crate::{net, proof, random, task};
 
 /// Frequency of the system tick.
 pub const TICK_HZ: u64 = 100;
@@ -304,7 +304,7 @@ pub fn correct_counter(cpu: usize, ahead: i64) {
 
 fn on_tick(_frame: &mut InterruptFrame) {
     INTERRUPTS.fetch_add(1, Ordering::Relaxed);
-    crate::proof::end_failed_trial();
+    proof::end_failed_trial();
     if percpu::index() != 0 {
         // The time of the running task is up. The clock, and everything that
         // goes by it, is the affair of the first processor.
@@ -440,6 +440,11 @@ fn counts_of(steps: u64) -> u32 {
 /// with interrupts masked since it has looked for something to do.
 pub fn rest_begins(cpu: &PerCpu) {
     if !CAN_STOP.load(Ordering::Relaxed) || cpu.forecast_us.load(Ordering::Relaxed) < WORTH_IT_US {
+        return;
+    }
+    // Somebody has to notice when nothing moves on any more in the first start of a new version,
+    // and that may be the only processor that still takes interrupts.
+    if proof::is_watched() {
         return;
     }
     if percpu::index() != 0 {

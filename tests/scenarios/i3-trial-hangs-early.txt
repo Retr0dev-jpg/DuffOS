@@ -1,0 +1,22 @@
+# An update whose kernel goes no further before it has looked at a disk. Nobody has to know that
+# the power button leads back: the clock of a first start begins with the timer of the kernel,
+# and after three minutes in which nothing has moved on the version before is used again. There
+# is no place for a report yet, so it stays on the screen for a while. With more than one
+# processor the one that stands still takes no interrupts, and another one looks at the time.
+option media target
+option target-disk 600 setup
+option boot-files update fails-at-start
+option boot-options fails=hang-early
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[ WARN ] This start was told to go no further" 90
+wait-serial "*** DuffOS kernel panic ***" 240
+wait-serial "DuffOS {n:new} did not get to the desktop: its start has not moved on for 3 minutes" 10
+wait-serial "The report could not be saved: " 30
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[ WARN ] DuffOS {n:new} did not get to the desktop; the computer went back to {n:old}" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"

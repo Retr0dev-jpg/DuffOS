@@ -3,8 +3,8 @@
 //! The boot manager counts the starts that do not get to the desktop, and the first
 //! start of a new version is the only one it gets. So the kernel tells it, in the boot
 //! record, when a start was good. What that means is in [`duffos_boot::proof`]: the
-//! desktop has been there for ten seconds, or the system is shut down in an orderly way
-//! before that.
+//! desktop has been there for ten seconds and still goes on, or the system is shut down
+//! in an orderly way before that.
 //!
 //! The first start of a new version, a trial, also has to come to an end if it is no
 //! good. Then the computer restarts by itself, and the boot manager goes back to the
@@ -12,10 +12,32 @@
 //!
 //! * after a panic, once the report has been shown for a while and saved
 //!   ([`goes_back_to`] is what [`crate::panic`] asks);
-//! * if the desktop does not come for three minutes, or there is no volume to run from.
+//! * if nothing has moved on for three minutes, or there is no volume to run from.
 //!   The timer interrupt of each processor looks after that ([`end_failed_trial`]), since
 //!   what is wrong may be that no task gets on. It ends the trial with a panic: then the
 //!   report has what the kernel was doing.
+//!
+//! # What counts as moving on
+//!
+//! The clock begins with the timer of the kernel ([`begin`]), long before there is a volume.
+//! From there on these are steps, and nothing else:
+//!
+//! * a line that the task `kernel` writes into the log. It is the one that starts the
+//!   system, and each piece of the start says in a line of its own what came of it;
+//! * a request to a disk that this task has made and that the disk has done. With that a
+//!   volume that is checked or repaired for an hour moves on, and so does a slow stick. One
+//!   that failed is none: whoever tries it again for ever does not get anywhere;
+//! * once the start is over, each time that the task goes through what it looks after;
+//! * each time that the desktop goes through its loop, which it does four times in a second at
+//!   least, if nobody does anything either. As long as there is no volume that is the panel for
+//!   the password of the disk: while it is there somebody is waited for, and that may take
+//!   any time. Later it is the desktop, or the panel for signing in or the guide of the first
+//!   start on it: it has to come and to go on, and what the user does meanwhile does not
+//!   matter.
+//!
+//! The choices of the start need no such thing: the boot manager shows them, before it starts
+//! a kernel. What stands still before the kernel has its timer the firmware ends, as long as it
+//! has the computer; for the moment between the two there is nobody.
 //!
 //! A good start that cannot be noted, because the disk takes no more writes for one, is
 //! as good as none to the boot manager. It is tried once more at the shutdown, and if it
@@ -26,10 +48,10 @@
 //! says that its trial has begun.
 
 use alloc::string::String;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_boot::next::NextStart;
-use duffos_boot::proof::{Proof, TRIAL_MS, Verdict};
+use duffos_boot::proof::{Failure, Proof, TRIAL_MS, Verdict};
 use duffos_boot::record::{Once, Record};
 use duffos_boot::{options, update, volume};
 use duffos_fs::{FileSystem, FsError};
@@ -39,8 +61,9 @@ use crate::esp::{self, NoEsp, Place};
 use crate::gui::desktop;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{InitCell, SpinLock};
+use crate::task::{self, TaskId};
 use crate::util::FixedString;
-use crate::{VERSION, boot, disklock, fs, next_start, time, versions};
+use crate::{VERSION, boot, disklock, fs, next_start, power, time, versions};
 
 /// How often it is looked whether the desktop has come, and later whether it has been
 /// there for long enough.
@@ -50,7 +73,22 @@ const AGAIN_MS: u64 = 5_000;
 
 /// How far the start has got. `None` before there is anything to watch, and after
 /// everything has been said.
-static PROOF: SpinLock<Option<Proof>> = SpinLock::new("proof", None);
+static PROOF: SpinLock<Option<Watch>> = SpinLock::new("proof", None);
+
+/// How far the start has got, and what is needed to see that it gets further.
+struct Watch {
+    proof: Proof,
+    has_volume: bool,
+    /// What [`STEPS`] and the desktop had counted when somebody looked last.
+    steps: u32,
+    rounds: u32,
+}
+
+/// Whether the timer interrupts look after this start: it is a trial, and nobody has said yet
+/// what has come of it.
+static IS_WATCHED: AtomicBool = AtomicBool::new(false);
+/// The steps of the task `kernel` in a start that is looked after.
+static STEPS: AtomicU32 = AtomicU32::new(0);
 /// The start was a good one, but the disk did not take that. Only the shutdown tries it
 /// once more.
 static UNSAID: AtomicBool = AtomicBool::new(false);
@@ -99,52 +137,110 @@ fn now_ms() -> u64 {
     time::microseconds(time::stamp()) / 1000
 }
 
-/// Starts to watch how far the start gets, once it is known whether there is a volume to
-/// run from. The time of a trial begins here. Without the boot manager nobody asks.
+/// Starts to look after a trial. Once the timer of the kernel interrupts: from here on a new
+/// version that hangs comes to an end by itself.
+pub fn begin() {
+    let Some(before) = goes_back_to() else {
+        return;
+    };
+    *PROOF.lock() = Some(Watch::new(true));
+    IS_WATCHED.store(true, Ordering::Release);
+    log_info!(
+        "This is the first start of DuffOS {VERSION}; if nothing moves on for {} minutes, the computer goes back to {before}",
+        TRIAL_MS / 60_000
+    );
+}
+
+/// Whether this is the first start of a new version, and its clock runs. The timer of each
+/// processor ticks as long as that is so, also if it has nothing to do.
+pub fn is_watched() -> bool {
+    IS_WATCHED.load(Ordering::Relaxed)
+}
+
+/// The task that runs has got a step further: it has written a line into the log, or a disk has
+/// done what it was asked for. Whoever is not the task that starts the system is not meant.
+pub fn makes_a_step() {
+    if is_watched() && task::current() == TaskId::KERNEL {
+        STEPS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// It is known by now whether there is a volume to run from: starts to watch how far the start
+/// gets, if that is not watched yet. Without the boot manager nobody asks.
 pub fn start() {
+    let mut proof = PROOF.lock();
     if !origin::start().is_some_and(|start| start.options.manager) {
+        end_watch(&mut proof);
         return;
     }
     let is_trial = goes_back_to().is_some();
-    let mut proof = Proof::new(is_trial);
     if origin::root().is_some() {
-        proof.root_mounted(now_ms());
-        if is_trial {
-            log_info!(
-                "This is the first start of DuffOS {VERSION}; it has {} minutes to get to the desktop",
-                TRIAL_MS / 60_000
-            );
-        }
+        let watch = proof.get_or_insert_with(|| Watch::new(is_trial));
+        watch.look(now_ms());
+        watch.has_volume = true;
+        watch.proof.root_mounted();
     } else if is_trial {
-        proof.root_missing();
+        // The timer ends it.
+        proof.get_or_insert_with(|| Watch::new(is_trial)).proof.root_missing();
     } else {
         // It cannot be a good one any more, and nobody is to come of it.
-        return;
     }
-    *PROOF.lock() = Some(proof);
 }
 
-fn look(proof: &mut Proof) -> Verdict {
-    let now = now_ms();
-    // The panel for signing in is a part of the desktop as well.
-    if desktop::is_showing() {
-        proof.desktop_shown(now);
+/// Nobody looks at this start any more.
+fn end_watch(proof: &mut Option<Watch>) -> Option<Watch> {
+    IS_WATCHED.store(false, Ordering::Release);
+    proof.take()
+}
+
+impl Watch {
+    fn new(is_trial: bool) -> Self {
+        Self {
+            proof: Proof::new(is_trial, now_ms()),
+            has_volume: false,
+            steps: STEPS.load(Ordering::Relaxed),
+            rounds: desktop::rounds(),
+        }
     }
-    proof.verdict(now)
+
+    /// Sees who has moved on since the last time, and says what that comes to.
+    fn look(&mut self, now: u64) -> Verdict {
+        let (steps, rounds) = (STEPS.load(Ordering::Relaxed), desktop::rounds());
+        let has_gone_round = rounds != self.rounds;
+        // Before there is a volume it is the panel for the password of the disk. And whoever
+        // has asked for a shutdown may have to say first what becomes of his work.
+        if steps != self.steps || has_gone_round && !self.has_volume || power::is_requested() {
+            self.proof.start_moves(now);
+        }
+        if has_gone_round && self.has_volume {
+            self.proof.desktop_moves(now);
+        }
+        (self.steps, self.rounds) = (steps, rounds);
+        self.proof.verdict(now)
+    }
 }
 
 /// Ends the trial if it has failed. For the timer interrupt, which waits for nobody: if
 /// somebody else is looking, there is the next one.
 pub fn end_failed_trial() {
-    if !IS_TRIAL.load(Ordering::Relaxed) {
+    if !is_watched() {
         return;
     }
-    let verdict = PROOF.try_lock().and_then(|mut proof| proof.as_mut().map(look));
-    if verdict == Some(Verdict::Failed) {
-        match origin::root() {
-            Some(_) => panic!("DuffOS {VERSION} did not get to the desktop within {} minutes", TRIAL_MS / 60_000),
-            None => panic!("DuffOS {VERSION} did not find the volume of the system"),
+    let verdict = PROOF.try_lock().and_then(|mut proof| proof.as_mut().map(|watch| watch.look(now_ms())));
+    let Some(Verdict::Failed(failure)) = verdict else {
+        return;
+    };
+    let minutes = TRIAL_MS / 60_000;
+    match failure {
+        Failure::NoVolume => panic!("DuffOS {VERSION} did not find the volume of the system"),
+        Failure::StartStands if desktop::is_showing() => {
+            panic!("DuffOS {VERSION} did not get further than to the desktop: nothing has moved on for {minutes} minutes")
         }
+        Failure::StartStands => {
+            panic!("DuffOS {VERSION} did not get to the desktop: its start has not moved on for {minutes} minutes")
+        }
+        Failure::NoDesktop => panic!("DuffOS {VERSION} did not get to the desktop within {minutes} minutes after its start"),
+        Failure::DesktopStands => panic!("the desktop of DuffOS {VERSION} has not moved on for {minutes} minutes"),
     }
 }
 
@@ -156,13 +252,20 @@ pub fn tick() -> Option<u64> {
         return None;
     }
     // The lock is let go of before the disk is asked for anything.
-    let verdict = look(PROOF.lock().as_mut()?);
+    let verdict = {
+        let (mut proof, now) = (PROOF.lock(), now_ms());
+        let watch = proof.as_mut()?;
+        // The start is over, or this task would not come here.
+        watch.proof.start_moves(now);
+        watch.proof.desktop_is_due(now);
+        watch.look(now)
+    };
     if verdict != Verdict::Good {
         return Some(LOOK_MS);
     }
     match esp::with_esp(note) {
         Ok(record) => {
-            *PROOF.lock() = None;
+            end_watch(&mut PROOF.lock());
             if let Some(record) = record {
                 versions::put_in_order(&record);
             }
@@ -170,6 +273,8 @@ pub fn tick() -> Option<u64> {
         }
         Err(NoEsp::InUse) => Some(AGAIN_MS),
         Err(error) => {
+            // The version works, so nobody ends it.
+            IS_WATCHED.store(false, Ordering::Release);
             UNSAID.store(true, Ordering::Relaxed);
             log_failure(&error);
             if let Some(before) = goes_back_to() {
@@ -183,8 +288,8 @@ pub fn tick() -> Option<u64> {
 /// The system is shut down in an orderly way, which makes a good start of one that has
 /// shown the desktop. For when the programs have ended, and the disks still run.
 pub fn stop() {
-    let proof = PROOF.lock().take();
-    if proof.is_some_and(|proof| proof.is_good_at_shutdown())
+    let watch = end_watch(&mut PROOF.lock());
+    if watch.is_some_and(|watch| watch.proof.is_good_at_shutdown())
         && let Err(error) = esp::with_esp(note)
     {
         log_failure(&error);

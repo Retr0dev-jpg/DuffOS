@@ -87,6 +87,8 @@ fn kernel_main() -> ! {
     start::memory::set_up_memory(&handoff);
     start::firmware::report_origin(&handoff);
     start::processor::set_up_platform(&handoff);
+    // The timer interrupts from here on, and brings a new version that hangs to its end.
+    proof::begin();
     start::processor::start_scheduler();
     // Before the first program, and before anything that needs a number
     // nobody can guess.
@@ -100,6 +102,8 @@ fn kernel_main() -> ! {
     start::screen::start_screen(&handoff);
     start::acpi::start_acpi();
     usb::start();
+    #[cfg(feature = "fails-at-start")]
+    start::failure::fail_before_the_volume();
     start::storage::start_storage_driver(handoff.live_image);
     let mut log_file = start::storage::mount_root_file_system(&handoff.stored.settings);
     if handoff.live_image.is_none() {

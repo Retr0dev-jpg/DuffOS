@@ -57,6 +57,7 @@ use crate::arch::cpu;
 use crate::drivers::serial::{self, Port};
 use crate::gui::console::Console;
 use crate::logfile;
+use crate::proof;
 use crate::sync::{Mutex, MutexGuard, SpinLock};
 use crate::task::{self, TaskError};
 use crate::time::{self, Deadline};
@@ -365,6 +366,7 @@ pub fn log(level: Level, message: fmt::Arguments<'_>) {
     }
     show(mine);
     logfile::tell_of_warning();
+    proof::makes_a_step();
 }
 
 /// How many lines there were with the last one that is a warning or says that

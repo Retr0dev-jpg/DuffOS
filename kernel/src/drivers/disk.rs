@@ -45,6 +45,7 @@ use duffos_fs::disk::{About, Disk, PciBridge, PciPath, Place, SectorsInUse};
 use crate::boot::origin;
 use crate::drivers::pci;
 use crate::klog::{log_info, log_warn};
+use crate::proof;
 use crate::sync::Mutex;
 use crate::time;
 use crate::util::Mib;
@@ -504,7 +505,10 @@ impl DiskRef {
         f: impl FnOnce(&mut dyn Disk) -> Result<(), BlockError>,
     ) -> Result<(), BlockError> {
         let error = match self.slot.request(f) {
-            Some(Ok(())) => return Ok(()),
+            Some(Ok(())) => {
+                proof::makes_a_step();
+                return Ok(());
+            }
             Some(Err(error)) => error,
             None => return Err(BlockError::DeviceError),
         };

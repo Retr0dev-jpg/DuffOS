@@ -1,0 +1,21 @@
+# An update on an encrypted disk, and nobody knows the password for more than three minutes. While
+# somebody is waited for the start moves on, so the new version is not left for that. The three
+# minutes go by in real time, or nobody would see that they end the trial of a panel that stands
+# still and not of one that waits.
+option media target
+option target-disk 600 setup
+option encrypt Quark-7-Zebra
+option boot-files update test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "[ INFO ] This is the first start of DuffOS {n:new}; if nothing moves on for 3 minutes, the computer goes back to {n:old}" 60
+wait-serial "guard| disk: DuffOS, field empty" 180
+sleep 200000
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
