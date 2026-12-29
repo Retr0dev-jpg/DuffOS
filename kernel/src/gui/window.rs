@@ -15,7 +15,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_gfx::damage::{Changes, Damage};
-use duffos_gfx::inbox::Queue;
+use duffos_gfx::inbox::{Queue, Wishes};
 pub use duffos_gfx::window::{Cursor, Media, MouseButton, WindowEvent};
 use duffos_kcore::drag::Effect;
 use duffos_kcore::settings::{Accent, Theme};
@@ -339,9 +339,9 @@ pub struct Window {
     /// What was on the clipboard when the user last pasted into the window, as the clipboard
     /// counts that, or zero.
     pasted: AtomicU64,
-    /// What the program was to open when it was started again while this
+    /// What the program was to open each time it was started again while this
     /// window was there, until the program has asked for it.
-    asked: Mutex<Option<String>>,
+    asked: Mutex<Wishes>,
     /// The change of how things are to look ([`settings::appearance`]) that
     /// the program knows: it asks when it starts, and is told of later ones.
     look: AtomicU32,
@@ -433,7 +433,7 @@ impl Window {
             cursor: AtomicU8::new(0),
             drop_answer: AtomicU8::new(0),
             pasted: AtomicU64::new(0),
-            asked: Mutex::new("window-asked", None),
+            asked: Mutex::new("window-asked", Wishes::default()),
             look: AtomicU32::new(settings::appearance().changes),
             colours: AtomicU8::new(COLOURS_UNKNOWN),
             #[cfg(feature = "test-mirror")]
@@ -480,22 +480,25 @@ impl Window {
     }
 
     /// The program of the window was started again, to open `what`: keeps
-    /// that for the program and tells it. What was kept before and not
-    /// asked for is given up.
+    /// that for the program, behind what it has not asked for yet, and tells it.
     pub fn ask_again(&self, what: &str) {
-        *self.asked.lock() = Some(String::from(what));
-        self.send(WindowEvent::Again);
+        let mut asked = self.asked.lock();
+        asked.add(String::from(what));
+        // Each text belongs to one event.
+        if !self.send(WindowEvent::Again) {
+            asked.take_back();
+        }
     }
 
-    /// What [`Window::ask_again`] has kept, if the program has not taken
-    /// it yet.
+    /// The first of what [`Window::ask_again`] has kept and the program has not
+    /// taken yet.
     pub fn asked(&self) -> Option<String> {
-        self.asked.lock().clone()
+        self.asked.lock().first().cloned()
     }
 
-    /// The program has what was kept for it.
+    /// The program has the first of what was kept for it.
     pub fn asked_taken(&self) {
-        *self.asked.lock() = None;
+        self.asked.lock().taken();
     }
 
     /// Tells the program that things are to look otherwise, unless it was

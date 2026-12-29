@@ -134,6 +134,10 @@ impl Say for Wish {
 fn elevate(process: &Process, [shown, shown_len, english, english_len, ..]: [u64; 6]) -> Result<u64, Error> {
     let shown = text_in(process, shown, shown_len)?;
     let english = text_in(process, english, english_len)?;
+    if shown.is_empty() && english.is_empty() {
+        process.allow_no_more();
+        return Ok(0);
+    }
     // One line of the log is one line, and nobody is asked with nothing.
     if shown.trim().is_empty() || english.trim().is_empty() || english.chars().any(char::is_control) {
         return Err(Error::BadText);

@@ -1,0 +1,63 @@
+# Two packages in one window of the Installer, opened by Bruno, who is no administrator. Anna is asked
+# about each of them: that she has said yes to the first is not a yes to whatever comes next.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+option signed-package /samples/clock-2.2.0.duff test-maker /samples/new/1-clock.duff
+option signed-package /samples/clock-2.3.0.duff test-maker /samples/new/2-clock.duff
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "crash detached /System/Apps/explorer.app /samples/new"
+wait-aside "desktop| focus {n} File Explorer" 20
+wait-serial "explorer| /samples/new: 2 items" 20
+key ctrl-a
+wait-serial "selected 2 things (1-clock.duff, 2-clock.duff)," 10
+key ret
+wait-serial "installer| asks: Install Clock 2.2.0? [Install | Cancel] (x) Put a shortcut on the desktop" 20
+wait-log "installer| waits: /samples/new/2-clock.duff (number 1)" 20
+wait-idle
+key ret
+wait-serial "guard| administrator: Installer (Install Clock 2.2.0), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Installer has administrator rights (allowed by Anna: Install Clock 2.2.0)" 30
+wait-serial "installer| installed clock 2.2.0 in /Apps/Clock" 60
+wait-serial "installer| says: Clock 2.2.0 is installed. It is in the Menu and on the desktop now. [Next | Close]" 10
+wait-idle
+key ret
+wait-serial "installer| asks: Replace Clock 2.2.0 with version 2.3.0? [Replace | Cancel]" 20
+wait-idle
+key ret
+wait-serial "guard| administrator: Installer (Install Clock 2.3.0), Anna, field empty" 20
+wait-idle
+shot s5-signed-users-more-01-asked-again
+sleep 1500
+key esc
+wait-serial "installer| no administrator has allowed it" 20
+wait-serial "installer| asks: Replace Clock 2.2.0 with version 2.3.0? [Replace | Cancel]" 20
+wait-idle
+key esc
+wait-serial "installer| left /samples/new/2-clock.duff alone" 10
+wait-serial "desktop| focus {n} new - File Explorer" 20
+key alt-f4
+wait-serial "desktop| focus {n} Command Prompt" 20
+line "reg system/installed/clock/version"
+wait-serial "shell| system/installed/clock/version = 2.2.0" 10
+line "shutdown"
+wait-exit 60
+reject-serial "installer| installed clock 2.3.0"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -4,7 +4,8 @@
 //! of the system, the branch `system` of the registry, the network, the files of the others. The
 //! system refuses it with [`Error::NotAllowed`]. A program of the system can have an administrator
 //! asked, with a reason: the question comes in the panel of the system, over everything else, and
-//! the password that is typed there reaches no program. A yes holds until the program ends.
+//! the password that is typed there reaches no program. A yes holds until the program ends or
+//! gives the rights back ([`give_back`]).
 //!
 //! ```ignore
 //! let reason = said!("Change the size of the screen");
@@ -31,11 +32,21 @@ use crate::{fs, sys};
 /// The one who is asked reads the reason in the language in use, and the log has it in English.
 /// Everybody can read the log: what the files of a user are called is nothing to say in English.
 pub fn as_administrator(reason: &dyn Say) -> Result<(), Error> {
-    let [in_words, in_english] = [format!("{}", shown(reason)), format!("{}", Said::of(reason))];
+    elevate(&format!("{}", shown(reason)), &format!("{}", Said::of(reason)))
+}
+
+fn elevate(in_words: &str, in_english: &str) -> Result<(), Error> {
     let ((words_at, words_len), (english_at, english_len)) =
         (sys::span(in_words.as_bytes()), sys::span(in_english.as_bytes()));
     // SAFETY: the kernel only reads the two texts.
     unsafe { sys::ask(call::ELEVATE, [words_at, words_len, english_at, english_len, 0, 0]) }.map(|_| ())
+}
+
+/// Gives back what an administrator has allowed, once that is done: for a program that goes on with
+/// something else, which nobody has said yes to.
+pub fn give_back() {
+    // It is refused to a program that never has them.
+    let _ = elevate("", "");
 }
 
 /// Whether the call that has failed with `error` a moment ago would have gone well if an

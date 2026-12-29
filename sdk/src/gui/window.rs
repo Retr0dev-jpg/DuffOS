@@ -619,7 +619,9 @@ impl Window {
     /// window was there: asked for after [`WindowEvent::Again`]. A program
     /// that may have several windows is never told; one with a single
     /// window (`single = yes` in its note) is brought to the front by the
-    /// system and finds here what the second start named, once.
+    /// system and finds here what the second start named, once. If it was
+    /// started several times before it asks, each event has a text of its own,
+    /// and they come in the order of the starts.
     pub fn asked(&self) -> Option<String> {
         let mut buffer = alloc::vec![0u8; 128];
         loop {

@@ -275,7 +275,8 @@ pub const LOG_WRITE: u64 = 90;
 /// again while its one window was there (the event `Again` of its
 /// window says that this happened). Answers how many bytes the text
 /// takes, 0 if there is none; if it is more than the buffer holds,
-/// nothing was written and the text stays to be asked for again.
+/// nothing was written and the text stays to be asked for again. Each
+/// event has a text of its own, and the calls answer them in the same order.
 pub const WINDOW_ASKED: u64 = 91;
 
 /// `(text line)`: test builds of the system only: writes a line to the
@@ -726,7 +727,9 @@ pub const SESSION: u64 = 229;
 /// `reason` is what it wants to do, in the language in use, for the one who is asked:
 /// "Change the size of the screen"; the English one is for the log, and is one line. A yes
 /// holds until the program ends, and nobody is asked again but for a change to the users
-/// ([`USER_CREATE`]); on a computer without accounts nobody is asked at all.
+/// ([`USER_CREATE`]); on a computer without accounts nobody is asked at all. With two empty
+/// texts the program gives back what it was allowed: whoever wants something else then is
+/// asked anew.
 /// [`super::Error::Cancelled`] if it is no. What was refused for want of it, and only that,
 /// has [`super::user::NEEDS_ADMINISTRATOR`] behind [`ERROR_DETAIL`].
 pub const ELEVATE: u64 = 230;

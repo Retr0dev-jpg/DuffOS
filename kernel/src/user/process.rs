@@ -449,6 +449,11 @@ impl Process {
         self.allowed_by.store(u32::from(administrator) + 1, Ordering::Release);
     }
 
+    /// The program needs that no more, and gives it back.
+    pub fn allow_no_more(&self) {
+        self.allowed_by.store(0, Ordering::Release);
+    }
+
     /// The path of its file, as it is shown.
     pub fn file(&self) -> &str {
         &self.file
