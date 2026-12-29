@@ -33,11 +33,10 @@ key ret
 wait-serial "picker| chose /Home/Trip/Long.pdf" 10
 key meta_l-up
 wait-aside " maximized" 10
-shot a9-pictures-print-large-02-printing
 wait-aside "pictures| Long.png on paper: 2008 x 2510 dots from 236,499 on, turned by 90, Grey" 60
 wait-aside "print| \"Long.png\", 1 pages on A4: /Home/Trip/Long.pdf" 300
 wait-idle
-shot a9-pictures-print-large-03-saved
+shot a9-pictures-print-large-02-saved
 key left
 wait-serial "pictures| /Home/Trip/Leaf.png, 480x480, Png, fitted at 100 %, 1 of 2" 30
 key right

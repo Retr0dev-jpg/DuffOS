@@ -599,14 +599,16 @@ impl Desktop {
     }
 
     /// The place at the upper right that belongs to the camera while there is no taskbar: a full panel is
-    /// all there is to see, or a window has the whole screen. As wide as the screen, for what it says may have changed.
+    /// all there is to see, or a window has the whole screen. As wide as the screen, for what it says may
+    /// have changed.
     pub(super) fn camera_mark_rect(&self) -> Rect {
         let screen = self.screen();
         Rect::new(screen.x, screen.y + 8, screen.w, HINT_HEIGHT)
     }
 
     /// The sign of the camera where there is no taskbar: a program that has it goes on while the
-    /// computer is locked, or behind a window that has the whole screen. It says its line by itself, because nothing can rest on it.
+    /// computer is locked, or behind a window that has the whole screen. It says its line by itself,
+    /// because nothing can rest on it.
     pub(super) fn paint_camera_mark(&self, painter: &mut Painter<'_, '_>) {
         let Some(sign) = self.camera_sign().map(|position| &self.signs[position]) else {
             return;

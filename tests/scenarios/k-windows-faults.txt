@@ -21,6 +21,7 @@ wait-serial "shell| faults: drawing into the window of somebody else: refused (t
 wait-serial "shell| faults: posting to the window of somebody else: refused (the program has no window)" 20
 wait-serial "shell| faults: closing my main window: refused (" 20
 wait-serial "shell| faults: a window for a call that is about none: refused (the system has no such call)" 20
+wait-serial "shell| faults: the whole screen: refused (" 20
 wait-log "[ INFO ] Faults (program {n}) opened another window (window {n})" 20
 wait-serial "shell| faults: 7 more windows, then: refused (" 20
 wait-serial "shell| faults: closing a window that I have closed: refused (the program has no window)" 20
