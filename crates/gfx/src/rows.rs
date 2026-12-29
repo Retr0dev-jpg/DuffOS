@@ -202,8 +202,13 @@ impl Rows {
         let first = || (0..count).find(can_be);
         let last = || (0..count).rev().find(can_be);
         // Without a mark a key begins with what is seen, not with what is hidden above it.
-        let first_seen = || self.rows(items).find(|row| can_be(&row.index) && self.is_whole(row)).map(|row| row.index);
-        let page = (self.view / self.item_height - 1).max(1) as usize;
+        let seen_or_below = || self.rows(items).skip_while(|row| !self.is_whole(row)).map(|row| row.index);
+        let first_seen = || seen_or_below().find(can_be).or_else(first);
+        // Whether two items and all that lies between them can be seen at once.
+        let is_a_page = |upper: usize, lower: usize| {
+            let ends = self.rows(items).nth(upper).zip(self.rows(items).nth(lower));
+            ends.is_some_and(|(upper, lower)| lower.bottom() - upper.top <= self.view)
+        };
         match (wish, marked) {
             (Move::Next | Move::PageDown, None) => first_seen(),
             (Move::Previous | Move::PageUp, None) => last(),
@@ -211,14 +216,17 @@ impl Rows {
             (Move::Last, _) => last(),
             (Move::Next, Some(at)) => (at + 1..count).chain(0..count).find(can_be),
             (Move::Previous, Some(at)) => (0..at).rev().chain((0..count).rev()).find(can_be),
-            (Move::PageDown, Some(at)) => (at + 1..self.foot).filter(can_be).take(page).last().or_else(last),
-            (Move::PageUp, Some(at)) => (0..at.min(self.foot))
-                .rev()
-                .filter(can_be)
-                // From the foot a page goes to the last of the others.
-                .take(if self.is_moved(at) { page } else { 1 })
-                .last()
-                .or_else(first),
+            // At least to the next one, however much lies between.
+            (Move::PageDown, Some(at)) => {
+                let below = || (at + 1..self.foot).filter(can_be);
+                below().take_while(|&index| is_a_page(at, index)).last().or_else(|| below().next()).or_else(last)
+            }
+            // From the foot a page goes to the last of the others.
+            (Move::PageUp, Some(at)) => {
+                let above = || (0..at.min(self.foot)).rev().filter(can_be);
+                let is_a_page = |index: &usize| self.is_moved(at) && is_a_page(*index, at);
+                above().take_while(is_a_page).last().or_else(|| above().next()).or_else(first)
+            }
             (Move::Letter(letter), _) => {
                 let begins = |index: &usize| {
                     let first = items[*index].label.chars().next();
@@ -458,6 +466,53 @@ mod tests {
             pages += 1;
             assert!(pages < 20);
         }
+    }
+
+    /// Goes from one end of a menu to the other with a key for pages, and holds that all that can be chosen was seen on the way.
+    fn leaf(items: &[MenuItem], mut rows: Rows, wish: Move) -> Vec<usize> {
+        let ends = if wish == Move::PageDown { (Move::First, Move::Last) } else { (Move::Last, Move::First) };
+        let mut marked = None;
+        let mut way = alloc::vec![press(&mut rows, items, &mut marked, ends.0)];
+        let whole = |rows: &Rows| -> Vec<usize> { rows.rows(items).filter(|row| rows.is_whole(row)).map(|row| row.index).collect() };
+        while Some(way[way.len() - 1]) != rows.after(items, None, ends.1) {
+            let (from, was_seen) = (way[way.len() - 1], whole(&rows));
+            let to = press(&mut rows, items, &mut marked, wish);
+            assert!(if wish == Move::PageDown { to > from } else { to < from }, "{wish:?} from {from} to {to}");
+            let is_seen = whole(&rows);
+            let mut between = (from.min(to)..=from.max(to)).filter(|&index| items[index].selectable());
+            assert!(between.all(|index| was_seen.contains(&index) || is_seen.contains(&index)), "{wish:?} from {from} to {to}");
+            way.push(to);
+        }
+        way
+    }
+
+    #[test]
+    fn a_page_is_what_one_sees_also_between_lines_and_what_cannot_be_chosen() {
+        // The menu of a program: of every five items one is a line and two are grey.
+        let item = |number: u16| match number % 5 {
+            1 => MenuItem::separator(),
+            2 | 3 => MenuItem::new(number, "grey").enabled(false),
+            _ => MenuItem::new(number, "x"),
+        };
+        let items: Vec<MenuItem> = (0..64).map(item).collect();
+        for foot in [0, 6] {
+            let rows = Rows::new(&items, foot, 432);
+            assert!(rows.is_cut());
+            let (down, up) = (leaf(&items, rows, Move::PageDown), leaf(&items, rows, Move::PageUp));
+            assert!((3..12).contains(&down.len()) && (3..12).contains(&up.len()), "{down:?} {up:?}");
+        }
+        // More than a page of grey ones: a key goes to what is behind them, and is never without an answer.
+        let items: Vec<MenuItem> = (0..64).map(|number| MenuItem::new(number, "x").enabled(number % 63 == 0)).collect();
+        let rows = Rows::new(&items, 0, 432);
+        assert_eq!((leaf(&items, rows, Move::PageDown), leaf(&items, rows, Move::PageUp)), (alloc::vec![0, 63], alloc::vec![63, 0]));
+        let mut turned = rows;
+        turned.turn(1);
+        for wish in [Move::Next, Move::PageDown, Move::Previous, Move::PageUp] {
+            assert_eq!(turned.after(&items, None, wish), Some(63));
+        }
+        turned.turn(100);
+        let items: Vec<MenuItem> = (0..64).map(|number| MenuItem::new(number, "x").enabled(number == 0)).collect();
+        assert_eq!(turned.after(&items, None, Move::Next), Some(0));
     }
 
     #[test]

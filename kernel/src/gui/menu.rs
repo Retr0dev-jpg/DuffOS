@@ -113,9 +113,9 @@ impl Menu {
         }
     }
 
-    /// Marks the first item that can be chosen.
+    /// Marks the first item that can be chosen, and brings it into sight.
     pub fn mark_first(&mut self) {
-        self.hovered = self.items.iter().position(MenuItem::selectable);
+        self.go(Move::First);
     }
 
     /// The area of the screen that an item takes.

@@ -33,18 +33,23 @@ wait-log "desktop| window 1 opened: " 60
 key alt-f4
 wait-serial "desktop| window 1 closed" 20
 
-# Page by page: a page ends where the programs do, and the next one is at the very end.
+# Page by page: first the first program, then the last one that shows. After that a page ends where the
+# programs do, and the next one is at the very end.
 key ctrl-esc
 wait-serial "desktop| menu at 8 4: " 10
 key pgdn
 key pgdn
-wait-serial "desktop| menu shows File Explorer to Settings" 10
 key pgdn
 wait-serial "desktop| menu shows Copies to Programs and Updates" 10
+# From there to the last program, to the first one that shows, and then the others move.
 key pgdn
 key pgup
 key pgup
-wait-serial "desktop| menu shows Beep to Install DuffOS" 10
+key pgup
+wait-serial "desktop| menu shows Notepad to Threads" 10
+key end
+key pgup
+wait-serial "desktop| menu shows Copies to Programs and Updates" 10
 key home
 wait-serial "desktop| menu shows Notepad to Threads" 10
 key end
