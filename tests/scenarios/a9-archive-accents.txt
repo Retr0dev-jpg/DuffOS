@@ -1,0 +1,118 @@
+# A ZIP from a Mac, where an accent is a character of its own behind its letter. What is unpacked
+# has names such as a keyboard writes them, and a file that is there already and only looks the
+# same is neither replaced nor asked about. A name and a text that were there before stay what they
+# are, to the byte: a letter and its accent are drawn as one sign, the caret and the selection go
+# over both, and Backspace takes both away.
+option features test-mirror
+option add-file crates/archive/tests/samples/mac.zip /Home/Mail/mac.zip
+option add-file tests/files/accents.txt "/Home/Mail/Perché.txt"
+option add-file tests/files/accents.txt "/Home/Mail/Così.txt"
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "cd /Home/Mail"
+wait-serial "shell? /Home/Mail> " 20
+line "/System/Apps/archive.app -x mac.zip ."
+wait-serial "shell| 3 files extracted into /Home/Mail." 20
+wait-serial "shell? /Home/Mail> " 20
+line "ls"
+wait-serial "shell|      <DIR>  Città" 20
+wait-serial "shell|         96  Così.txt" 20
+wait-serial "shell|         14  Perché 2.txt" 20
+wait-serial "shell|         96  Perché.txt" 20
+wait-serial "shell? /Home/Mail> " 20
+line "cat C*.txt"
+wait-serial "shell| Perché no? Così è la città." 20
+wait-serial "shell? /Home/Mail> " 20
+wait-idle
+shot a9-archive-accents-01-prompt
+# A name out of the window, and into the line that is typed.
+mouse-to 178 226
+mouse-drag-to 240 226
+key ctrl-c
+wait-serial "shell# copied: Così.txt" 10
+type "cat "
+key ctrl-v
+key ret
+wait-serial "shell| Perché no? Così è la città." 20
+wait-serial "shell? /Home/Mail> " 20
+
+# In the File Explorer: names of both kinds.
+line "/System/Apps/explorer.app /Home/Mail"
+wait-serial "explorer| shows: Città, Così.txt, mac.zip, Perché 2.txt, Perché.txt" 20
+wait-idle
+shot a9-archive-accents-02-explorer
+key end
+wait-serial "selected Perché.txt" 10
+key ret
+wait-serial "notepad| line 1 column 1 of 3 lines" 20
+# Six letters, of which the last one has its accent behind it: the caret is behind both.
+key right
+key right
+key right
+key right
+key right
+wait-serial "notepad| line 1 column 6 of 3 lines" 10
+key right
+wait-serial "notepad| line 1 column 8 of 3 lines, selected \"\"" 10
+key shift-left
+wait-serial "notepad| line 1 column 6 of 3 lines, selected " 10
+key shift-end
+wait-idle
+shot a9-archive-accents-03-notepad
+key right
+key home
+key right
+key right
+key right
+key right
+key right
+key right
+key backspace
+wait-serial "notepad| line 1 column 6 of 3 lines, selected \"\"" 10
+key e
+key ctrl-s
+wait-serial "notepad| saved /Home/Mail/Perché.txt" 10
+key alt-f4
+wait-serial "Stopped notepad" 10
+
+# What is in the archive, before it is unpacked: drawn the same, and the copy that is opened has the
+# name that can be typed.
+wait-aside "desktop| focus " 10
+key home
+key down
+key down
+wait-serial "selected mac.zip" 10
+key ret
+wait-serial "archive| shows: " 20
+wait-idle
+shot a9-archive-accents-04-archive
+key end
+key ret
+wait-aside "archive| opened /tmp/opened/{n:window}/mac/Perché.txt with /System/Apps/notepad.app" 20
+wait-serial "notepad| opened /tmp/opened/{n:window}/mac/Perché.txt" 20
+key alt-f4
+wait-serial "Stopped notepad" 10
+key alt-f4
+wait-serial "Stopped archive" 10
+wait-aside "desktop| focus " 10
+key alt-f4
+wait-serial "Stopped file explorer" 10
+wait-idle
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-file "/Home/Mail/Perché.txt" "Perche no? Così è la città."
+host-file "/Home/Mail/Così.txt" "Perché no? Così è la città."
+host-file "/Home/Mail/Perché 2.txt" "From the Mac."
+host-file "/Home/Mail/Città/Così è.txt" "Così è."
+host-file "/Home/Mail/Città/Škoda.txt" "Škoda."
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

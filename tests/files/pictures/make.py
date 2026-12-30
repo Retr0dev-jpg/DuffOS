@@ -108,6 +108,24 @@ def leaf(side):
     return Image.alpha_composite(under, Image.merge('RGBA', [*colour.split(), shape]))
 
 
+def hut(width, height):
+    """A hut in front of hills. There is little to see in it, so its file is small."""
+    picture = Image.new('RGB', (width, height), (150, 190, 224))
+    draw = ImageDraw.Draw(picture)
+    draw.ellipse([width * 0.68, height * 0.12, width * 0.80, height * 0.28], fill=(255, 238, 180))
+    draw.polygon([(0, height * 0.62), (width * 0.3, height * 0.36), (width * 0.62, height * 0.64), (width, height * 0.5), (width, height), (0, height)],
+                 fill=(118, 140, 134))
+    draw.rectangle([0, height * 0.72, width, height], fill=(196, 178, 120))
+    left, top, right, foot = round(width * 0.40), round(height * 0.52), round(width * 0.54), round(height * 0.74)
+    draw.rectangle([left, top, right, foot], fill=(146, 62, 48))
+    draw.polygon([(left - 80, top), ((left + right) // 2, top - 330), (right + 80, top)], fill=(70, 60, 62))
+    draw.rectangle([left + 90, top + 220, left + 270, foot], fill=(244, 240, 230))
+    # The bars of the window are four pixels wide, so they are lost in a smaller picture.
+    for x in range(left + 360, left + 600, 8):
+        draw.rectangle([x, top + 220, x + 3, top + 460], fill=(244, 240, 230))
+    return picture
+
+
 def clock(side, frames):
     """A hand that goes round, in so many pictures."""
     for number in range(frames):
@@ -189,3 +207,7 @@ row = b'\4' + b'\0' * 10_000
 first = b'\1' + b'\x9c' + b'\0' * 9999
 with open(path('long.png'), 'wb') as file:
     file.write(png(10_000, 8000, zlib.compress(first + row * 7999, 9)))
+# As large as a camera makes them: sixteen million pixels, and a GIF of twelve million that
+# does not move.
+hut(4800, 3600).save(path('hut.jpg'), quality=70, optimize=True)
+hut(4000, 3000).quantize(16, dither=Image.Dither.NONE).save(path('hut.gif'))

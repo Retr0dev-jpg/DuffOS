@@ -26,6 +26,10 @@ on working meanwhile. If a name is taken already, you are asked:
 
 "For all that follow" gives the same answer to every name after it.
 
+In an archive from a Mac a letter and its accent are two characters. They
+become one, so that the name can be typed. If what is there already only
+looks the same, it stays and the new one gets another name.
+
 The window of an archive
 
   A double click on an archive shows what is in it, folder by folder, as
