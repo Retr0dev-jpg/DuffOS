@@ -1612,13 +1612,21 @@ top of a disk as well.
 * A window that shows a stick goes back to the disks when the stick goes, and
   the line at its bottom says "The disk STICK was taken out." Notepad keeps the
   text, and saving says that the disk is not there and offers **Save as...**;
-  Pictures keeps the picture, and Archive its list. Player stops, and plays the
-  same list again when the stick is back. A shortcut to a file on the stick says
+  Pictures keeps the picture, and Archive its list. Player plays to its end what it has read already, names one
+  song and stops, and plays the same list again when the same stick is back. A shortcut to a file on the stick says
   that the disk is not open, and works again when it is.
+* **If a part of a folder cannot be read you are told.** The File Explorer shows what is left, with a line above it:
+  *Something in this folder cannot be read and is missing here.* A copy takes what can be read and names at the end
+  what is missing. To move such a folder to another disk, or to delete it, is refused: what cannot be seen would
+  be gone. Copy it, then have the disk repaired. At the prompt `ls`, `find`, `grep -r` and `cp -r` say it on a line of its own and end with an error
+  code; and [Backup](#backup) says that files can be missing, and deletes no older backup then.
 * A volume that is damaged can be read and not written to, until it is repaired.
   A check says beforehand what a repair would do: which files would lose their
-  end, and what has no folder any more. That goes to `/Recovered` on that volume;
-  with FAT32 a report lies beside it, `report.txt`. What cannot be saved is lost:
+  end, and what has no folder any more. That goes to `/Recovered` on that volume, with a report in words,
+  `report.txt`: what was damaged, what is gone, and what has another name or place now. With users only an administrator can
+  read it, for it has the names of everybody's files. **A full disk can be repaired too**: DuffFS keeps 32 KB aside
+  for that. Where that is not enough damaged files are deleted to make room, but only if somebody has agreed to it, by *Repair...*
+  after a check that has named them, or by asking for a check of the disk of the system. What cannot be saved is lost:
   so nothing is repaired without being asked for, and with [users](#users) an
   administrator is asked as well (at the prompt after `admin`). To open a disk,
   to check it, to copy from it and to it and to take it out takes none; that
@@ -1686,7 +1694,7 @@ is pressed on:
 | a place in the sidebar of the File Explorer | Open, Open in a new window; for *Computer* also Manage disks |
 | text in Notepad or in a text field | Undo, Redo, Cut, Copy, Paste, Select all |
 | the Command Prompt | Copy, Paste, Select all |
-| a row of the Task Manager | Switch to, End task; for a program also Low priority and Normal priority, with a mark beside the one it has |
+| a row of the Task Manager (also Shift+F10) | Switch to, End task; for a program also Low priority and Normal priority, with a mark beside the one it has |
 | a question or a message | its answers: *Save*, *Don't save*, *Cancel*, ... |
 | the panel that chooses a file | Open or Save, Go up one folder, Cancel |
 
@@ -1722,6 +1730,12 @@ as nearly all laptops have them since about 2015, over USB or over I2C, a bus in
 the computer. Every other one is the mouse that it plays, and does what it does by
 itself. **No hand has ever tried it**: how fast the pointer is, how long a touch is a
 tap, how far two fingers go for a line, all of that was chosen on paper.
+
+**What takes longer than a moment** (copying, moving, deleting, emptying the bin) gets a small window with a bar, the name of
+the file and **Cancel**, in the File Explorer and on the desktop. On the desktop one can go on meanwhile, and up to four such
+things go on at once; the File Explorer does one after the other. Cancel, Escape and the X stop it, and what was stopped is said: a copy
+leaves nothing half there, and what was to be moved to another disk is still where it was. Once everything has arrived and is
+only being taken away from where it was, Cancel is grey: stopping then would leave it in both places.
 
 **Copy and paste.** Ctrl+C, Ctrl+X and Ctrl+V work in every program and in
 every text field, and what is copied in one program can be pasted in
@@ -2445,7 +2459,7 @@ command that only test builds have.)
 Ctrl+Shift+Esc opens it from anywhere; it is also in the Menu and in the menu
 of the taskbar. At the top: how busy the computer is, how much memory is in
 use, and below it how much of [swap](#swap), if there is any ("Swap 153 of 255
-MiB"), how many tasks there are, and how the network stands (*off in safe mode*),
+MiB"), how many threads all programs have together, of how many there can be, and how the network stands (*off in safe mode*),
 with how much was sent and received since the start. Below that the list, read
 again every second: the open windows first, then the programs that run without
 a window (the Desktop, which draws the icons, is always one of them), then the
@@ -2462,7 +2476,7 @@ them together are 100 %: a program that keeps one of four busy has 25 %, and
 |----|---------|
 | bring a window to the front | select its row and press Enter, or double-click it, or use **Switch to** |
 | end a program | select its row and press Delete, or use **End task** |
-| let a program have only the time that the others leave | *Low priority* in the menu of its row; *Normal priority* takes that back |
+| let a program have only the time that the others leave | *Low priority* in the menu of its row (right button, or Shift+F10), and the list says so in the place of its state; *Normal priority* takes that back. A program that asks for a low priority itself keeps it, and *Normal priority* is grey then |
 
 *End task* tells the program to close at once. If its window holds work
 that is not saved, the Task Manager asks first, because that work is lost.
@@ -2497,9 +2511,8 @@ there first.
 
 The registry (see [The registry](#the-registry)) in a window, so that it can be
 read and changed without the Command Prompt. At the left the folders: the
-branches `system`, `types` and `apps`, and the folders their keys name (`user`,
-which a computer with [users](#users) has besides, only `reg` at the prompt
-shows so far), each with the number of values in it. At the right the values of
+branches `system`, `types` and `apps`, and `user` with what somebody has set for himself on a
+computer with [users](#users), and the folders their keys name, each with the number of values in it. At the right the values of
 the chosen folder, with their kind. Below them the chosen value, to change: a
 switch for yes or no, a field for the others, *Cancel* and *Save*. A line below
 says who uses the value, or what went wrong. At the top the way to the folder,
@@ -2507,7 +2520,8 @@ a field that looks for words in every key and value, *New value* and *Delete*;
 at the bottom how many values show and the file they are kept in.
 
 A setting of the system that nothing is stored for is shown all the same,
-in grey and marked *default*: it is what the system uses then. *Save*
+in grey and marked *default*: it is what the system uses then. Beside a setting of the computer
+it says if you have one of your own that holds in its place. *Save*
 stores it; *Delete* on a stored one gives the default back. `reg` at the
 Command Prompt shows only what is stored.
 
@@ -3726,7 +3740,7 @@ of Settings.
 | take a stick out | **Safely remove** |
 | begin anew with a disk | **Whole disk**, *New partition table...*, with one partition or none |
 | write the image of a disk to a stick, the ISO image of DuffOS for example | **Whole disk**, *Write an image to this disk...*. It is read back and compared |
-| keep a disk as a file | **Whole disk**, *Make an image of this disk...*, every byte of it |
+| keep a disk as a file | **Whole disk**, *Make an image of this disk...*, every byte of it. From a disk that is dying it takes first what can be read quickly, then the bad places once more in small pieces; what is missing is zeros in the image and stands in a list beside it, `<name>.missing.txt` |
 | put a table in order whose first copy is damaged | **Repair the table...**, which stands there only then. Nothing is lost |
 
 * **Everything that is lost is said before**, with the name of the partition, the
@@ -5405,16 +5419,14 @@ responding.
 * **Disks as such.** A program of the system can read any sector of any disk,
   past the file system, and write to those it has claimed before: whole sectors
   of the disk, eight parts at a time, a mebibyte with each call. A claim is
-  refused if a volume that is open lies there or another program has it, and it
+  refused if a volume that is open lies there or another program has it, unless the program asks for the
+  volumes to be closed: then the system opens them again when nobody has their places any more, except where something was written to them. A claim
   goes when the program ends, however that is. The number of a disk is given
   again when that one is gone and nobody uses it any more; so a program reaches
   only those that were there when it last asked which there are. This is what
   *Install DuffOS*, *Disks* and *Recovery* write with (`duffos_sdk::disk`). A
   claim that is refused names the program that has the place. On a computer with
-  users it takes an administrator. A
-  volume that is in the way can be closed and its disk left where it is
-  (`volumes::close`): a stick that is ejected is stopped, and is gone until it
-  is plugged in again, which would open the volume once more.
+  users it takes an administrator.
 * **Volumes** (`duffos_sdk::volumes`). Any program may list those beside the one
   of the system, and open, check and close them if it may use all files of the
   user, for these are among them; nothing on them is `/System` or `/Apps` to the
@@ -5703,7 +5715,9 @@ test fails, user space stays closed and the log says why.
 * **Sound on USB** (`kernel/src/drivers/usb/audio.rs`): the driver takes the
   form of sound that suits the mixer best from what a device says it can play
   (`crates/audio/src/uac.rs`), two channels and 48,000 frames a second before
-  others, and tells it the rate and the volume. The bus gives 1,000 or 8,000
+  others, and tells it the rate and the volume. Whatever a device is asked, a task of its own asks it: the mixer never
+  waits for an answer, and what plays goes on, also until another output that was chosen is ready. If the bus has no room for the best
+  form at the moment, a lesser one is taken and the best one tried again the next time. The bus gives 1,000 or 8,000
   turns a second, and each packet has exactly what the device plays meanwhile.
   Many have a clock of their own and say every few milliseconds how much they
   want; that is followed (`pace.rs`). How far the sound is comes from the
@@ -9004,7 +9018,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 4439 tests of the hardware-independent crates, of the SDK and
+* `cargo test`: 4499 tests of the hardware-independent crates, of the SDK and
   of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
   among them the FAT32 driver against an independent implementation, with power
   loss and disk failures at every single write (renaming included); the text
@@ -9126,10 +9140,10 @@ In short:
   step and up to no good; and an encrypted disk whose key lies in two places,
   each cut, damaged and unreadable in turn; the ciphers with the examples of
   their standards; and whatever reads a file or an answer from outside fed with
-  damaged data. (`cargo test` counts 4479, because 40 of them, for the ciphers, run
+  damaged data. (`cargo test` counts 4539, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 988 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 1014 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,

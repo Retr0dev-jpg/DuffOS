@@ -178,7 +178,7 @@ mod tests {
             FsError::NotAllowed(NO_PROGRAM),
             FsError::Disk(BlockError::Removed),
             FsError::Disk(BlockError::DeviceError),
-            FsError::Corrupt("a folder has a hole"),
+            FsError::Corrupt("a part of a folder is gone"),
         ] {
             assert!(!follows_everything(lasting), "{lasting:?}");
         }

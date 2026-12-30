@@ -13,7 +13,7 @@ key down
 wait-serial "disks| marked: DUFFOS [(Format...) | (Delete...) | Check...] " 10
 key tab
 key ret
-wait-serial "dialog| Check DUFFOS for errors?: DuffOS runs from this disk, so it is checked when the computer starts the next time. [Restart now | At the next start | Cancel]" 10
+wait-serial "dialog| Check DUFFOS for errors?: DuffOS runs from this disk, so it is checked when the computer starts the next time, and repaired if it is damaged. If it is too full for that, files that are damaged anyway are deleted. [Restart now | At the next start | Cancel]" 10
 wait-idle
 shot a9-disks-check-root-1-question
 key esc
