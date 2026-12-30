@@ -178,7 +178,7 @@ mod tests {
             FsError::NotAllowed(NO_PROGRAM),
             FsError::Disk(BlockError::Removed),
             FsError::Disk(BlockError::DeviceError),
-            FsError::Corrupt("a folder has a hole"),
+            FsError::Corrupt("two chains share a cluster"),
         ] {
             assert!(!follows_everything(lasting), "{lasting:?}");
         }
