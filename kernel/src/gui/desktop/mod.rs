@@ -98,7 +98,7 @@ mod windows;
 
 pub use notices::{
     Notification, keep_answer, log_start, log_stop, notice, notify, notify_as, notify_from, notify_with_folder,
-    notify_with_page, withdraw, withdraw_about,
+    notify_with_page, notify_with_recovery, withdraw, withdraw_about,
 };
 pub use tray::FIREWALL_PAGE;
 

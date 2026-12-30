@@ -19,7 +19,7 @@ use duffos_pack::versions;
 
 use crate::Result;
 
-use super::{ImageFile, SYSTEM_PARTITION, change_efi_partition, change_partition, efi_partition, partition_named};
+use super::{ImageFile, SYSTEM_PARTITION, change_efi_partition, change_partition, damage, efi_partition, partition_named};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BootChange {
@@ -40,6 +40,9 @@ pub enum BootChange {
     /// once more, under the number [`OLDER`], and of its programs the file that says whose
     /// they are. It is there to be gone back to and to make room, not to be started.
     Before,
+    /// The same, and the table of the EFI partition says that nothing is where the kernel of that
+    /// version begins: it is damaged, and everything the next start needs is there all the same.
+    DamagedBefore,
     /// The version that is used has taken the place of one from before DuffFS, whose kernel
     /// is still there to go back to.
     OlderBefore,
@@ -49,7 +52,7 @@ pub enum BootChange {
     NearlyFull(u64),
 }
 
-/// The version that [`BootChange::Before`] and [`BootChange::OlderBefore`] put there. It
+/// The version that [`BootChange::Before`] and those after it put there. It
 /// knows nothing of DuffFS.
 const OLDER: &str = "0.5.0";
 /// The files that take the room on the EFI partition and on the volume of the system.
@@ -168,6 +171,7 @@ impl BootChange {
             | BootChange::NoRecord
             | BootChange::NoKernel
             | BootChange::Before
+            | BootChange::DamagedBefore
             | BootChange::OlderBefore
             | BootChange::LittleRoom(_)
             | BootChange::NearlyFull(_) => None,
@@ -190,7 +194,7 @@ impl BootChange {
             }
         }
         match self {
-            BootChange::Before => {
+            BootChange::Before | BootChange::DamagedBefore => {
                 let whose = format!("{}/{}", versions::kept(OLDER, versions::PROGRAMS), versions::VERSION_FILE);
                 changed = store(image, &[(whose, versions::version_text(OLDER).into())])?;
             }
@@ -212,11 +216,22 @@ impl BootChange {
                     let kernel = used_kernel(volume)?;
                     Ok(volume.remove(&kernel).map_err(|e| e.to_string())?)
                 }
-                BootChange::Before => add_version_before(volume),
+                BootChange::Before | BootChange::DamagedBefore => add_version_before(volume),
                 BootChange::OlderBefore => put_older_before(volume),
                 BootChange::LittleRoom(left) => fill(volume, OF_SOMEBODY_ELSE, *left),
             })
         })?);
+        if *self == BootChange::DamagedBefore {
+            changed.extend(change_efi_partition(image, |bytes| {
+                let mut first = 0;
+                let bytes = with_volume(bytes, |volume| {
+                    let runs = volume.runs(&volume::kernel_path(OLDER)).map_err(|e| e.to_string())?;
+                    first = runs.first().ok_or("the kernel has no place on the disk")?.0;
+                    Ok(())
+                })?;
+                damage::give_up_a_file(bytes, first)
+            })?);
+        }
         Ok(changed)
     }
 }
@@ -369,6 +384,16 @@ mod tests {
             assert_eq!((with_before.current(), with_before.version_before(&kernels)), (Some("0.0.1"), Some(OLDER)));
             assert_eq!((with_before.root(), with_before.is_entry_wanted()), (record.root(), true));
             assert_eq!(read_guest_file(image, SYSTEM_PARTITION, "/System/Versions/0.5.0/Apps/version.txt").unwrap(), b"0.5.0\n");
+            // The same with a kernel that is damaged: nobody needs it, and the volume does not say so.
+            let damaged = Temporary::new("setup-damaged");
+            std::fs::copy(image, &damaged.0).unwrap();
+            BootChange::DamagedBefore.apply(&damaged.0, nothing).unwrap();
+            let (record, kernels) = boot_files(&damaged.0);
+            assert_eq!(record.unwrap().version_before(&kernels), Some(OLDER));
+            let efi = efi_partition(&damaged.0).unwrap();
+            let bytes = ImageFile::open(&damaged.0).unwrap().contents(&efi).unwrap();
+            let mut volume = Fat32::mount(MemoryDisk::from_vec(bytes), clock).unwrap();
+            assert!(!volume.was_dirty() && volume.look(&mut |_| {}).unwrap().damage.is_some());
             BootChange::LittleRoom(200_000).apply(image, nothing).unwrap();
             BootChange::NearlyFull(400_000).apply(image, nothing).unwrap();
             let volumes = [(efi_partition(image).unwrap(), 200_000), (partition_named(image, SYSTEM_PARTITION).unwrap(), 400_000)];

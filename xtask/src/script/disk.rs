@@ -211,7 +211,10 @@
 //!                               removes the kernel of the version that is used; before
 //!                               has a version 0.5.0 there that was used before, whose
 //!                               kernel is the same one under another name, to be given
-//!                               up and not to be started; older-before leaves the kernel
+//!                               up and not to be started; damaged-before does the same,
+//!                               and the table of that partition says that nothing is where
+//!                               this kernel begins, so it is damaged and does not say so;
+//!                               older-before leaves the kernel
 //!                               of a version from before DuffFS there (0.5.0), as the one
 //!                               the version that is used has taken the place of;
 //!                               little-room <KB> fills the EFI partition with a file of
@@ -715,6 +718,7 @@ fn boot_files(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         "no-record" => BootChange::NoRecord,
         "no-kernel" => BootChange::NoKernel,
         "before" => BootChange::Before,
+        "damaged-before" => BootChange::DamagedBefore,
         "older-before" => BootChange::OlderBefore,
         "little-room" => BootChange::LittleRoom(u64::from(words.number::<u32>(1)?) * 1024),
         "nearly-full" => BootChange::NearlyFull(u64::from(words.number::<u32>(1)?) * 1024),
@@ -1480,6 +1484,7 @@ mod tests {
         assert_eq!(options.boot_changes, [BootChange::Before, BootChange::LittleRoom(2_048_000)]);
         let options = with("option boot-files nearly-full 100\n").unwrap().disk;
         assert_eq!(options.boot_changes, [BootChange::NearlyFull(102_400)]);
+        assert_eq!(with("option boot-files damaged-before\n").unwrap().disk.boot_changes, [BootChange::DamagedBefore]);
         assert!(with("option boot-files little-room\n").is_err());
         assert!(with("option boot-files\n").is_err());
         assert!(with("option boot-files other\n").is_err());

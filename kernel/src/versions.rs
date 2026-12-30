@@ -12,7 +12,9 @@
 //! over. What it still leaves is done then, a little at every start until nothing is
 //! left ([`put_in_order`]): the boot manager of this version takes the place of an older
 //! one, and versions go that nobody can need any more. If something of that fails, the
-//! next good start does it.
+//! next good start does it. The partition that the computer starts from is looked through
+//! before anything is done there, and that is the moment at which somebody hears that it is
+//! damaged.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -186,7 +188,19 @@ pub fn tell_that_nobody_knows(error: &NoEsp, before: &str) {
 /// Does what is left of an update after a good start, which the boot record knows of
 /// already. `record` is what it says.
 pub fn put_in_order(record: &Record) {
-    if let Err(error) = esp::with_esp(|volume, place| on_the_esp(volume, place, record)) {
+    let done = esp::is_sound().and_then(|is_sound| {
+        if is_sound {
+            return esp::with_esp(|volume, place| on_the_esp(volume, place, record));
+        }
+        desktop::notify_with_recovery(Kind::Warning, Notification {
+            title: tr("The partition the computer starts from is damaged"),
+            text: tr(
+                "DuffOS works, but one day the computer may not start any more. Until this is repaired no new version is taken. Click here to open Recovery, and choose Repair the start.",
+            ),
+        });
+        Ok(())
+    });
+    if let Err(error) = done {
         log_warn!("Boot files — {error}; the next start puts them in order");
     }
     for version in AT_START.get().into_iter().flatten().filter(|version| !record.may_use(version, VERSION)) {

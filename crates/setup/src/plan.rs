@@ -963,19 +963,26 @@ fn repair(
 }
 
 /// The EFI partition of a disk, if it is damaged and there is nobody but the one
-/// DuffOS on the disk who could have had files on it. A system on another disk
-/// can start from it as well, unless that disk has an EFI partition too.
+/// DuffOS on the disk who could have had files on it.
 fn only_for_this_duffos<'a>(view: &'a DiskView, others: &[DiskView]) -> Option<&'a Part> {
-    let mut all = view.efi_parts();
-    let ((part, efi), None) = (all.next()?, all.next()) else {
-        return None;
-    };
+    let (part, efi) = view.efi_parts().next()?;
     let is_damaged = match efi.unusable {
         // Writing to a disk that cannot be read helps nobody.
         Some(Unusable::Damaged(error)) => !matches!(error, FsError::Disk(_)),
         Some(Unusable::FileSystem(content)) => matches!(content, Content::Unknown | Content::Empty),
         Some(Unusable::NotInOrder) => true,
         _ => false,
+    };
+    (is_damaged && is_only_for_this_duffos(view, others)).then_some(part)
+}
+
+/// Whether there is one EFI partition on this disk, and nobody but the one DuffOS there
+/// who could have files on it. A system on another disk can start from it as well,
+/// unless that disk has an EFI partition too.
+pub fn is_only_for_this_duffos(view: &DiskView, others: &[DiskView]) -> bool {
+    let mut all = view.efi_parts();
+    let (Some((_, efi)), None) = (all.next(), all.next()) else {
+        return false;
     };
     let is_ours = |part: &Part| matches!(part.kind, Kind::Efi(_) | Kind::DuffOs(_) | Kind::DuffOsSwap);
     let needs_none = |other: &DiskView| {
@@ -984,8 +991,7 @@ fn only_for_this_duffos<'a>(view: &'a DiskView, others: &[DiskView]) -> Option<&
     // A table that is odd in any other way may say of it that it is where the
     // table itself is.
     let is_certain = view.closed.is_none() || view.can_restore;
-    let is_alone = !efi.windows && view.roots().count() == 1 && view.parts.iter().all(is_ours) && others.iter().all(needs_none);
-    (is_damaged && is_certain && is_alone).then_some(part)
+    is_certain && !efi.windows && view.roots().count() == 1 && view.parts.iter().all(is_ours) && others.iter().all(needs_none)
 }
 
 /// What a repair does with the files of the system, and which version is there

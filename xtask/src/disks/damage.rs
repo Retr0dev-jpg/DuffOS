@@ -127,6 +127,16 @@ impl Damage {
     }
 }
 
+/// Has the table of a FAT32 volume say that nothing is where a file begins, in both copies.
+/// `first`: the sector of the volume the file begins in. The volume does not say that it was in
+/// use: only who looks through it finds this, or loses the file to the next one that is written.
+pub fn give_up_a_file(volume: Vec<u8>, first: u64) -> Result<Vec<u8>> {
+    let mut volume = Volume::new(volume)?;
+    let into_the_data = (first as usize * SECTOR_SIZE).checked_sub(volume.data).ok_or("no file begins there")?;
+    volume.set_link((into_the_data / volume.cluster_bytes) as u32 + ROOT, 0);
+    Ok(volume.bytes)
+}
+
 fn is_fat32(volume: &[u8]) -> bool {
     volume[82..].starts_with(b"FAT32")
 }

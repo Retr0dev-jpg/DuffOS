@@ -1,0 +1,58 @@
+# The partition the computer starts from is damaged, and does not say so: its table says that nothing
+# is where a kernel begins that nobody needs any more. The computer starts, and looks: the user is told, no
+# update is let onto it, and a click on the notice opens the program that repairs it from within.
+# Then the update is taken, and proves itself.
+option file-system fat32
+option media target
+option target-disk 600 setup
+option boot-files version test-mirror,start-windows
+option boot-files damaged-before
+option features test-mirror,crash-test,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+wait-serial "[ WARN ] Volume the system was started from (disk 0, partition 1) — cluster chain runs into free space; until it is repaired (Recovery, Repair the start) no file is made or removed there" 20
+wait-serial "notice: The partition the computer starts from is damaged. DuffOS works, but one day the computer may not start any more. Until this is repaired no new version is taken. Click here to open Recovery, and choose Repair the start." 10
+wait-idle
+shot i3-esp-damaged-1-notice
+mouse-to 1000 700
+mouse-click
+wait-serial "answered; Recovery opens" 10
+wait-serial "recovery| lines: Go back to DuffOS 0.5.0 | Check the disk | " 60
+key alt-f4
+wait-idle
+line "crash update {n:new}"
+wait-serial "shell| DuffOS {n:new} cannot be entered: the partition the computer starts from is damaged, and Recovery has to repair it first (Settings, page Start)." 60
+wait-serial "shell? /> " 20
+line "/System/Apps/recovery.app"
+wait-serial "recovery| lines: Go back to DuffOS 0.5.0 | Check the disk | " 60
+wait-idle
+key down
+key down
+key down
+key down
+wait-serial "; keyboard on Repair the start" 10
+key ret
+wait-serial "dialog| Repair the start: What the computer starts DuffOS with" 10
+wait-idle
+key ret
+wait-serial "[  OK  ] Repaired the start. The partition the computer starts from was damaged, and is in order again. " 120
+wait-serial "dialog| Repair the start: The partition the computer starts from was damaged, and is in order again." 10
+wait-idle
+shot i3-esp-damaged-2-repaired
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-f4
+wait-idle
+line "crash update {n:new}"
+wait-serial "shell| The next start tries DuffOS {n:new}." 60
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+wait-serial "[  OK  ] Checked the volume the system was started from (disk 0, partition 1); it is in order" 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

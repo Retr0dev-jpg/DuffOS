@@ -14,7 +14,7 @@ use duffos_pack::keys::Keyring;
 use duffos_pack::system::{self as pack, Halt, Head, Known, Updater};
 use duffos_pack::versions::KERNEL_FILE;
 
-use super::{Doubt, NotEntered, enter_on, on_the_esp};
+use super::{Doubt, NotEntered, enter_on, on_a_sound_esp};
 use crate::packages::{Failure, Here, failed, read_whole};
 use crate::{boot, env, fs, system};
 
@@ -112,7 +112,7 @@ pub fn known(path: &str) -> Result<Known, NotTaken> {
 pub fn check_file(path: &str, progress: impl FnMut(&str, u64) -> bool) -> Result<Update, NotTaken> {
     let known = known(path)?;
     let read = |offset, into: &mut [u8]| read_whole(path, offset, into);
-    let checked = on_the_esp(|volume| -> Result<Update, NotTaken> {
+    let checked = on_a_sound_esp(|volume| -> Result<Update, NotTaken> {
         let update = Updater::new(&mut Here).check(known)?;
         let Head { description, files, .. } = &update.head;
         let kernel_bytes = files.iter().find(|file| file.name == KERNEL_FILE).map_or(0, |file| file.size);
@@ -149,7 +149,7 @@ fn doubt_about(path: &str, head: &Head) -> Option<Doubt> {
 pub fn take_file(path: &str, update: &Update, mut progress: impl FnMut(Stage, &str, u64) -> bool) -> Result<(), NotTaken> {
     let read = |offset, into: &mut [u8]| read_whole(path, offset, into);
     let Update { update, .. } = update;
-    on_the_esp(|volume| {
+    on_a_sound_esp(|volume| {
         let mut system = Here;
         let mut updater = Updater::new(&mut system);
         updater.write(update, read, &mut progress)?;

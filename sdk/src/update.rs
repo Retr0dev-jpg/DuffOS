@@ -61,6 +61,9 @@ pub enum NotEntered {
     Damaged(String),
     /// The programs that came with this version are not on the disk any more.
     NoPrograms(String),
+    /// The partition the computer starts from is damaged. What the next start needs is there,
+    /// but nothing more is written to it.
+    DamagedPartition,
     /// Something is wrong on the partition, or with the version.
     Update(NoUpdate),
     /// The system did not do what it was asked for.
@@ -81,6 +84,9 @@ impl Say for NotEntered {
             NotEntered::Damaged(path) => say!(to, "{path} is damaged", path = Plain(path)),
             NotEntered::NoPrograms(version) => {
                 say!(to, "the programs of DuffOS {version} are not on the disk any more", version = Plain(version))
+            }
+            NotEntered::DamagedPartition => {
+                say!(to, "the partition the computer starts from is damaged, and Recovery has to repair it first (Settings, page Start)")
             }
             NotEntered::Update(why) => why.say(to),
             NotEntered::System(error) => error.say(to),
@@ -111,13 +117,13 @@ impl From<FsError> for NotEntered {
 pub fn prepare(version: &str) -> Result<Plan, NotEntered> {
     let path = kernel_path(version)?;
     let size = files::metadata(&path).map_err(|error| NotEntered::File(path, error))?.size;
-    on_the_esp(|volume| Ok(duffos_boot::update::prepare(volume, &system::version(), version, size)?))
+    on_a_sound_esp(|volume| Ok(duffos_boot::update::prepare(volume, &system::version(), version, size)?))
 }
 
 /// Has the next start try a version that is on the volume. What it says it has done was
 /// done also if the power goes right after.
 pub fn enter(version: &str) -> Result<Plan, NotEntered> {
-    on_the_esp(|volume| enter_on(volume, version))
+    on_a_sound_esp(|volume| enter_on(volume, version))
 }
 
 /// The same with the partition the computer starts from in hand.
@@ -176,7 +182,24 @@ fn whole(path: &str) -> Result<Vec<u8>, NotEntered> {
 /// unmounts it again. Nobody else gets it for so long: the system itself comes back later
 /// if it has something to write down there.
 fn on_the_esp<R, E: From<NotEntered>>(f: impl FnOnce(&mut dyn FileSystem) -> Result<R, E>) -> Result<R, E> {
+    unmounted_after(mount_the_esp()?, f)
+}
+
+/// The same for whoever writes new files there. The whole partition is looked through before:
+/// on one that is damaged they could take the place of others, also of those of another system.
+/// It need not say of itself that something is wrong. Nothing is written for that.
+fn on_a_sound_esp<R, E: From<NotEntered>>(f: impl FnOnce(&mut dyn FileSystem) -> Result<R, E>) -> Result<R, E> {
     let mut volume = mount_the_esp()?;
+    if volume.look(&mut |_| {}).map_err(NotEntered::from)?.damage.is_some() {
+        return Err(NotEntered::DamagedPartition.into());
+    }
+    unmounted_after(volume, f)
+}
+
+fn unmounted_after<R, E: From<NotEntered>>(
+    mut volume: Fat32<Partition<OpenDisk>>,
+    f: impl FnOnce(&mut dyn FileSystem) -> Result<R, E>,
+) -> Result<R, E> {
     let result = f(&mut volume);
     // Also after an error: what was done until then is put away.
     let unmounted = volume.unmount();
@@ -200,11 +223,9 @@ fn mount_the_esp() -> Result<Fat32<Partition<OpenDisk>>, NotEntered> {
     })?;
     let device = Partition::new(disk, place.first, place.sectors).map_err(FsError::Disk)?;
     let mut volume = Fat32::mount(device, files::clock)?;
-    if volume.was_dirty()
-        && let Some(damage) = volume.check()?.damage
-    {
+    if volume.was_dirty() && volume.check()?.damage.is_some() {
         // It is what every system on this computer starts from.
-        return Err(FsError::Corrupt(damage).into());
+        return Err(NotEntered::DamagedPartition);
     }
     Ok(volume)
 }

@@ -63,7 +63,7 @@ pub use look::{Closed, DiskView, Division, Kind, Part, ROOT_NAME, RootView, Syst
 pub use mend::{Mended, NotMended, Running, mend_start};
 pub use people::{AllUsers, OneUser, People};
 pub use picture::{Owner, Room, Stripe, widths, with_gaps};
-pub use plan::{Obstacle, Plan, Way, Wish, least_beside, plan};
+pub use plan::{Obstacle, Plan, Way, Wish, is_only_for_this_duffos, least_beside, plan};
 pub use refused::Refused;
 pub use repaired::{Places, Repaired};
 pub use source::{CERTIFICATE_FILE, KERNEL_FILE, LIVE_ICON, Load, MANAGER_FILE, NoLoad, NoSource, Source, survey, version_file};
