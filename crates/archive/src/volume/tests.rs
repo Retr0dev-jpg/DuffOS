@@ -1023,3 +1023,50 @@ fn what_was_changed_beside_the_archive_is_not_lost_without_a_word() {
     assert_eq!(copies.own(&mut disk), own(&["film.avi"], &["notes.txt"]));
     assert_eq!(copies.folder_for(&mut disk, "photos", "film.avi").unwrap(), "/tmp/opened/7/photos 2");
 }
+
+/// A copy that was opened has the name that can be typed. Opened once more it takes the place of
+/// the first one, although the archive has another name for it, and nothing lies beside it.
+#[test]
+fn a_file_from_a_mac_can_be_opened_again() {
+    /// As the window of an archive does it.
+    struct Opening;
+    impl Watch for Opening {
+        fn go_on(&mut self, _: Progress<'_>) -> bool {
+            true
+        }
+
+        fn taken(&mut self, _: Taken<'_>) -> Answer {
+            Answer::Replace
+        }
+
+        fn looks_the_same(&mut self, _: Taken<'_>) -> Answer {
+            Answer::Replace
+        }
+    }
+
+    const APART: &str = "Perche\u{301}.txt";
+    const TOGETHER: &str = "Perch\u{e9}.txt";
+    let mut disk = disk();
+    let mut copies = Copies::new("/tmp/opened/7".into());
+    let open = |disk: &mut Disk, copies: &mut Copies, data: &[u8]| {
+        put(disk, "/Home/mac.zip", &zip_of(&[(APART, data)]));
+        let contents = read(disk, "/Home/mac.zip");
+        let into = copies.folder_for(disk, "mac", APART).unwrap();
+        let volume = info(disk);
+        let unpacking = Unpacking { contents: &contents, chosen: Some(&[0]), from: "", into: &into, volume: &volume, zone: Zone::UTC };
+        let (done, end) = unpack(disk, &unpacking, &mut Opening);
+        assert_eq!((end, done.files, done.failed), (Ok(()), 1, Vec::new()));
+        copies.note(disk, &path::join(&into, TOGETHER));
+        into
+    };
+    for data in [&b"first"[..], b"first", b"the archive is another one by now"] {
+        assert_eq!(open(&mut disk, &mut copies, data), "/tmp/opened/7/mac");
+        let found = tree(&mut disk, "/tmp/opened/7/mac");
+        assert_eq!((names(&found), &found[TOGETHER][..]), (vec![TOGETHER], data));
+        assert!(copies.own(&mut disk).is_empty());
+    }
+    // What somebody has saved beside it stays, by whichever of the two names.
+    put(&mut disk, &format!("/tmp/opened/7/mac/{APART}"), b"mine");
+    assert_eq!(open(&mut disk, &mut copies, b"first"), "/tmp/opened/7/mac 2");
+    assert_eq!(tree(&mut disk, "/tmp/opened/7/mac")[APART], b"mine");
+}

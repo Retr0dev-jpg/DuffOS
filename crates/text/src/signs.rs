@@ -54,15 +54,7 @@ pub fn apart(sign: char) -> Option<(char, char)> {
 }
 
 /// The signs of a text; see [`signs`].
-#[derive(Clone)]
 pub struct Signs<'a>(&'a str);
-
-impl<'a> Signs<'a> {
-    /// The rest of the text, as it is.
-    pub fn as_str(&self) -> &'a str {
-        self.0
-    }
-}
 
 impl Iterator for Signs<'_> {
     type Item = char;
@@ -188,7 +180,5 @@ mod tests {
             }
             assert_eq!(found, expected);
         }
-        let mut some = signs("a\u{308}bc");
-        assert_eq!((some.next(), some.as_str()), (Some('ä'), "bc"));
     }
 }

@@ -3,7 +3,8 @@
 //! The accents of a name are put together ([`crate::names`]). If something in the folder
 //! has the very name that the archive has, that is what it is about: whoever unpacks is
 //! asked about it, as always. If something there only looks the same, nobody is asked, and
-//! nothing is replaced: what is unpacked gets a number.
+//! nothing is replaced: what is unpacked gets a number. The window of an archive does it in
+//! another way with the copies it has made itself ([`Watch::looks_the_same`]).
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -328,12 +329,13 @@ impl Job<'_, '_> {
             Err(FsError::NotFound) => {}
             Err(error) => return Err(error.into()),
             Ok(there) => {
-                let nobody_asks = only_looks_so || there.is_dir || self.written.contains(&folded(&target)) || self.is_the_archive(&there);
+                let nobody_asks = there.is_dir || self.written.contains(&folded(&target)) || self.is_the_archive(&there);
                 let answer = if nobody_asks {
                     Answer::KeepBoth
                 } else {
                     let taken = Taken { path: &target, there: facts(&there), new: (entry.size, entry.modified) };
-                    self.work.watch.borrow_mut().taken(taken)
+                    let mut watch = self.work.watch.borrow_mut();
+                    if only_looks_so { watch.looks_the_same(taken) } else { watch.taken(taken) }
                 };
                 match answer {
                     Answer::Replace => replaces = true,

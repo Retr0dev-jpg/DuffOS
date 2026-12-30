@@ -207,7 +207,7 @@ row = b'\4' + b'\0' * 10_000
 first = b'\1' + b'\x9c' + b'\0' * 9999
 with open(path('long.png'), 'wb') as file:
     file.write(png(10_000, 8000, zlib.compress(first + row * 7999, 9)))
-# As large as a camera makes them: sixteen million pixels, and a GIF of twelve million that
+# As large as a camera makes them: seventeen million pixels, and a GIF of twelve million that
 # does not move.
 hut(4800, 3600).save(path('hut.jpg'), quality=70, optimize=True)
 hut(4000, 3000).quantize(16, dither=Image.Dither.NONE).save(path('hut.gif'))

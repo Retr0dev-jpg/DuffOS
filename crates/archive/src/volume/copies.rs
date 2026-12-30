@@ -13,6 +13,8 @@ use duffos_explorer::names::numbered;
 use duffos_fs::name::names_equal;
 use duffos_fs::{FsError, Metadata, Timestamp, path};
 
+use crate::names::put_together;
+
 /// How long a file is, and when it was changed.
 type State = (u64, Option<Timestamp>);
 
@@ -61,18 +63,26 @@ impl Copies {
 
     /// Where a copy goes of the file `name` out of an archive whose name without its ending is
     /// `stem`: into a folder that is called so. It takes the place of one that is as it was made,
-    /// and of nothing else that is there.
+    /// and of nothing else that is there, neither under the name that the archive has nor under
+    /// the one the copy gets, whose accents are put together.
     pub fn folder_for(&self, files: &mut dyn Files, stem: &str, name: &str) -> Result<String, FsError> {
+        let here = put_together(name);
         let mut number = 1;
         loop {
             let folder = path::join(&self.folder, &numbered(stem, number));
-            let copy = path::join(&folder, name);
-            match files.metadata(&copy) {
-                Err(FsError::NotFound) => return Ok(folder),
-                Err(error) => return Err(error),
-                Ok(found) if !found.is_dir && self.is_as_made(&copy, &found) => return Ok(folder),
-                Ok(_) => number += 1,
+            if self.has_room(files, &path::join(&folder, &here))? && (here == name || self.has_room(files, &path::join(&folder, name))?) {
+                return Ok(folder);
             }
+            number += 1;
+        }
+    }
+
+    /// Whether nothing is there, or a copy that is as it was made.
+    fn has_room(&self, files: &mut dyn Files, copy: &str) -> Result<bool, FsError> {
+        match files.metadata(copy) {
+            Err(FsError::NotFound) => Ok(true),
+            Err(error) => Err(error),
+            Ok(found) => Ok(!found.is_dir && self.is_as_made(copy, &found)),
         }
     }
 
