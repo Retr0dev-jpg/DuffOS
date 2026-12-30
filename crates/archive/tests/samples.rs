@@ -2,6 +2,7 @@
 //! in them, and that a damaged one is an error or an archive, and nothing else.
 
 use duffos_archive::gzip;
+use duffos_archive::names::Names;
 use duffos_archive::tar::{self, Plain, Source};
 use duffos_archive::{ArchiveError, Bytes, Entry, Method, Stop, extract, list, safe_name, total_size};
 use duffos_fs::Timestamp;
@@ -97,6 +98,23 @@ fn what_other_programs_pack_as_zip_is_unpacked() {
     let found = unpack(sample!("dos.zip")).unwrap();
     let files: Vec<_> = things().into_iter().filter(|(_, data)| data.is_some()).collect();
     assert_things("dos.zip", &found, &files);
+}
+
+#[test]
+fn a_mac_writes_an_accent_behind_its_letter() {
+    let entries = list(&mut sample!("mac.zip")).unwrap();
+    let (mut names, mut given) = (Vec::new(), Names::new());
+    for entry in &entries {
+        names.push((entry.name.as_str(), given.add(&entry.name, entry.is_dir).unwrap()));
+    }
+    let of = |name: &'static str, unpacked: &str| (name, unpacked.to_string());
+    let expected = [
+        of("Perche\u{301}.txt", "Perché.txt"),
+        of("Citta\u{300}", "Città"),
+        of("Citta\u{300}/Cosi\u{300} e\u{300}.txt", "Città/Così è.txt"),
+        of("Citta\u{300}/S\u{30C}koda.txt", "Città/Škoda.txt"),
+    ];
+    assert_eq!(names, expected);
 }
 
 #[test]
@@ -208,7 +226,7 @@ fn what_gzip_packs_is_unpacked() {
     assert_eq!(gunzip(sample!("two.gz"), 2931 + 699), Err(ArchiveError::TooLarge));
 }
 
-const SAMPLES: [(&str, &[u8]); 17] = [
+const SAMPLES: [(&str, &[u8]); 18] = [
     ("zip.zip", sample!("zip.zip")),
     ("zip-64.zip", sample!("zip-64.zip")),
     ("zip-pipe.zip", sample!("zip-pipe.zip")),
@@ -218,6 +236,7 @@ const SAMPLES: [(&str, &[u8]); 17] = [
     ("java.zip", sample!("java.zip")),
     ("python.zip", sample!("python.zip")),
     ("dos.zip", sample!("dos.zip")),
+    ("mac.zip", sample!("mac.zip")),
     ("gnu.tar", sample!("gnu.tar")),
     ("python.tar", sample!("python.tar")),
     ("ustar.tar", sample!("ustar.tar")),
