@@ -4,7 +4,7 @@
 //! start of a new version is the only one it gets. So the kernel tells it, in the boot
 //! record, when a start was good. What that means is in [`duffos_boot::proof`]: the
 //! desktop has been there for ten seconds and still goes on, or the system is shut down
-//! in an orderly way before that.
+//! in an orderly way before that, and the desktop ends when it is told to.
 //!
 //! The first start of a new version, a trial, also has to come to an end if it is no
 //! good. Then the computer restarts by itself, and the boot manager goes back to the
@@ -29,11 +29,13 @@
 //!   that failed is none: whoever tries it again for ever does not get anywhere;
 //! * once the start is over, each time that the task goes through what it looks after;
 //! * each time that the desktop goes through its loop, which it does four times in a second at
-//!   least, if nobody does anything either. As long as there is no volume that is the panel for
-//!   the password of the disk: while it is there somebody is waited for, and that may take
-//!   any time. Later it is the desktop, or the panel for signing in or the guide of the first
-//!   start on it: it has to come and to go on, and what the user does meanwhile does not
-//!   matter.
+//!   least, if nobody does anything either. For the desktop itself that counts from the moment on
+//!   at which there is a volume: it, or the panel for signing in or the guide of the first
+//!   start on it, has to come and to go on, and what the user does meanwhile does not
+//!   matter. For the task `kernel` it counts while that waits for what somebody says ([`Waits`]),
+//!   which may take any time: for the password of the disk, before there is a volume, and for what
+//!   is to become of work that is not saved, when the system is shut down or somebody signs out.
+//!   That a shutdown was asked for is no step: a task that stands still does not hear of it.
 //!
 //! The choices of the start need no such thing: the boot manager shows them, before it starts
 //! a kernel. What stands still before the kernel has its timer the firmware ends, as long as it
@@ -63,7 +65,7 @@ use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{InitCell, SpinLock};
 use crate::task::{self, TaskId};
 use crate::util::FixedString;
-use crate::{VERSION, boot, disklock, fs, next_start, power, time, versions};
+use crate::{VERSION, boot, disklock, fs, next_start, time, versions};
 
 /// How often it is looked whether the desktop has come, and later whether it has been
 /// there for long enough.
@@ -89,6 +91,8 @@ struct Watch {
 static IS_WATCHED: AtomicBool = AtomicBool::new(false);
 /// The steps of the task `kernel` in a start that is looked after.
 static STEPS: AtomicU32 = AtomicU32::new(0);
+/// That task waits for what somebody says who sits at the computer.
+static WAITS: AtomicBool = AtomicBool::new(false);
 /// The start was a good one, but the disk did not take that. Only the shutdown tries it
 /// once more.
 static UNSAID: AtomicBool = AtomicBool::new(false);
@@ -165,6 +169,24 @@ pub fn makes_a_step() {
     }
 }
 
+/// As long as this is there, the task `kernel` waits for what somebody says who sits at the
+/// computer. That may take any time, so the desktop, which shows the question, moves on for it.
+/// Only that task has one, and never two of them.
+pub struct Waits(());
+
+impl Waits {
+    pub fn for_somebody() -> Self {
+        WAITS.store(true, Ordering::Release);
+        Self(())
+    }
+}
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        WAITS.store(false, Ordering::Release);
+    }
+}
+
 /// It is known by now whether there is a volume to run from: starts to watch how far the start
 /// gets, if that is not watched yet. Without the boot manager nobody asks.
 pub fn start() {
@@ -207,11 +229,10 @@ impl Watch {
     fn look(&mut self, now: u64) -> Verdict {
         let (steps, rounds) = (STEPS.load(Ordering::Relaxed), desktop::rounds());
         let has_gone_round = rounds != self.rounds;
-        // Before there is a volume it is the panel for the password of the disk. And whoever
-        // has asked for a shutdown may have to say first what becomes of his work.
-        if steps != self.steps || has_gone_round && !self.has_volume || power::is_requested() {
+        if steps != self.steps || has_gone_round && WAITS.load(Ordering::Acquire) {
             self.proof.start_moves(now);
         }
+        // Before there is a volume that is only the panel for the password of the disk.
         if has_gone_round && self.has_volume {
             self.proof.desktop_moves(now);
         }
@@ -286,13 +307,19 @@ pub fn tick() -> Option<u64> {
 }
 
 /// The system is shut down in an orderly way, which makes a good start of one that has
-/// shown the desktop. For when the programs have ended, and the disks still run.
+/// shown the desktop, unless that stands still. For when the programs and the desktop have ended,
+/// and the disks still run.
 pub fn stop() {
-    let watch = end_watch(&mut PROOF.lock());
-    if watch.is_some_and(|watch| watch.proof.is_good_at_shutdown())
-        && let Err(error) = esp::with_esp(note)
-    {
-        log_failure(&error);
+    let Some(watch) = end_watch(&mut PROOF.lock()) else {
+        return;
+    };
+    let has_ended = !desktop::is_showing();
+    if watch.proof.is_good_at_shutdown(has_ended) {
+        if let Err(error) = esp::with_esp(note) {
+            log_failure(&error);
+        }
+    } else if !has_ended {
+        log_warn!("Boot record — the desktop has not ended when it was told to; this start does not count as a good one");
     }
 }
 

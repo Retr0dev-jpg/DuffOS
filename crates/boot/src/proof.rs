@@ -157,8 +157,14 @@ impl Proof {
 
     /// Whether the start counts as good if the computer is now shut down in
     /// an orderly way, at which nobody waits for the ten seconds to pass.
-    pub fn is_good_at_shutdown(&self) -> bool {
-        matches!((self.volume, self.desktop), (Volume::Mounted, Desktop::There { .. }))
+    /// `has_ended`: whether the desktop has done so when it was told to. One
+    /// that has not stands still, and that may be why somebody has pressed the
+    /// power button. Then it has to have shown before that it goes on.
+    pub fn is_good_at_shutdown(&self, has_ended: bool) -> bool {
+        match (self.volume, self.desktop) {
+            (Volume::Mounted, Desktop::There { since, moved }) => has_ended || moved.saturating_sub(since) >= DESKTOP_MS,
+            _ => false,
+        }
     }
 }
 
@@ -175,10 +181,10 @@ mod tests {
             assert_eq!(proof.verdict(500), Verdict::Open);
             proof.root_mounted();
             assert_eq!(proof.verdict(50_000), Verdict::Open);
-            assert!(!proof.is_good_at_shutdown());
+            assert!(!proof.is_good_at_shutdown(true));
             proof.desktop_moves(60_000);
             proof.start_moves(60_000);
-            assert!(proof.is_good_at_shutdown());
+            assert!(proof.is_good_at_shutdown(true));
             // The panel for signing in came first; the desktop after it does
             // not begin anew.
             proof.desktop_moves(69_999);
@@ -281,7 +287,21 @@ mod tests {
             proof.root_missing();
             let failed = Verdict::Failed(Failure::NoVolume);
             assert_eq!(proof.verdict(100_000), if is_trial { failed } else { Verdict::Open });
-            assert!(!proof.is_good_at_shutdown());
+            assert!(!proof.is_good_at_shutdown(true));
+        }
+    }
+
+    #[test]
+    fn whoever_switches_off_a_desktop_that_stands_still_has_seen_no_good_start() {
+        for is_trial in [false, true] {
+            let mut proof = Proof::new(is_trial, 0);
+            proof.root_mounted();
+            proof.desktop_moves(20_000);
+            proof.desktop_moves(29_999);
+            assert!(!proof.is_good_at_shutdown(false) && proof.is_good_at_shutdown(true));
+            // It went on for long enough, and something else holds it up at its end.
+            proof.desktop_moves(30_000);
+            assert!(proof.is_good_at_shutdown(false));
         }
     }
 

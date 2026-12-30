@@ -157,6 +157,8 @@ fn kernel_main() -> ! {
 /// and waits for somebody to ask for the system to be shut down.
 fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<LogFile>) -> ! {
     loop {
+        #[cfg(feature = "fails-at-start")]
+        start::failure::fail_behind_the_desktop();
         apps::reap();
         user::reap();
         gui::desktop::guard::reap();
