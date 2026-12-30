@@ -80,7 +80,7 @@ fn readme(signer: Option<&str>) -> String {
          \r\n\
          {secure_boot}\
          \r\n\
-         It needs 128 MiB of memory or more, and a keyboard and a mouse that\r\n\
+         It needs 192 MiB of memory or more, and a keyboard and a mouse that\r\n\
          are PS/2 devices or USB devices in sockets of the computer itself.\r\n\
          \r\n\
          The system itself is in EFIBOOT.IMG, a FAT32 volume with the kernel\r\n\

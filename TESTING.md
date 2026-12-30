@@ -466,8 +466,8 @@ with the number of the area behind the letter:
 | `m7-no-pit`, `m7-x2apic` | a machine without the legacy timer chip (the timer is then measured against the ACPI PM timer); the local APIC in x2APIC mode (skipped, with the reason, where the QEMU at hand has no such processor) |
 | `m8-iso-boot` | the live system, started from the ISO image in a CD drive on a machine without a disk: the files are there and can be changed; a file of 3.5 MB comes back intact across the pieces the disk in memory is kept in; the explorer; a restart, after which the changes are gone; shutdown |
 | `m8-iso-and-disk`, `m8-iso-on-disk`, `m8-iso-usb-stick` | the ISO image on a machine that also has a disk with DuffOS on it (which is left alone); the ISO image written to a SATA disk, and to a USB stick, as it is (the stick is found as a USB disk and left alone as well) |
-| `m8-iso-read-error`, `m8-iso-memory-96m`, `-128m` | a medium with a place that cannot be read; too little memory for the live image (112 MiB are the least with this firmware); the amount of memory the text on the ISO asks for |
-| `m8-iso-memory-full` | on the same computer more is free on the disk in memory than there is memory: a copy that is too large is refused with that reason, no program goes for it, and small things can be saved afterwards |
+| `m8-iso-read-error`, `m8-iso-memory-96m`, `-192m` | a medium with a place that cannot be read; too little memory for the live image (112 MiB are the least with this firmware); the amount of memory the text on the ISO asks for |
+| `m8-iso-memory-full` | on a computer with 128 MiB more is free on the disk in memory than there is memory: a copy that is too large is refused with that reason, no program goes for it, and small things can be saved afterwards |
 | `m8-iso-room` | somebody who tries DuffOS from the medium has room for what he saves: a setting and a file are written, and nobody says that the disk is nearly full |
 | `m9-usb-input` | a machine without a PS/2 controller, with a USB keyboard and a USB mouse: every character of the layout, the editing keys, Caps Lock and Num Lock, a held key repeating, the wheel, clicks, double clicks and dragging, in both programs |
 | `m9-usb-disk`, `m9-usb2-disk` | the disk image on a USB disk, on a machine without a SATA disk: the root file system is found there, megabytes are written and read back, they are still there after a restart, and the volume is left clean; once as a SuperSpeed device on a disk that is larger than the image, as a stick is, once as a high-speed device behind a controller with USB 2 ports only |
@@ -1725,20 +1725,26 @@ minutes. With one processor 1021 passed and five failed, with four 1022 and four
 no room any more for the image of a stick of 40 MB (`a9-disks-image`, `-dying`, `-ended`, `-pulled`), and a disk that was to be slow was told so
 too late (`s2-start-waits-fat32`). Corrected. 4 were left out each time.
 
+The third part ran on the same day (`5bc7c00`, the programs at `6c40b23`): 1044 scenarios and 4,924 tests of the build machine (from
+this run on those of the SDK with its windows are among them), in 64 minutes. With one processor and with four 1039 passed, one failed, and 4 were left out:
+
+* `m8-iso-memory-full`, with four: **DuffOS had grown.** Started from the CD with 128 MiB and four processors, the icons of the desktop
+  found no room any more. So 192 MiB are asked for since, and the scenario has one processor.
+* `d8-swap-it`, with one: the place on the disk that cannot be read held memory of the Task Manager, and not of the program of the test. The Task
+  Manager is closed before now.
+
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
-version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138
-(those that go on with the disk of another stay together), and is stopped after 60
-minutes. At the half minute that each took then, that is more than an hour: a
-push to `main` would probably fail there. That is reckoned; it has not been tried.
+version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Since 0.7.0 they are twelve, each is
+stopped after two hours, and they run only if somebody starts them by hand and asks for them. With the scenarios
+of today they were never tried: some will fail for reasons of their own.
 
 The release workflow (`release.yml`, for a tag) runs this CI too, with
 one difference: when the CI of a push to `main` has passed for the tagged
-commit, and each of its Windows jobs ran with the programs that
+commit, and each of its jobs with scenarios on Linux ran with the programs that
 `scripts/apps-commit.txt` names, the scenarios are not run again.
 `scripts/scenarios-passed.sh` looks for that run and says in the log what
 it found; without such a run the release runs them. The Linux job,
-which builds, checks and starts the files that are published, always runs, and the
-scenarios on Linux never do.
+which builds, checks and starts the files that are published, always runs.
 
 ## 5. Manual checklist
 

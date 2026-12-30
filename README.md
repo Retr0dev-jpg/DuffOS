@@ -399,8 +399,8 @@ to load it otherwise, with a log line that says how much there is and how much
 it takes; the system then starts without a file system. With QEMU's firmware,
 which leaves all but some 50 MiB, that puts the limit at 112 MiB of RAM: 110
 are too few. That is only enough to start. At 120 the File Explorer and the
-Command Prompt have room, and the icons of the desktop only at
-128 (each measured once). **128 MiB or more** is what the text file on the
+Command Prompt have room. The icons of the desktop had room at 128 up to 0.6.0; since 0.7.0
+that is not certain any more with several processors. **192 MiB or more** is what the text file on the
 ISO asks for.
 
 What is in the file, in sectors of 2048 bytes:
@@ -778,7 +778,7 @@ request, and when somebody starts it by hand. It has three kinds of jobs:
   shortcuts of a new desktop with the folder of the Recycle Bin, and
   nothing else. Starts the QEMU
   package with its own `run.sh` and the ISO image as the CD of a machine
-  with 128 MiB of memory, packs everything and keeps it with the run.
+  with 192 MiB of memory, packs everything and keeps it with the run.
 * **Scenarios on Linux**, sixteen jobs side by side. Eight run all scenarios
   of `cargo xtask test` with one processor in each machine, and eight run them
   with four, in the QEMU of the distribution. Each job takes every eighth
@@ -8772,7 +8772,7 @@ hardware layer was written so that it can run on one:
 
 ### What a machine needs
 
-* A 64-bit x86 processor, 128 MiB of memory or more, and UEFI firmware
+* A 64-bit x86 processor, 128 MiB of memory or more (192 for the live medium), and UEFI firmware
   that starts the stick or disk in UEFI mode (not "legacy" or "CSM"), with
   Secure Boot off (or a DuffOS signed with a key that the firmware knows, see
   [docs/SECURE-BOOT.md](docs/SECURE-BOOT.md)) and a display the firmware

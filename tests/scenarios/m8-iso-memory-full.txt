@@ -1,10 +1,12 @@
 # Milestone 8: what is saved in the live system is kept in memory, and what is empty on its disk takes
 # none. On a computer with 128 MiB more is free on the disk than there is memory for: a copy that is too large
 # is refused, and says why. No program is ended for it, what was written before is there, and small things
-# can be saved as before.
+# can be saved as before. One processor, because each more takes memory of its own, and with four
+# the icons of the desktop have no room any more.
 option features test-mirror,start-windows
 option media iso
 option memory 128
+option qemu -smp 1
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 30
 line "cat /System/Apps/explorer.app > /tmp/a"

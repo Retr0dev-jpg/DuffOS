@@ -168,7 +168,7 @@ const ADDED_BYTES: u64 = 32 * MIB * SECTOR;
 /// full, and that must not be what a live system begins with (`m8-iso-room`).
 /// It is held in memory, but what is empty takes none before something is
 /// written there. What fills it costs: a computer with 128 MiB has little left
-/// (`m8-iso-memory-128m`).
+/// (`m8-iso-memory-full`).
 pub const LIVE_DATA_SECTORS: u64 = 52 * MIB;
 /// Total size of the live image: the partition, and a mebibyte for each copy
 /// of the partition table.

@@ -168,7 +168,7 @@ jobs:
           work=$(mktemp -d)
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/vars.fd"
           iso=$(echo build/dist/DuffOS-*.iso)
-          qemu-system-x86_64 -machine q35 -cpu max -m 128M \
+          qemu-system-x86_64 -machine q35 -cpu max -m 192M \
               -drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
               -drive "if=pflash,format=raw,unit=1,file=$work/vars.fd" \
               -drive "id=cd0,if=none,format=raw,media=cdrom,readonly=on,file=$iso" \

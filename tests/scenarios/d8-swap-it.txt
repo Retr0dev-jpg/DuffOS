@@ -33,7 +33,9 @@ key ctrl-shift-esc
 wait-aside "[  OK  ] Started task manager (window {n})" 60
 wait-idle
 shot d8-swap-it-4-task-manager
-key alt-tab
+# It looks at everything once a second, so its memory would go to the disk and back beside that of the test, and could
+# be what lies in the bad place.
+key alt-f4
 wait-serial "desktop| focus 2" 20
 line "crash detached /samples/faults.app pattern 76 8"
 wait-log "desktop| notice: Faults è stato chiuso dal sistema: una parte della sua memoria era stata spostata sul disco e non si può più leggere." 600

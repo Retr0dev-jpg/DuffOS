@@ -4,7 +4,8 @@
 # limit is. Measured with the OVMF of Ubuntu 24.04, the test kernel and four
 # processors: with 112 MiB of RAM the image is loaded, with 110 MiB it is not.
 # That is not enough to work with: a File Explorer and a Command Prompt were there
-# with 120 MiB, and the icons of the desktop with 128 MiB, and not with 124 MiB.)
+# with 120 MiB. The icons of the desktop had room with 128 MiB before 0.7.0 was
+# finished, and do not always have it now: the text on the CD asks for 192 MiB.)
 #
 # The image must not be loaded, the boot log must say why, and the system
 # must start anyway, without a file system.

@@ -10432,13 +10432,16 @@ Five pieces of the list of open points, each found by reading the code, shown to
 
 * The volume of the system has 39.9 MB left in the image of 128 MiB. What wants to put 40 MB there has to ask for less, or for a larger disk.
 * A shutdown that was asked for switched the clock off for good: who pressed the power button while a new version stood still kept it. Now a shutdown is no step.
+* **128 MiB are not enough for the live medium any more.** With four processors 26.8 MiB are left when the kernel is up, and the icons of the desktop have no room beside a File Explorer
+  and a Command Prompt. The text on the ISO, the README and the notes of the release ask for 192 MiB now.
 * With four processors a desktop that takes no interrupts any more ends the kernel by itself, with a panic, trial or not.
 
 ## Final checks (phase 7, wave 14, third part)
 
 * The joined state on the build machine, before it was uploaded: 4,592 tests of the build machine (4,552, and 40 of the ciphers twice), 68 of the SDK with its windows, 264 of the programs, Clippy in all its variants, the words of both languages, and 125 scenarios with four processors that have to do with versions, starts, updates, installing and the firmware: all passed.
 * Clippy (all combinations), `cargo xtask words`: nothing, and complete.
-* The complete run on GitHub: under way when this was written.
+* The complete run on GitHub (`5bc7c00`, the programs at `6c40b23`): 1039 of 1044 scenarios passed with one processor and 1039 with four, 4 were left out
+  each time, and one failed each time (`d8-swap-it`, `m8-iso-memory-full`), 4,924 tests, 64 minutes. Both are corrected.
 
 ## Missing / open (phase 7, wave 14, third part)
 

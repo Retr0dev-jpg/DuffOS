@@ -21,7 +21,7 @@ Since 0.6.0 DuffOS has a network over Ethernet. It has a driver for the Intel ad
 
 | File | What it is | How to use it |
 |---|---|---|
-| `DuffOS-@VERSION@.iso` | Live medium | Attach it as the CD of a UEFI virtual machine with 128 MiB of memory or more and start from it. The files are kept in memory: what is written is gone after a restart. |
+| `DuffOS-@VERSION@.iso` | Live medium | Attach it as the CD of a UEFI virtual machine with 192 MiB of memory or more and start from it. The files are kept in memory: what is written is gone after a restart. |
 | `DuffOS-@VERSION@-vmware.zip` | Virtual machine for VMware Workstation and Player | Unpack it, open `DuffOS.vmx` in VMware and power the machine on. What is written stays on the virtual disk. |
 | `DuffOS-@VERSION@-qemu.zip` | Disk image for QEMU, with scripts that start it | Unpack it and run `run.ps1` (Windows) or `run.sh` (Linux, macOS). What is written stays in the disk image. |
 | `SHA256SUMS.txt` | SHA-256 checksums of the three files above | `sha256sum --check SHA256SUMS.txt` |
