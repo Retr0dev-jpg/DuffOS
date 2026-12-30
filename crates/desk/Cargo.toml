@@ -13,6 +13,8 @@ duffos-registry = { path = "../registry" }
 duffos-explorer = { path = "../explorer" }
 # Paths, time stamps and what a volume answers.
 duffos-fs = { path = "../fs" }
+# How many cells a name takes.
+duffos-text = { path = "../text" }
 
 [dev-dependencies]
 # Formats the volumes the tests of the bin work on.

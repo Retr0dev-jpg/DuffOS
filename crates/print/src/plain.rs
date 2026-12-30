@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use duffos_gfx::canvas::Canvas;
 use duffos_gfx::color::Color;
 use duffos_gfx::font::Weight;
-use duffos_text::TAB_WIDTH;
+use duffos_text::{TAB_WIDTH, joined, signs, width as cells_of};
 
 use crate::page::Page;
 use crate::text::{CELL_H, CELL_W, Text};
@@ -73,7 +73,7 @@ impl Plain {
         let above = (margin - CELL_H) / 2 - top;
         if above + CELL_H > 0 {
             let count = alloc::format!("{} / {}", number + 1, self.pages());
-            let count_x = width - margin - count.chars().count() as i32 * CELL_W;
+            let count_x = width - margin - cells_of(&count) as i32 * CELL_W;
             let room = ((count_x - margin) / CELL_W - 2).max(0) as usize;
             HEADING.draw(canvas, margin, above, &shortened(name, room));
             HEADING.draw(canvas, count_x, above, &count);
@@ -92,15 +92,23 @@ impl Plain {
 }
 
 /// How many bytes of the text the next row takes, what ends it among them, if it has room
-/// for so many characters. `shown` gets what stands in it.
+/// for so many signs. `shown` gets what stands in it.
 fn next_row(text: &str, columns: usize, mut shown: Option<&mut String>) -> usize {
     let mut cells = 0;
     // The last place where a row can end, if it has to, and what is in it by then.
     let mut blank: Option<(usize, usize)> = None;
     // The blanks in front of the first letter are no such place.
     let mut letters = false;
+    let mut before = '\n';
     for (at, ch) in text.char_indices() {
         let next = at + ch.len_utf8();
+        // An accent stands on the letter in front of it, and never begins a row.
+        if joined(core::mem::replace(&mut before, ch), ch).is_some() {
+            if let Some(shown) = shown.as_deref_mut() {
+                shown.push(ch);
+            }
+            continue;
+        }
         match ch {
             '\n' => return next,
             // Half of the end of a line in many a file.
@@ -139,13 +147,13 @@ fn next_row(text: &str, columns: usize, mut shown: Option<&mut String>) -> usize
     text.len()
 }
 
-/// A name with no more than so many characters.
+/// A name with no more than so many signs.
 fn shortened(name: &str, room: usize) -> String {
-    if name.chars().count() <= room {
+    if cells_of(name) <= room {
         return String::from(name);
     }
     let kept = room.saturating_sub(DOTS.len());
-    name.chars().take(kept).chain(DOTS.chars()).take(room).collect()
+    signs(name).take(kept).chain(DOTS.chars()).take(room).collect()
 }
 
 #[cfg(test)]
@@ -164,7 +172,7 @@ mod tests {
             let mut shown = String::new();
             let taken = next_row(&text[at..], 10, Some(&mut shown));
             assert_eq!(taken, next_row(&text[at..], 10, None), "{text:?} at {at}");
-            assert!(taken > 0 && shown.chars().count() <= 10, "{text:?} at {at}: {shown:?}");
+            assert!(taken > 0 && cells_of(&shown) <= 10, "{text:?} at {at}: {shown:?}");
             at += taken;
             rows.push(shown);
         }
@@ -187,6 +195,10 @@ mod tests {
         assert_eq!(rows("a\tb\tcde fgh"), ["a   b", "cde fgh"]);
         assert_eq!(rows("\n\nè\n"), ["", "", "è"]);
         assert_eq!(rows("àèìòùàèìòùàè"), ["àèìòùàèìòù", "àè"]);
+        // An accent that is a character of its own takes no room, and is not parted
+        // from its letter.
+        assert_eq!(rows("012345678e\u{301}e\u{301} a"), ["012345678e\u{301}", "e\u{301} a"]);
+        assert_eq!(rows("perche\u{301} no\tx"), ["perche\u{301} no", "x"]);
     }
 
     #[test]

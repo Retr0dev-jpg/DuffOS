@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::ptr;
 
 use duffos_fs::crc::Crc32;
-use duffos_picture::{Animation, PictureError, Size, decode, probe};
+use duffos_picture::{Animation, PictureError, Size, decode, decode_to_fit, probe};
 
 thread_local! {
     /// What is in use, and the most that was, both since the last beginning. Each
@@ -107,6 +107,17 @@ fn reading_takes_what_is_promised() {
     }
 }
 
+/// Reads a JPEG as it is and at half its size, which is made of two bytes for each of its colours
+/// if it comes in passes.
+fn check_promise(what: &str, bytes: &[u8], beside: usize) {
+    let size = probe(bytes).unwrap().1;
+    let work = promised(size) - 4 * size.pixels() as usize + beside * size.pixels() as usize;
+    let (_, whole) = most(|| decode(bytes, size));
+    assert!(whole <= work + 4 * size.pixels() as usize, "{what}: {whole}");
+    let (_, half) = most(|| decode_to_fit(bytes, size.divided(2), &mut || true));
+    assert!(half <= work + (4 + 8) * size.divided(2).pixels() as usize, "{what}, half as large: {half}");
+}
+
 #[test]
 fn a_jpeg_takes_what_is_promised_for_every_size_and_grid() {
     // These are small. Behind the changed head stands the same data as before, and what
@@ -128,24 +139,93 @@ fn a_jpeg_takes_what_is_promised_for_every_size_and_grid() {
     ] {
         for (width, height) in [(64, 64), (64, 6400), (6400, 64), (1600, 1280), (60_000, 32)] {
             let bytes = with_size(sample(name), width, height);
-            let size = probe(&bytes).unwrap().1;
-            let (_, most) = most(|| decode(&bytes, size));
-            assert!(most <= promised(size) + beside * size.pixels() as usize, "{name}, {width} x {height}: {most}");
+            check_promise(&format!("{name}, {width} x {height}"), &bytes, beside);
         }
     }
     // Every colour with 1, 2 or 4 samples across and down.
     let grid = |number: u32| 1 << (4 + number % 3) | 1 << (number / 3 % 3);
     for (name, beside) in [("420.jpg", 0), ("ycck-steps.jpg", 8), ("apart.jpg", 12)] {
         let bytes = with_size(sample(name), 1600, 64);
-        let size = probe(&bytes).unwrap().1;
         for form in 0..9u32.pow(3) {
             let mut bytes = bytes.clone();
             let at = frame(&bytes);
             for (index, number) in [form, form / 9, form / 81].into_iter().enumerate() {
                 bytes[at + 6 + 3 * index] = grid(number);
             }
-            let (_, most) = most(|| decode(&bytes, size));
-            assert!(most <= promised(size) + beside * size.pixels() as usize, "{name}, grid {form}: {most}");
+            check_promise(&format!("{name}, grid {form}"), &bytes, beside);
+        }
+    }
+}
+
+#[test]
+fn a_smaller_photograph_takes_as_much_less() {
+    // The smaller one is made of two bytes for each colour. Of one in several passes all is in
+    // memory in another form, at every size.
+    for (name, beside) in [("plain.jpg", 0), ("plain-steps.jpg", 6), ("plain-cmyk-steps.jpg", 8), ("plain-turned.jpg", 0)] {
+        let bytes = sample(name);
+        let whole = probe(&bytes).unwrap().1;
+        for by in [2, 4, 8] {
+            let size = whole.divided(by);
+            let (picture, most) = most(|| decode_to_fit(&bytes, size, &mut || true));
+            assert_eq!(picture.unwrap().1, by);
+            // The rows are those of the photograph as it is stored.
+            let rows = promised(whole) - 4 * whole.pixels() as usize;
+            println!("{name}, 1/{by}: {most} bytes, {} of them for the picture", 4 * size.pixels());
+            let (whole, size) = (whole.pixels() as usize, size.pixels() as usize);
+            assert!(most <= (4 + 8) * size + rows + beside * whole, "{name}, 1/{by}: {most}");
+        }
+    }
+}
+
+#[test]
+fn a_photograph_is_as_large_as_the_memory_allows() {
+    for name in ["plain.jpg", "plain-steps.jpg", "plain-turned.jpg", "apart.jpg", "ycck-steps.jpg"] {
+        // Larger than its data says it is, but for the first: what comes of it is not the matter.
+        let bytes = if name.starts_with("plain") { sample(name) } else { with_size(sample(name), 1600, 1280) };
+        let size = probe(&bytes).unwrap().1;
+        let (whole, enough) = most(|| decode_to_fit(&bytes, size, &mut || true).map(|(picture, _)| picture));
+        // The more there is the larger it is, and nobody asks in the ordinary way for what is not
+        // there: that would be the end of this test.
+        let mut sizes = Vec::new();
+        for there in (0..220).map(|part| 1000 + enough * part / 200) {
+            THERE.set(there);
+            let (picture, most) = most(|| decode_to_fit(&bytes, size, &mut || true));
+            THERE.set(isize::MAX as usize);
+            assert!(most <= there, "{name}: {most} of {there}");
+            match picture {
+                Ok((picture, by)) => {
+                    assert_eq!(picture.size(), size.divided(by), "{name}");
+                    assert!(by > 1 || Ok(picture) == whole, "{name}");
+                    sizes.push(by);
+                }
+                Err(PictureError::NoMemory) => sizes.push(100),
+                Err(error) => assert!(matches!(error, PictureError::Damaged(_)) && !name.starts_with("plain"), "{name}: {error}"),
+            }
+        }
+        assert!(sizes.is_sorted_by(|less, more| less >= more), "{name}: {sizes:?}");
+        sizes.dedup();
+        println!("{name}: {sizes:?}");
+        if name.starts_with("plain") {
+            assert!(sizes.first() == Some(&100) && sizes.contains(&2) && sizes.last() == Some(&1), "{name}: {sizes:?}");
+        }
+    }
+}
+
+#[test]
+fn a_photograph_that_lies_about_its_size_costs_no_more_than_there_is() {
+    const THERE_IS: usize = 40 << 20;
+    for name in ["420.jpg", "420-steps.jpg", "apart.jpg", "rgb.jpg", "turned-6.jpg", "gray.jpg"] {
+        for (width, height) in [(65_535, 65_535), (65_535, 8), (8, 65_535), (12_500, 8_000)] {
+            let bytes = with_size(sample(name), width, height);
+            let size = probe(&bytes).unwrap().1;
+            THERE.set(THERE_IS);
+            let (picture, most) = most(|| decode_to_fit(&bytes, size, &mut || true));
+            THERE.set(isize::MAX as usize);
+            assert!(most <= THERE_IS, "{name}, {width} x {height}: {most}");
+            assert!(
+                matches!(&picture, Err(PictureError::NoMemory | PictureError::Damaged(_))) || picture.as_ref().is_ok_and(|(picture, by)| picture.size() == size.divided(*by)),
+                "{name}, {width} x {height}"
+            );
         }
     }
 }

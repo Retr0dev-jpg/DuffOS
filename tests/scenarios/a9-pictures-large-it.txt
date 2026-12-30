@@ -1,0 +1,37 @@
+# The same photograph in Italian on the smallest screen, 640x480, and with half as much memory: a
+# quarter of its size is what fits. The sentence in the bar has to fit as well.
+option features test-mirror,small-screen
+option memory 128
+option add-file tests/files/pictures/hut.jpg /Home/Lavori/capanna.jpg
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+mouse-to 600 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/pictures.app /Home/Lavori/capanna.jpg"
+wait-serial "pictures| /Home/Lavori/capanna.jpg, 4800x3600, Jpeg, fitted at {n} %, read at 1/4 of its size, 1 of 1" 120
+wait-idle
+shot a9-pictures-large-it-01-quarter
+key right
+type "+"
+wait-serial "Jpeg, shown at " 30
+key f
+wait-serial "Jpeg, fitted at " 30
+wait-idle
+shot a9-pictures-large-it-02-bar
+key alt-ret
+wait-serial "Letta a: 1200 x 900" 10
+wait-idle
+shot a9-pictures-large-it-03-properties
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

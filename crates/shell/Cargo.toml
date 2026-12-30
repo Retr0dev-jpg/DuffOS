@@ -11,6 +11,8 @@ duffos-boot = { path = "../boot" }
 duffos-explorer = { path = "../explorer" }
 duffos-fs = { path = "../fs" }
 duffos-kcore = { path = "../kcore" }
+# Which letter and which accent behind it are one sign.
+duffos-text = { path = "../text" }
 # What the command calc works out.
 duffos-calc = { path = "../calc" }
 duffos-lang = { path = "../lang" }

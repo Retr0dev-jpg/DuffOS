@@ -309,6 +309,58 @@ fn whoever_has_the_name_already_is_asked_about() {
 }
 
 #[test]
+fn what_only_looks_the_same_is_never_replaced() {
+    // The first way is that of a Mac, the second one that of a keyboard.
+    const APART: &str = "Perche\u{301}";
+    const TOGETHER: &str = "Perch\u{e9}";
+    let mut disk = disk();
+    let mac = zip_of(&[(&format!("{APART}/"), b""), (&format!("{APART}/{APART}.txt"), b"mac"), ("plain.txt", b"plain")]);
+    put(&mut disk, "/Home/mac.zip", &mac);
+
+    // Into an empty folder: the names are such that they can be typed.
+    unpacked(&mut disk, "/Home/mac.zip", "/Home/new");
+    let inside = format!("{TOGETHER}/{TOGETHER}.txt");
+    let found = tree(&mut disk, "/Home/new");
+    assert_eq!(names(&found), [&format!("{TOGETHER}/"), &inside, "plain.txt"]);
+
+    // Again, and what is there has the name only once the accents are put together. Of the
+    // file with the same name somebody is asked, of the other one nobody.
+    put(&mut disk, &format!("/Home/new/{inside}"), b"mine");
+    let mut watch = watching(&[Answer::Replace]);
+    let (done, end) = unpack_all(&mut disk, "/Home/mac.zip", "/Home/new", &mut watch);
+    assert_eq!((end, done.files, watch.asked.as_slice()), (Ok(()), 2, &["/Home/new/plain.txt 5 5".to_string()][..]));
+    let found = tree(&mut disk, "/Home/new");
+    assert_eq!(names(&found), [&format!("{TOGETHER}/"), &format!("{TOGETHER}/{TOGETHER} 2.txt"), &inside, "plain.txt"]);
+    assert_eq!(found[&inside], b"mine");
+
+    // A folder with both: it is about the one with the name that the archive has.
+    let (first, second) = (format!("{APART}/{APART}.txt"), format!("{APART}/{TOGETHER}.txt"));
+    put(&mut disk, &format!("/Home/both/{first}"), b"old one");
+    put(&mut disk, &format!("/Home/both/{second}"), b"mine");
+    let mut watch = watching(&[Answer::Replace]);
+    let (_, end) = unpack_all(&mut disk, "/Home/mac.zip", "/Home/both", &mut watch);
+    assert_eq!((end, watch.asked), (Ok(()), vec![format!("/Home/both/{first} 7 3")]));
+    let found = tree(&mut disk, "/Home/both");
+    assert_eq!(names(&found), [&format!("{APART}/"), &first, &second, "plain.txt"]);
+    assert_eq!((&found[&first][..], &found[&second][..]), (&b"mac"[..], &b"mine"[..]));
+
+    // An archive with both: two files, and two folders.
+    let both = [format!("{TOGETHER}.txt"), format!("{APART}.txt"), format!("{APART}/a"), format!("{TOGETHER}/a")];
+    let files: Vec<(&str, &[u8])> = both.iter().map(|name| (name.as_str(), name.as_bytes())).collect();
+    put(&mut disk, "/Home/both.zip", &zip_of(&files));
+    unpacked(&mut disk, "/Home/both.zip", "/Home/two");
+    let found = tree(&mut disk, "/Home/two");
+    let expected = [format!("{TOGETHER}.txt"), format!("{TOGETHER} 2.txt"), format!("{TOGETHER}/a"), format!("{TOGETHER} 2/a")];
+    for (name, from) in expected.iter().zip(&both) {
+        assert_eq!(found[name], from.as_bytes(), "{name}");
+    }
+    // What is packed keeps its name to the byte.
+    packed(&mut disk, "/Home/again.zip", &["/Home/both"]);
+    let entries: Vec<String> = read(&mut disk, "/Home/again.zip").entries.into_iter().map(|entry| entry.name).collect();
+    assert!(entries.contains(&format!("both/{first}")) && entries.contains(&format!("both/{second}")), "{entries:?}");
+}
+
+#[test]
 fn an_archive_is_not_replaced_by_what_is_in_it() {
     let mut disk = disk();
     put(&mut disk, "/Home/a.zip", &zip_of(&[("a.zip", b"not one"), ("b.txt", b"b")]));
@@ -1002,4 +1054,51 @@ fn what_was_changed_beside_the_archive_is_not_lost_without_a_word() {
     copies.own_and_follow(&mut disk, &mut |folder| folders.push(folder.to_string()));
     folders.sort();
     assert_eq!(folders, ["/tmp/opened/7", "/tmp/opened/7/more", "/tmp/opened/7/photos", "/tmp/opened/7/photos 2"]);
+}
+
+/// A copy that was opened has the name that can be typed. Opened once more it takes the place of
+/// the first one, although the archive has another name for it, and nothing lies beside it.
+#[test]
+fn a_file_from_a_mac_can_be_opened_again() {
+    /// As the window of an archive does it.
+    struct Opening;
+    impl Watch for Opening {
+        fn go_on(&mut self, _: Progress<'_>) -> bool {
+            true
+        }
+
+        fn taken(&mut self, _: Taken<'_>) -> Answer {
+            Answer::Replace
+        }
+
+        fn looks_the_same(&mut self, _: Taken<'_>) -> Answer {
+            Answer::Replace
+        }
+    }
+
+    const APART: &str = "Perche\u{301}.txt";
+    const TOGETHER: &str = "Perch\u{e9}.txt";
+    let mut disk = disk();
+    let mut copies = Copies::new("/tmp/opened/7".into());
+    let open = |disk: &mut Disk, copies: &mut Copies, data: &[u8]| {
+        put(disk, "/Home/mac.zip", &zip_of(&[(APART, data)]));
+        let contents = read(disk, "/Home/mac.zip");
+        let into = copies.folder_for(disk, "mac", APART).unwrap();
+        let volume = info(disk);
+        let unpacking = Unpacking { contents: &contents, chosen: Some(&[0]), from: "", into: &into, volume: &volume, zone: Zone::UTC };
+        let (done, end) = unpack(disk, &unpacking, &mut Opening);
+        assert_eq!((end, done.files, done.failed), (Ok(()), 1, Vec::new()));
+        copies.note(disk, &path::join(&into, TOGETHER));
+        into
+    };
+    for data in [&b"first"[..], b"first", b"the archive is another one by now"] {
+        assert_eq!(open(&mut disk, &mut copies, data), "/tmp/opened/7/mac");
+        let found = tree(&mut disk, "/tmp/opened/7/mac");
+        assert_eq!((names(&found), &found[TOGETHER][..]), (vec![TOGETHER], data));
+        assert!(copies.own(&mut disk).is_empty());
+    }
+    // What somebody has saved beside it stays, by whichever of the two names.
+    put(&mut disk, &format!("/tmp/opened/7/mac/{APART}"), b"mine");
+    assert_eq!(open(&mut disk, &mut copies, b"first"), "/tmp/opened/7/mac 2");
+    assert_eq!(tree(&mut disk, "/tmp/opened/7/mac")[APART], b"mine");
 }

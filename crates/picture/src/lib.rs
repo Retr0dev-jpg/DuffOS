@@ -1,8 +1,8 @@
 //! Pictures in files: PNG, JPEG, BMP and GIF.
 //!
 //! [`probe`] says what a file is and how large the picture in it, [`decode`]
-//! reads the picture, and [`Animation`] the pictures of a GIF that moves. [`to_png`]
-//! writes one.
+//! reads the picture, [`decode_to_fit`] a photograph as large as there is memory for,
+//! and [`Animation`] the pictures of a GIF that moves. [`to_png`] writes one.
 //!
 //! ```
 //! use duffos_picture::{Format, Size, decode, probe};
@@ -90,6 +90,11 @@ impl Size {
         u64::from(self.width) * u64::from(self.height)
     }
 
+    /// The size of a picture with its sides divided by `by`. What is over makes a pixel as well.
+    pub fn divided(self, by: u32) -> Size {
+        Size { width: self.width.div_ceil(by), height: self.height.div_ceil(by) }
+    }
+
     /// Whether a picture can have this size at all.
     fn check(self) -> Result<(), PictureError> {
         if self.pixels() == 0 { Err(PictureError::Damaged(t!("it has no size"))) } else { Ok(()) }
@@ -132,6 +137,10 @@ pub fn probe(bytes: &[u8]) -> Option<(Format, Size)> {
     Some((format, size.ok()?))
 }
 
+/// By no more the sides of a photograph are divided. An eighth of 65,535 pixels, which is the most
+/// a JPEG can have, are still more than a screen has.
+const MOST_DIVIDED: u32 = 8;
+
 /// Reads a picture; of a GIF that moves, the first one. A photograph is turned as
 /// the camera was held.
 ///
@@ -159,11 +168,25 @@ pub fn decode_while(bytes: &[u8], limit: Size, go_on: &mut dyn FnMut() -> bool) 
     let watch = &Watch::new(go_on);
     match Format::of(bytes) {
         Some(Format::Png) => png::decode(bytes, limit, watch),
-        Some(Format::Jpeg) => jpeg::decode(bytes, limit, watch),
+        Some(Format::Jpeg) => jpeg::decode(bytes, limit, 1, watch).map(|(picture, _)| picture),
         Some(Format::Gif) => gif::decode(bytes, limit, watch),
         Some(Format::Bmp) => bmp::decode(bytes, limit, watch),
         None => Err(other_kind(bytes).map_or(PictureError::Unknown, PictureError::NotSupported)),
     }
+}
+
+/// Reads a picture as [`decode_while`] does, and a photograph in a smaller size if there is not
+/// enough memory for all of it: every pixel is made of 2 by 2, of 4 by 4 or of 8 by 8. Says by
+/// which number the sides were divided: 1, 2, 4 or 8.
+///
+/// `limit` is for what comes out. A smaller picture takes up to eight bytes more for each of its
+/// own pixels while it is made. What a JPEG in several passes takes beside the picture is as much
+/// at every size, because all of it is read before there is a picture.
+pub fn decode_to_fit(bytes: &[u8], limit: Size, go_on: &mut dyn FnMut() -> bool) -> Result<(Picture, u32), PictureError> {
+    if Format::of(bytes) == Some(Format::Jpeg) {
+        return jpeg::decode(bytes, limit, MOST_DIVIDED, &Watch::new(go_on));
+    }
+    decode_while(bytes, limit, go_on).map(|picture| (picture, 1))
 }
 
 /// The name of a kind of picture that cannot be read here, so that nobody is told

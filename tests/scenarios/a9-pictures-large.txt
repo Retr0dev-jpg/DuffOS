@@ -1,0 +1,51 @@
+# A photograph that has no room in the memory a program may have, which is a quarter of these
+# 256 MB: it is read at half its size, and the window says so. What it says about sizes is about
+# the whole photograph, and whoever wants to see it as large as it is hears once more that this
+# is all there is. Beside it a GIF of twelve million pixels that does not move: there is memory
+# for it, though not for a second picture of that size.
+option features test-mirror,start-windows
+option memory 256
+option add-file tests/files/pictures/hut.jpg /Home/Trip/Hut.jpg
+option add-file tests/files/pictures/hut.gif /Home/Trip/Plan.gif
+option add-file tests/files/pictures/huge.png /Home/Trip/Huge.png
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+wait-log "explorer| /Home: 4 items" 10
+line "/System/Apps/pictures.app /Home/Trip/Hut.jpg"
+wait-serial "pictures| /Home/Trip/Hut.jpg, 4800x3600, Jpeg, fitted at 17 %, read at 1/2 of its size, 2 of 3" 120
+wait-idle
+shot a9-pictures-large-01-half
+# As large as it is: every pixel there is makes four.
+type "0"
+wait-serial "Hut.jpg, 4800x3600, Jpeg, shown at 100 % from {n} on, read at 1/2 of its size, 2 of 3" 30
+wait-idle
+shot a9-pictures-large-02-own-size
+key f
+wait-serial "fitted at 17 %, read at 1/2 of its size, 2 of 3" 30
+wait-idle
+shot a9-pictures-large-03-bar
+key alt-ret
+wait-serial "Pixels: 4800 x 3600 Read at: 2400 x 1800" 10
+wait-idle
+shot a9-pictures-large-04-properties
+key esc
+wait-serial "dialog| answer: " 10
+mouse-to 944 700
+mouse-click
+wait-serial "read at 1/2 of its size, turned by 90, 2 of 3" 30
+
+key right
+wait-serial "pictures| /Home/Trip/Plan.gif, 4000x3000, Gif, fitted at 20 %, 3 of 3" 120
+wait-idle
+shot a9-pictures-large-05-gif
+key left
+wait-serial "pictures| /Home/Trip/Hut.jpg, 4800x3600, Jpeg, fitted at 17 %, read at 1/2 of its size, 2 of 3" 120
+key left
+wait-serial "pictures| cannot show /Home/Trip/Huge.png: " 30
+key alt-f4
+wait-aside "Stopped pictures (window {n})" 10
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

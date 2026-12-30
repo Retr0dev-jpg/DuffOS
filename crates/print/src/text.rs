@@ -49,7 +49,7 @@ impl Text {
     pub fn draw(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, text: &str) -> i32 {
         let bounds = canvas.bounds();
         let mut x = x;
-        for ch in text.chars() {
+        for ch in font::signs(text) {
             if x >= bounds.right() {
                 break;
             }

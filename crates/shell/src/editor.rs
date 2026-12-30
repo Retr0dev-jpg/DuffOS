@@ -7,6 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_kcore::keyboard::{Key, KeyEvent};
+use duffos_text::{joined, sign_at};
 
 /// Longest command line, in characters.
 pub const MAX_LINE: usize = 512;
@@ -53,6 +54,20 @@ impl LineEditor {
     /// The cursor position, in characters from the start of the line.
     pub fn cursor(&self) -> usize {
         self.cursor
+    }
+
+    /// Where the sign in front of the cursor begins: a letter and the accent
+    /// behind it are one, also here. There is one.
+    fn before(&self) -> usize {
+        match self.line[..self.cursor] {
+            [.., letter, accent] if joined(letter, accent).is_some() => self.cursor - 2,
+            _ => self.cursor - 1,
+        }
+    }
+
+    /// Where the sign behind the cursor ends. There is one.
+    fn after(&self) -> usize {
+        sign_at(&self.line, self.cursor).1
     }
 
     /// The remembered commands, oldest first.
@@ -149,14 +164,15 @@ impl LineEditor {
                 return Edit::Submitted(line);
             }
             Key::Backspace if self.cursor > 0 => {
-                self.cursor -= 1;
-                self.line.remove(self.cursor);
+                let from = self.before();
+                self.line.drain(from..self.cursor);
+                self.cursor = from;
             }
             Key::Delete if self.cursor < self.line.len() => {
-                self.line.remove(self.cursor);
+                self.line.drain(self.cursor..self.after());
             }
-            Key::Left if self.cursor > 0 => self.cursor -= 1,
-            Key::Right if self.cursor < self.line.len() => self.cursor += 1,
+            Key::Left if self.cursor > 0 => self.cursor = self.before(),
+            Key::Right if self.cursor < self.line.len() => self.cursor = self.after(),
             Key::Home if self.cursor > 0 => self.cursor = 0,
             Key::End if self.cursor < self.line.len() => self.cursor = self.line.len(),
             Key::Up => return self.browse(true),
@@ -240,6 +256,25 @@ mod tests {
         assert_eq!(editor.handle(&press(Key::Right)), Edit::Nothing);
         assert_eq!(editor.handle(&press(Key::Delete)), Edit::Nothing);
         assert_eq!(editor.text(), "abd");
+    }
+
+    #[test]
+    fn a_letter_and_its_accent_are_one() {
+        let mut editor = LineEditor::new();
+        // The name of a file from a Mac, as it is pasted.
+        editor.insert("ae\u{301}b");
+        assert_eq!(editor.cursor(), 4);
+        editor.handle(&press(Key::Left));
+        editor.handle(&press(Key::Left));
+        assert_eq!(editor.cursor(), 1);
+        editor.handle(&press(Key::Right));
+        assert_eq!(editor.cursor(), 3);
+        editor.handle(&press(Key::Backspace));
+        assert_eq!((editor.text().as_str(), editor.cursor()), ("ab", 1));
+        editor.insert("e\u{301}");
+        editor.handle(&press(Key::Left));
+        editor.handle(&press(Key::Delete));
+        assert_eq!((editor.text().as_str(), editor.cursor()), ("ab", 1));
     }
 
     #[test]

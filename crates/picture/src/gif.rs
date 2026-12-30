@@ -237,6 +237,8 @@ pub struct Animation<B> {
     rounds: u32,
     /// Nothing comes any more.
     over: bool,
+    /// There is another picture behind the first one.
+    moves: bool,
 }
 
 impl<B: AsRef<[u8]>> Animation<B> {
@@ -272,9 +274,23 @@ impl<B: AsRef<[u8]>> Animation<B> {
             shown: 0,
             rounds: 0,
             over: false,
+            moves: false,
         };
         animation.waiting = animation.step(watch)?;
+        animation.moves = matches!({ animation.walk }.next(animation.bytes.as_ref()), Ok(Some(_)));
         if animation.waiting.is_none() { Err(PictureError::ENDS) } else { Ok(animation) }
+    }
+
+    /// Whether there is more than one picture. Whoever shows one that does not move
+    /// needs nothing but that picture ([`Self::into_picture`]), and no memory for
+    /// what is under a second one.
+    pub fn moves(&self) -> bool {
+        self.moves
+    }
+
+    /// The picture that was fetched last, or the first one, without the file.
+    pub fn into_picture(self) -> Picture {
+        self.sheet
     }
 
     /// The next picture and how many thousandths of a second it stays. Nothing

@@ -54,6 +54,10 @@ has holes there are squares in two colours.
 
 A picture is unpacked in memory, and takes four bytes for each pixel: a
 photograph with 12 million of them 48 MB, and some kinds of JPEG for a
-moment two or three times as much. If the computer does not have that,
-Pictures says so. Files from telephones that end with .heic, and .webp,
-.tif and .svg, are kinds of pictures it cannot show yet.
+moment two or three times as much. If the computer does not have that, a
+JPEG is read at a half, a quarter or an eighth of its size, and the
+window says so. That is all there is to see then, however large it is
+shown. Of the other kinds Pictures says that they are too large.
+
+Files from telephones that end with .heic, and .webp, .tif and .svg, are
+kinds of pictures it cannot show yet.

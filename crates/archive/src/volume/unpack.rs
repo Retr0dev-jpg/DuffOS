@@ -1,4 +1,10 @@
 //! Unpacking an archive into a folder of the volume.
+//!
+//! The accents of a name are put together ([`crate::names`]). If something in the folder
+//! has the very name that the archive has, that is what it is about: whoever unpacks is
+//! asked about it, as always. If something there only looks the same, nobody is asked, and
+//! nothing is replaced: what is unpacked gets a number. The window of an archive does it in
+//! another way with the copies it has made itself ([`Watch::looks_the_same`]).
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -10,7 +16,7 @@ use duffos_net::time::Zone;
 
 use super::contents::{rest_of, tops, way};
 use super::{Answer, Contents, Done, Failure, File, Kind, Taken, Watch, Work, Written, facts, free_path};
-use crate::names::{Names, folded};
+use crate::names::{Names, folded, put_together, safe_name};
 use crate::tar::{self, Source};
 use crate::{ArchiveError, Bytes, Entry, Stop, gzip, zip};
 
@@ -48,8 +54,9 @@ type Extract<'a> = dyn FnMut(&mut dyn FnMut(&[u8]) -> Result<(), Stop>) -> Resul
 enum Plan {
     /// It is not one of the chosen.
     Not,
-    /// It is written at this way from the folder.
-    At(String),
+    /// It is written at this way from the folder. The other one is the same with the
+    /// accents as the archive has them, if it has some that were put together.
+    At(String, Option<String>),
     /// Its name cannot be used.
     Refused(ArchiveError),
 }
@@ -90,11 +97,22 @@ struct Job<'a, 'w> {
     total: u64,
 }
 
+/// The last name of a way, and what is in front of it.
+fn last_of(way: &str) -> (&str, &str) {
+    way.rsplit_once('/').unwrap_or(("", way))
+}
+
+/// The same of [`Plan::At`]'s other way, and no last name if nothing was put together in it.
+fn last_apart(way: Option<&str>) -> (Option<&str>, Option<&str>) {
+    let (front, name) = way.map(last_of).unzip();
+    (front, name.filter(|name| put_together(name) != **name))
+}
+
 impl Job<'_, '_> {
     fn run(&mut self) -> Result<(), Failure> {
         let plans = self.plan()?;
         self.check(&plans)?;
-        self.make_folder("")?;
+        self.make_folder("", None)?;
         let contents = self.unpacking.contents;
         let mut file = File::open(self.work, &contents.path, false)?;
         if contents.kind == Kind::Zip {
@@ -162,7 +180,7 @@ impl Job<'_, '_> {
                 None => &entry.name,
             };
             plans.push(match names.add(name, entry.is_dir) {
-                Ok(name) => Plan::At(name),
+                Ok(here) => Plan::At(here, safe_name(name).ok().filter(|there| put_together(there) != *there)),
                 Err(error @ ArchiveError::Name { .. }) => Plan::Refused(error),
                 Err(error) => return Err(error.into()),
             });
@@ -176,7 +194,7 @@ impl Job<'_, '_> {
         let cluster = u64::from(self.unpacking.volume.cluster_bytes).max(1);
         let mut needed = 0u64;
         for (entry, plan) in self.unpacking.contents.entries.iter().zip(plans) {
-            let Plan::At(name) = plan else { continue };
+            let Plan::At(name, _) = plan else { continue };
             if self.folder == path::ROOT {
                 self.work.may_write(&path::join(path::ROOT, name))?;
             }
@@ -214,8 +232,8 @@ impl Job<'_, '_> {
         let result = match plan {
             Plan::Not => return Ok(()),
             Plan::Refused(error) => Err(Failure::Archive(error)),
-            Plan::At(name) if entry.is_dir => self.make_folder(&name).map(|_| self.done.folders += 1),
-            Plan::At(name) => self.file(entry, &name, extract),
+            Plan::At(name, apart) if entry.is_dir => self.make_folder(&name, apart.as_deref()).map(|_| self.done.folders += 1),
+            Plan::At(name, apart) => self.file(entry, &name, apart.as_deref(), extract),
         };
         match result {
             Err(failure) if failure.is_the_end() => Err(failure),
@@ -228,8 +246,8 @@ impl Job<'_, '_> {
     }
 
     /// The folder on the volume for one of the archive, with those it lies in;
-    /// for nothing, the one that is unpacked into.
-    fn make_folder(&mut self, way: &str) -> Result<String, Failure> {
+    /// for nothing, the one that is unpacked into. `apart` is as in [`Plan::At`].
+    fn make_folder(&mut self, way: &str, apart: Option<&str>) -> Result<String, Failure> {
         if let Some(made) = self.folders.get(way) {
             return Ok(made.clone());
         }
@@ -241,11 +259,22 @@ impl Job<'_, '_> {
             self.folders.insert(String::new(), folder.clone());
             return Ok(folder);
         }
-        let (front, name) = way.rsplit_once('/').unwrap_or(("", way));
-        let folder = self.make_folder(front)?;
-        let made = self.folder_at(path::join(&folder, name), true)?;
+        let ((front, name), (front_apart, apart)) = (last_of(way), last_apart(apart));
+        let folder = self.make_folder(front, front_apart)?;
+        let made = match self.found_as(&folder, apart) {
+            Some((found, true)) => found,
+            _ => self.folder_at(path::join(&folder, name), true)?,
+        };
         self.folders.insert(String::from(way), made.clone());
         Ok(made)
+    }
+
+    /// What is in a folder under the very name that the archive has, if that is another
+    /// one than it gets here, and whether it is a folder.
+    fn found_as(&self, folder: &str, apart: Option<&str>) -> Option<(String, bool)> {
+        let path = path::join(folder, apart?);
+        let found = self.work.with(|files| files.metadata(&path)).ok()?;
+        Some((path, found.is_dir))
     }
 
     /// Makes a folder if there is none. One of the archive that finds a file in
@@ -280,16 +309,20 @@ impl Job<'_, '_> {
             && self.work.with(|files| files.metadata(&contents.path)).is_ok_and(|archive| archive.modified == there.modified)
     }
 
-    /// Unpacks a file.
+    /// Unpacks a file. `apart` is as in [`Plan::At`].
     fn file(
         &mut self,
         entry: &Entry,
         way: &str,
+        apart: Option<&str>,
         extract: &mut Extract<'_>,
     ) -> Result<(), Failure> {
-        let (front, name) = way.rsplit_once('/').unwrap_or(("", way));
-        let folder = self.make_folder(front)?;
-        let mut target = path::join(&folder, name);
+        let ((front, name), (front_apart, apart)) = (last_of(way), last_apart(apart));
+        let folder = self.make_folder(front, front_apart)?;
+        let found = self.found_as(&folder, apart).map(|(path, _)| path);
+        // What is at the name with the accents put together is something else then.
+        let only_looks_so = found.is_none() && apart.is_some();
+        let mut target = found.unwrap_or_else(|| path::join(&folder, name));
         self.work.tell(&entry.name, self.behind, self.total).map_err(|_| self.work.stopped())?;
         let mut replaces = false;
         match self.work.with(|files| files.metadata(&target)) {
@@ -301,7 +334,8 @@ impl Job<'_, '_> {
                     Answer::KeepBoth
                 } else {
                     let taken = Taken { path: &target, there: facts(&there), new: (entry.size, entry.modified) };
-                    self.work.watch.borrow_mut().taken(taken)
+                    let mut watch = self.work.watch.borrow_mut();
+                    if only_looks_so { watch.looks_the_same(taken) } else { watch.taken(taken) }
                 };
                 match answer {
                     Answer::Replace => replaces = true,

@@ -16,6 +16,12 @@
 //! `LETTER~1.TXT`. A file of an archive with that name would not be a new file,
 //! but would be written over the other one, and no list would show why. So
 //! what can be such a short name has a `_` for its `~`.
+//!
+//! A name from a Mac has its accents behind the letters, each a character of its
+//! own. What is typed here has letters with accents, and to the volume that is
+//! another name, although nobody sees a difference. So they are put together in
+//! what is unpacked. Two names that only look the same stay two: see [`Names`]
+//! for those in one archive, and `volume/unpack.rs` for those on the volume.
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -23,6 +29,7 @@ use alloc::vec::Vec;
 
 use duffos_explorer::names::{check, numbered};
 use duffos_lang::t;
+use duffos_text::signs;
 
 use crate::{ArchiveError, MAX_ENTRIES, MAX_NAME_BYTES};
 
@@ -124,6 +131,11 @@ pub fn safe_name(name: &str) -> Result<String, ArchiveError> {
     Ok(safe)
 }
 
+/// A name with every accent on its letter.
+pub(crate) fn put_together(name: &str) -> String {
+    signs(name).collect()
+}
+
 /// A name in the form in which the volume compares names: it does not tell
 /// large letters from small ones.
 pub(crate) fn folded(name: &str) -> String {
@@ -170,7 +182,8 @@ impl Folder {
 /// `README` and `readme` are two files on the system of whoever packed them and
 /// one here, and an archive can have the same name twice, or one name for a
 /// file and for a folder. What comes later gets a number. Folders of the same
-/// name are one folder.
+/// name are one folder. Names that are only the same once their accents are put
+/// together are two, those of folders as well.
 ///
 /// Whether something with the name is in the folder on the volume already is
 /// another question, and one for the user.
@@ -203,7 +216,7 @@ impl Names {
                 path.push('/');
             }
             if parts.peek().is_none() && !is_dir {
-                path.push_str(&self.folders[at].give(part));
+                path.push_str(&self.folders[at].give(&put_together(part)));
                 break;
             }
             let key = folded(part);
@@ -216,7 +229,7 @@ impl Names {
             if place > MAX_ENTRIES {
                 return Err(ArchiveError::TooMany);
             }
-            let name = self.folders[at].give(part);
+            let name = self.folders[at].give(&put_together(part));
             path.push_str(&name);
             self.folders[at].folders.insert(key, (name, place));
             self.folders.push(Folder::default());
@@ -382,6 +395,22 @@ mod tests {
         assert_eq!(give("DOCS/Notes.txt", false), "docs/Notes 2.txt");
         assert_eq!(give("docs/in/a", false), "docs/in/a");
         assert_eq!(give("docs/IN", true), "docs/in");
+    }
+
+    #[test]
+    fn accents_are_put_together_and_what_looks_the_same_stays_two_things() {
+        // The first way is that of a Mac.
+        let (apart, together) = ("Perche\u{301}", "Perch\u{e9}");
+        let mut names = Names::new();
+        let mut give = |name: String, is_dir| names.add(&name, is_dir).unwrap();
+        assert_eq!(give(format!("{apart}.txt"), false), format!("{together}.txt"));
+        assert_eq!(give(format!("{together}.txt"), false), format!("{together} 2.txt"));
+        assert_eq!(give(format!("{apart}/a"), false), format!("{together}/a"));
+        assert_eq!(give(format!("{together}/a"), false), format!("{together} 2/a"));
+        assert_eq!(give(format!("{apart}/"), true), together);
+        assert_eq!(give(format!("{together}/b"), false), format!("{together} 2/b"));
+        // An accent that goes onto nothing here stays where it is.
+        assert_eq!(give("x\u{301}".into(), false), "x\u{301}");
     }
 
     #[test]

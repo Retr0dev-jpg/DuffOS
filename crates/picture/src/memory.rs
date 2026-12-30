@@ -11,9 +11,16 @@ use crate::{PictureError, Size};
 
 /// The pixels of a picture of that size, all of them transparent.
 pub fn pixels(size: Size) -> Result<Vec<u32>, PictureError> {
+    pixels_beside(size, 0)
+}
+
+/// The same if so many bytes are to be had besides ([`room`]). If they are not, no pixel
+/// was touched.
+pub fn pixels_beside(size: Size, bytes: u64) -> Result<Vec<u32>, PictureError> {
     let count = usize::try_from(size.pixels()).map_err(|_| PictureError::NoMemory)?;
     let mut pixels = Vec::new();
     pixels.try_reserve_exact(count).map_err(|_| PictureError::NoMemory)?;
+    room(bytes)?;
     pixels.resize(count, 0);
     Ok(pixels)
 }

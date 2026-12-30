@@ -172,6 +172,13 @@ pub trait Watch {
 
     /// Asked for every file whose name is taken by a file.
     fn taken(&mut self, taken: Taken<'_>) -> Answer;
+
+    /// Asked instead while something is unpacked, if the file that is there has another name than
+    /// the one in the archive and only looks the same, because an accent is written in another way.
+    /// No file is replaced for its looks; only whoever has made it himself can know better.
+    fn looks_the_same(&mut self, _: Taken<'_>) -> Answer {
+        Answer::KeepBoth
+    }
 }
 
 /// What came of it.

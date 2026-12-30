@@ -43,7 +43,7 @@ echo 'A comment with PK in it.' | zip -q -z "$here/zip-64.zip" > /dev/null
 jar -c -f "$here/java.zip" -M $all 2> /dev/null
 
 python3 - "$here" << 'END'
-import os, sys, tarfile, zipfile, zlib
+import os, sys, tarfile, unicodedata, zipfile, zlib
 here, order = sys.argv[1], ['letter.txt', 'empty', 'Pictures/', 'Pictures/caffè.txt', 'noise.bin']
 with zipfile.ZipFile(f'{here}/python.zip', 'w', zipfile.ZIP_DEFLATED) as made:
     for name in order:
@@ -60,6 +60,17 @@ with zipfile.ZipFile(f'{here}/dos.zip', 'w', zipfile.ZIP_DEFLATED) as made:
             info = Old(name, (2026, 12, 6, 12, 50, 10))
             info.compress_type, info.create_system = zipfile.ZIP_DEFLATED, 0
             made.writestr(info, open(name, 'rb').read())
+# As a Mac makes them: an accent is a character of its own behind its letter, and nothing
+# says that the names are UTF-8.
+class Mac(zipfile.ZipInfo):
+    def _encodeFilenameFlags(self):
+        return unicodedata.normalize('NFD', self.filename).encode(), 0
+with zipfile.ZipFile(f'{here}/mac.zip', 'w', zipfile.ZIP_DEFLATED) as made:
+    for name, text in (('Perché.txt', 'From the Mac.\n'), ('Città/', ''), ('Città/Così è.txt', 'Così è.\n'), ('Città/Škoda.txt', 'Škoda.\n')):
+        info = Mac(name, (2026, 12, 6, 12, 50, 10))
+        info.compress_type, info.create_system = zipfile.ZIP_DEFLATED, 3
+        info.external_attr = (0o40755 << 16 | 16) if name.endswith('/') else 0o100644 << 16
+        made.writestr(info, text)
 # The standard way of tar for everything that has no room in a head.
 long = 'a folder with a long name/' * 5 + 'and a file with a long name.txt'
 with tarfile.open(f'{here}/python.tar', 'w', format=tarfile.PAX_FORMAT) as made:

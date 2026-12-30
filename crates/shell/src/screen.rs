@@ -8,10 +8,16 @@
 //! The grid can change its size: the text is then wrapped again at the new
 //! width. A part of the text can be marked as selected, from one
 //! [`Position`] to another, and taken out as a string.
+//!
+//! A letter and an accent that is a character of its own share one cell. Taken
+//! out they are two characters again: the name of a file that is copied here
+//! has to be its name.
 
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
+
+use duffos_text::{apart, joined};
 
 /// Rows of output that are kept for scrolling back.
 pub const MAX_ROWS: usize = 1000;
@@ -26,13 +32,53 @@ pub struct Position {
     pub column: usize,
 }
 
+/// What stands in a cell of the grid, in one number, because there can be a
+/// hundred thousand of them: 21 bits for the character that is shown, and one
+/// that says that it came as a letter and an accent.
+#[derive(Clone, Copy)]
+struct Sign(u32);
+
+impl Sign {
+    const IN_TWO: u32 = 1 << 31;
+
+    fn new(ch: char) -> Self {
+        Self(ch as u32)
+    }
+
+    fn shown(self) -> char {
+        char::from_u32(self.0 & !Self::IN_TWO).unwrap_or(' ')
+    }
+
+    /// The sign with an accent that comes behind it, if that goes onto it.
+    fn with(self, accent: char) -> Option<Self> {
+        joined(self.shown(), accent).map(|sign| Self(sign as u32 | Self::IN_TWO))
+    }
+
+    /// Adds what it came as to a text.
+    fn add_to(self, text: &mut String) {
+        match apart(self.shown()).filter(|_| self.0 & Self::IN_TWO != 0) {
+            Some((letter, accent)) => text.extend([letter, accent]),
+            None => text.push(self.shown()),
+        }
+    }
+}
+
+/// Puts an accent onto the last sign of a row. `false` if the character is
+/// none, or does not go there: then it is a sign of its own.
+fn put_onto_last(row: &mut [Sign], ch: char) -> bool {
+    let Some(last) = row.last_mut() else { return false };
+    let both = last.with(ch);
+    *last = both.unwrap_or(*last);
+    both.is_some()
+}
+
 /// The contents of a text window.
 pub struct Screen {
     columns: usize,
     rows: usize,
     /// The output, oldest row first, each row at most `columns` long. Never
     /// empty: the last row is the one the next character goes to.
-    lines: VecDeque<Vec<char>>,
+    lines: VecDeque<Vec<Sign>>,
     /// For every row of `lines`: whether it goes on where the row before it
     /// ended because that one was full, rather than starting a new line.
     continued: VecDeque<bool>,
@@ -41,7 +87,7 @@ pub struct Screen {
     selection: Option<(Position, Position)>,
     /// The line being typed. It is shown right after the last row of output
     /// (which holds the prompt) and wraps like output does.
-    input: Vec<char>,
+    input: Vec<Sign>,
     /// Position of the cursor inside `input`.
     cursor: usize,
     /// Whether the line being typed and its cursor are shown.
@@ -81,7 +127,7 @@ impl Screen {
     }
 
     /// The row that the next character of output goes to.
-    fn open_row(&mut self) -> &mut Vec<char> {
+    fn open_row(&mut self) -> &mut Vec<Sign> {
         // `lines` is never empty; see the field documentation.
         let last = self.lines.len() - 1;
         &mut self.lines[last]
@@ -107,13 +153,21 @@ impl Screen {
         }
     }
 
-    fn put(&mut self, ch: char) {
+    fn put(&mut self, sign: Sign) {
         // A full row is only left when something more arrives, so that a
         // line of exactly the window's width is not followed by a blank row.
         if self.open_row().len() == self.columns {
             self.start_row(true);
         }
-        self.open_row().push(ch);
+        self.open_row().push(sign);
+    }
+
+    /// Adds a character of output: an accent goes onto the letter in front of
+    /// it, also if that is the last one of a full row.
+    fn put_char(&mut self, ch: char) {
+        if !put_onto_last(self.open_row(), ch) {
+            self.put(Sign::new(ch));
+        }
     }
 
     /// Adds output at the end. `\n` starts a new row, a tab moves to the
@@ -131,11 +185,11 @@ impl Screen {
                     let column = self.open_row().len();
                     let stop = ((column / TAB_WIDTH + 1) * TAB_WIDTH).min(self.columns);
                     for _ in column..stop {
-                        self.put(' ');
+                        self.put_char(' ');
                     }
                 }
-                ch if ch.is_control() => self.put('?'),
-                ch => self.put(ch),
+                ch if ch.is_control() => self.put_char('?'),
+                ch => self.put_char(ch),
             }
         }
         self.scroll = 0;
@@ -155,8 +209,15 @@ impl Screen {
     /// character number `cursor`.
     pub fn set_input(&mut self, text: &str, cursor: usize) {
         self.input.clear();
-        self.input.extend(text.chars());
-        self.cursor = cursor.min(self.input.len());
+        self.cursor = 0;
+        for (at, ch) in text.chars().enumerate() {
+            if !put_onto_last(&mut self.input, ch) {
+                self.input.push(Sign::new(ch));
+            }
+            if at < cursor {
+                self.cursor = self.input.len();
+            }
+        }
         self.input_shown = true;
         self.scroll = 0;
     }
@@ -165,8 +226,8 @@ impl Screen {
     pub fn end_input(&mut self) {
         let input = core::mem::take(&mut self.input);
         if self.input_shown {
-            for ch in input {
-                self.put(ch);
+            for sign in input {
+                self.put(sign);
             }
         }
         self.start_row(false);
@@ -203,7 +264,9 @@ impl Screen {
         if self.selection.is_some_and(|(anchor, head)| anchor.max(head).row >= last) {
             self.selection = None;
         }
-        line.into_iter().collect()
+        let mut text = String::new();
+        line.into_iter().for_each(|sign| sign.add_to(&mut text));
+        text
     }
 
     /// Number of characters on the last row of output and, if it is shown,
@@ -257,8 +320,8 @@ impl Screen {
         self.scroll.min(self.max_scroll()) != 0
     }
 
-    /// The character at a place of the whole text, if there is one.
-    fn character(&self, row: usize, column: usize) -> Option<char> {
+    /// What stands at a place of the whole text, if there is something.
+    fn sign(&self, row: usize, column: usize) -> Option<Sign> {
         if column >= self.columns {
             return None;
         }
@@ -270,7 +333,7 @@ impl Screen {
         let index = (row - whole_rows) * self.columns + column;
         let output = &self.lines[whole_rows];
         match output.get(index) {
-            Some(ch) => Some(*ch),
+            Some(sign) => Some(*sign),
             None if self.input_shown => self.input.get(index - output.len()).copied(),
             None => None,
         }
@@ -292,7 +355,7 @@ impl Screen {
         if row >= self.rows {
             return ' ';
         }
-        self.character(self.first_shown() + row, column).unwrap_or(' ')
+        self.sign(self.first_shown() + row, column).map_or(' ', Sign::shown)
     }
 
     /// Where the cursor is on the grid, as (row, column). `None` if nothing
@@ -327,8 +390,8 @@ impl Screen {
                 self.lines.push_back(Vec::new());
                 self.continued.push_back(false);
             }
-            for ch in row {
-                self.put(ch);
+            for sign in row {
+                self.put(sign);
             }
         }
         if self.lines.is_empty() {
@@ -389,7 +452,7 @@ impl Screen {
     /// The word around a place of the text: the characters around it that
     /// are not blanks, as a start and the place behind the end.
     pub fn word_at(&self, place: Position) -> (Position, Position) {
-        let is_word = |column: usize| self.character(place.row, column).is_some_and(|ch| ch != ' ');
+        let is_word = |column: usize| self.sign(place.row, column).is_some_and(|sign| sign.shown() != ' ');
         let mut start = place.column;
         while start > 0 && is_word(start - 1) {
             start -= 1;
@@ -412,7 +475,9 @@ impl Screen {
             let from = if row == start.row { start.column } else { 0 };
             let to = if row == end.row { end.column } else { self.columns };
             for column in from..to.min(self.row_length(row)) {
-                text.extend(self.character(row, column));
+                if let Some(sign) = self.sign(row, column) {
+                    sign.add_to(&mut text);
+                }
             }
             // The rows of the tail all belong to one line.
             let goes_on = row >= whole_rows || self.continued[row + 1];
@@ -437,6 +502,30 @@ mod tests {
             })
             .collect();
         rows.join("|")
+    }
+
+    #[test]
+    fn a_letter_and_its_accent_share_a_cell_and_come_out_as_two() {
+        let mut screen = Screen::new(6, 4);
+        // The accent comes with the next piece, and at the end of a full row.
+        screen.write("Perche\u{301}");
+        assert_eq!(shown(&screen), "Perché|||");
+        screen.write("citta");
+        screen.write("\u{300}\ne\u{301}\u{301} é\n");
+        assert_eq!(shown(&screen), "Perché|città|é\u{301} é|");
+        screen.set_input("a\u{300}e\u{300}b", 4);
+        assert_eq!((screen.cell(3, 1), screen.cursor()), ('è', Some((3, 2))));
+        screen.set_input("a\u{300}e\u{300}b", 2);
+        assert_eq!(screen.cursor(), Some((3, 1)));
+        // At another width it is still so, and so is what was typed.
+        screen.end_input();
+        screen.resize(4, 6);
+        assert_eq!(shown(&screen), "Perc|héci|ttà|é\u{301} é|àèb|");
+        screen.select_all();
+        let text = "Perche\u{301}citta\u{300}\ne\u{301}\u{301} é\na\u{300}e\u{300}b\n";
+        assert_eq!(screen.selected_text().as_deref(), Some(text));
+        screen.write("cd Perche\u{301}");
+        assert_eq!(screen.take_line(), "cd Perche\u{301}");
     }
 
     #[test]
