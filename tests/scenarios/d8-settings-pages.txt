@@ -82,7 +82,7 @@ wait-idle
 shot d8-settings-08-apps
 mouse-to 157 344
 mouse-click
-wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800" 10
+wait-serial "settings| About: DuffOS 0.7.0; screen 1280x800" 10
 wait-idle
 shot d8-settings-09-about
 mouse-to 157 412
@@ -259,7 +259,7 @@ wait-idle
 shot d8-settings-22-dark-apps
 mouse-to 157 344
 mouse-click
-wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800" 10
+wait-serial "settings| About: DuffOS 0.7.0; screen 1280x800" 10
 wait-idle
 shot d8-settings-23-dark-about
 mouse-to 157 412

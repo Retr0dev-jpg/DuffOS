@@ -7,7 +7,7 @@ members = ["kernel", "crates/abi", "crates/exe", "crates/kcore", "crates/fs", "c
 default-members = ["crates/abi", "crates/exe", "crates/kcore", "crates/fs", "crates/gfx", "crates/registry", "crates/pack", "crates/shell", "crates/explorer", "crates/text", "crates/desk", "crates/net", "crates/random", "crates/lang", "crates/boot", "crates/hid", "crates/audio", "crates/secrets", "crates/crypt", "crates/guard", "crates/permits", "crates/archive", "crates/calc", "crates/picture", "crates/aml", "crates/setup", "crates/disks", "crates/catalogue", "crates/backup", "crates/fetch", "crates/tls", "crates/bluetooth", "crates/print", "crates/media", "crates/bootui", "crates/fs/tests/duff_reader", "crates/power", "crates/player", "crates/uvc", "crates/licences", "sdk", "xtask"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 publish = false
 

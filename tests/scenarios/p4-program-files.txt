@@ -82,7 +82,7 @@ wait-serial "explorer| kind of taskmgr.app: Program, picture activity" 10
 wait-idle
 shot p4-programs-01-system
 key alt-ret
-wait-serial "dialog| Properties: Name: taskmgr.app Kind: Program Program: Task Manager 0.6.0 Location: Computer > System > Apps Size: " 10
+wait-serial "dialog| Properties: Name: taskmgr.app Kind: Program Program: Task Manager 0.7.0 Location: Computer > System > Apps Size: " 10
 key ret
 wait-serial "dialog| answer: OK" 10
 

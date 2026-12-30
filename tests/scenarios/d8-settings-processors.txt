@@ -6,7 +6,7 @@ wait-serial "[  OK  ] Started 3 further processors (4 in use, APIC IDs 0, 1, 2, 
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "/System/Apps/settings.app about"
-wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; processors 4, 4 in use, 4 after a restart, keyboard on Pages" 20
+wait-serial "settings| About: DuffOS 0.7.0; screen 1280x800; processors 4, 4 in use, 4 after a restart, keyboard on Pages" 20
 key tab
 wait-serial "4 after a restart, keyboard on Processors" 10
 wait-idle
@@ -18,7 +18,7 @@ shot d8-settings-processors-2-choose
 key down
 key down
 key ret
-wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; processors 4, 4 in use, 2 after a restart, keyboard on Processors" 10
+wait-serial "settings| About: DuffOS 0.7.0; screen 1280x800; processors 4, 4 in use, 2 after a restart, keyboard on Processors" 10
 wait-log "[  OK  ] Changed registry (system/processors/use = 2; saved to /System/Registry/system.txt)" 10
 wait-idle
 shot d8-settings-processors-3-two
@@ -30,7 +30,7 @@ wait-serial "[ INFO ] 4 processors present; the registry (system/processors/use)
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "/System/Apps/settings.app about"
-wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; processors 4, 2 in use, 2 after a restart, keyboard on Pages" 20
+wait-serial "settings| About: DuffOS 0.7.0; screen 1280x800; processors 4, 2 in use, 2 after a restart, keyboard on Pages" 20
 wait-idle
 shot d8-settings-processors-4-restarted
 reject-serial "[FAILED]"

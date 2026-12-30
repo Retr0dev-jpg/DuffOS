@@ -13,7 +13,7 @@ line "reg set system/language = it"
 wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 20
 wait-serial "shell? /> " 20
 line "/System/Apps/settings.app about"
-wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; processors 4, 4 in use, 4 after a restart, keyboard on Pages; swap on, on after a restart, keyboard on Pages" 30
+wait-serial "settings| About: DuffOS 0.7.0; screen 1280x800; processors 4, 4 in use, 4 after a restart, keyboard on Pages; swap on, on after a restart, keyboard on Pages" 30
 wait-idle
 shot d8-swap-it-1-page
 key tab

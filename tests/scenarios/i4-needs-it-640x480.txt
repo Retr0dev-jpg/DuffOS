@@ -25,7 +25,7 @@ wait-serial "installer| says: Clock 2.3.0 is installed. " 30
 key ret
 wait-serial "shell? /> " 20
 line "/System/Apps/installer.app /Home/later.duff"
-wait-serial "installer| refused /Home/later.duff: something it needs is missing: \"dictionary\", \"words\" (version 1.2 or later), DuffOS (version 99.0 or later; this is 0.6.0)" 20
+wait-serial "installer| refused /Home/later.duff: something it needs is missing: \"dictionary\", \"words\" (version 1.2 or later), DuffOS (version 99.0 or later; this is 0.7.0)" 20
 wait-serial "installer| says: " 10
 wait-idle
 shot i4-needs-it-1-refused

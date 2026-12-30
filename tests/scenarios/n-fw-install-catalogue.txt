@@ -43,16 +43,16 @@ wait-serial "shell? /> " 20
 # The next version. The user has said no to the server that is new in it, for himself, and that stays.
 lab catalogue /duffos 2026-12-21
 line "/System/Apps/update.app --programs &"
-wait-serial "update| shows the programs: knock 0.0.0 (0.6.0 available); marked knock " 30
+wait-serial "update| shows the programs: knock 0.0.0 (0.7.0 available); marked knock " 30
 key tab
 key ret
 wait-serial "update| it may then: none; servers: other.example:7" 10
-wait-serial "dialog| Update Knock to 0.6.0?: " 10
+wait-serial "dialog| Update Knock to 0.7.0?: " 10
 wait-idle
 shot n-fw-install-catalogue-2-newer
 key ret
 wait-serial "[ INFO ] Allowed Knock: 1 server (when it was installed)" 60
-wait-serial "update| shows what came of it: installed (knock 0.6.0), not ()" 20
+wait-serial "update| shows what came of it: installed (knock 0.7.0), not ()" 20
 key alt-tab
 wait-aside "desktop| focus 2" 10
 line "clear; Apps/Knock/knock.app tcp other.example 7 hello"

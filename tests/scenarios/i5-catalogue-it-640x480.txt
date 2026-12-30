@@ -11,7 +11,7 @@ option lab time 2026-12-22 12:00:00
 option signed-package /samples/clock-2.2.0.duff test-maker /Home/old.duff
 option signed-package /samples/clock-2.3.0.duff test-maker lab:/duffos/clock.duff
 option package-that-needs /samples/curves.app lab:/duffos/curves.duff clock >= 2.3.0
-option package-that-needs /samples/peek.app lab:/duffos/peek.duff system >= 0.6.0.1
+option package-that-needs /samples/peek.app lab:/duffos/peek.duff system >= 0.7.0.1
 option update-file test-maker lab:/duffos/DuffOS-next.dsu test-mirror,start-windows
 option lab catalogue /duffos 2026-12-20
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
@@ -147,7 +147,7 @@ wait-serial "marked curves " 10
 key ret
 wait-serial "update| asks about " 10
 key ret
-wait-serial "update| shows what came of it: installed (), not (curves 0.6.0: " 60
+wait-serial "update| shows what came of it: installed (), not (curves 0.7.0: " 60
 wait-idle
 shot i5-catalogue-it-14-dark-wrong
 key ret

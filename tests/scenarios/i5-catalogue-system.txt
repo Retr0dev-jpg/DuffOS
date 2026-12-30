@@ -11,7 +11,7 @@ option lab time 2026-12-22 12:00:00
 option add-file tests/certificates/root.der /System/Certificates/lab.der
 option lab https good
 option update-file test-maker lab:/duffos/DuffOS-next.dsu test-mirror,start-windows
-option package-that-needs /samples/curves.app lab:/duffos/curves.duff system >= 0.6.0.1
+option package-that-needs /samples/curves.app lab:/duffos/curves.duff system >= 0.7.0.1
 option lab catalogue /duffos 2026-12-21
 wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
@@ -29,7 +29,7 @@ shot i5-catalogue-system-01-available
 
 # The program has to wait for it.
 key ctrl-tab
-wait-serial "update| shows the programs: curves 0.6.0 (new); marked curves [Check now | Install], keyboard on the search box" 10
+wait-serial "update| shows the programs: curves 0.7.0 (new); marked curves [Check now | Install], keyboard on the search box" 10
 key ret
 wait-serial "update| cannot install curves: Curves needs at least DuffOS {n:new}, and this is DuffOS {n:old}. Update DuffOS first." 10
 wait-serial "dialog| Curves cannot be installed: " 10
@@ -55,7 +55,7 @@ sleep 1500
 shot i5-catalogue-system-03-fetching
 # The other page can be looked at, and has nothing that could be begun.
 key ctrl-tab
-wait-serial "update| shows the programs: curves 0.6.0 (new); marked curves [], keyboard on the search box" 10
+wait-serial "update| shows the programs: curves 0.7.0 (new); marked curves [], keyboard on the search box" 10
 sleep 1500
 shot i5-catalogue-system-04-other-page
 key ctrl-tab
@@ -92,12 +92,12 @@ wait-serial "update| catalogue: of 2026-12-21, DuffOS: nothing newer, programs: 
 wait-idle
 shot i5-catalogue-system-06-up-to-date
 key ctrl-tab
-wait-serial "update| shows the programs: curves 0.6.0 (new); marked curves [Check now | Install], keyboard on the search box" 10
+wait-serial "update| shows the programs: curves 0.7.0 (new); marked curves [Check now | Install], keyboard on the search box" 10
 key ret
-wait-serial "dialog| Install Curves 0.6.0?: " 10
+wait-serial "dialog| Install Curves 0.7.0?: " 10
 key ret
-wait-serial "[  OK  ] Installed Curves 0.6.0 in /Apps/Curves (from https://files.lab/duffos/curves.duff)" 60
-wait-serial "update| shows what came of it: installed (curves 0.6.0), not () [OK], keyboard on OK" 10
+wait-serial "[  OK  ] Installed Curves 0.7.0 in /Apps/Curves (from https://files.lab/duffos/curves.duff)" 60
+wait-serial "update| shows what came of it: installed (curves 0.7.0), not () [OK], keyboard on OK" 10
 key ret
 key alt-f4
 wait-aside "desktop| focus 2" 10

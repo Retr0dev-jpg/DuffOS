@@ -7,7 +7,7 @@ wait-serial "[  OK  ] Started swap (64.0 MiB, partition 3 of disk 0; a program m
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "/System/Apps/settings.app about"
-wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; swap on, on after a restart, keyboard on Pages" 20
+wait-serial "settings| About: DuffOS 0.7.0; screen 1280x800; swap on, on after a restart, keyboard on Pages" 20
 key tab
 wait-serial "swap on, on after a restart, keyboard on Swap" 10
 wait-idle
@@ -31,7 +31,7 @@ wait-serial "[ INFO ] No swap: the registry says so (system/memory/swap = no)" 1
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "/System/Apps/settings.app about"
-wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; swap off, off after a restart, keyboard on Pages" 20
+wait-serial "settings| About: DuffOS 0.7.0; screen 1280x800; swap off, off after a restart, keyboard on Pages" 20
 key tab
 key ret
 wait-serial "chooser| Swap: " 10

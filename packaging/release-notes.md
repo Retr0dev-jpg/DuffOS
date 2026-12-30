@@ -4,7 +4,18 @@ Since 0.4.0 the programs are files on the disk (`/System/Apps`) that run outside
 
 Since 0.5.0 the desktop is a place to work on. The system starts with no window open. The icons of the desktop are the files of a folder (`/Home/Desktop`): they are chosen one or several at a time, dragged to other places, named, copied and deleted like any file, and they stay where they were put. What is deleted on the desktop or in the file explorer goes to a Recycle Bin and can be brought back from there. A shortcut is a small text file; the file explorer, the desktop, the Installer and Settings make them, and a program that is installed gets its icon on the desktop. Files and folders are dragged with the mouse from one window to another: between two file explorers, to the desktop and back, onto a folder, the Recycle Bin or a program. Letting go moves them, and with Ctrl held it copies them.
 
-Since 0.6.0 DuffOS has a network over Ethernet. It has a driver for the Intel adapters that QEMU and VMware give a machine (82540EM, 82545EM, 82574L), gets its address from a DHCP server or uses one set by hand, looks names up, and sets its clock from a time server. The boot log says what was found and which address the computer has; a sign beside the clock of the taskbar shows the state; the page "Network" of Settings shows and sets the rest; the Task Manager counts what was sent and received. The Command Prompt has `ipconfig`, `ping`, `nslookup`, `arp`, `netstat` and `curl`, and programs reach the network through the SDK. There is no Wi-Fi, no IPv6 and no HTTPS: `curl` fetches what is served over plain HTTP.
+Since 0.6.0 DuffOS has a network over Ethernet. It has a driver for the Intel adapters that QEMU and VMware give a machine (82540EM, 82545EM, 82574L), gets its address from a DHCP server or uses one set by hand, looks names up, and sets its clock from a time server. The boot log says what was found and which address the computer has; a sign beside the clock of the taskbar shows the state; the page "Network" of Settings shows and sets the rest; the Task Manager counts what was sent and received. The Command Prompt has `ipconfig`, `ping`, `nslookup`, `arp`, `netstat` and `curl`, and programs reach the network through the SDK. 
+
+**DuffOS 0.7.0** can live on a computer of its own:
+
+* **Installing and starting.** *Install DuffOS* puts it on a disk, beside another system if there is one, on an encrypted volume if you like. A boot manager keeps the version before: an update that does not start, or hangs, is left again by itself. *Recovery* repairs the start and the disk. The volume of a new installation is DuffFS, a file system made for power cuts.
+* **Users and permissions.** Users with passwords and files of their own, an administrator who is asked, and programs that say what they need: files, network, camera, microphone.
+* **Hardware.** Several processors, NVMe and AHCI, USB with hubs, sticks, cameras, printers and sound, Intel HD Audio, touchpads, battery and brightness, more network adapters, Bluetooth keyboards, mice and headphones. Most of it was seen in QEMU only: see below.
+* **Network.** HTTPS, IPv6, and a firewall that asks about each program and names who it talks to.
+* **The desktop.** Light and dark, accents, scale, Italian and English, windows that snap, notifications, a Menu that scrolls. New programs: Calculator, Player, Camera, Pictures, PDF Viewer, Archive, Disks, Backup, Registry Editor, *Programs and Updates*. Printing on the network, on USB and as PDF.
+* **For programs.** Threads, shared libraries, floating point, sockets, printing, a small C library (Lua runs with it).
+
+**Updating.** DuffOS 0.6.0 cannot be updated: it knows no updates. Copy what you want to keep, and install this version from its image. Packages made for 0.6.0 run on, and are asked about once.
 
 ## Downloads
 

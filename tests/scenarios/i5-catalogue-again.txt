@@ -41,28 +41,28 @@ wait-serial "shell? /> " 20
 # goes on with the second.
 lab page /duffos/curves.duff stall 20000
 line "/System/Apps/update.app --programs"
-wait-serial "update| shows the programs: clock 2.2.0 (new), curves 0.6.0 (new), peek 0.7.0 (new); marked clock " 30
+wait-serial "update| shows the programs: clock 2.2.0 (new), curves 0.7.0 (new), peek 0.7.0 (new); marked clock " 30
 key down
 wait-serial "marked curves " 10
 key ret
-wait-serial "update| asks about clock 2.2.0, curves 0.6.0" 10
+wait-serial "update| asks about clock 2.2.0, curves 0.7.0" 10
 key ret
 wait-serial "update| fetches http://updates.lab/duffos/curves.duff" 30
 wait-lab "and silence after 20000" 20
 key ret
 wait-serial "update| pressed Cancel" 10
-wait-serial "[ INFO ] Update — Curves 0.6.0 was not fetched: " 30
-wait-serial "update| shows the programs: clock 2.2.0 (new), curves 0.6.0 (new), peek 0.7.0 (new); marked curves " 10
+wait-serial "[ INFO ] Update — Curves 0.7.0 was not fetched: " 30
+wait-serial "update| shows the programs: clock 2.2.0 (new), curves 0.7.0 (new), peek 0.7.0 (new); marked curves " 10
 lab page /duffos/curves.duff stall 1000000000
 key ret
-wait-serial "update| asks about clock 2.2.0, curves 0.6.0" 10
+wait-serial "update| asks about clock 2.2.0, curves 0.7.0" 10
 key ret
 wait-serial "update| has clock-2.2.0.duff already" 20
 wait-lab "asked for /duffos/curves.duff: 206, " 20
 wait-serial "[ WARN ] Update — an installation had not ended, and what it was doing cannot be read; what it left was removed" 30
 wait-serial "[  OK  ] Installed Clock 2.2.0 in /Apps/Clock (from http://updates.lab/duffos/clock.duff), signed by Test maker" 30
-wait-serial "[  OK  ] Installed Curves 0.6.0 in /Apps/Curves (from http://updates.lab/duffos/curves.duff)" 30
-wait-serial "update| shows what came of it: installed (clock 2.2.0, curves 0.6.0), not () [OK], keyboard on OK" 10
+wait-serial "[  OK  ] Installed Curves 0.7.0 in /Apps/Curves (from http://updates.lab/duffos/curves.duff)" 30
+wait-serial "update| shows what came of it: installed (clock 2.2.0, curves 0.7.0), not () [OK], keyboard on OK" 10
 key ret
 key alt-f4
 wait-aside "desktop| focus 2" 10
@@ -71,7 +71,7 @@ wait-aside "desktop| focus 2" 10
 line "echo {n:desktop} > '/System/Installer/at work.txt'"
 wait-serial "shell? /> " 20
 line "/System/Apps/update.app --programs"
-wait-serial "update| shows the programs: clock 2.2.0 (installed), curves 0.6.0 (installed), peek 0.7.0 (new); " 30
+wait-serial "update| shows the programs: clock 2.2.0 (installed), curves 0.7.0 (installed), peek 0.7.0 (new); " 30
 type "peek"
 wait-serial "marked peek [Check now | Install], keyboard on the search box" 10
 key ret

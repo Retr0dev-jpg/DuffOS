@@ -39,10 +39,10 @@ if [ -z "$run" ]; then
     exit 0
 fi
 
-# Each of its parts on Windows kept the commit of the programs it ran with.
+# Each of its parts kept the commit of the programs it ran with.
 folder=$(mktemp -d)
 trap 'rm -rf "$folder"' EXIT
-if ! gh run download "$run" --repo "$repository" --pattern 'programs-windows-*' --dir "$folder" > /dev/null 2>&1; then
+if ! gh run download "$run" --repo "$repository" --pattern 'programs-*' --dir "$folder" > /dev/null 2>&1; then
     say "Run $run of the CI passed for $commit, but has kept no commit of the programs it ran with: the scenarios run here."
     exit 0
 fi

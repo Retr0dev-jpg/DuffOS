@@ -9,9 +9,9 @@
 # it built and tested are the ones that are published: the ISO image, the
 # virtual machine for VMware and the package for QEMU, with their checksums.
 #
-# The scenarios on Windows run once per commit: when the CI of a push to
-# main has passed every one of them for the tagged commit, with the
-# programs that apps-commit.txt names, they are not run again here
+# The scenarios run once per commit: when the CI of a push to main has
+# passed every one of them for the tagged commit, with the programs that
+# apps-commit.txt names, they are not run again here
 # (scripts/scenarios-passed.sh). Otherwise they run as part of the CI.
 name: Release
 

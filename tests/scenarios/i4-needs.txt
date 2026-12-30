@@ -28,7 +28,7 @@ wait-serial "shell? /> " 20
 
 # Several things at once. What is there is not named, a program of the system either.
 line "/System/Apps/installer.app /Home/later.duff"
-wait-serial "installer| refused /Home/later.duff: something it needs is missing: \"clock\", \"words\" (version 1.2 or later), DuffOS (version 99.0 or later; this is 0.6.0)" 20
+wait-serial "installer| refused /Home/later.duff: something it needs is missing: \"clock\", \"words\" (version 1.2 or later), DuffOS (version 99.0 or later; this is 0.7.0)" 20
 wait-serial "installer| says: " 10
 wait-idle
 shot i4-needs-02-several
@@ -58,9 +58,9 @@ wait-serial "installer| says: Clock 2.3.0 is installed. " 30
 key ret
 wait-serial "shell? /> " 20
 line "/System/Apps/installer.app /Home/curves.duff"
-wait-serial "installer| asks: Install Curves 0.6.0? " 20
+wait-serial "installer| asks: Install Curves 0.7.0? " 20
 key ret
-wait-serial "installer| says: Curves 0.6.0 is installed. " 30
+wait-serial "installer| says: Curves 0.7.0 is installed. " 30
 key ret
 wait-serial "shell? /> " 20
 line "reg system/installed/curves"
@@ -114,10 +114,10 @@ wait-serial "shell? /> " 20
 # Curves is still there. It goes by its name, after a "y".
 type "uninstall Curves"
 key ret
-wait-serial "uninstall: take Curves 0.6.0 off the system, with all it has kept? (y/n)" 10
+wait-serial "uninstall: take Curves 0.7.0 off the system, with all it has kept? (y/n)" 10
 type "y"
 key ret
-wait-log "[  OK  ] Uninstalled Curves 0.6.0 (/Apps/Curves)" 30
+wait-log "[  OK  ] Uninstalled Curves 0.7.0 (/Apps/Curves)" 30
 wait-serial "shell? /> " 20
 line "reg system/installed"
 wait-serial "shell| reg: system/installed: nothing is stored at or below this key" 10

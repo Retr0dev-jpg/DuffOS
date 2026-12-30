@@ -4,7 +4,7 @@ option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "/System/Apps/settings.app about"
-wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800" 20
+wait-serial "settings| About: DuffOS 0.7.0; screen 1280x800" 20
 wait-idle
 shot d8-licences-1-about
 # The button is the last one of the page, however many processors there are.

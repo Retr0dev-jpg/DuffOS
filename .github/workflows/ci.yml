@@ -12,17 +12,17 @@
 # * "scenarios" runs every scenario in tests/scenarios in the QEMU of the
 #   distribution, once with one processor and once with four: eight jobs side
 #   by side for each, each with every eighth scenario in the order of their
-#   names. Started by hand or for a pull request, this is the whole suite.
+#   names. This is the whole suite, and takes about an hour.
 # * "windows" runs them in the QEMU build for Windows that the first ones were
 #   written against. (Some of them depend on the firmware that comes with it:
-#   on how much memory it keeps for itself, for example.) It is six jobs side
-#   by side, one machine at a time. Started by hand it runs only if it is
-#   asked for.
+#   on how much memory it keeps for itself, for example.) It is twelve jobs
+#   side by side, one machine at a time, and runs only if somebody starts it by
+#   hand and asks for it. It has not run since version 0.6.0.
 #
 # The release workflow calls this one and publishes the "release-files" it
 # leaves behind. It leaves the scenarios out when the CI of a push to main
 # has passed them for the same commit with the same programs: each part
-# keeps the commit of the programs it tested with ("programs-windows-<n>").
+# keeps the commit of the programs it tested with ("programs-<processors>-<n>").
 name: CI
 
 on:
@@ -44,12 +44,12 @@ on:
   workflow_call:
     inputs:
       scenarios:
-        description: "Scenarios for the Windows job: parts of their names, separated by spaces (empty: all)"
+        description: "Scenarios: parts of their names, separated by spaces (empty: all)"
         required: false
         default: ""
         type: string
       scenarios_passed_in:
-        description: "A run of the CI for main in which every scenario passed, for this commit and with these programs: the Windows jobs are left out (empty: they run)"
+        description: "A run of the CI for main in which every scenario passed, for this commit and with these programs: they are left out here (empty: they run)"
         required: false
         default: ""
         type: string
@@ -101,21 +101,28 @@ jobs:
           cargo clippy --workspace --exclude duffos-kernel --all-targets -- -D warnings
           cargo clippy --package duffos-kernel --target x86_64-unknown-uefi -- -D warnings
           cargo clippy --package duffos-kernel --target x86_64-unknown-uefi --features crash-test,force-x2apic,small-screen,test-mirror -- -D warnings
+          cargo clippy --package duffos-kernel --target x86_64-unknown-uefi --all-features -- -D warnings
+          cargo clippy --package duffos-bootmgr --target x86_64-unknown-uefi -- -D warnings
           # What a program is built against, as programs use it: without a
           # system underneath, with and without windows.
           cargo clippy --package duffos-sdk --target x86_64-unknown-none -- -D warnings
           cargo clippy --package duffos-sdk --target x86_64-unknown-none --features gui -- -D warnings
           cargo clippy --package duffos-sdk --target x86_64-unknown-none --features gui,web -- -D warnings
+          cargo clippy --package duffos-sdk --target x86_64-unknown-none --features signatures -- -D warnings
 
       - name: Lints of the programs
         working-directory: ../DuffOS Apps
         run: |
           cargo clippy --workspace --exclude xtask --target x86_64-unknown-none -- -D warnings
+          # Those that work with floating-point numbers, for the target they are built for.
+          cargo clippy --package curves --package pdf --package pdf-viewer --package player --target x86_64-unknown-linux-musl -- -D warnings
           cargo clippy --package xtask --all-targets -- -D warnings
 
       - name: Tests of the build machine
         run: |
           cargo test
+          # What only programs with a window have.
+          cargo test --package duffos-sdk --features gui
           cd "../DuffOS Apps"
           cargo test
 
@@ -218,7 +225,8 @@ jobs:
 
   scenarios:
     name: Scenarios with ${{ matrix.processors }} processor(s), part ${{ matrix.part }}
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' }}
+    # The release sets the input when the scenarios have passed already.
+    if: ${{ !inputs.scenarios_passed_in }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -242,6 +250,12 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-unknown-uefi --target x86_64-unknown-none --target x86_64-unknown-linux-musl
           rustc --version
 
+      - name: Note the commit of the programs
+        run: |
+          # The release workflow reads it (scripts/scenarios-passed.sh): the
+          # scenarios count for a tag only if they ran with its programs.
+          git -C "../DuffOS Apps" rev-parse HEAD | tee "$RUNNER_TEMP/programs-commit.txt"
+
       - name: Install QEMU and its UEFI firmware
         run: |
           sudo apt-get update
@@ -263,20 +277,30 @@ jobs:
           retention-days: 7
           overwrite: true
 
+      - name: Keep the commit of the programs
+        uses: actions/upload-artifact@v7
+        with:
+          name: programs-${{ matrix.processors }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/programs-commit.txt
+          if-no-files-found: error
+          # A tag can come weeks after its commit was pushed.
+          retention-days: 90
+          overwrite: true
+
   windows:
     name: Scenarios in QEMU, part ${{ matrix.part }} (Windows)
-    # The release sets the input when the scenarios have passed already.
-    if: ${{ !inputs.scenarios_passed_in && (github.event_name != 'workflow_dispatch' || inputs.windows) }}
+    # Only if somebody asks for it.
+    if: ${{ inputs.windows }}
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       # Every part runs to its end, also when another one fails.
       fail-fast: false
       matrix:
-        # Six jobs side by side, each with every sixth scenario in the order
-        # of their names (cargo xtask test --part). More parts make the
+        # Twelve jobs side by side, each with every twelfth scenario in the
+        # order of their names (cargo xtask test --part). More parts make the
         # longest one shorter, down to the longest scenario.
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     env:
       # QEMU 11.1.0 for Windows, the installer of 2026-08-11 from the site
       # qemu.org links to for Windows builds.
@@ -289,13 +313,6 @@ jobs:
       - name: Fetch the programs
         shell: bash
         run: sh scripts/fetch-apps.sh
-
-      - name: Note the commit of the programs
-        shell: bash
-        run: |
-          # The release workflow reads it (scripts/scenarios-passed.sh): the
-          # scenarios count for a tag only if they ran with its programs.
-          git -C "../DuffOS Apps" rev-parse HEAD | tee "$RUNNER_TEMP/programs-commit.txt"
 
       - name: Install Rust
         shell: bash
@@ -354,14 +371,4 @@ jobs:
             build/serial.log
           if-no-files-found: ignore
           retention-days: 14
-          overwrite: true
-
-      - name: Keep the commit of the programs
-        uses: actions/upload-artifact@v7
-        with:
-          name: programs-windows-${{ matrix.part }}
-          path: ${{ runner.temp }}/programs-commit.txt
-          if-no-files-found: error
-          # A tag can come weeks after its commit was pushed.
-          retention-days: 90
           overwrite: true

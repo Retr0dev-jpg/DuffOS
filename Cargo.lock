@@ -373,18 +373,18 @@ dependencies = [
 
 [[package]]
 name = "duffos-abi"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-lang",
 ]
 
 [[package]]
 name = "duffos-aml"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "duffos-archive"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-explorer",
  "duffos-fs",
@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-audio"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-kcore",
  "duffos-lang",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-backup"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-archive",
  "duffos-explorer",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-bluetooth"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-hid",
  "zeroize",
@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-boot"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-abi",
  "duffos-fs",
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-bootmgr"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-boot",
  "duffos-bootui",
@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-bootui"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-lang",
  "uefi",
@@ -456,14 +456,14 @@ dependencies = [
 
 [[package]]
 name = "duffos-calc"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-lang",
 ]
 
 [[package]]
 name = "duffos-catalogue"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-lang",
  "duffos-net",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-crypt"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aes",
  "duffos-fs",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-desk"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-explorer",
  "duffos-fs",
@@ -496,7 +496,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-disks"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-boot",
  "duffos-crypt",
@@ -512,11 +512,11 @@ dependencies = [
 
 [[package]]
 name = "duffos-duff-reader"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "duffos-exe"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-abi",
  "duffos-kcore",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-explorer"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-fs",
  "duffos-lang",
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-fetch"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-lang",
  "duffos-net",
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-fs"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-duff-reader",
  "duffos-kcore",
@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-gfx"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-abi",
  "duffos-guard",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-guard"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-abi",
  "duffos-explorer",
@@ -582,18 +582,18 @@ dependencies = [
 
 [[package]]
 name = "duffos-hid"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "duffos-kcore"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-hid",
 ]
 
 [[package]]
 name = "duffos-kernel"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-abi",
  "duffos-aml",
@@ -623,15 +623,15 @@ dependencies = [
 
 [[package]]
 name = "duffos-lang"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "duffos-licences"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "duffos-media"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-audio",
  "duffos-lang",
@@ -641,14 +641,14 @@ dependencies = [
 
 [[package]]
 name = "duffos-net"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-lang",
 ]
 
 [[package]]
 name = "duffos-pack"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-exe",
  "duffos-lang",
@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-permits"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-fs",
  "duffos-gfx",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-picture"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-fs",
  "duffos-lang",
@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-player"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-audio",
  "duffos-media",
@@ -691,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-power"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-abi",
  "duffos-lang",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-print"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-fetch",
  "duffos-gfx",
@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-random"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chacha20",
  "duffos-pack",
@@ -720,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-registry"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-kcore",
  "duffos-lang",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-sdk"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-abi",
  "duffos-audio",
@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-secrets"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "argon2",
  "base64ct",
@@ -768,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-setup"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-boot",
  "duffos-crypt",
@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-shell"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-boot",
  "duffos-calc",
@@ -802,18 +802,18 @@ dependencies = [
 
 [[package]]
 name = "duffos-stand-in"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "uefi",
 ]
 
 [[package]]
 name = "duffos-text"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "duffos-tls"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aes-gcm",
  "chacha20poly1305",
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-uvc"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-kcore",
  "duffos-picture",
@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-audio",
  "duffos-bluetooth",

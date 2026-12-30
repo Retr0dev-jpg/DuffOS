@@ -757,15 +757,14 @@ request, and when somebody starts it by hand. It has three kinds of jobs:
 
 | Started by | Linux | Scenarios on Linux | Scenarios on Windows |
 |---|---|---|---|
-| a push to `main` | yes | | yes |
-| a pull request | yes | yes | yes |
+| a push to `main` | yes | yes | |
+| a pull request | yes | yes | |
 | hand (GitHub: Actions, "CI", "Run workflow") | yes | yes; all of them, or those that parts of names choose | if one ticks the box |
-| a tag, by way of the release | yes | | unless they have passed already (see below) |
+| a tag, by way of the release | yes | unless they have passed already (see below) | |
 
 * **Linux**, one job (Ubuntu 24.04). Builds the programs and the kernel. Runs
   Clippy with warnings counting as errors: over everything in this
-  repository, the kernel with and without its test features (four of them; those
-  that are newer are not named there yet), the SDK as programs use it, without
+  repository, the kernel without its test features, with four and with all of them, the SDK as programs use it, without
   windows, with them, and with what fetches from the web, and over the programs and
   their tool. Runs `cargo test` here and in the folder of the programs.
   Boots the disk image and the ISO image in the QEMU of the distribution
@@ -785,32 +784,29 @@ request, and when somebody starts it by hand. It has three kinds of jobs:
   with four, in the QEMU of the distribution. Each job takes every eighth
   scenario in the order of their names, four machines at a time where they have
   one processor and two where they have four, and waits four times as long as
-  usual (`--patience 4`).
-* **Scenarios on Windows**, six jobs side by side. Between them they run all
+  usual (`--patience 4`). Each job keeps the commit of the programs it ran with, which the
+  release workflow reads.
+* **Scenarios on Windows**, twelve jobs side by side, and only if somebody asks for them. Between them they run all
   scenarios in QEMU 11.1 for Windows, the build the first ones were written
   against; some of them depend on its firmware, on how much
-  memory it keeps for itself for example. Each job takes every sixth
-  scenario in the order of their names (`cargo xtask test --part 2/6`),
+  memory it keeps for itself for example. Each job takes every twelfth
+  scenario in the order of their names (`cargo xtask test --part 2/12`),
   one machine at a time; the first also runs `cargo test`, here and in
   the folder of the programs. The installer of QEMU is checked against a
   fixed SHA-256 before it is run. A scenario that asks for the Windows
   hypervisor is skipped where QEMU cannot use it, and the output says
-  why. Each job keeps the commit of the programs it ran with, which the
-  release workflow reads.
+  why.
 
 All of them keep the serial logs and the screenshots of their scenarios with
 the run. The Rust version is fixed in the workflow, to the one all of this
 was last run with, so that a new release of Rust cannot fail a build that
 nobody changed.
 
-The jobs with the scenarios on Linux are there since 26 December 2026. They have
-run once, that day, on the second part of wave 5 with its 651 scenarios: 35
-minutes from the start to the end, 17 to 24 for a job with one processor and 26 to
-35 for one with four. 1,280 of 1,298 passed, and the job **Linux** stopped at a
-test of the archives. What failed, and what became of it, is in
-[TESTING.md](TESTING.md#4-the-ci). The jobs on Windows have run last on 11
+The jobs with the scenarios on Linux are there since 26 December 2026, and take about an hour with
+the thousand scenarios of today: 26 to 45 minutes for a job with one processor and 45 to 65 for one with four.
+What each run found is in [TESTING.md](TESTING.md#4-the-ci). The jobs on Windows have run last on 11
 December 2026, with the 144 scenarios of version 0.6.0, in 10 to 17 minutes each.
-Today there are five times as many, and a job is stopped after an hour.
+Today there are seven times as many, and nobody has tried whether twelve jobs are enough for them.
 
 ### Making a release
 
@@ -827,8 +823,8 @@ Today there are five times as many, and a job is stopped after an hour.
 4. Tag the commit here with the version and push the tag:
 
    ```
-   git tag v0.6.0
-   git push origin v0.6.0
+   git tag v0.7.0
+   git push origin v0.7.0
    ```
 
 `.github/workflows/release.yml` then checks that the tag names the version
@@ -837,14 +833,13 @@ GitHub release with the files that this run built and tested. The CI of a
 tag fetches the programs that step 2 named and says so in its log, with a
 notice if their `main` has gone on since.
 
-The scenarios on Windows run once per commit. If the CI of step 3 passed
+The scenarios run once per commit. If the CI of step 3 passed
 them for the tagged commit, with the programs that step 2 named, the
 release does not run them again (`scripts/scenarios-passed.sh` looks for
 that run and says what it found); the Linux job runs as always, and
 builds and starts the files that are published. If there is no such run
 (the tag was pushed before the CI had passed, or the programs' `main` was
-another commit at the time), the release runs them too. The scenarios on Linux
-are not part of a release.
+another commit at the time), the release runs them too.
 
 ## Keys of whoever publishes DuffOS
 
