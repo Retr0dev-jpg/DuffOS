@@ -22,7 +22,7 @@ use core::ops::Range;
 use duffos_lang::t;
 use zune_core::colorspace::ColorSpace;
 use zune_core::options::DecoderOptions;
-use zune_jpeg::JpegDecoder;
+use zune_jpeg::{JpegDecoder, JpegScale};
 
 use crate::chain::Chain;
 use crate::turn::Turn;
@@ -203,9 +203,9 @@ impl Head {
         }
     }
 
-    /// What the decoder needs beside the picture. While a picture comes in several
-    /// scans, all that was read of it is in memory.
-    fn work_bytes(&self, several_scans: bool) -> u64 {
+    /// What the decoder needs beside the picture with its sides divided by `by`. While a
+    /// picture comes in several scans, all that was read of it is in memory.
+    fn work_bytes(&self, by: u32, several_scans: bool) -> u64 {
         let (across, down) = self.finest();
         let units = u64::from(self.size.width).div_ceil(8 * across) * u64::from(self.size.height).div_ceil(8 * down);
         let samples: u64 = self.colors.iter().map(|(across, down)| 64 * across * down * units).sum();
@@ -214,9 +214,25 @@ impl Head {
             (false, true) => 4 * samples,
             (false, false) => 0,
         };
+        // A smaller picture is made colour by colour, with two bytes for a sample. Of each square
+        // of 8 by 8 there is a smaller one then, but not one that has to be stretched if another
+        // does not.
+        let smaller = |&(own_across, own_down): &(u64, u64)| {
+            let side = (8 / u64::from(by) * (across / own_across).min(down / own_down)).min(8);
+            2 * own_across * own_down * side * side * units
+        };
+        let smaller: u64 = if by > 1 { self.colors.iter().map(smaller).sum() } else { 0 };
+        // One that lies on its side is there twice in the end, when all this is given back.
+        let turned = if self.turn.is_to_the_side() { 4 * self.size.divided(by).pixels() } else { 0 };
         // Some rows of each colour, before and after they are stretched. The most
         // that any of the grids wants was measured: 552 bytes for a column.
-        64 * 1024 + 640 * u64::from(self.size.width) + bytes
+        64 * 1024 + 640 * u64::from(self.size.width) + (bytes + smaller).max(turned)
+    }
+
+    /// The memory for the picture with its sides divided by `by`, if there is as much and what the
+    /// decoder needs besides.
+    fn pixels(&self, by: u32, several_scans: bool) -> Result<Vec<u32>, PictureError> {
+        memory::pixels_beside(self.size.divided(by), self.work_bytes(by, several_scans))
     }
 }
 
@@ -309,12 +325,21 @@ fn stretches(bytes: &[u8]) -> Result<(Vec<&[u8]>, usize), PictureError> {
     }
 }
 
-pub fn decode(bytes: &[u8], limit: Size, watch: &Watch<'_>) -> Result<Picture, PictureError> {
+/// Reads a picture. If there is not enough room for it, or not enough memory, its sides are divided
+/// by 2, 4 and so on, but not by more than `most`. Says by how much they are.
+pub fn decode(bytes: &[u8], limit: Size, most: u32, watch: &Watch<'_>) -> Result<(Picture, u32), PictureError> {
     let head = Head::read(bytes)?;
-    head.turn.size(head.size).check_limit(limit)?;
+    let whole = head.turn.size(head.size);
+    let check = |by| whole.divided(by).check_limit(limit).map_err(|_| PictureError::TooLarge(whole));
+    check(most)?;
     let (shown, colors) = stretches(bytes)?;
-    let mut pixels = memory::pixels(head.size)?;
-    memory::room(head.work_bytes(colors < head.colors.len()))?;
+    let mut by = 1;
+    let mut pixels = loop {
+        match check(by).and_then(|()| head.pixels(by, colors < head.colors.len())) {
+            Err(_) if by < most => by *= 2,
+            pixels => break pixels?,
+        }
+    };
 
     let options = DecoderOptions::default()
         .set_max_width(head.size.width as usize)
@@ -326,16 +351,25 @@ pub fn decode(bytes: &[u8], limit: Size, watch: &Watch<'_>) -> Result<Picture, P
     let refused = |_| watch.or(head.refusal());
     decoder.decode_headers().map_err(refused)?;
     // Of three colours that are red, green and blue already it makes nothing else.
-    if decoder.input_colorspace() == Some(ColorSpace::RGB) {
+    let is_rgb = decoder.input_colorspace() == Some(ColorSpace::RGB);
+    if is_rgb {
         decoder.set_options(options.jpeg_set_out_colorspace(ColorSpace::RGB));
+    }
+    let mut read = |out: &mut [u8]| match by {
+        1 => decoder.decode_into(out),
+        2 => decoder.decode_scaled_into(JpegScale::Half, out),
+        4 => decoder.decode_scaled_into(JpegScale::Quarter, out),
+        _ => decoder.decode_scaled_into(JpegScale::Eighth, out),
+    };
+    if is_rgb {
         let from = pixels.len();
-        decoder.decode_into(&mut memory::as_bytes(&mut pixels)[from..]).map_err(refused)?;
-        drop(decoder);
+        read(&mut memory::as_bytes(&mut pixels)[from..]).map_err(refused)?;
         memory::settle::<3>(&mut pixels, |[red, green, blue]| memory::opaque(red, green, blue));
     } else {
-        decoder.decode_into(memory::as_bytes(&mut pixels)).map_err(refused)?;
-        drop(decoder);
+        read(memory::as_bytes(&mut pixels)).map_err(refused)?;
         memory::settle::<4>(&mut pixels, |[red, green, blue, _]| memory::opaque(red, green, blue));
     }
-    head.turn.apply(Picture { width: head.size.width, height: head.size.height, pixels })
+    drop(decoder);
+    let Size { width, height } = head.size.divided(by);
+    Ok((head.turn.apply(Picture { width, height, pixels })?, by))
 }

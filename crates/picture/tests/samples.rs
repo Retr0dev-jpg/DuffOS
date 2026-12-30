@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use duffos_fs::crc::Crc32;
-use duffos_picture::{Animation, Format, Picture, PictureError, Size, decode, decode_while, probe};
+use duffos_picture::{Animation, Format, Picture, PictureError, Size, decode, decode_to_fit, decode_while, probe};
 
 /// Larger than every sample.
 const LIMIT: Size = Size { width: 1000, height: 1000 };
@@ -268,6 +268,16 @@ fn a_gif_moves_as_often_as_it_says() {
 }
 
 #[test]
+fn a_gif_says_whether_it_moves() {
+    for name in names().iter().filter(|name| name.ends_with(".gif")) {
+        let bytes = sample(name);
+        let animation = Animation::open(&bytes, LIMIT).unwrap();
+        assert_eq!(animation.moves(), all(&bytes, 2).unwrap().len() > 1, "{name}");
+        assert!(animation.into_picture() == decode(&bytes, LIMIT).unwrap(), "{name}");
+    }
+}
+
+#[test]
 fn a_jpeg_shows_what_other_programs_show() {
     let mut count = 0;
     for name in names().iter().filter(|name| name.ends_with(".jpg") && *name != "lossless.jpg") {
@@ -282,6 +292,91 @@ fn a_jpeg_shows_what_other_programs_show() {
     // One that lies on its side is as high as it was wide.
     assert_eq!(probe(&sample("turned-3.jpg")).unwrap().1, Size { width: 24, height: 16 });
     assert_eq!(probe(&sample("turned-6.jpg")).unwrap().1, Size { width: 16, height: 24 });
+}
+
+/// Reads as much of a picture as this limit has room for.
+fn to_fit(bytes: &[u8], limit: Size) -> Result<(Picture, u32), PictureError> {
+    decode_to_fit(bytes, limit, &mut || true)
+}
+
+/// The picture with its sides divided: each pixel is the mean of a square.
+fn divided(whole: &Picture, by: u32) -> Picture {
+    let size = whole.size().divided(by);
+    let mut pixels = Vec::new();
+    for (top, left) in (0..size.height).flat_map(|y| (0..size.width).map(move |x| (y * by, x * by))) {
+        let rows = top..whole.height.min(top + by);
+        let square: Vec<[u8; 4]> = rows
+            .flat_map(|y| (left..whole.width.min(left + by)).map(move |x| whole.pixels[(y * whole.width + x) as usize].to_be_bytes()))
+            .collect();
+        let count = square.len() as u32;
+        pixels.push(u32::from_be_bytes([0, 1, 2, 3].map(|part| ((square.iter().map(|pixel| u32::from(pixel[part])).sum::<u32>() + count / 2) / count) as u8)));
+    }
+    Picture { width: size.width, height: size.height, pixels }
+}
+
+/// How far two pictures of one size are apart, in light: the mean of all pixels, of 255.
+fn apart(one: &Picture, other: &Picture) -> u32 {
+    let light = |pixel: &u32| {
+        let [_, red, green, blue] = pixel.to_be_bytes().map(u32::from);
+        (77 * red + 150 * green + 29 * blue) / 256
+    };
+    one.pixels.iter().zip(&other.pixels).map(|(one, other)| light(one).abs_diff(light(other))).sum::<u32>() / one.pixels.len() as u32
+}
+
+#[test]
+fn a_photograph_is_read_in_the_largest_size_there_is_room_for() {
+    for name in names().iter().filter(|name| *name != "lossless.jpg") {
+        let bytes = sample(name);
+        let whole = decode(&bytes, LIMIT).unwrap();
+        let size = whole.size();
+        assert!(to_fit(&bytes, size) == Ok((whole.clone(), 1)), "{name}");
+        let less = Size { width: size.width - 1, ..size };
+        if !name.ends_with(".jpg") {
+            assert_eq!(to_fit(&bytes, less), Err(PictureError::TooLarge(size)), "{name}");
+            continue;
+        }
+        // What lies on its side has whole squares only, so it makes no difference from which
+        // side they are counted.
+        assert!(!name.starts_with("turned") || size.width.is_multiple_of(8) && size.height.is_multiple_of(8));
+        for by in [2, 4, 8] {
+            let expected = divided(&whole, by);
+            let limits = [size.divided(by), size.divided(by / 2)].map(|limit| Size { width: limit.width, height: size.divided(by).height });
+            for limit in limits {
+                let (picture, divided) = to_fit(&bytes, limit).unwrap();
+                assert_eq!((picture.size(), divided), (expected.size(), by), "{name}");
+                // It is made smaller before its colours are put together, so there is a little
+                // between it and the mean of the pixels. The colours may be less fine.
+                // In one of these the light is less fine as well.
+                let most = if name == "odd-grid.jpg" { 6 } else { 3 };
+                assert!(apart(&picture, &expected) <= most, "{name}, 1/{by}: {}", apart(&picture, &expected));
+            }
+        }
+        let least = size.divided(8);
+        assert_eq!(to_fit(&bytes, Size { width: least.width - 1, ..least }), Err(PictureError::TooLarge(size)), "{name}");
+    }
+}
+
+#[test]
+fn whoever_waits_for_a_smaller_picture_is_asked_as_well() {
+    for name in ["plain.jpg", "plain-steps.jpg", "plain-turned.jpg"] {
+        let bytes = sample(name);
+        let limit = probe(&bytes).unwrap().1.divided(2);
+        let mut asked = 0;
+        assert!(decode_to_fit(&bytes, limit, &mut || {
+            asked += 1;
+            true
+        })
+        .is_ok());
+        assert!(asked >= 5, "{name}: {asked}");
+        for most in 0..asked {
+            let mut count = 0;
+            let result = decode_to_fit(&bytes, limit, &mut || {
+                count += 1;
+                count <= most
+            });
+            assert_eq!((result, count), (Err(PictureError::Stopped), most + 1), "{name}");
+        }
+    }
 }
 
 #[test]
@@ -323,6 +418,15 @@ fn sane(name: &str, bytes: &[u8]) -> Option<Picture> {
         assert_eq!(pictures.is_ok(), picture.is_ok(), "{name}");
         if let (Ok(pictures), Ok(picture)) = (pictures, &picture) {
             assert!(pictures[0].0 == *picture, "{name}");
+        }
+    }
+    // The same file read smaller is an error or the same picture as well.
+    if bytes.starts_with(b"\xFF\xD8") {
+        let limit = picture.as_ref().map_or(LIMIT, Picture::size).divided(2);
+        match (to_fit(bytes, limit), &picture) {
+            (Ok((small, 2)), Ok(picture)) => assert_eq!(small.size(), picture.size().divided(2), "{name}"),
+            (Ok(_), Err(PictureError::TooLarge(_))) | (Err(_), Err(_)) => {}
+            (small, whole) => panic!("{name}: {:?}, and whole {:?}", small.map(|(small, by)| (small.size(), by)), whole.as_ref().map(Picture::size)),
         }
     }
     let picture = picture.ok()?;

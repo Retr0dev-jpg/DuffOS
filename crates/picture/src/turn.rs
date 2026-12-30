@@ -61,6 +61,11 @@ impl Turn {
         if self.transposed { Size { width: size.height, height: size.width } } else { size }
     }
 
+    /// Whether a picture gets its columns as rows, which takes its memory a second time.
+    pub fn is_to_the_side(self) -> bool {
+        self.transposed
+    }
+
     /// Turns a picture. One that has its columns as rows takes its memory a second
     /// time while that is done.
     pub fn apply(self, picture: Picture) -> Result<Picture, PictureError> {
