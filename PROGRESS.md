@@ -10442,6 +10442,7 @@ Five pieces of the list of open points, each found by reading the code, shown to
 * Clippy (all combinations), `cargo xtask words`: nothing, and complete.
 * The complete run on GitHub (`5bc7c00`, the programs at `6c40b23`): 1039 of 1044 scenarios passed with one processor and 1039 with four, 4 were left out
   each time, and one failed each time (`d8-swap-it`, `m8-iso-memory-full`), 4,924 tests, 64 minutes. Both are corrected.
+* The same for `main` (`0336329`, the programs at `ff11bcf`): 1040 passed with one processor and 1040 with four, 4 left out each time, none failed.
 
 ## Missing / open (phase 7, wave 14, third part)
 

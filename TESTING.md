@@ -1733,6 +1733,9 @@ this run on those of the SDK with its windows are among them), in 64 minutes. Wi
 * `d8-swap-it`, with one: the place on the disk that cannot be read held memory of the Task Manager, and not of the program of the test. The Task
   Manager is closed before now.
 
+Then the first run for `main` with all of phase 7, version 0.7.0 (`0336329`, the programs at `ff11bcf`), in 65 minutes: 1040 scenarios passed with one processor
+and 1040 with four, 4 were left out each time, none failed, and all of the 4,924 tests passed.
+
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Since 0.7.0 they are twelve, each is
 stopped after two hours, and they run only if somebody starts them by hand and asks for them. With the scenarios
