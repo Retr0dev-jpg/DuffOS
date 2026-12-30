@@ -1296,7 +1296,10 @@ snap to the edges of the screen*. The keys always do it.
   Calculator, Player and Camera, then the programs that were installed, then
   Settings, Task Manager, Registry Editor, Disks, Backup, Install DuffOS and
   Programs and Updates), and restarts or shuts down the computer. On a computer with [users](#users) it also locks the screen and
-  signs out. While it is open it stays as it is when a setting changes that it
+  signs out. If there are more programs than the screen has room for, they move: with the wheel, with a
+  click on the arrow above or below them, or with the keys. In every menu the arrows, Home, End
+  and the page keys move the mark, a letter goes to the next item that begins with it, and Enter chooses.
+  While it is open it stays as it is when a setting changes that it
   does not show; it closes when what it lists changes, such as its programs or
   the language.
 * One button per program that is open. While the program has one window,
@@ -1830,7 +1833,8 @@ to put the computer to sleep only has its line in the log.
 
 On a computer with [users](#users) *Lock* and *Sign out* are above the two in
 the Menu. The Windows key with L locks the screen. If the Menu has more rows
-than the screen has room for, they are closer together.
+than the screen has room for, they are closer together; if that is not enough the
+programs move, and these four always show.
 
 Two things shut the computer down by themselves, a battery that is nearly empty
 and too much heat: see the next section.
@@ -2092,6 +2096,8 @@ percent it is shown and which one of its folder it is.
 | R | turns it to the right, for the eye alone: the file stays what it is |
 | Shift and an arrow, or the mouse | moves a picture that is larger than the window |
 | Space | stops a picture that moves, or lets it go on |
+| F11, Escape | the whole screen, with nothing on it but the picture, and back to the window; the pointer goes after three seconds and comes back when it is moved |
+| Ctrl+P | prints it on one page, turned if it is wide, or saves it as a PDF |
 | Ctrl+O, Ctrl+C, Delete, Alt+Enter | opens another one; copies the file; puts it into the Recycle Bin and goes on with the next; its properties |
 
 A photograph is turned as the camera was held. Where a picture has holes,
@@ -2200,13 +2206,13 @@ has every key.
 
 **Printing**
 
-*Print* in Notepad and in the PDF Viewer (Ctrl+P) opens a panel that is the
-same in both: on what to print, on which paper (A4, A5, Letter or Legal), and
+*Print* in Notepad, in the PDF Viewer and in Pictures (Ctrl+P) opens a panel that is the
+same in all of them: on what to print, on which paper (A4, A5, Letter or Legal), and
 all the pages or those from one number to another. For a printer that can do it
 there are also the number of copies, both sides of the sheet, and colour.
 **Save as PDF** is always the first thing in the list and needs no printer: it
 asks for a folder and a name, and writes a file that other computers can open
-and print.
+and print. If something on a page of a PDF could not be shown, you are asked before it is printed.
 
 **A printer on a USB cable** is in the list while it is plugged in, a moment
 after somebody looks at the list: DuffOS asks it what it is, and the first
@@ -2602,7 +2608,8 @@ name ends with `.duff`. Two are in `/samples`, `clock-2.2.0.duff` and
 all of it first and says what it holds. It asks in its own window, the
 way the installers of other systems do: the question at the top, what
 is known of the package below it, and the buttons at the lower right.
-Nothing lies over what there is to decide about.
+Nothing lies over what there is to decide about. Several packages can be opened at once: they come one after
+the other, the window says how many wait, and the yes of an administrator is for one of them.
 
 ![The Installer asking whether to install Clock](docs/installer.png)
 
@@ -2845,7 +2852,7 @@ network](#a-catalogue-on-the-network)).
   next start: most likely, if nobody has signed its kernel for that, and perhaps, if
   it is signed with another key than the one that runs. The keyboard is on *Cancel*
   then.
-  *Install* writes it beside the one that runs. *Cancel* stops that, and nothing of
+  *Install* writes it beside the one that runs. *Cancel* stops that at once, also while no server answers, and nothing of
   it stays, until the next start is being prepared. Then there are *Restart now*
   and *Later*. What the next start does with it is in [Starting an installed
   system](#starting-an-installed-system).
@@ -4297,7 +4304,8 @@ the taskbar**, left of all the others, and the pointer resting on it or a click 
 which program that is. The system puts it there and asks no program about it. No
 window lies over the taskbar, menus open above it while the sign is there, and where
 one reaches it all the same the sign is painted once more on top. A program goes on
-while the screen is locked: then the sign and the names are at the upper right. The
+while the screen is locked: then the sign and the names are at the upper right, and so they are where a
+window of the system has the whole screen, which only Pictures does so far. The
 log has a line whenever a program opens a camera and when it lets go of it, and
 nothing about the pictures. A camera is switched off when its program ends, however
 that happens.
@@ -5407,7 +5415,7 @@ responding.
 * **Passwords.** What is kept is what Argon2id makes of one with 19 MiB of
   memory, two rounds and 16 bytes at random; less memory and more rounds on a
   small computer. It is typed into a panel of the kernel, which no program can
-  see or cover. What it was, and the memory it was worked through in, is wiped
+  see or cover. Only the programs of the system may have the whole screen (`WINDOW_SET`, `FULL_SCREEN`), and that panel darkens it for them too. What it was, and the memory it was worked through in, is wiped
   afterwards. The number of wrong ones is on the disk before anybody is told.
 * **An administrator** is asked by the kernel, in the same panel, when a
   program of the system asks for one (`duffos_sdk::rights`). The program gives
@@ -9143,7 +9151,7 @@ In short:
   damaged data. (`cargo test` counts 4539, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 1014 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 1030 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -9724,7 +9732,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   A picture needs four bytes of memory for each of its pixels, and a program
   has a quarter of the memory of the computer: with 1 GB that is enough for a
   photograph of 24 million pixels and not for one of 100, and a JPEG in passes
-  takes two to three times as much for a moment. It does not print, and *Copy*
+  takes two to three times as much for a moment. *Copy*
   copies the file, not the picture.
 * **PDF Viewer**: it shows documents and changes nothing in them: no forms, no
   notes of one's own, no signatures, no films, no sound, no scripts. What is
@@ -9733,14 +9741,14 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   of a printer are worked out with a plain formula, and are brighter than
   elsewhere. Chinese, Japanese and Korean text shows if the document brings its
   own table of letters, as most do today. Of a search the first 10,000 places
-  are kept, and of a page the first 262,144 letters. A password with letters
-  beyond ASCII may not open a document from before PDF 2.0. What was marked in
+  are kept, and of a page the first 262,144 letters. A password with an í or an ß does not open a document from before PDF 2.0
+  whose program has taken the wrong bytes for it (ReportLab does); one with other accents does. What was marked in
   text that is turned is shown in boxes that do not turn with it. A thread that
   ends over a page takes its memory with it: after more than twenty such pages,
   or with less than a quarter of the memory left, the document is closed with a
   sentence that says so. Where one was in a document is forgotten when it is
   closed. Nothing was measured of how fast it is.
-* **Printing**: Notepad and the PDF Viewer print, and no other program does. A
+* **Printing**: Notepad, the PDF Viewer and Pictures print, and no other program does. A
   printer on the network has to be given by its address: none there is found by
   itself. One on a USB cable has to know PCL, PostScript, PWG, URF, PDF or IPP:
   many cheap ones know only a language of their maker. Two of the same kind

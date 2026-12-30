@@ -175,6 +175,12 @@ The icons on the desktop
   Shift+F10                    the menu
   F5                           read the folder again
 
+  A menu that is longer than the screen has an arrow above and one below.
+  Turn the wheel over it, or click on an arrow, and the items move. In the
+  Menu only the programs move: what shuts the computer down always shows.
+  With the keys: Home, End, Page Up and Page Down, and a letter for the
+  next item that begins with it.
+
   The menu of the desktop is short, and three of its items have a menu
   of their own, which opens beside them:
 
