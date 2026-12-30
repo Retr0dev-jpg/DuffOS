@@ -1711,6 +1711,10 @@ The second part, IPv6 for programs, and the size of the screen ran on the same d
 scenarios and 4,741 tests of the build machine, in 58 minutes. 984 scenarios passed with one processor and 984 with four, 4 were
 left out each time, and none failed.
 
+The first part of the corrections ran on 30 December (`e55adee`, the programs at `1ba217d`): 1014 scenarios and 4,801 tests of the
+build machine, in 61 minutes. With one processor 1010 passed and none failed; with four 1008, and two failed that asked for too much of a
+fast computer and of one with 128 MiB (`p5-desktop-stopped`, `m8-iso-memory-full`; corrected). 4 were left out each time.
+
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138
 (those that go on with the disk of another stay together), and is stopped after 60

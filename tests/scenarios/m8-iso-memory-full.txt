@@ -7,9 +7,9 @@ option media iso
 option memory 128
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 30
-line "cat /System/Apps/pdf.app > /tmp/a"
+line "cat /System/Apps/explorer.app > /tmp/a"
 wait-serial "shell? /> " 60
-line "cat /System/Apps/pdf.app > /tmp/b"
+line "cat /System/Apps/pdf.app /System/Apps/pdf.app > /tmp/b"
 wait-serial "shell| cat: /tmp/b: not enough memory" 60
 expect-serial "[ WARN ] Disk 0 — could not write {n} sectors starting at sector {n}: not enough memory"
 wait-serial "shell? /> " 20
@@ -20,8 +20,9 @@ wait-serial "shell? /> " 60
 line "cat /tmp/c"
 wait-serial "shell| hello" 20
 wait-serial "shell? /> " 20
-line "cat /System/Apps/pdf.app > /tmp/b"
-wait-serial "shell? /> " 60
+line "cat /System/Apps/explorer.app > /tmp/b && echo it fits"
+wait-serial "shell| it fits" 60
+wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60
 expect-serial "[  OK  ] Stopped memory keeper (it had no program to end)"

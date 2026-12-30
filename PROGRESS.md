@@ -10370,7 +10370,9 @@ Five pieces of the list of open points, each found by reading the code, shown to
 * The joined state on the build machine, before it was uploaded: 4,499 tests of DuffOS, 40 of them once more, and 262 in DuffOS Apps, all passed. 101 scenarios with four processors, those of the five pieces and their
   neighbours: 100 passed, and `a9-disks-check-root` waited for the sentence the question had before 10.8; corrected, it passes. With one processor 22, all passed.
 * Clippy (all combinations), `cargo xtask words`: nothing, and complete.
-* The complete run on GitHub: under way when this was written.
+* The complete run on GitHub (`e55adee`, the programs at `1ba217d`): 1014 scenarios and 4,801 tests of the build machine, in 61 minutes. With one processor 1010 pass and none fails. With four 1008 pass and two failed, both the fault of the scenario:
+  `p5-desktop-stopped` wanted to stop the deleting of sixty files, with which a fast computer is done before (they are thousands now), and `m8-iso-memory-full` counted on room for a copy of the PDF Viewer in the memory of a computer with 128 MiB, of which the system
+  takes one more than before. Corrected, both pass with one processor and with four. 4 are left out each time.
 
 ## Missing / open (phase 7, wave 14)
 

@@ -6,6 +6,8 @@
 option features test-mirror
 option disk-bus sata
 option target-disk 48 fat32:STICK usb later
+option add-files tests/files/letter.txt /Home/Post 2000
+option add-files tests/files/letter.txt /System/Recycle/30/Post 2000
 wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
@@ -71,12 +73,13 @@ key ret
 wait-serial "message| answer: OK" 10
 wait-serial "desktop| focus 2" 10
 
-# The disk of the system takes its time as well now: it writes 20 times in a second.
+# The disk of the system takes its time as well now: it writes 20 times in a second. What is deleted
+# has thousands of files, for a fast computer has done with some dozens before anybody could stop it.
 key alt-f4
 wait-serial "desktop| window 2 closed" 10
 wait-serial "desktop| focus 1" 10
 wait-idle
-line "mkdir /Home/Desktop/Many; i=1; while [ $i -le 60 ]; do echo $i > /Home/Desktop/Many/$i.txt; mkdir /System/Recycle/$i; echo $i > /System/Recycle/$i/$i.txt; i=$((i + 1)); done; echo made"
+line "mv /Home/Post /Home/Desktop/Many; i=1; while [ $i -le 29 ]; do mkdir /System/Recycle/$i; echo $i > /System/Recycle/$i/$i.txt; i=$((i + 1)); done; echo made"
 wait-serial "shell| made" 120
 wait-log "Recycle Bin 0.6, Many 0.7, Letters 2.3, Trip 2.4" 20
 wait-idle
@@ -122,7 +125,7 @@ wait-serial "icons| tells: Not everything was deleted: Stopped: {n:gone} things 
 wait-serial "message| Not everything was deleted: " 60
 key ret
 wait-serial "message| answer: OK" 10
-at-most gone 59
+at-most gone 29
 monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
 wait-idle
 shot p5-desktop-stopped-5-after
