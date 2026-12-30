@@ -60,8 +60,12 @@ impl Ended {
     }
 
     /// A start has ended with this question. `true` if that is not the first time, and the
-    /// firmware is to be left alone.
+    /// firmware is to be left alone. Without any words it is a note that was cut off itself, and
+    /// says nothing: the firmware is asked once the note is on the disk.
     pub fn add(&mut self, question: &str) -> bool {
+        if question.is_empty() {
+            return false;
+        }
         if self.0.iter().any(|known| known == question) {
             return true;
         }
@@ -124,6 +128,16 @@ mod tests {
         assert!(ended.clone().add(BOOT_NEXT) && ended.clone().add(READ));
         assert!(ended.came_back(READ));
         assert!(again(&ended).add(BOOT_NEXT) && !again(&ended).add(READ));
+    }
+
+    #[test]
+    fn a_note_without_words_is_not_remembered() {
+        let mut ended = Ended::default();
+        assert!(!ended.add("") && !ended.add(""));
+        assert_eq!(ended.text(), None);
+        // Nor does it hide what is remembered already.
+        assert!(!ended.add(BOOT_NEXT) && !ended.add("") && !ended.add(READ));
+        assert!(again(&ended).add(BOOT_NEXT) && again(&ended).add(READ));
     }
 
     #[test]

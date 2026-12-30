@@ -488,8 +488,8 @@ fn keep(ended: &Ended, volume: &mut dyn FileSystem) -> Result<(), FsError> {
 }
 
 /// Whether its variables can be read and written, as far as that is known without asking for
-/// one. If they are left alone because the last start ended with them, whoever asks for one
-/// hears that, and what to do about it.
+/// one. If they are left alone because two starts ended with them, whoever asks for one
+/// hears that.
 pub fn has_variables() -> bool {
     SERVICES.get().is_some_and(|services| services.get_variable.is_some() && services.set_variable.is_some())
 }
@@ -604,7 +604,7 @@ impl Asking {
 
     /// Takes the file away, for which it waits for the file system for at most
     /// `timeout_ms` milliseconds. One that stays there would make the next start believe
-    /// that the firmware has crashed, so whoever does not get that done tries again.
+    /// that this one ended in the firmware, so whoever does not get that done tries again.
     fn end(&mut self, timeout_ms: u64) -> Result<(), Stays> {
         if self.marked.is_none() {
             return Ok(());
@@ -646,7 +646,7 @@ impl Stays {
             Stays::Failed(error) => format!("{error}"),
         };
         log_warn!(
-            "Variables of the firmware — {MARK} cannot be taken away: {why}; if it is still there at the next start, they are not used"
+            "Variables of the firmware — {MARK} cannot be taken away: {why}; if it is still there at the next start, that takes it for a sign that this one ended there"
         );
     }
 }

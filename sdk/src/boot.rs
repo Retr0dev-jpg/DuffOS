@@ -5,8 +5,8 @@
 //! The firmware keeps the list in variables ([`duffos_boot::variables`] has those that
 //! can be used, [`duffos_boot::entry`] what is in them). Not every computer lets
 //! them be used while a system runs, and one on which that went wrong twice is not asked
-//! again before somebody wants it ([`try_the_firmware_again`]). A program that would like to have something there, but gets on without,
-//! says so with [`if_offered`].
+//! again before somebody wants it ([`try_the_firmware_again`]). A program that would like
+//! to have something there, but gets on without, says so with [`if_offered`].
 //!
 //! ```ignore
 //! // Another system, once. Where that cannot be done, the user has to choose it.
