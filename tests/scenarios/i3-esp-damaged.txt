@@ -21,6 +21,10 @@ wait-serial "answered; Recovery opens" 10
 wait-serial "recovery| lines: Go back to DuffOS 0.5.0 | Check the disk | " 60
 key alt-f4
 wait-idle
+line "ls /System/Versions"
+wait-serial "<DIR>  {n:old}" 20
+wait-serial "<DIR>  {n:new}" 20
+wait-serial "shell? /> " 20
 line "crash update {n:new}"
 wait-serial "shell| DuffOS {n:new} cannot be entered: the partition the computer starts from is damaged, and Recovery has to repair it first (Settings, page Start)." 60
 wait-serial "shell? /> " 20
