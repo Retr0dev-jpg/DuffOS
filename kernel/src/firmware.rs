@@ -27,9 +27,13 @@
 //! kernel asks the firmware for nothing by itself, and before a program of the system
 //! does, a file says on the disk what is about to happen ([`MARK`]). It is taken away
 //! when nothing was asked for a while. A start that finds it knows that the last one
-//! did not come back from there, says so in the log, and asks the firmware for no
-//! variable any more, until somebody deletes the file: that is how it is tried again,
-//! after an update of the firmware for instance.
+//! did not come back from there. That can have been the power, so the first time it only
+//! remembers what was asked for ([`ONCE`]) and goes on as before. If a start ends with the
+//! same once more, before the firmware has come back from it, that was no coincidence: from
+//! then on it is asked for no variable any more, until somebody wants it to be tried again
+//! ([`try_again`]), after an update of the firmware for instance. The page Start of Settings
+//! and Recovery say so, and have a button for that. What counts as the same is in
+//! [`duffos_boot::ended`].
 //!
 //! What a program may ask for at all is in [`duffos_boot::variables`].
 
@@ -39,9 +43,10 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
+use duffos_boot::ended::Ended;
 use duffos_boot::runtime::{self, Access, HEAD_BYTES, Kind, Layout};
 use duffos_boot::variables::MAX_BYTES;
-use duffos_fs::{FsError, WriteMode};
+use duffos_fs::{FileSystem, FsError, WriteMode};
 use duffos_lang::{Plain, Say, Speaker, say};
 use uefi::runtime::{ResetType, VariableAttributes, VariableVendor};
 use uefi::{Guid, Status, guid};
@@ -57,6 +62,9 @@ use crate::{fs, time};
 /// Says that the firmware is being asked for a variable. It is there as long as that
 /// may go wrong, and for a moment longer.
 const MARK: &str = "/System/firmware.txt";
+/// What a start has ended with once ([`Ended`]). It is there until the firmware has come back
+/// from that.
+const ONCE: &str = "/System/firmware-once.txt";
 /// How long nothing is asked for before the file is taken away.
 const QUIET_MS: u64 = 2_000;
 /// How long the file system is waited for before a call and in the shutdown, for that
@@ -135,8 +143,12 @@ static INSIDE: AtomicU8 = AtomicU8::new(0);
 
 /// What belongs to the one who is asking.
 struct Asking {
-    /// The last start has left the file behind: what is in its first line.
+    /// Two starts have ended with this, so nobody is asked for anything.
     spoiled: Option<String>,
+    /// What one start has ended with, and none has come back from since.
+    ended: Ended,
+    /// The disk has another list of that than this one.
+    is_ended_news: bool,
     /// What the file on the disk says, if it is there or may be there.
     marked: Option<String>,
     /// When something was asked for last, or the file could not be taken away.
@@ -150,12 +162,17 @@ struct Asking {
 
 static ASKING: Mutex<Asking> = Mutex::new("firmware", Asking {
     spoiled: None,
+    ended: Ended::new(),
+    is_ended_news: false,
     marked: None,
     last: 0,
     wait_ms: QUIET_MS,
     reads: 0,
     writes: 0,
 });
+
+/// Whether it is left alone. For who only wants to know that, and must not wait for a call.
+static IS_LEFT_ALONE: AtomicBool = AtomicBool::new(false);
 
 /// The shutdown is past the point up to which the firmware may be asked for its
 /// variables.
@@ -193,7 +210,7 @@ static EXCHANGE: HardwareCell<Exchange> = HardwareCell::new(Exchange {
 pub enum Failure {
     /// It has no such service while the system runs, or none that can be used.
     NotOffered,
-    /// The last start ended in the middle of this.
+    /// Two starts have ended in the middle of this.
     Spoiled(String),
     /// There is hardly any room left in its memory.
     NoRoom,
@@ -208,7 +225,7 @@ impl Say for Failure {
         match self {
             Failure::NotOffered => say!(to, "the firmware does not let its variables be used while the system runs"),
             Failure::Spoiled(what) => {
-                say!(to, "the last start ended when the firmware was asked for this: {what}", what = Plain(what))
+                say!(to, "two starts ended when the firmware was asked for this: {what}", what = Plain(what))
             }
             Failure::NoRoom => say!(to, "the memory of the firmware is almost full"),
             Failure::TooLong => say!(to, "the firmware has something in it that is too long"),
@@ -378,8 +395,8 @@ fn attributes_table(at: u64) -> Option<&'static [u8]> {
     paging::is_identity_mapped(at, bytes as u64).then(|| unsafe { core::slice::from_raw_parts(at as *const u8, bytes) })
 }
 
-/// Looks whether the last start ended in the middle of a call. Once the root file system
-/// is there.
+/// Looks whether the last start ended in the middle of a call, and whether that was so before.
+/// Once the root file system is there.
 pub fn start() {
     let Some(services) = SERVICES.get() else {
         return;
@@ -391,25 +408,88 @@ pub fn start() {
     if !fs::is_mounted() {
         return;
     }
-    match fs::read_first(MARK, 256) {
-        Ok(bytes) => {
-            let text = String::from_utf8_lossy(&bytes);
-            let what = text.lines().next().unwrap_or("").trim();
-            log_warn!(
-                "Variables of the firmware — the last start ended when the firmware was asked for this: {what}; they are not used until {MARK} is deleted"
-            );
-            ASKING.lock().spoiled = Some(what.into());
+    let mut asking = ASKING.lock();
+    asking.ended = match fs::read_first(ONCE, 4096) {
+        Ok(bytes) => Ended::parse(&bytes),
+        Err(FsError::NotFound) => Ended::new(),
+        Err(error) => {
+            log_warn!("Variables of the firmware — {ONCE}: {error}");
+            Ended::new()
         }
+    };
+    let text = match fs::read_first(MARK, 256) {
+        Ok(bytes) => bytes,
         // Nothing is asked for here: the firmware shows what it is worth when somebody
         // needs it.
-        Err(FsError::NotFound) => log_ok!("Started access to the variables of the firmware (none is read before a program asks)"),
-        Err(error) => log_warn!("Variables of the firmware — {MARK}: {error}"),
+        Err(FsError::NotFound) => {
+            log_ok!("Started access to the variables of the firmware (none is read before a program asks)");
+            return;
+        }
+        Err(error) => {
+            log_warn!("Variables of the firmware — {MARK}: {error}");
+            return;
+        }
+    };
+    let text = String::from_utf8_lossy(&text);
+    let what = text.lines().next().unwrap_or("").trim();
+    if asking.ended.add(what) {
+        log_warn!(
+            "Variables of the firmware — two starts ended when the firmware was asked for this: {what}; they are not used until somebody has it tried again (Settings, page Start)"
+        );
+        asking.spoiled = Some(what.into());
+        IS_LEFT_ALONE.store(true, Ordering::Release);
+        return;
+    }
+    log_warn!(
+        "Variables of the firmware — the last start ended when the firmware was asked for this: {what}; that can have been the power, so they are used until it happens once more"
+    );
+    // In this order: if the power goes in between nothing is remembered, and the firmware has
+    // one attempt more. The other way round this would count twice.
+    let is_kept = fs::quietly(BUSY_MS, |volume| volume.remove(MARK).and_then(|()| keep(&asking.ended, volume)));
+    if let Err(error) = is_kept.unwrap_or(Err(FsError::InUse)) {
+        log_warn!("Variables of the firmware — {ONCE}: {error}; what is on the disk stays as it is");
+    }
+}
+
+/// Whether nobody asks the firmware for its variables, because starts have ended with that.
+pub fn is_left_alone() -> bool {
+    IS_LEFT_ALONE.load(Ordering::Acquire)
+}
+
+/// Somebody wants the firmware to be asked again, and everything that was held against it to
+/// be forgotten.
+pub fn try_again() -> Result<(), FsError> {
+    let mut asking = ASKING.lock();
+    // It may be asked for something at this moment, which has its own file.
+    if asking.spoiled.is_none() {
+        return Ok(());
+    }
+    for file in [MARK, ONCE] {
+        match fs::remove(file) {
+            Ok(()) | Err(FsError::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    asking.is_good_again();
+    asking.is_ended_news = false;
+    log_info!("The firmware is asked for its variables again, as somebody has wished");
+    Ok(())
+}
+
+/// Writes the list on the disk anew, or takes it away if there is nothing on it.
+fn keep(ended: &Ended, volume: &mut dyn FileSystem) -> Result<(), FsError> {
+    match ended.text() {
+        Some(text) => volume.write(ONCE, text.as_bytes(), WriteMode::Replace),
+        None => match volume.remove(ONCE) {
+            Err(FsError::NotFound) => Ok(()),
+            result => result,
+        },
     }
 }
 
 /// Whether its variables can be read and written, as far as that is known without asking for
-/// one. If they are left alone because the last start ended with them, whoever asks for one
-/// hears that, and what to do about it.
+/// one. If they are left alone because two starts ended with them, whoever asks for one
+/// hears that.
 pub fn has_variables() -> bool {
     SERVICES.get().is_some_and(|services| services.get_variable.is_some() && services.set_variable.is_some())
 }
@@ -467,7 +547,7 @@ impl Asking {
                 return Err(Failure::Spoiled(what.clone()));
             }
             log_info!("{MARK} is gone: the firmware is asked for its variables again");
-            self.spoiled = None;
+            self.is_good_again();
         }
         let what = match service {
             Service::SetVariable => format!("{} {name}", service.name()),
@@ -477,13 +557,21 @@ impl Asking {
             let text = format!(
                 "{what}\n\n\
                  DuffOS asks the firmware of this computer for this at the moment. If the file is still\n\
-                 there after a start, the last one did not get over it, and DuffOS leaves the variables of\n\
-                 the firmware alone. Delete the file to try it again.\n"
+                 there after a start, the last one did not get over it. The second time DuffOS leaves the\n\
+                 variables of the firmware alone. Settings, page Start, has them tried again.\n"
             );
             // Without the file the firmware is asked all the same: it is there for the
             // case that this goes wrong, and it goes right nearly always.
-            match fs::quietly(BUSY_MS, |volume| volume.write(MARK, text.as_bytes(), WriteMode::Replace)) {
-                Some(Ok(())) => {}
+            // What it has come back from before that goes first: a start that ends now is no
+            // second time for it.
+            let written = fs::quietly(BUSY_MS, |volume| {
+                if self.is_ended_news {
+                    keep(&self.ended, volume)?;
+                }
+                volume.write(MARK, text.as_bytes(), WriteMode::Replace)
+            });
+            match written {
+                Some(Ok(())) => self.is_ended_news = false,
                 Some(Err(error)) => log_warn!("Variables of the firmware — {MARK}: {error}"),
                 None => log_warn!("Variables of the firmware — {MARK}: the file system is in use"),
             }
@@ -501,18 +589,38 @@ impl Asking {
     /// The firmware has come back, and goes on being asked for a while perhaps.
     fn came_back(&mut self) {
         self.last = time::uptime_ms();
+        if let Some(what) = &self.marked {
+            self.is_ended_news |= self.ended.came_back(what);
+        }
+    }
+
+    /// Nothing is held against the firmware any more.
+    fn is_good_again(&mut self) {
+        self.spoiled = None;
+        IS_LEFT_ALONE.store(false, Ordering::Release);
+        self.is_ended_news |= self.ended != Ended::new();
+        self.ended = Ended::new();
     }
 
     /// Takes the file away, for which it waits for the file system for at most
     /// `timeout_ms` milliseconds. One that stays there would make the next start believe
-    /// that the firmware has crashed, so whoever does not get that done tries again.
+    /// that this one ended in the firmware, so whoever does not get that done tries again.
     fn end(&mut self, timeout_ms: u64) -> Result<(), Stays> {
         if self.marked.is_none() {
             return Ok(());
         }
-        let result = match fs::quietly(timeout_ms, |volume| volume.remove(MARK)) {
-            Some(Ok(()) | Err(FsError::NotFound)) => {
+        let is_news = self.is_ended_news;
+        let result = fs::quietly(timeout_ms, |volume| {
+            match volume.remove(MARK) {
+                Ok(()) | Err(FsError::NotFound) => {}
+                Err(error) => return Err(error),
+            }
+            if is_news { keep(&self.ended, volume) } else { Ok(()) }
+        });
+        let result = match result {
+            Some(Ok(())) => {
                 self.marked = None;
+                self.is_ended_news = false;
                 return Ok(());
             }
             Some(Err(error)) => Stays::Failed(error),
@@ -538,7 +646,7 @@ impl Stays {
             Stays::Failed(error) => format!("{error}"),
         };
         log_warn!(
-            "Variables of the firmware — {MARK} cannot be taken away: {why}; if it is still there at the next start, they are not used"
+            "Variables of the firmware — {MARK} cannot be taken away: {why}; if it is still there at the next start, that takes it for a sign that this one ended there"
         );
     }
 }

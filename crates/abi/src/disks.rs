@@ -116,6 +116,9 @@ pub mod boot {
     /// if it ends now in any other way than it should, the next start is one of the version
     /// before.
     pub const ON_TRIAL: u32 = 1 << 6;
+    /// The variables of the firmware are not used, because two starts ended when it was asked for
+    /// them ([`crate::call::FIRMWARE_AGAIN`]).
+    pub const FIRMWARE_LEFT_ALONE: u32 = 1 << 7;
 
     /// Whether the firmware only starts what is signed: it knows no such thing, it
     /// starts anything, it does not, or it has no keys yet.

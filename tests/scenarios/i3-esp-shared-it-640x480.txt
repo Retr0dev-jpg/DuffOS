@@ -1,0 +1,44 @@
+# The partition the computer starts from is damaged, and there is a file on it that is not of
+# DuffOS. So Recovery does not repair it, and says what can be done, in Italian and on the smallest
+# screen. The pictures are there to be looked at: no text may be cut off.
+option file-system fat32
+option media target
+option target-disk 600 setup
+option boot-files little-room 40000
+option boot-files damaged-before
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option features test-mirror,start-windows,small-screen
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+wait-serial "notice: La partizione da cui si avvia il computer è danneggiata. " 20
+wait-idle
+shot i3-esp-shared-it-1-notice
+# It would lie above what comes next.
+wait-serial "desktop| notices on the screen: none" 60
+line "/System/Apps/recovery.app"
+wait-serial "recovery| lines: " 60
+wait-idle
+key down
+key down
+key down
+key down
+wait-serial "; keyboard on Ripara l'avvio" 10
+key ret
+wait-serial "dialog| Ripara l'avvio: " 10
+wait-idle
+key ret
+wait-serial "[ WARN ] The start was not repaired. The partition the computer starts from is damaged (" 120
+wait-serial "), and another system may have files there, so DuffOS leaves it as it is. Have the other system check it. " 5
+wait-serial "dialog| Ripara l'avvio: La partizione da cui si avvia il computer è danneggiata (" 10
+wait-idle
+shot i3-esp-shared-it-2-left-alone
+key ret
+key alt-f4
+wait-idle
+line "reboot"
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -31,6 +31,7 @@ pub(super) fn call(process: &Process, number: u64, a: [u64; 6]) -> Outcome {
         call::BOOT_NEXT => unused(&a[1..]).and_then(|()| boot_next(process, a[0])),
         call::FIRMWARE_READ => unused(&a[4..]).and_then(|()| read(process, a)),
         call::FIRMWARE_WRITE => unused(&a[4..]).and_then(|()| write(process, a)),
+        call::FIRMWARE_AGAIN => unused(&a).and_then(|()| try_the_firmware_again(process)),
         _ => Err(Error::BadCall),
     };
     result.into()
@@ -49,6 +50,9 @@ fn boot_info(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Err
         if disk::open(root.disk).is_some_and(|disk| *disk.place() == Place::Memory) {
             info.flags |= boot::LIVE;
         }
+    }
+    if firmware::is_left_alone() {
+        info.flags |= boot::FIRMWARE_LEFT_ALONE;
     }
     if let Some(start) = origin::start() {
         let options = &start.options;
@@ -158,5 +162,11 @@ fn write(process: &Process, [name, name_len, data, data_len, ..]: [u64; 6]) -> R
         return Err(Error::BadArgument);
     }
     firmware::write(&name, &data).map_err(|failure| failed(process, &failure))?;
+    Ok(0)
+}
+
+fn try_the_firmware_again(process: &Process) -> Result<u64, Error> {
+    rights::administrator(process)?;
+    firmware::try_again().map_err(|error| super::failed(process, error))?;
     Ok(0)
 }

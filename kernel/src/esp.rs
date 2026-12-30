@@ -9,6 +9,15 @@
 //! has claimed them, the one that installs DuffOS for one, is not interfered with, and
 //! none gets them meanwhile.
 //!
+//! # When it is damaged
+//!
+//! The computer has just started from it, so what a start needs is there. The boot record and
+//! what else is one sector in its place is still written: without it a good start would count
+//! as one that has failed. But no file is made there and none removed: on a volume where a place
+//! belongs to two files, or to nobody although a file is there, that takes something from
+//! somebody, and it may be another system. So whoever does that looks first ([`is_sound`]). The
+//! user is told, with the way to the program that repairs it.
+//!
 //! [`disk::DiskRef::set_in_use`]: crate::drivers::disk::DiskRef::set_in_use
 
 use core::fmt;
@@ -22,7 +31,7 @@ use duffos_lang::{Say, Speaker, say};
 use crate::boot::origin;
 use crate::drivers::disk;
 use crate::fs;
-use crate::klog::{log_info, log_warn};
+use crate::klog::{log_info, log_ok, log_warn};
 
 /// Where the partition is.
 #[derive(Clone, Copy)]
@@ -86,6 +95,25 @@ pub fn place() -> Option<Place> {
 /// Mounts the partition, has `f` do something there, and unmounts it again. What `f` has
 /// changed is on the disk afterwards.
 pub fn with_esp<R>(f: impl FnOnce(&mut dyn FileSystem, Place) -> Result<R, FsError>) -> Result<R, NoEsp> {
+    with_volume(|volume, place| f(volume, place))
+}
+
+/// Looks the whole partition through, also if it says of itself that nothing is wrong with it.
+/// Writes nothing. `false`: it is damaged, and no file is to be made or removed there.
+pub fn is_sound() -> Result<bool, NoEsp> {
+    with_volume(|volume, place| {
+        let damage = volume.find_damage()?;
+        match damage {
+            None => log_ok!("Checked the volume the system was started from ({place}); it is in order"),
+            Some(damage) => log_warn!(
+                "Volume the system was started from ({place}) — {damage}; until it is repaired (Recovery, Repair the start) no file is made or removed there"
+            ),
+        }
+        Ok(damage.is_none())
+    })
+}
+
+fn with_volume<R>(f: impl FnOnce(&mut Fat32<Partition<disk::DiskRef>>, Place) -> Result<R, FsError>) -> Result<R, NoEsp> {
     let described = origin::start().and_then(|start| start.origin.partition).ok_or(NoEsp::NotFound)?;
     let (place, first, sectors) = find(&described).ok_or(NoEsp::NotFound)?;
     let disk = disk::open(place.disk).ok_or(NoEsp::NotFound)?;

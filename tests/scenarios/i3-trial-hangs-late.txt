@@ -1,0 +1,21 @@
+# An update whose desktop shows itself and stands still from then on, while everything else goes
+# on. That is no good start, however long the picture is there: after three minutes the version
+# before is used again. Nobody has much to do any more, so the timers of the processors would rest
+# for as long as they can: the start of a new version does not let them.
+option media target
+option target-disk 600 setup
+option boot-files update fails-at-start
+option boot-options fails=hang-late
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[ WARN ] This start was told to go no further" 120
+wait-serial "*** DuffOS kernel panic ***" 240
+wait-serial "the desktop of DuffOS {n:new} has not moved on for 3 minutes" 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 30
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[ WARN ] DuffOS {n:new} did not get to the desktop; the computer went back to {n:old}" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"

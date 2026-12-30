@@ -9,10 +9,10 @@ Since 0.6.0 DuffOS has a network over Ethernet. It has a driver for the Intel ad
 **DuffOS 0.7.0** can live on a computer of its own:
 
 * **Installing and starting.** *Install DuffOS* puts it on a disk, beside another system if there is one, on an encrypted volume if you like. A boot manager keeps the version before: an update that does not start, or hangs, is left again by itself. *Recovery* repairs the start and the disk. The volume of a new installation is DuffFS, a file system made for power cuts.
-* **Users and permissions.** Users with passwords and files of their own, an administrator who is asked, and programs that say what they need: files, network, camera, microphone.
-* **Hardware.** Several processors, NVMe and AHCI, USB with hubs, sticks, cameras, printers and sound, Intel HD Audio, touchpads, battery and brightness, more network adapters, Bluetooth keyboards, mice and headphones. Most of it was seen in QEMU only: see below.
+* **Users and permissions.** Users with passwords and files of their own, an administrator who is asked, and programs that say what they need, such as files, the network or the camera, and are asked about.
+* **Hardware.** Several processors, NVMe and AHCI, USB with hubs, sticks, cameras, printers and sound, Intel HD Audio, touchpads, battery and brightness, more network adapters, Bluetooth keyboards and mice. All of it was seen in QEMU only: see below.
 * **Network.** HTTPS, IPv6, and a firewall that asks about each program and names who it talks to.
-* **The desktop.** Light and dark, accents, scale, Italian and English, windows that snap, notifications, a Menu that scrolls. New programs: Calculator, Player, Camera, Pictures, PDF Viewer, Archive, Disks, Backup, Registry Editor, *Programs and Updates*. Printing on the network, on USB and as PDF.
+* **The desktop.** Light and dark, letters with accents, Italian and English, windows that snap to the edges, notifications, another size of the screen without a restart where the virtual machine can. New programs: Calculator, Player, Camera, Pictures, PDF Viewer, Archive, Disks, Backup, *Programs and Updates*. Printing on the network, on USB and as PDF.
 * **For programs.** Threads, shared libraries, floating point, sockets, printing, a small C library (Lua runs with it).
 
 **Updating.** DuffOS 0.6.0 cannot be updated: it knows no updates. Copy what you want to keep, and install this version from its image. Packages made for 0.6.0 run on, and are asked about once.
@@ -35,4 +35,4 @@ The two archives each have a `README.txt` with the details.
 * For the disk image, a disk on a SATA (AHCI) controller, an NVMe disk, or a USB disk or stick.
 * For the network, a cable and an Ethernet adapter of Intel's or of Realtek's. Both packaged machines have one, on the network QEMU or VMware makes out of the host's. The drivers for the adapters on the boards of PCs were written from documents and have never been run; the boot log says so of such an adapter. Without one that DuffOS knows it starts without a network and says so.
 
-These files were built and tested by the CI of this repository for the tagged commit. They run in QEMU and in VMware Workstation. DuffOS has the drivers a PC needs to be started from a USB stick and used with a USB keyboard and mouse, but it has never been run on one. The README of the repository says what was tested and how, and what to do for a first try on a PC.
+These files were built and tested by the CI of this repository for the tagged commit. They run in QEMU. In VMware Workstation 0.6.0 was tried, and this version not yet. DuffOS has the drivers a PC needs to be started from a USB stick and used with a USB keyboard and mouse, but it has never been run on one. The README of the repository says what was tested and how, and what to do for a first try on a PC.

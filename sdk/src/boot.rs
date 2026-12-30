@@ -4,9 +4,9 @@
 //!
 //! The firmware keeps the list in variables ([`duffos_boot::variables`] has those that
 //! can be used, [`duffos_boot::entry`] what is in them). Not every computer lets
-//! them be used while a system runs, and one on which that went wrong is not asked
-//! again. A program that would like to have something there, but gets on without,
-//! says so with [`if_offered`].
+//! them be used while a system runs, and one on which that went wrong twice is not asked
+//! again before somebody wants it ([`try_the_firmware_again`]). A program that would like
+//! to have something there, but gets on without, says so with [`if_offered`].
 //!
 //! ```ignore
 //! // Another system, once. Where that cannot be done, the user has to choose it.
@@ -58,6 +58,9 @@ pub struct Info {
     pub failed: Option<String>,
     /// The volume of the system is in memory: it was started from a live medium.
     pub live: bool,
+    /// The system does not use the variables of the firmware, because two starts ended with that
+    /// ([`try_the_firmware_again`]).
+    pub firmware_left_alone: bool,
     /// Whether the firmware only starts what is signed.
     pub secure_boot: SecureBoot,
     /// The number of the disk the firmware has started it from ([`crate::disk::list`]).
@@ -111,6 +114,7 @@ impl From<BootInfo> for Info {
             before: version(record.before()),
             failed: version(record.failed()),
             live: has(abi::LIVE),
+            firmware_left_alone: has(abi::FIRMWARE_LEFT_ALONE),
             secure_boot: match record.secure_boot {
                 abi::SECURE_BOOT_OFF => SecureBoot::Off,
                 abi::SECURE_BOOT_ON => SecureBoot::On,
@@ -170,6 +174,14 @@ pub fn signer() -> Result<Option<String>, Error> {
 pub(crate) fn kernel_signer() -> Result<Option<Signer>, Error> {
     let kernel = versions::kept(&system::version(), versions::KERNEL_FILE);
     signature::signer(|at, into: &mut [u8]| fs::read_at(&kernel, at, into))
+}
+
+/// Has the system use the variables of the firmware again, if it leaves them alone because two
+/// starts ended with that ([`Info::firmware_left_alone`]). If it happens once more the first
+/// time is forgiven again. This is for an administrator.
+pub fn try_the_firmware_again() -> Result<(), Failure> {
+    // SAFETY: the call takes no argument.
+    unsafe { sys::ask(call::FIRMWARE_AGAIN, [0; 6]) }.map(|_| ()).map_err(Failure::new)
 }
 
 /// Why a variable could not be read or written, or the next start cannot be asked for
@@ -334,7 +346,7 @@ mod tests {
         let nothing = Info::from(record);
         assert_eq!((nothing.disk, nothing.partition, nothing.root, nothing.refused), (None, None, None, None));
         assert_eq!((nothing.before, nothing.failed), (None, None));
-        assert!(!nothing.safe && !nothing.manager && !nothing.live);
+        assert!(!nothing.safe && !nothing.manager && !nothing.live && !nothing.firmware_left_alone);
         assert_eq!(nothing.secure_boot, SecureBoot::NotOffered);
         assert_eq!((nothing.offers.len(), nothing.next), (0, None));
 
@@ -357,7 +369,9 @@ mod tests {
         // And something that only a system to come knows.
         record.offers = 1 << abi::NEXT_SAFE | 1 << abi::NEXT_FIRMWARE | 1 << 30;
         record.next = abi::NEXT_FIRMWARE;
+        record.flags = abi::MANAGER | abi::FIRMWARE_LEFT_ALONE;
         let info = Info::from(record);
+        assert!(info.manager && info.firmware_left_alone && !info.safe);
         assert_eq!(info.offers, [NextStart::Safe, NextStart::Firmware]);
         assert_eq!(info.next, Some(NextStart::Firmware));
     }

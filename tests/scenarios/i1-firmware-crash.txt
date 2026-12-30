@@ -1,5 +1,5 @@
 # A firmware that crashes when a variable is written (played by a function of the
-# kernel in its place), part 1 of 2. The panic screen says inside which service, the
+# kernel in its place), part 1 of 3. The panic screen says inside which service, the
 # report is on the disk, and so is the file that says what the firmware was asked for.
 option features test-mirror,crash-test,start-windows
 wait-serial "shell? /> " 120

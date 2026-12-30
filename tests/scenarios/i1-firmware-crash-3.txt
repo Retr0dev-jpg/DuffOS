@@ -1,0 +1,48 @@
+# The firmware has crashed twice with the same, part 3 of 3. It is left alone from then on: a
+# program hears that there are no variables, and why. The page Start of Settings says it as well,
+# and has a button that has it tried again.
+option keep-image
+option features test-mirror,crash-test,start-windows
+wait-serial "[ WARN ] Variables of the firmware — two starts ended when the firmware was asked for this: SetVariable BootNext; they are not used until somebody has it tried again (Settings, page Start)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash firmware next 0001"
+wait-serial "shell| This computer keeps its variables to itself; nothing was changed." 20
+line "crash firmware"
+wait-serial "shell| crash firmware: this computer does not offer it (two starts ended when the firmware was asked for this: SetVariable BootNext)" 20
+line "reboot firmware"
+wait-serial "shell| reboot: this computer does not offer it (two starts ended when the firmware was asked for this: SetVariable BootNext)" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app start"
+wait-serial "settings| Start: without the boot manager, offers usual safe recovery choices firmware check, firmware left alone; next usual, on usual, keyboard on Pages" 20
+wait-idle
+shot i1-firmware-crash-3-page
+key tab
+key tab
+key tab
+wait-serial "; next usual, on usual, keyboard on Again" 10
+key ret
+wait-serial "dialog| Try the firmware again: If the computer stands still when the firmware is asked for something again, switch it off and on. DuffOS leaves the firmware alone once more when that has happened twice. [Try again | Cancel]" 10
+wait-idle
+shot i1-firmware-crash-3-question
+key esc
+wait-serial "dialog| answer: Cancel" 10
+key ret
+wait-serial "dialog| Try the firmware again: " 10
+key ret
+wait-serial "[ INFO ] The firmware is asked for its variables again, as somebody has wished" 20
+wait-serial "settings| Start: without the boot manager, offers usual safe recovery choices firmware check; next usual, on usual, keyboard on Next" 10
+wait-idle
+shot i1-firmware-crash-3-again
+key alt-f4
+wait-serial "shell? /> " 20
+line "crash firmware next 0001"
+wait-serial "[ INFO ] Wrote the variable BootNext of the firmware (2 bytes)" 20
+wait-serial "shell| The next start takes Boot0001." 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/System/firmware.txt"
+host-missing "/System/firmware-once.txt"

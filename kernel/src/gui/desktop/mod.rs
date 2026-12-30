@@ -100,14 +100,14 @@ mod windows;
 
 pub use notices::{
     Notification, keep_answer, log_start, log_stop, notice, notify, notify_as, notify_from, notify_with_folder,
-    notify_with_page, withdraw, withdraw_about,
+    notify_with_page, notify_with_recovery, withdraw, withdraw_about,
 };
 pub use tray::FIREWALL_PAGE;
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use duffos_fs::Timestamp;
 use duffos_gfx::frame::{BORDER, BUTTON_WIDTH as TITLE_BUTTON, TITLE_HEIGHT};
@@ -186,6 +186,8 @@ static REDRAW: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 /// The desktop has put its first picture on the screen.
 static SHOWING: AtomicBool = AtomicBool::new(false);
+/// How many times it has looked at everything there is to do, and shown what came of it.
+static ROUNDS: AtomicU32 = AtomicU32::new(0);
 /// Number of windows on the desktop.
 static WINDOWS: AtomicUsize = AtomicUsize::new(0);
 /// Number of windows that were ever put on the desktop.
@@ -362,6 +364,14 @@ pub fn request_stop() {
 /// Whether the desktop has drawn itself on the screen.
 pub fn is_showing() -> bool {
     SHOWING.load(Ordering::Acquire)
+}
+
+/// A number that is another one each time the desktop has looked at everything there is to do,
+/// which it does some times in a second also if nobody does anything. The panel that asks for
+/// the password of the disk counts as well. Who sees the same for long sees a desktop that
+/// stands still.
+pub fn rounds() -> u32 {
+    ROUNDS.load(Ordering::Relaxed)
 }
 
 /// Number of windows on the desktop.
@@ -923,6 +933,9 @@ impl Desktop {
             #[cfg(feature = "test-mirror")]
             super::timing::arrived(on_the_way);
             SHOWING.store(true, Ordering::Release);
+            ROUNDS.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "fails-at-start")]
+            crate::start::failure::fail_after_the_desktop();
             // A letter was drawn whose font file is still on the disk:
             // the task that looks after the system reads it.
             if fonts::are_wanted() {

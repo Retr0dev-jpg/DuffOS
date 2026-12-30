@@ -111,6 +111,8 @@ enum Subject {
     Folder(String),
     /// A page of Settings.
     Page(&'static str),
+    /// Something that Recovery can put right.
+    Recovery,
 }
 
 /// Where a notice comes from.
@@ -166,6 +168,11 @@ pub fn notify_with_folder(kind: Kind, notification: Notification<'_>, folder: St
 /// Like [`notify`], for something that can be changed on a page of Settings: a click on it opens that.
 pub fn notify_with_page(notification: Notification<'_>, page: &'static str) {
     add(Kind::Info, notification.words(), None, Some(Subject::Page(page)));
+}
+
+/// Like [`notify_as`], for something that Recovery can put right: a click on it opens that.
+pub fn notify_with_recovery(kind: Kind, notification: Notification<'_>) {
+    add(kind, notification.words(), None, Some(Subject::Recovery));
 }
 
 fn tell(kind: Kind, notification: Notification<'_>) {
@@ -516,11 +523,17 @@ impl Desktop {
             match &subject {
                 Subject::Folder(folder) => mirror!("notice {number}: answered; {folder} is shown"),
                 Subject::Page(page) => mirror!("notice {number}: answered; Settings opens on its page {page}"),
+                Subject::Recovery => mirror!("notice {number}: answered; Recovery opens"),
             }
             self.close_history();
             self.close_sound();
             match subject {
                 Subject::Page(page) => open_settings(page),
+                Subject::Recovery => {
+                    if let Err(error) = apps::launch_own(programs::RECOVERY, None) {
+                        notice(&tf!("Recovery cannot be opened: {error}.", error = shown(&error)));
+                    }
+                }
                 Subject::Folder(folder) => {
                     // If the folder is not there any more, the File Explorer says so.
                     if let Err(error) = apps::launch_own(programs::EXPLORER, Some(folder)) {

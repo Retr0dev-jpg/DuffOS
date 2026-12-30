@@ -1,0 +1,20 @@
+# An update whose desktop shows itself and stands still from then on, and somebody presses the power
+# button, as everybody would, long before the three minutes are over. Everything but the desktop
+# goes on, so the computer is switched off in an orderly way. That is no good start all the same:
+# the desktop does not end when it is told to.
+option media target
+option target-disk 600 setup
+option boot-files update fails-at-start
+option boot-options fails=hang-late
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[ WARN ] This start was told to go no further" 120
+wait-log "[  OK  ] Started ACPI events (" 20
+monitor "system_powerdown"
+wait-serial "[ INFO ] Power-off requested; shutting down" 10
+wait-serial "[FAILED] Stopping desktop — it is still busy after 3 seconds" 30
+wait-serial "[ WARN ] Boot record — the desktop has not ended when it was told to; this start does not count as a good one" 30
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "This start counts as good"
+reject-serial "kernel panic"

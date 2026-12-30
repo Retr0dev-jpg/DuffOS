@@ -196,6 +196,7 @@ mod before_the_desktop {
     use crate::drivers::framebuffer::FramebufferInfo;
     use crate::gui::console;
     use crate::klog::log_fail;
+    use crate::proof::Waits;
     use crate::task::{self, Level};
     use crate::time::{self, Deadline};
     use core::sync::atomic::Ordering;
@@ -208,7 +209,7 @@ mod before_the_desktop {
     ///
     /// A desktop without windows shows the panel. Restarting and shutting down are answers
     /// here: nothing runs yet that would do it. The answer is no if nothing can be shown.
-    pub fn run_alone(fb: FramebufferInfo, question: Question, judge: impl FnMut(&Answer) -> Verdict) -> Answer {
+    pub fn run_alone(fb: FramebufferInfo, question: Question, mut judge: impl FnMut(&Answer) -> Verdict) -> Answer {
         let Some(mut desktop) = Desktop::new(fb) else {
             log_fail!("Guard — not enough memory for a copy of the screen");
             return Answer::No;
@@ -225,7 +226,15 @@ mod before_the_desktop {
                 while !is_showing() && !deadline.expired() {
                     task::sleep_ms(time::MS_PER_TICK);
                 }
-                let answer = asking.converse(&|| false, judge);
+                // What was typed is looked at here, and nobody is waited for meanwhile.
+                let mut waits = Some(Waits::for_somebody());
+                let answer = asking.converse(&|| false, |answer| {
+                    waits = None;
+                    let verdict = judge(answer);
+                    waits = Some(Waits::for_somebody());
+                    verdict
+                });
+                drop(waits);
                 // The panel is the last thing it shows: it ends before the question goes. However
                 // long that takes: nobody else may draw on the screen before.
                 request_stop();

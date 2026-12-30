@@ -3404,8 +3404,10 @@ order.
 One file is there only for moments: `/System/firmware.txt`, from just before
 the firmware is asked for one of its variables (what the computer starts) until
 two seconds after the last time. If it is there after a start, the computer did
-not come back from such a question: the log says so, and DuffOS asks the
-firmware for no variable any more until somebody deletes the file. It asks when
+not come back from such a question. The first time that is taken for a power cut, and
+`/System/firmware-once.txt` remembers what was asked for until the firmware has come back from it. Only if a
+second start ends with the same does DuffOS ask the firmware for no variable any more: the log says so, and the
+page *Start* of Settings and *Recovery* have it tried again. It asks when
 *Install DuffOS* makes the entry that starts the new system, when the next start
 is to show the settings of the computer (see [The next
 start](#the-next-start)), and at the Command Prompt of a test build.
@@ -3483,7 +3485,7 @@ starts another one for it.
 | Check the disk | the next start looks through the whole volume of the system and puts it in order; a notification says what was found, and so does `/System/Logs/check.txt`. `reboot check` is the same | the system runs from memory |
 | Put the settings back | the settings of the computer, and of whoever is signed in, are those of a new one. The old files go into a folder `old` beside them. What stays: the programs that were installed, the language, the keyboard, the time zone and what is known of the clock, where the backups are, the devices that are paired by Bluetooth, and what the first start has still to ask | never |
 | Take a program off | one that was installed from a package goes, with its icon | none was installed |
-| Repair the start | what the computer starts DuffOS with is written again where it is missing, damaged or cannot be read: the kernels, the boot manager, the boot record and the entry in the firmware | the system runs from a medium or from an image without the boot manager |
+| Repair the start | what the computer starts DuffOS with is written again where it is missing, damaged or cannot be read: the kernels, the boot manager, the boot record and the entry in the firmware; also a damaged partition, if no other system has files there. Every good start looks whether that partition is in order: if not, a notice leads here, and no update is taken until it is repaired | the system runs from a medium or from an image without the boot manager |
 | Look at the last failure | shows the report of it (see [The log](#the-log)) | there is no report |
 | Command Prompt | | never |
 
@@ -3540,8 +3542,8 @@ does nothing any more.
   there for ten seconds, or when the computer is shut down in an orderly way
   before that. If it panics, the report is shown and saved as always, the
   computer restarts after ten seconds, and the version before starts again. It
-  does the same if the desktop is not there three minutes after the volume was
-  mounted. A kernel that dies without a word, before its first line even, has
+  does the same if nothing has moved on for three minutes, from the first moments of the kernel to a desktop that
+  goes on. How long the start takes does not matter, and whoever looks for the password of the disk is not hurried. A kernel that dies without a word, before its first line even, has
   had its try as well: the record says *tried* before the kernel is loaded. One
   that does not find its own programs goes back at once.
 * **The user is told.** After a good start a notice says "DuffOS 0.8.0 is used
@@ -5837,8 +5839,9 @@ test fails, user space stays closed and the log says why.
   kernel writes when somebody asks for the settings of the computer: a bit in
   `OsIndications` has the firmware show them at the next start. Before the
   first call `/System/firmware.txt` says on the disk what is asked for, and is
-  taken away when nothing was asked for two seconds: a start that finds the
-  file leaves the variables alone until somebody deletes it.
+  taken away when nothing was asked for two seconds. A start that finds the
+  file takes it for a power cut once; the second time it leaves the variables alone until
+  somebody has them tried again (`FIRMWARE_AGAIN`).
 * **What the next start does** (`kernel/src/next_start.rs`,
   `crates/boot/src/next.rs`): the wish is written down where the one looks who
   does it. The boot manager has a line for it in its record, `once`; the
@@ -9028,7 +9031,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 4519 tests of the hardware-independent crates, of the SDK and
+* `cargo test`: 4552 tests of the hardware-independent crates, of the SDK and
   of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
   among them the FAT32 driver against an independent implementation, with power
   loss and disk failures at every single write (renaming included); the text
@@ -9150,10 +9153,10 @@ In short:
   step and up to no good; and an encrypted disk whose key lies in two places,
   each cut, damaged and unreadable in turn; the ciphers with the examples of
   their standards; and whatever reads a file or an answer from outside fed with
-  damaged data. (`cargo test` counts 4559, because 40 of them, for the ciphers, run
+  damaged data. (`cargo test` counts 4592, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 1030 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 1044 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,

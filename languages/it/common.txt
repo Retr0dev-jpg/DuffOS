@@ -1086,6 +1086,7 @@
 "a system that was started from a live medium keeps nothing for the next start" = "un sistema avviato da un supporto live non conserva nulla per il prossimo avvio"
 "only the boot manager can start another version, and this system was started without it" = "solo il gestore di avvio può avviare un'altra versione, e questo sistema è partito senza"
 "there is no version before this one that can be started" = "non c'è una versione precedente che si possa avviare"
+"the partition the computer starts from is damaged, and Recovery has to repair it first (Settings, page Start)" = "la partizione da cui si avvia il computer è danneggiata, e prima deve ripararla Ripristino (Impostazioni, pagina Avvio)"
 "the firmware of this computer cannot be asked to show its settings" = "al firmware di questo computer non si può chiedere di mostrare le sue impostazioni"
 
 "it has no pages" = "non ha pagine"

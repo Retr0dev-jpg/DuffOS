@@ -10416,3 +10416,34 @@ Five pieces of the list of open points, each found by reading the code, shown to
 * A document that goes to a printer as it is, because the printer reads PDF, asks nothing about what could not be shown here.
 * The pause between two looks at the network, two threads at `WINDOW_ASKED` and clicks after *Next* have no test of their own.
 * No real printer, and nothing on a real computer.
+
+## What was built (phase 7, wave 14, third part)
+
+* **Large photographs** (10.30). A JPEG for which there is not enough memory is read at a half, a quarter or an eighth of its size, and Pictures says so, once more when somebody looks closer. All the memory is asked for before the decoder begins. A GIF that stands still no longer needs memory for a second picture.
+* **Accents of their own** (10.30). A letter and an accent behind it, as a Mac writes them, are one sign in windows, on the console, on paper, at the prompt and in Notepad, for the caret, the selection and the search (a table of 161 letters in `crates/text`, no new crate). Names and texts stay what they are to the byte. Archive puts
+  names together when it unpacks, and never replaces what only looks the same.
+* **Starts that hang** (10.6). A new version that stands still is left by itself, wherever that is: the clock begins with the timer of the kernel and goes back to three minutes with each step (a line of the log, a request a disk has done, a round of the desktop), so a slow start and a person who looks for a password are waited for. A desktop that is on the
+  screen and does not move is no good start.
+* **A power cut is no fault of the firmware** (10.6). Its variables are left alone only after the second start that ended with the same question; Settings (page *Start*) and Recovery have them tried again.
+* **The partition the computer starts from** (10.6) is looked at after every good start. If it is damaged a notice says so, no update is written onto it, and Recovery repairs it, unless another system has files there.
+* **Version 0.7.0**, of the system and of its programs. **The CI** runs the scenarios on Linux for every push to `main`, and the release takes that run as its proof; those on Windows, which had their last run with 0.6.0, run only when somebody asks. The kernel is looked at by Clippy with all its test features as well.
+
+## Found on the way (phase 7, wave 14, third part)
+
+* The volume of the system has 39.9 MB left in the image of 128 MiB. What wants to put 40 MB there has to ask for less, or for a larger disk.
+* A shutdown that was asked for switched the clock off for good: who pressed the power button while a new version stood still kept it. Now a shutdown is no step.
+* With four processors a desktop that takes no interrupts any more ends the kernel by itself, with a panic, trial or not.
+
+## Final checks (phase 7, wave 14, third part)
+
+* The joined state on the build machine, before it was uploaded: 4,592 tests of the build machine (4,552, and 40 of the ciphers twice), 68 of the SDK with its windows, 264 of the programs, Clippy in all its variants, the words of both languages, and 125 scenarios with four processors that have to do with versions, starts, updates, installing and the firmware: all passed.
+* Clippy (all combinations), `cargo xtask words`: nothing, and complete.
+* The complete run on GitHub: under way when this was written.
+
+## Missing / open (phase 7, wave 14, third part)
+
+* A JPEG in passes is held in memory whole at every size, so with 1 GB one of more than about 75 megapixels is refused, as are a PNG or a BMP that is too large and a GIF that moves.
+* The search of the File Explorer does not find a name whose accents are written the other way. Two accents on one letter, and letters beyond Latin Extended-A, are not put together.
+* **The encrypted disk in Install DuffOS** (10.11) is not begun: *Repair* does not ask for its password, and the power button does nothing while the start asks for it.
+* Between the end of the firmware's services and the first interrupt of the timer, some milliseconds, nobody notices a kernel that stands still, and neither does a computer with one processor if that one takes no interrupts. The power button leads back to the version before.
+* Nothing of the starts that hang has seen a real firmware.

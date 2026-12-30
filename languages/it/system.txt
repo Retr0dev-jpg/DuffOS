@@ -103,6 +103,8 @@
 "DuffOS {version} is used from now on" = "Da ora si usa DuffOS {version}"
 "DuffOS {version} is kept. If something does not work any more, you can start it from the list that F8 shows when the computer starts." = "DuffOS {version} resta sul disco. Se qualcosa non funziona più, puoi avviarlo dall'elenco che F8 mostra quando il computer si accende."
 "There is no version before it on the disk that could be started in its place." = "Sul disco non c'è una versione precedente che si possa avviare al suo posto."
+"The partition the computer starts from is damaged" = "La partizione da cui si avvia il computer è danneggiata"
+"DuffOS works, but one day the computer may not start any more. Until this is repaired no new version is taken. Click here to open Recovery, and choose Repair the start." = "DuffOS funziona, ma un giorno il computer potrebbe non avviarsi più. Finché non si ripara non si installano nuove versioni. Fai clic qui per aprire Ripristino e scegli Ripara l'avvio."
 "The next start goes back to DuffOS {version}" = "Al prossimo avvio si torna a DuffOS {version}"
 "DuffOS {version} works, but that could not be written down for the next start: {error}." = "DuffOS {version} funziona, ma non è stato possibile annotarlo per il prossimo avvio: {error}."
 "The programs are those of DuffOS {version}" = "I programmi sono quelli di DuffOS {version}"
@@ -125,6 +127,7 @@
 "The Task Manager cannot be opened: {error}." = "Gestione attività non si può aprire: {error}."
 "Settings cannot be opened: {error}." = "Le Impostazioni non si possono aprire: {error}."
 "File Explorer cannot be opened: {error}." = "Esplora file non si può aprire: {error}."
+"Recovery cannot be opened: {error}." = "Ripristino non si può aprire: {error}."
 "{name} was closed by the system, because it did something a program may not do: {reason}." = "{name} è stato chiuso dal sistema, perché ha fatto qualcosa che un programma non può fare: {reason}."
 "{name} was closed by the system: {reason}." = "{name} è stato chiuso dal sistema: {reason}."
 "{name} closed itself, because it could not go on" = "{name} si è chiuso, perché non poteva continuare"
@@ -237,7 +240,7 @@
 # In brackets behind "this computer does not offer it" or "the firmware reported an error".
 
 "the firmware does not let its variables be used while the system runs" = "il firmware non lascia usare le sue variabili mentre il sistema è in funzione"
-"the last start ended when the firmware was asked for this: {what}" = "l'ultimo avvio è finito mentre si chiedeva questo al firmware: {what}"
+"two starts ended when the firmware was asked for this: {what}" = "due avvii sono finiti mentre si chiedeva questo al firmware: {what}"
 "the memory of the firmware is almost full" = "la memoria del firmware è quasi piena"
 "the firmware has something in it that is too long" = "il firmware contiene un valore troppo lungo"
 "{service} answers {status}" = "{service} risponde {status}"

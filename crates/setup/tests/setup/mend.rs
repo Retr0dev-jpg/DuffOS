@@ -3,13 +3,14 @@
 //! there was before.
 
 use duffos_boot::volume;
-use duffos_fs::block::Partition;
+use duffos_fs::block::{BlockDevice, Partition};
 use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode};
 use duffos_setup::{
-    Entry, KERNEL_FILE, MANAGER_FILE, Mended, NoBootFiles, NotMended, Running, Way, mend_start, plan, version_file,
+    Entry, KERNEL_FILE, MANAGER_FILE, Mended, NoBootFiles, NotMended, Running, Way, is_only_for_this_duffos, mend_start, plan, version_file,
 };
 
 use super::disk::{Contents, Lost, Recorder, each_cut};
+use super::looks::lose_a_file;
 use super::repairs::{both, change, repair};
 use super::signed::signed;
 use super::systems::*;
@@ -31,8 +32,10 @@ fn kept() -> Medium {
 /// Puts the start in order as Recovery does, on a disk that writes down what it is told.
 /// `root` is the number of the partition with the system.
 fn mend(disk: &mut Recorder, root: u32, medium: &mut Medium, firmware: &mut Firmware, signed_only: bool) -> Result<Mended, NotMended> {
+    let is_alone = is_only_for_this_duffos(&look_at(&disk.contents), &[]);
     let (efi, root) = (partition(&mut disk.contents, 1), partition(&mut disk.contents, root));
-    let running = Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, is_encrypted: false, signed_only };
+    let running =
+        Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, is_encrypted: false, signed_only, is_alone };
     let device = Partition::new(disk, efi.first_lba, efi.sectors()).unwrap();
     mend_start(device, &efi, 512, clock, medium, &running, Some(firmware))
 }
@@ -283,7 +286,7 @@ fn the_entry_is_left_to_the_boot_manager_where_it_cannot_be_made() {
     let (disk, _) = alone();
     let mut disk = Recorder::new(disk);
     let (efi, root) = (partition(&mut disk.contents, 1), partition(&mut disk.contents, 2));
-    let running = Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, is_encrypted: false, signed_only: false };
+    let running = Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, is_encrypted: false, signed_only: false, is_alone: true };
     let device = Partition::new(&mut disk, efi.first_lba, efi.sectors()).unwrap();
     let done = mend_start(device, &efi, 512, clock, &mut kept(), &running, None).unwrap();
     assert!(done.was_in_order() && done.entry == Entry::NotOffered);
@@ -416,4 +419,104 @@ fn signed_files_are_written_where_only_those_are_started() {
     let why = mend(&mut recorder, 2, &mut others, &mut firmware, true).unwrap_err();
     assert_eq!(why, NotMended::Signature(VERSION.into()));
     assert_eq!(files_on(&disk, 1), files_on(&recorder.contents, 1));
+}
+
+/// Has both copies of the table of the EFI partition say of a file that it goes on nowhere. There
+/// is no second source for that, and the volume does not say that anything is wrong with it.
+fn damage(disk: &mut Contents) {
+    [0, 1].into_iter().for_each(|copy| lose_a_file(disk, 1, copy));
+}
+
+#[test]
+fn a_damaged_partition_is_put_in_order_where_nobody_else_is() {
+    let (whole, firmware) = alone();
+    let mut disk = whole.clone();
+    damage(&mut disk);
+    assert!(!look_at(&disk).can_start(2));
+    let mut its_firmware = firmware.clone();
+    let (after, done) = mended(&disk, 2, &mut its_firmware);
+    assert!(done.partition && !done.was_in_order());
+    let words = all_english(&done.in_words());
+    assert!(words.starts_with("The partition the computer starts from was damaged, and is in order again.\n"), "{words}");
+    assert!(look_at(&after).can_start(2));
+    assert_eq!(start(&after, Some(&its_firmware)), Ok(VERSION.into()));
+    assert_eq!(start(&after, None), Ok(VERSION.into()));
+    // Everything is there again, and nothing of what was saved from the damage is left.
+    assert_eq!(files_on(&after, 1), files_on(&whole, 1));
+    let root = partition(&mut disk, 2);
+    assert_eq!(disk.differences(&after, root.first_lba, root.sectors()), [0u64; 0]);
+    let (_, again) = mended(&after, 2, &mut its_firmware);
+    assert!(again.was_in_order(), "{again:?}");
+
+    // One copy of the table is enough for that, and then nothing at all is lost.
+    let (mut disk, _, mut firmware) = both();
+    let before = files_on(&disk, 1);
+    lose_a_file(&mut disk, 1, 0);
+    let (after, done) = mended(&disk, 5, &mut firmware);
+    assert!(done.partition);
+    assert_eq!(files_on(&after, 1), before);
+    others_are_untouched(&disk, &after, true);
+}
+
+/// Whose a file of the partition is nobody can say any more once it is damaged, so it is left to
+/// whoever else uses it.
+#[test]
+fn a_damaged_partition_that_others_may_use_is_left_alone() {
+    let is_left_alone = |disk: &Contents, root: u32, firmware: &Firmware| {
+        let mut recorder = Recorder::new(disk.clone());
+        let why = mend(&mut recorder, root, &mut kept(), &mut firmware.clone(), false).unwrap_err();
+        assert!(matches!(why, NotMended::Shared(_)), "{why:?}");
+        assert!(english(&why).contains("another system may have files there, so DuffOS leaves it as it is"));
+        let efi = partition(&mut recorder.contents, 1);
+        assert_eq!(disk.differences(&recorder.contents, efi.first_lba, efi.sectors()), [0u64; 0]);
+    };
+    // Windows is on the same disk.
+    let (mut disk, _, firmware) = both();
+    damage(&mut disk);
+    is_left_alone(&disk, 5, &firmware);
+
+    // Nobody else is on the disk, but somebody has a file there.
+    let others: [(&str, &[u8]); 3] = [("/backup.bin", b"Bruno's"), ("/EFI/OTHER", b"another"), (volume::WITHOUT_ENTRY, b"MZ another system")];
+    for (path, contents) in others {
+        let (mut disk, firmware) = alone();
+        change(&mut disk, 1, |efi| overwrite(efi, path, contents));
+        damage(&mut disk);
+        is_left_alone(&disk, 2, &firmware);
+    }
+
+    // A system on another disk can start from it, unless that has a partition for that itself.
+    let (disk, _) = alone();
+    let mut windows = windows(16, 14, 512);
+    assert!(is_only_for_this_duffos(&look_at(&disk), &[look_at(&windows)]));
+    // As long as anybody knows what is on that disk: its table has a second copy.
+    windows.put_sector(1, &[0; 512]);
+    assert!(is_only_for_this_duffos(&look_at(&disk), &[look_at(&windows)]));
+    let end = windows.sector_count();
+    windows.put_sector(end - 1, &[0; 512]);
+    assert!(!is_only_for_this_duffos(&look_at(&disk), &[look_at(&windows)]));
+    // One on which nothing is yet is nobody's.
+    assert!(is_only_for_this_duffos(&look_at(&disk), &[look_at(&Contents::new(8 * GIB, 512))]));
+    let mut linux = Contents::new(8 * GIB, 512);
+    divide(&mut linux, &[(LINUX, 7 * GIB, "root")]);
+    assert!(!is_only_for_this_duffos(&look_at(&disk), &[look_at(&linux)]));
+}
+
+#[test]
+fn the_power_goes_during_the_repair_of_the_partition() {
+    let (mut disk, firmware) = alone();
+    damage(&mut disk);
+    let mut recorder = Recorder::new(disk.clone());
+    mend(&mut recorder, 2, &mut kept(), &mut firmware.clone(), false).unwrap();
+    let mut cuts = 0;
+    each_cut(&disk, &recorder.events, &WAYS, |event, lost, medium| {
+        let root = partition(&mut medium.clone(), 2);
+        assert_eq!(disk.differences(&medium, root.first_lba, root.sectors()), [0u64; 0], "{event} {lost:?}");
+        let mut firmware = firmware.clone();
+        let (after, _) = mended(&medium, 2, &mut firmware);
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{event} {lost:?}");
+        assert_eq!(start(&after, None), Ok(VERSION.into()), "{event} {lost:?}");
+        assert!(!files_on(&after, 1).keys().any(|path| path.starts_with("/recovered")), "{event} {lost:?}");
+        cuts += 1;
+    });
+    assert!(cuts > 30, "{cuts}");
 }

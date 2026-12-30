@@ -172,7 +172,7 @@ pub const CALLS: &[Call] = calls! {
     // firmware.
     2 => [
         DISK_LIST, DISK_READ, DISK_CLAIM, DISK_RELEASE, DISK_WRITE, DISK_FLUSH,
-        BOOT_INFO, BOOT_NEXT, FIRMWARE_READ, FIRMWARE_WRITE,
+        BOOT_INFO, BOOT_NEXT, FIRMWARE_READ, FIRMWARE_WRITE, FIRMWARE_AGAIN,
     ],
     2 => [REGISTRY_RESET],
     // Disks and file systems.
@@ -297,7 +297,7 @@ pub const NUMBERS: &[Number] = numbers! {
 
     // Installing and starting the system.
     2 => [
-        boot::LIVE, boot::MANAGER, boot::NEXT_CHECK, boot::NEXT_CHOICES, boot::NEXT_FIRMWARE, boot::NEXT_NOTHING,
+        boot::FIRMWARE_LEFT_ALONE, boot::LIVE, boot::MANAGER, boot::NEXT_CHECK, boot::NEXT_CHOICES, boot::NEXT_FIRMWARE, boot::NEXT_NOTHING,
         boot::NEXT_PREVIOUS, boot::NEXT_RECOVERY, boot::NEXT_SAFE, boot::RECOVERY, boot::SAFE,
         boot::SECURE_BOOT_NOT_OFFERED, boot::SECURE_BOOT_OFF,
         boot::SECURE_BOOT_ON, boot::SECURE_BOOT_SETUP, boot::TRIAL, boot::ON_TRIAL, boot::WENT_BACK,

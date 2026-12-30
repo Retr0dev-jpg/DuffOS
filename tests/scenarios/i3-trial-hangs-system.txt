@@ -1,0 +1,24 @@
+# An update whose desktop comes and goes on, but the kernel's own task stands still: the one that
+# writes down that the start was good, and that shuts the system down. Whoever presses the power
+# button waits for nothing, and that a shutdown was asked for does not keep the new version either:
+# three minutes after the last step of that task the version before is used again.
+option media target
+option target-disk 600 setup
+option boot-files update fails-at-start
+option boot-options fails=hang-system
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[ WARN ] This start was told to go no further" 120
+wait-log "[  OK  ] Started ACPI events (" 20
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 10
+wait-serial "*** DuffOS kernel panic ***" 240
+wait-serial "DuffOS {n:new} did not get further than to the desktop: nothing has moved on for 3 minutes" 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 30
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[ WARN ] DuffOS {n:new} did not get to the desktop; the computer went back to {n:old}" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"

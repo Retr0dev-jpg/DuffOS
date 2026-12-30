@@ -118,13 +118,14 @@ pub fn version_file(version: &str, name: &str) -> String {
 /// firmware has done was done to the system that asked it. Keys and passwords
 /// for something else stay where the system keeps them closed: the new disk can be read
 /// in any computer. The icon of a live medium is for installing from there.
-const NEVER: [&str; 9] = [
+const NEVER: [&str; 10] = [
     "/System/Logs",
     "/System/Installer",
     "/System/Recycle",
     "/System/random seed",
     "/System/network secret",
     "/System/firmware.txt",
+    "/System/firmware-once.txt",
     "/System/Registry/secret.txt",
     // The text that was to take its place, if that could not be written to its end.
     "/System/Registry/secret.new",

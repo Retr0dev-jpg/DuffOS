@@ -52,6 +52,7 @@ use crate::gui::window::{BACKDROP_ID, CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::swap;
 use crate::mm::user::UserMapError;
+use crate::proof::Waits;
 use crate::room::{self, Joined, NoMemory};
 use crate::{first_start, fs, registry, settings, users};
 use crate::sync::Mutex;
@@ -1211,6 +1212,8 @@ pub fn close_unsaved(purpose: Purpose, cannot_wait: &dyn Fn() -> bool) -> bool {
         desktop::guard::say_unsaved(program.shown_title());
         return false;
     }
+    // It is the kernel's own task that asks, and there may be nobody at the computer.
+    let _waits = Waits::for_somebody();
     for (program, window) in unsaved {
         if cannot_wait() {
             break;

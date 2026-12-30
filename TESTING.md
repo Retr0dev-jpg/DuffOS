@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-4519 tests. (Who adds up what `cargo test` prints
+4552 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
@@ -200,7 +200,7 @@ a normal build:
 | `force-pch` | takes the 82574L of QEMU for the adapter in a chipset with an I219, which no emulator has, to run what the driver does for those alone |
 | `force-i210` | takes the 82576 of QEMU for an I210, for the same reason |
 | `fixed-places` | loads every program at the address that all of them had up to 0.6, for the scenarios that say at which address something is |
-| `next-version`, `fails-at-start` | make an update: the first says that it is `<version>.1`, and the boot manager is built with it as well; the second does not get to the desktop, in the way that `fails=` in `\DUFFOS\OPTIONS.TXT` names (`die`, `stall`, `early`, `panic`, `hang`), or gets there and cannot write it down (`note`). Such a version comes onto the disk with `option boot-files update`, with its programs, beside the one the scenario starts from, or in one file with `option update-file`, for the program that takes it |
+| `next-version`, `fails-at-start` | make an update: the first says that it is `<version>.1`, and the boot manager is built with it as well; the second does not get to the desktop, in the way that `fails=` in `\DUFFOS\OPTIONS.TXT` names (`die`, `stall`, `early`, `panic`, `hang`, `hang-early`), gets there and stands still (`hang-late` its desktop, `hang-system` the kernel's own task), or gets there and cannot write it down (`note`). Such a version comes onto the disk with `option boot-files update`, with its programs, beside the one the scenario starts from, or in one file with `option update-file`, for the program that takes it |
 | `sleeping-adapter` | sends the network adapter to sleep (D3) before its driver gets it, as a firmware or a system that ran before may leave it |
 | `stream-test` | plays numbered packets to a USB loudspeaker and asks a USB network adapter for frames, to run the streams of the USB driver before there is a driver for either |
 | `stand-in-guards` | takes the processor for one that offers IBRS, IBPB, STIBP and `verw`, which no processor of QEMU does without KVM, and another register for the one that IBRS and STIBP are in: so it can be seen that it is right on every way into the kernel and out of it |
@@ -339,7 +339,9 @@ with the number of the area behind the letter:
 | `i1-panic-scheduler`, `-smp` | a panic in the middle of the work of the scheduler: with one processor, which has the scheduler in its own hands, the report is saved and cannot name the task; with four, where another processor was stopped with it, the report names the task |
 | `i1-panic-usb`, `-live`, `-hanging-disk`, `-bad-sector` | where nothing can be saved, and the start or the screen of the panic says so: a USB disk, a disk in memory, a disk that does not answer any more, a sector that cannot be written |
 | `i1-firmware`, `-2`, `-3` | the variables of the firmware while the system runs: its list, an entry for this system, another system for one start, an entry whose file is not there, and what no program may do; in the end the computer turned off by the firmware |
-| `i1-firmware-crash`, `-crash-2`, `-hangs`, `-hangs-2` | a firmware that crashes or stands still while it writes a variable: the next start says so and leaves the variables alone until the file about it is deleted; `reboot firmware` says the same |
+| `i1-firmware-crash`, `-crash-2`, `-crash-3`, `-hangs`, `-hangs-2` | a firmware that crashes or stands still while it writes a variable: the first time that is taken for a power cut, after the second the variables are left alone, a program hears why, and the page Start of Settings has them tried again |
+| `i1-firmware-alone-recovery`, `i1-firmware-alone-it-640x480` | a computer whose firmware is left alone: Recovery asks whether it is to be tried again; the page Start in Italian on the smallest screen |
+| `i3-esp-damaged`, `i3-esp-shared-it-640x480` | the partition the computer starts from is damaged: a notice says so, no update is let onto it, Recovery repairs it; and one with a file of another system on it, which is left as it is |
 | `i1-firmware-code`, `i1-firmware-outside` | the code of the firmware can neither be written to nor run with the page tables of the kernel |
 | `i1-firmware-busy-disk` | the file about the firmware goes away although the disk is busy when it is due |
 | `i1-disks`, `-4k`, `-removed`, `-live` | disks as such, by the command `crash disks` of the prompt: the list; reading any sector; claiming a part, writing there and reading it again; everything that is refused, on SATA, USB and NVMe, with sectors of 512 and 4096 bytes, and one disk that was only asked for what is refused is compared byte by byte afterwards; two programs that want the same sectors; one that is ended while it writes and one that ends by itself, after which the part is free; a program that is not of the system (`faults.app disks`); a USB disk that is pulled out while it is written to; the live system, whose volume in memory cannot be claimed |
@@ -350,7 +352,8 @@ with the number of the area behind the letter:
 | `i3-manager-damaged`, `i3-manager-unwritable`, `-2` | a boot record that says nothing any more: the list, in Italian, and a new record; a record whose sector cannot be written: the computer starts, but not the update that is waiting |
 | `i3-manager-settings` | the list of the boot manager in the language of the copy of the settings, which somebody has changed: the registry has the word, and the start that finds the two different puts the copy right, once |
 | `i3-trial`, `-2`, `-3` | an update that works: tried once, with its own programs, used from then on, and the user is told so; its boot manager, which takes the place of the older one, and one start later that of the copy every firmware falls back to; the version before started for once with F8, with the programs it had; and the kernel that is used gone from the disk: the version before is offered and starts |
-| `i3-trial-dies`, `-early`, `-hangs`, `-panics` | an update that does not work: it makes the processor give up before its first line, panics before it has a clock and a disk, goes no further before the desktop (which takes the three minutes it is given), or panics later, with a report that the user finds. Each time the version before is used again, and nobody has touched a key; after the last one the programs are those of the version before again, and what the update had brought is gone |
+| `i3-trial-dies`, `-early`, `-hangs`, `-panics` | an update that does not work: it makes the processor give up before its first line, panics before it has a clock and a disk, goes no further before the desktop (for three minutes), or panics later, with a report that the user finds. Each time the version before is used again, and nobody has touched a key; after the last one the programs are those of the version before again, and what the update had brought is gone |
+| `i3-trial-hangs-early`, `-late`, `-button`, `-button-2`, `-system`; `i3-trial-locked` | an update that stands still before it has a disk, or with its desktop on the screen, also if somebody presses the power button, or whose kernel's own task stands still: after three minutes without a step the version before is used again. And one on an encrypted disk whose password nobody knows for longer than that: it is waited for |
 | `i3-trial-cut`, `i3-trial-no-programs`, `i3-trial-note` | an update whose first start is cut off right after the programs have changed places, on a computer whose clock has gone back by many years: the version before takes its own ones back; one that has lost its programs on the way, which goes back before it has changed anything; and one that works on a disk that refuses to write so into the boot record: the user is told that the next start leaves it again, and it does |
 | `i3-update`, `i3-update-fails` | the running system enters a version that lies on its volume (`crash update`), as the program does that takes one from a file: what cannot be used is refused in words; the update proves itself, in Italian; what an update that was cut off has left, and a version nobody can go back to, are put out of the way. And one that does not get to the desktop: what the user is told, and what the page *About* says |
 | `i3-beside`, `-2`, `-3` | beside another system (its program is `tests/stand-in`): the list for five seconds at every start; the other system chosen there, which the firmware then starts as if DuffOS were not there; and the start after that, which is one of DuffOS again |
@@ -1467,7 +1470,7 @@ is in `PROGRESS.md`.
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
 fifth, the 112 of the sixth, the 48 of the seventh, the 65 of the eighth, the 29 of the ninth,
-the 22 of the tenth, the 17 of the first part of the eleventh the 28 of the twelfth, the 6 and 10 of the two parts of the thirteenth and the 26, 16 and @@N@@ of the three parts of the fourteenth, with which there are @@ALL@@, are there too.
+the 22 of the tenth, the 17 of the first part of the eleventh the 28 of the twelfth, the 6 and 10 of the two parts of the thirteenth and the 26, 16 and 14 of the three parts of the fourteenth, with which there are 1044, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -3153,8 +3156,10 @@ Use
       line that says from which entry this start came; then `crash firmware next
       <number>` with the number of another entry, and `reboot`: that system
       starts, once. If the computer stops instead, the next start of DuffOS
-      has to say that the variables are left alone, and
-      `/System/firmware.txt` what was asked for.
+      has to say that this can have been the power; after a second time that the variables are left
+      alone, and the page *Start* of Settings has a button to try them again.
+- [ ] An update on a slow stick (USB 1, or behind a hub of that speed), and one on a disk that is
+      repaired at the start: the new version must not be given up while the disk works.
 - [ ] A tablet, a touch screen, a keyboard and a mouse for players, a receiver
       with several devices in it: each is named in the log, with what it is
       used as. A finger on a touch screen puts the pointer there.
