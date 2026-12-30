@@ -10382,3 +10382,35 @@ Five pieces of the list of open points, each found by reading the code, shown to
 * `s2-vol-strange` stood still once with four processors, on an older state, and never in more than forty runs since. The cause is not known.
 * A USB bus without room for the best form of a sound cannot be had from QEMU: shown by host tests and by hand only.
 * Nothing of this was on a real dying disk, a real slow stick or a real headset.
+
+## What was built (phase 7, wave 14, second part)
+
+* **Installer, Programs and Updates** (10.13). Packages that are opened one after the other wait for the one window, which says how many; the kernel keeps up to sixteen things a program was started again for, not the last one only. The
+  yes of an administrator is given back after each package. Whoever waits for the network is asked ten times a second whether to go on (`net::GOES_ON`), also while a name is looked for and a server connected to; so *Cancel* is at once.
+  A version that is on the volume already is read in pieces, with the bar. Too little room is said in megabytes. The system says whether a new version is still being tried (`boot::ON_TRIAL`).
+* **The Menu, the list of notifications, the pointer** (10.17). If there are more programs than the screen has room for they move between two arrows, and what shuts the computer down always shows; every menu knows Home, End, the page keys and letters.
+  What the pointer is on in the list of notifications stays there when a new one comes. The pointer leaves the edge of the screen as soon as the hand turns round.
+* **Printing** (10.29). Pictures prints, and shows a picture on the whole screen (F11), which only programs of the system may. Whoever prints a PDF on which something could not be shown is asked first. Passwords with accents open documents from before PDF 2.0.
+
+## Found on the way (phase 7, wave 14, second part)
+
+* **A document that was given up came out of the printer all the same**: *Cancel* also stopped the connection over which the printer is told to forget the job, if the printer was slow. In no published state; `i3-printer-cancel` holds it.
+* A double click on *Next* installed the package behind the one that was read. In no published state either.
+* A page key in a long menu of a program went over items that nobody had seen.
+* While a window had the whole screen the sign of the camera could be painted into the picture a second time.
+* Two threads that asked for what a program was started again for could lose one of the texts.
+
+## Final checks (phase 7, wave 14, second part)
+
+* The joined state on the build machine, before it was uploaded: 4,519 tests of DuffOS, 40 of them once more, and 264 in DuffOS Apps, all passed. 108 scenarios with four processors: 107 passed, and `p5-desktop-stopped` failed as on GitHub; corrected, it passes. With one processor 19, the new ones among them, all passed.
+* Clippy (all combinations), `cargo xtask words`: nothing, and complete.
+* The complete run on GitHub: under way when this was written.
+
+## Missing / open (phase 7, wave 14, second part)
+
+* While the firewall asks about a program, that program cannot take its question back: *Cancel* waits for the answer.
+* If the list of notifications is open and full, a new one comes in above, out of sight, and counts as seen.
+* The clipboard holds a file and not a picture. A picture that only just fits into the memory can be shown and not printed; the window says so.
+* A document that goes to a printer as it is, because the printer reads PDF, asks nothing about what could not be shown here.
+* The pause between two looks at the network, two threads at `WINDOW_ASKED` and clicks after *Next* have no test of their own.
+* No real printer, and nothing on a real computer.

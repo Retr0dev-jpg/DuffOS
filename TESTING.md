@@ -13,11 +13,11 @@ tested on the build machine:
 cargo test
 ```
 
-4499 tests. (Who adds up what `cargo test` prints
+4519 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
-folder, the library that draws PDF, the C library and the alarms of Clock have 262 tests of their own
+folder, the library that draws PDF, the C library and the alarms of Clock have 264 tests of their own
 (`cargo test` in `DuffOS Apps`).
 
 69 more are named as ignored. Thirteen are examples in the documentation of
