@@ -162,6 +162,14 @@ struct Plan {
     can_report: bool,
 }
 
+/// What somebody finds who goes through a volume.
+enum Found {
+    Sound(CheckReport),
+    /// Something is damaged, and with another FAT nothing is. What there is with that one.
+    InOneTable(&'static str, CheckReport),
+    Damaged(&'static str),
+}
+
 impl<D: BlockDevice> Fat32<D> {
     /// Whether a repair of the volume was begun and not finished. What that one has
     /// found is in the report it has left, if it came so far.
@@ -191,28 +199,52 @@ impl<D: BlockDevice> Fat32<D> {
         result
     }
 
+    /// What is wrong with the volume, if anything is, for somebody who only wants to know that.
+    /// Nothing is written. Other than [`Self::look`] this answers as well if a repair is not
+    /// possible, because there is no room for it on the volume or too much is damaged.
+    pub fn find_damage(&mut self) -> Result<Option<&'static str>, FsError> {
+        let before = self.geometry.active_fat;
+        let found = self.go_through();
+        self.read_table(before);
+        match found {
+            Ok(Found::Sound(_)) => Ok(None),
+            Ok(Found::InOneTable(damage, _) | Found::Damaged(damage)) | Err(FsError::Corrupt(damage)) => Ok(Some(damage)),
+            Err(error) => Err(error),
+        }
+    }
+
     fn look_through(&mut self, say: &mut dyn FnMut(u32)) -> Result<Repair, FsError> {
+        let damage = match self.go_through()? {
+            Found::Sound(report) => return Ok(Repair::of_a_sound_volume(&report)),
+            // The check takes the other one, and nothing is lost.
+            Found::InOneTable(damage, report) => {
+                return Ok(Repair { damage: Some(damage), ..Repair::of_a_sound_volume(&report) });
+            }
+            Found::Damaged(damage) => damage,
+        };
+        say(300);
+        let mut plan = self.plan()?;
+        say(900);
+        self.describe(&mut plan, damage)
+    }
+
+    /// Goes through the folders and the FATs. Another FAT may be the one that is read afterwards.
+    fn go_through(&mut self) -> Result<Found, FsError> {
         self.fat.flush(&mut self.device)?;
         let mut walk = self.walk(&mut Progress::new(&mut |_| {}))?;
         let before = self.geometry.active_fat;
         match walk.wants().map(|entries| self.find_other_table(entries)) {
-            // The check takes that one, and nothing is lost.
             Some(Ok(other)) if !self.in_repair => {
-                let damage = walk.report.damage.or(Some(TABLES_DISAGREE));
-                return Ok(Repair { damage, ..Repair::of_a_sound_volume(&other.report) });
+                return Ok(Found::InOneTable(walk.report.damage.unwrap_or(TABLES_DISAGREE), other.report));
             }
             Some(Ok(_)) => self.read_table(before),
             Some(Err(entries)) => walk.judge(entries),
             None => {}
         }
-        let Some(damage) = walk.report.damage.or(self.in_repair.then_some(NOT_FINISHED)) else {
-            return Ok(Repair::of_a_sound_volume(&walk.report));
-        };
-        drop(walk);
-        say(300);
-        let mut plan = self.plan()?;
-        say(900);
-        self.describe(&mut plan, damage)
+        Ok(match walk.report.damage.or(self.in_repair.then_some(NOT_FINISHED)) {
+            Some(damage) => Found::Damaged(damage),
+            None => Found::Sound(walk.report),
+        })
     }
 
     /// Puts a volume in order in which [`Self::check`] has found `damage`, as far as that

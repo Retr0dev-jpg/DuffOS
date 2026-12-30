@@ -190,7 +190,7 @@ fn on_the_esp<R, E: From<NotEntered>>(f: impl FnOnce(&mut dyn FileSystem) -> Res
 /// It need not say of itself that something is wrong. Nothing is written for that.
 fn on_a_sound_esp<R, E: From<NotEntered>>(f: impl FnOnce(&mut dyn FileSystem) -> Result<R, E>) -> Result<R, E> {
     let mut volume = mount_the_esp()?;
-    if volume.look(&mut |_| {}).map_err(NotEntered::from)?.damage.is_some() {
+    if volume.find_damage().map_err(NotEntered::from)?.is_some() {
         return Err(NotEntered::DamagedPartition.into());
     }
     unmounted_after(volume, f)

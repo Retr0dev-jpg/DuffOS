@@ -226,6 +226,7 @@ fn put_right(image: Vec<u8>) -> (Option<Repair>, Volume) {
     let mut repair = None;
     if let Some(damage) = report.damage {
         let would = volume.look(&mut |_| {}).unwrap();
+        assert_eq!((would.damage, volume.find_damage()), (Some(damage), Ok(Some(damage))));
         assert_eq!(volume.into_device().writes, 0, "looking writes nothing");
         let (again, _) = Fat32::open(MemoryDisk::from_vec(before.image.clone()), clock).unwrap();
         volume = again;
@@ -975,6 +976,9 @@ fn chains_that_many_folders_lead_into() {
         volume.cluster(cluster).fill(0xAA);
         volume.set_link(cluster, if cluster == 12_000 + long - 1 { END } else { cluster + 1 });
     }
+    let mut opened = Fat32::mount(MemoryDisk::from_vec(volume.image.clone()), clock).unwrap();
+    assert_eq!(opened.look(&mut |_| {}), Err(FsError::Corrupt("too much of it is damaged")));
+    assert!(matches!(opened.find_damage(), Ok(Some(_))));
     let (repair, disk) = repair_large(volume.image);
     assert_eq!((repair, disk.writes()), (Err(FsError::Corrupt("too much of it is damaged")), 0));
 }
@@ -1107,6 +1111,7 @@ fn a_volume_in_order_is_not_written_to() {
         assert_eq!(rescue, None);
         let look = opened.look(&mut |_| {}).unwrap();
         assert_eq!((look.damage, look.files, look.folders), (None, 22, 5));
+        assert_eq!(opened.find_damage(), Ok(None));
         let report = opened.check().unwrap();
         assert_eq!((report.damage, report.files, report.folders), (None, 22, 5));
         assert_eq!(opened.into_device().writes, 0);
@@ -1182,6 +1187,7 @@ fn a_look_finds_what_a_check_finds() {
             continue;
         }
         let look = opened.look(&mut |_| {});
+        let only = opened.find_damage();
         assert_eq!(disk.writes(), 0);
         let check = opened.check().unwrap();
         let damage = match &look {
@@ -1189,6 +1195,7 @@ fn a_look_finds_what_a_check_finds() {
             // There is something, and it cannot be put right.
             Err(_) => check.damage,
         };
+        assert_eq!(only, Ok(damage), "{number} ({what:?})");
         assert_eq!(damage.is_some(), check.damage.is_some() || check.rescue.is_some(), "{number} ({what:?}): {look:?}, {check:?}");
         if check.damage.is_some() {
             assert_eq!(damage, check.damage, "{number} ({what:?})");
@@ -1379,6 +1386,8 @@ fn a_volume_without_room() {
     let mut opened = Fat32::open(MemoryDisk::from_vec(volume.image.clone()), clock).unwrap().0;
     let damage = opened.check().unwrap().damage.unwrap();
     assert_eq!(opened.look(&mut |_| {}), Err(FsError::NoSpace));
+    // Whoever only wants to know whether it is damaged hears that.
+    assert_eq!(opened.find_damage(), Ok(Some(damage)));
     assert_eq!(opened.repair(damage, &report_text, &mut |_| {}), Err(FsError::NoSpace));
     assert_eq!(opened.health().read_only, Some("the volume needs a check"));
     assert_eq!(opened.into_device().writes, 0);

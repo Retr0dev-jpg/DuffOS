@@ -246,8 +246,12 @@ fn open_partition<D: BlockDevice>(disk: D, clock: Clock, running: &Running<'_>) 
     // What has lost its place gets one in a folder of its own. All of that was DuffOS's, whose
     // files are written anew, and there may be no room for both.
     let repair = volume.repair(damage, &|_| String::new(), &mut |_| {}).map_err(NotMended::Partition)?;
-    if let Some(folder) = &repair.folder {
-        remove_all(&mut volume, folder)?;
+    if let Some(folder) = &repair.folder
+        && let Err(error) = remove_all(&mut volume, folder)
+    {
+        // It is in order all the same, so it is not left open.
+        let _ = volume.unmount();
+        return Err(error.into());
     }
     Ok((volume, true))
 }

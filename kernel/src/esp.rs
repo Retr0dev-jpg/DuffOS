@@ -102,7 +102,7 @@ pub fn with_esp<R>(f: impl FnOnce(&mut dyn FileSystem, Place) -> Result<R, FsErr
 /// Writes nothing. `false`: it is damaged, and no file is to be made or removed there.
 pub fn is_sound() -> Result<bool, NoEsp> {
     with_volume(|volume, place| {
-        let damage = volume.look(&mut |_| {})?.damage;
+        let damage = volume.find_damage()?;
         match damage {
             None => log_ok!("Checked the volume the system was started from ({place}); it is in order"),
             Some(damage) => log_warn!(

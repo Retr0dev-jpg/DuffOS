@@ -973,13 +973,25 @@ fn only_for_this_duffos<'a>(view: &'a DiskView, others: &[DiskView]) -> Option<&
         Some(Unusable::NotInOrder) => true,
         _ => false,
     };
-    (is_damaged && is_only_for_this_duffos(view, others)).then_some(part)
+    (is_damaged && is_nobody_else_known(view, others)).then_some(part)
 }
 
 /// Whether there is one EFI partition on this disk, and nobody but the one DuffOS there
 /// who could have files on it. A system on another disk can start from it as well,
 /// unless that disk has an EFI partition too.
+///
+/// Of another disk that cannot be read, or whose table is damaged, nobody knows what is on it. So
+/// that is not said then: this is for a system that runs, and there the partition that is left
+/// as it is starts the computer all the same. An installation has nothing to lose any more.
 pub fn is_only_for_this_duffos(view: &DiskView, others: &[DiskView]) -> bool {
+    let is_known = |other: &DiskView| {
+        !matches!(other.closed, Some(Closed::Damaged | Closed::OtherSectors | Closed::Unreadable(_))) || other.can_restore
+    };
+    is_nobody_else_known(view, others) && others.iter().all(is_known)
+}
+
+/// The same by what can be seen on the disks.
+fn is_nobody_else_known(view: &DiskView, others: &[DiskView]) -> bool {
     let mut all = view.efi_parts();
     let (Some((_, efi)), None) = (all.next(), all.next()) else {
         return false;

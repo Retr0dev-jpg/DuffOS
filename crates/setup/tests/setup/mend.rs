@@ -3,7 +3,7 @@
 //! there was before.
 
 use duffos_boot::volume;
-use duffos_fs::block::Partition;
+use duffos_fs::block::{BlockDevice, Partition};
 use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode};
 use duffos_setup::{
     Entry, KERNEL_FILE, MANAGER_FILE, Mended, NoBootFiles, NotMended, Running, Way, is_only_for_this_duffos, mend_start, plan, version_file,
@@ -486,7 +486,16 @@ fn a_damaged_partition_that_others_may_use_is_left_alone() {
 
     // A system on another disk can start from it, unless that has a partition for that itself.
     let (disk, _) = alone();
-    assert!(is_only_for_this_duffos(&look_at(&disk), &[look_at(&windows(16, 14, 512))]));
+    let mut windows = windows(16, 14, 512);
+    assert!(is_only_for_this_duffos(&look_at(&disk), &[look_at(&windows)]));
+    // As long as anybody knows what is on that disk: its table has a second copy.
+    windows.put_sector(1, &[0; 512]);
+    assert!(is_only_for_this_duffos(&look_at(&disk), &[look_at(&windows)]));
+    let end = windows.sector_count();
+    windows.put_sector(end - 1, &[0; 512]);
+    assert!(!is_only_for_this_duffos(&look_at(&disk), &[look_at(&windows)]));
+    // One on which nothing is yet is nobody's.
+    assert!(is_only_for_this_duffos(&look_at(&disk), &[look_at(&Contents::new(8 * GIB, 512))]));
     let mut linux = Contents::new(8 * GIB, 512);
     divide(&mut linux, &[(LINUX, 7 * GIB, "root")]);
     assert!(!is_only_for_this_duffos(&look_at(&disk), &[look_at(&linux)]));
