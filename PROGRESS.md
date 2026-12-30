@@ -10340,3 +10340,43 @@ each time, and none failed.
 * "Packet too big" is not listened to, so a segment over IPv6 has 1220 bytes at most. No DHCPv6, no address by hand.
 * No sockets in the C library.
 * Nothing of this was on a real computer or in a real network.
+
+## What was built (phase 7, wave 14: corrections)
+
+Five pieces of the list of open points, each found by reading the code, shown to be a fault, corrected and reviewed.
+
+* **The program Desktop** (10.10). It reads and draws only when something happened in a place it shows: a folder has a number that the system counts up with
+  each change (`FS_CHANGES`), so a program that writes elsewhere costs it nothing. What takes longer than a moment runs beside the window, with a bar, the name of the file and *Cancel*; up to four at once.
+* **What is missing is said** (10.9). A folder of which a part cannot be read is listed as far as it goes, with the reason (`FS_LIST_READABLE`), on DuffFS and FAT32. The File Explorer, the prompt, Backup and the panel for files say so; such a
+  folder is neither moved to another disk nor deleted. The image of a dying disk takes the good places first, then the bad ones in small pieces, with a list of what is missing. A DuffFS volume with as many files as it can have says that.
+* **The repair says what it does** (10.8). The screen of the start says that the disk is checked, how far it is, and that the computer is to stay on. A report in words lies in `/Recovered`, on both file systems. DuffFS keeps 32 KB aside, so
+  that a full volume can be repaired; damaged files are deleted for room only if somebody has agreed.
+* **Programs that hold a disk** (10.15). Volumes that Disks or Install DuffOS has closed to write to their disk are opened again by the system when the program has ended, however that was, unless something was written to them. Install DuffOS answers while a slow stick is being closed.
+* **Task Manager, priorities, Registry Editor** (10.32). What was the box *Tasks* is *Threads* now: how many all programs have together, of how many there can be; the list says who has a low priority; the branch `user` is shown; `k-levels` counts how the processor is shared out and no longer compares times.
+* **Sound** (10.31). A task of its own talks to a USB device, so the mixer never waits for an answer. Player goes on after a stick was pulled out and put back.
+
+## Found on the way (phase 7, wave 14)
+
+* **A FAT32 folder that had lost its first names was removed with all that was left in it, without a word**: `remove` took the hole for the end, and the folder for empty. It was so in the published state.
+* A new file could be put into the hole of a FAT32 folder. A sound FAT32 volume with names behind the end of a folder was called damaged, and no check could put that right.
+* All installed certificates stopped counting if a part of their folder could not be read. Those that can be read count.
+* "All of it has arrived" could be said of a move that had not begun, if something of that name was at the goal. A stick is pulled out after every single call in a host test now.
+* On a slow disk the thing that was pasted could be what was copied later. The clipboard is read when *Paste* is chosen.
+* Whether a volume was still on its disk was looked up in a table that could be older than what a program had written. The key of an encrypted volume could outlive the sign-out of its user.
+* Whoever turned a slow USB device down heard it at its old volume again and again; and where the bus has room for one output only the second one was given up for good.
+
+## Final checks (phase 7, wave 14)
+
+* The joined state on the build machine, before it was uploaded: 4,499 tests of DuffOS, 40 of them once more, and 262 in DuffOS Apps, all passed. 101 scenarios with four processors, those of the five pieces and their
+  neighbours: 100 passed, and `a9-disks-check-root` waited for the sentence the question had before 10.8; corrected, it passes. With one processor 22, all passed.
+* Clippy (all combinations), `cargo xtask words`: nothing, and complete.
+* The complete run on GitHub: under way when this was written.
+
+## Missing / open (phase 7, wave 14)
+
+* On FAT32 nothing can be made, renamed or removed in a folder with a hole until a check or a repair has been there. A file with a hole is left out as a whole; whoever wants the part that can be read makes an image.
+* Install DuffOS, *Repair*, does not ask about damaged files that would have to go, and says that there is no room on a volume without a free block.
+* If Disks is ended in the first moments of *New partition table*, the first copy of the table can be gone. Nobody is told; Disks shows it and offers the repair.
+* `s2-vol-strange` stood still once with four processors, on an older state, and never in more than forty runs since. The cause is not known.
+* A USB bus without room for the best form of a sound cannot be had from QEMU: shown by host tests and by hand only.
+* Nothing of this was on a real dying disk, a real slow stick or a real headset.
