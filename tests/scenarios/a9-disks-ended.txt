@@ -4,7 +4,7 @@
 # stay closed: it is open again as it was before. If the program was in the middle of writing over it,
 # nobody knows what is there now: it stays closed, and a notice says why.
 option features test-mirror,start-windows
-option target-disk 40 fat32:STICK usb later
+option target-disk 36 fat32:STICK usb later
 option target-disk 48 duff:Data usb later
 wait-serial "shell? /> " 180
 usb-plug target
@@ -12,7 +12,7 @@ wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, p
 usb-plug target2
 wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 2, partition 1; " 30
 line "/System/Apps/disks.app"
-wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (40.0 MB) | QEMU QEMU HARDDISK (48.0 MB)" 60
+wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (36.0 MB) | QEMU QEMU HARDDISK (48.0 MB)" 60
 key down
 wait-serial "disks| disk 1: 1 STICK, FAT32, " 10
 
@@ -30,7 +30,7 @@ key ctrl-a
 type "/Home/Documents/stick.img"
 key ret
 wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
-wait-serial "[ INFO ] Making an image of disk 1 (40.0 MB)" 10
+wait-serial "[ INFO ] Making an image of disk 1 (36.0 MB)" 10
 sleep 2000
 key ctrl-shift-esc
 wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Disks (window 3), Task Manager (window 4), " 30
@@ -42,7 +42,7 @@ key delete
 wait-serial "dialog| End task: " 20
 key ret
 wait-serial "dialog| answer: End task" 10
-wait-serial "[ INFO ] Disks (program {n}) has given back sectors 0 to 81919 of disk 1 (0 KiB written)" 60
+wait-serial "[ INFO ] Disks (program {n}) has given back sectors 0 to 73727 of disk 1 (0 KiB written)" 60
 wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 30
 monitor "block_set_io_throttle target 0 0 0 0 0 0"
 wait-idle
@@ -55,7 +55,7 @@ wait-serial "shell? /> " 20
 
 # The other one gets a new table, and a volume where the old one was.
 line "/System/Apps/disks.app"
-wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (40.0 MB) | QEMU QEMU HARDDISK (48.0 MB)" 60
+wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (36.0 MB) | QEMU QEMU HARDDISK (48.0 MB)" 60
 key end
 wait-serial "disks| disk 2: 1 Data, DuffFS, " 10
 key shift-f10

@@ -10404,7 +10404,9 @@ Five pieces of the list of open points, each found by reading the code, shown to
 
 * The joined state on the build machine, before it was uploaded: 4,519 tests of DuffOS, 40 of them once more, and 264 in DuffOS Apps, all passed. 108 scenarios with four processors: 107 passed, and `p5-desktop-stopped` failed as on GitHub; corrected, it passes. With one processor 19, the new ones among them, all passed.
 * Clippy (all combinations), `cargo xtask words`: nothing, and complete.
-* The complete run on GitHub: under way when this was written.
+* The complete run on GitHub (`a77aac2`, the programs at `7f70ff9`): 1030 scenarios and 4,823 tests of the build machine, in 64 minutes. With one processor 1021 pass and five failed, with four 1022 and four, 4 are left out each time. None was a fault of
+  the system: `a9-disks-image`, `-dying`, `-ended` and `-pulled` put the image of a stick of 40 MB on the volume of the system, which has 39.9 MB left now (the stick has 36), and with one processor `s2-start-waits-fat32` told the disk to be slow when
+  a fast computer had looked through it already. Corrected, they pass with one processor and with four.
 
 ## Missing / open (phase 7, wave 14, second part)
 

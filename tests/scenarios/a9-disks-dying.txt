@@ -3,7 +3,7 @@
 # disk is read around the bad place first; whoever stops meanwhile can keep what there is, with
 # a list as well.
 option features test-mirror,start-windows
-option target-disk 40 fat32:STICK usb
+option target-disk 36 fat32:STICK usb
 option target-disk 80 duff:Data usb
 option disk-fault read 2054 target
 wait-serial "shell? /> " 180
@@ -11,7 +11,7 @@ line "disks -o Data"
 wait-serial "shell| Data is open: /Volumes/Data" 20
 wait-serial "shell? /> " 20
 line "/System/Apps/disks.app"
-wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (40.0 MB) | QEMU QEMU HARDDISK (80.0 MB)" 60
+wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (36.0 MB) | QEMU QEMU HARDDISK (80.0 MB)" 60
 key down
 wait-serial "disks| disk 1: 1 STICK, FAT32, " 10
 
@@ -28,7 +28,7 @@ wait-serial "picker| Save as in /Home/Documents: " 10
 key ctrl-a
 type "/Home/Documents/part.img"
 key ret
-wait-serial "[ INFO ] Making an image of disk 1 (40.0 MB)" 30
+wait-serial "[ INFO ] Making an image of disk 1 (36.0 MB)" 30
 sleep 2500
 key esc
 wait-serial "dialog| Stop now?: Nothing on the disk was changed. What was read until now can be kept, with a list of what is missing. [Keep what there is | Delete the file | Continue]" 10
@@ -38,7 +38,7 @@ key left
 key left
 key ret
 wait-serial "dialog| The image is not whole: It was stopped. part.img is kept, but " 30
-wait-serial " of 40.0 MB are missing in it. What is missing is listed in part.img.missing.txt." 5
+wait-serial " of 36.0 MB are missing in it. What is missing is listed in part.img.missing.txt." 5
 wait-idle
 shot a9-disks-dying-02-part
 key ret
@@ -59,8 +59,8 @@ key ctrl-a
 type "/Volumes/Data/stick.img"
 key ret
 wait-serial "disks| step: " 30
-wait-serial "[ WARN ] Made an image of disk 1 (40.0 MB)" 120
-wait-serial "dialog| The image is not whole: The image is made, but 1 KB of 40.0 MB could not be read. In stick.img there are zeros there. What is missing is listed in stick.img.missing.txt." 10
+wait-serial "[ WARN ] Made an image of disk 1 (36.0 MB)" 120
+wait-serial "dialog| The image is not whole: The image is made, but 1 KB of 36.0 MB could not be read. In stick.img there are zeros there. What is missing is listed in stick.img.missing.txt." 10
 wait-idle
 shot a9-disks-dying-03-whole
 key ret
@@ -80,5 +80,5 @@ host-file "/Home/Documents/part.img.missing.txt" "The image ends at byte "
 host-image target "/Home/Documents/part.img" 11 part
 host-on target2
 host-missing "/stick.img.part"
-host-file "/stick.img.missing.txt" "What is missing in stick.img: 1 KB of 40.0 MB."
+host-file "/stick.img.missing.txt" "What is missing in stick.img: 1 KB of 36.0 MB."
 host-image target "/stick.img" 1

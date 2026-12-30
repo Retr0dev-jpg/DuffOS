@@ -1715,6 +1715,11 @@ The first part of the corrections ran on 30 December (`e55adee`, the programs at
 build machine, in 61 minutes. With one processor 1010 passed and none failed; with four 1008, and two failed that asked for too much of a
 fast computer and of one with 128 MiB (`p5-desktop-stopped`, `m8-iso-memory-full`; corrected). 4 were left out each time.
 
+The second part ran on the same day (`a77aac2`, the programs at `7f70ff9`): 1030 scenarios and 4,823 tests of the build machine, in 64
+minutes. With one processor 1021 passed and five failed, with four 1022 and four, all for the same two reasons: the volume of the system has
+no room any more for the image of a stick of 40 MB (`a9-disks-image`, `-dying`, `-ended`, `-pulled`), and a disk that was to be slow was told so
+too late (`s2-start-waits-fat32`). Corrected. 4 were left out each time.
+
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
 version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138
 (those that go on with the disk of another stay together), and is stopped after 60
