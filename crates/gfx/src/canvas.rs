@@ -187,7 +187,7 @@ impl<'a> Canvas<'a> {
     /// last character. There is no wrapping; text beyond the canvas is clipped.
     pub fn draw_text(&mut self, x: i32, y: i32, text: &str, style: &TextStyle) -> i32 {
         let mut cursor = x;
-        for ch in text.chars() {
+        for ch in font::signs(text) {
             if cursor >= self.width as i32 {
                 break;
             }
@@ -494,7 +494,7 @@ impl<'a> Canvas<'a> {
     ) -> i32 {
         let blender = Blender::current();
         let mut cursor = x;
-        for ch in text.chars() {
+        for ch in font::signs(text) {
             if cursor >= self.width as i32 {
                 break;
             }
@@ -550,7 +550,7 @@ impl<'a> Canvas<'a> {
         let width = height / 2;
         let mut glyph = alloc::vec![0u8; width * height];
         let mut cursor = x;
-        for ch in text.chars() {
+        for ch in font::signs(text) {
             if cursor >= self.width as i32 {
                 break;
             }
@@ -575,17 +575,13 @@ impl<'a> Canvas<'a> {
         weight: Weight,
     ) -> i32 {
         let columns = (max_width / CELL_W as i32).max(0) as usize;
-        if text.chars().count() <= columns {
+        if font::text_width(text) <= columns as i32 * CELL_W as i32 {
             return self.draw_text_over(x, y, text, color, weight);
         }
         let mut cursor = x;
         let kept = columns.saturating_sub(3);
         let mut buffer = [0u8; 4];
-        for ch in text
-            .chars()
-            .take(kept)
-            .chain("...".chars().take(columns.min(3)))
-        {
+        for ch in font::signs(text).take(kept).chain("...".chars().take(columns.min(3))) {
             cursor = self.draw_text_over(cursor, y, ch.encode_utf8(&mut buffer), color, weight);
         }
         cursor
@@ -731,6 +727,7 @@ mod tests {
     use alloc::vec;
 
     use super::*;
+    use crate::color::Color;
 
     const SIDE: i32 = 120;
 
@@ -751,6 +748,28 @@ mod tests {
             let left = (spread * 16 - (distance - radius * 16).max(0)).max(0) as u32;
             let alpha = u32::from(strength) * left * left / (spread * 16 * spread * 16) as u32;
             *pixel = blender.blend(*pixel, 0, alpha as u8);
+        }
+    }
+
+    #[test]
+    fn an_accent_is_drawn_on_the_letter_in_front_of_it() {
+        let drawn = |text: &str, way: usize| {
+            let mut pixels = vec![0x00FF_FFFF; (SIDE * SIDE) as usize];
+            let mut canvas = Canvas::from_slice(&mut pixels, SIDE as usize, SIDE as usize, SIDE as usize);
+            let end = match way {
+                0 => canvas.draw_text(3, 4, text, &TextStyle::new(Color::hex(0), Color::hex(0xFF_FFFF))),
+                1 => canvas.draw_text_over(3, 4, text, 0, Weight::Bold),
+                2 => canvas.draw_tall_text(3, 4, text, 32, 0, Weight::Regular),
+                // Once it fits, and once it is cut.
+                3 => canvas.draw_text_fitted(3, 4, text, 9 * CELL_W as i32, 0, Weight::Regular),
+                _ => canvas.draw_text_fitted(3, 4, text, 6 * CELL_W as i32, 0, Weight::Regular),
+            };
+            (pixels, end)
+        };
+        for way in 0..5 {
+            assert!(drawn("e\u{301} cosi\u{300} u", way) == drawn("é così u", way), "{way}");
+            // What does not go together looks as it always did.
+            assert!(drawn("x\u{301}a", way) == drawn("x?a", way), "{way}");
         }
     }
 

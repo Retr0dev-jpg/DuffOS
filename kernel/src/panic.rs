@@ -32,7 +32,7 @@ use crate::arch::{apic, cpu, gate, gdt};
 use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
 use crate::drivers::{hda, serial};
 use crate::gui::canvas::Rect;
-use crate::gui::font::{CELL_H, CELL_W, TextStyle};
+use crate::gui::font::{CELL_H, CELL_W, TextStyle, signs};
 use crate::mm::{image, paging, stacks};
 use crate::sync::{self, HardwareCell};
 use crate::task;
@@ -205,7 +205,7 @@ impl Screen {
 
     fn put_line(&mut self, text: &str) {
         let mut column = 0;
-        for ch in text.chars() {
+        for ch in signs(text) {
             if column == self.columns {
                 column = 0;
                 self.row += 1;

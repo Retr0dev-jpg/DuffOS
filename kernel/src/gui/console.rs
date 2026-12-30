@@ -23,7 +23,7 @@ use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
 use crate::drivers::screen;
 use crate::klog::{self, Level, log_warn};
 
-use super::font::{CELL_H, CELL_W, TextStyle};
+use super::font::{CELL_H, CELL_W, TextStyle, signs};
 
 /// Blank border around the text area, in pixels.
 const MARGIN: usize = 6;
@@ -99,7 +99,7 @@ impl BootConsole {
         let mut draw = Self::drawer(&self.fb, &self.styles);
         let mut column = 0;
         let mut row = self.lines.take_row(&mut draw);
-        for (index, ch) in line.chars().enumerate() {
+        for (index, ch) in signs(line).enumerate() {
             if column == self.lines.columns() {
                 column = 0;
                 row = self.lines.take_row(&mut draw);

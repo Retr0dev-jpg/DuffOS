@@ -142,6 +142,34 @@ fn text_is_broken_at_blanks() {
 }
 
 #[test]
+fn a_letter_and_its_accent_are_never_parted() {
+    // As a Mac writes "perché così".
+    let mac = "perche\u{301} cosi\u{300}";
+    assert_eq!(wrap(mac, 11), ["perché così"]);
+    assert_eq!(wrap(mac, 10), ["perché", "così"]);
+    assert_eq!(wrap("aaaaaaae\u{301}e\u{301}", 8), ["aaaaaaaé", "é"]);
+    assert_eq!(shortened(mac, 11), "perché così");
+    assert_eq!(shortened(mac, 9), "pe...così");
+    // From any cell on, with a tab in between.
+    let line: Vec<char> = "e\u{301}\ta\u{300}bc".chars().collect();
+    assert_eq!(cells_of(&line, 0, 20), "é   àbc");
+    assert_eq!(cells_of(&line, 3, 2), " à");
+
+    // In a field the pointer and the keys go over them as one, and the text stays as it is.
+    let mut field = TextField::new("Name");
+    field.place(Rect::new(0, 0, 200, theme::CONTROL_HEIGHT));
+    field.set_text(mac);
+    let x = |cell: i32| 8 + cell * CELL_W as i32;
+    field.press(x(5), 1, false);
+    field.drag(x(6));
+    assert_eq!(&field.text()[field.selected()], "e\u{301}");
+    field.release();
+    field.key(&key(Key::Right, PLAIN));
+    field.key(&key(Key::Backspace, PLAIN));
+    assert_eq!(field.text(), "perch cosi\u{300}");
+}
+
+#[test]
 fn a_field_takes_what_is_typed() {
     let mut field = TextField::new("Name");
     field.place(Rect::new(0, 0, 8 * 2 + 5 * CELL_W as i32, theme::CONTROL_HEIGHT));

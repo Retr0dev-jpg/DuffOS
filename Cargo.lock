@@ -489,6 +489,7 @@ dependencies = [
  "duffos-fs",
  "duffos-lang",
  "duffos-registry",
+ "duffos-text",
  "fatfs",
 ]
 
@@ -794,6 +795,7 @@ dependencies = [
  "duffos-pack",
  "duffos-power",
  "duffos-registry",
+ "duffos-text",
  "fatfs",
 ]
 

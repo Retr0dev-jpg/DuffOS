@@ -7,14 +7,22 @@
 //!
 //! Places in the text are counted in lines and characters. Where something
 //! is on the screen also depends on the tabs before it; [`Document::cell`]
-//! and [`Document::column_at_cell`] translate between the two.
+//! and [`Document::column_at_cell`] translate between the two. A letter and
+//! the accent behind it are two characters and one sign ([`signs()`]): they
+//! take one cell, and nothing here ever stops between them.
 
 #![cfg_attr(not(test), no_std)]
 
 extern crate alloc;
 
+mod signs;
+
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ops::Range;
+
+use signs::belongs_to_the_one_before;
+pub use signs::{Signs, apart, joined, sign_at, signs, width};
 
 /// Distance between tab stops, in character cells.
 pub const TAB_WIDTH: usize = 4;
@@ -95,8 +103,9 @@ impl Default for Document {
     }
 }
 
-fn is_word(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
+/// Whether the character at that place of a line is a part of a word.
+fn is_word(line: &[char], at: usize) -> bool {
+    line[at].is_alphanumeric() || line[at] == '_' || belongs_to_the_one_before(line, at)
 }
 
 impl Document {
@@ -224,27 +233,43 @@ impl Document {
         !self.redo.is_empty()
     }
 
-    /// The nearest place that exists in the document.
+    /// The nearest place that exists in the document, and is not in the
+    /// middle of a sign.
     pub fn clamp(&self, place: Position) -> Position {
         let line = place.line.min(self.lines.len() - 1);
-        Position::new(line, place.column.min(self.lines[line].len()))
+        let column = place.column.min(self.lines[line].len());
+        Position::new(line, column - usize::from(belongs_to_the_one_before(&self.lines[line], column)))
     }
 
     /// The cell of a line that the place in front of character `column`
     /// is shown in: the same number, plus the room that tabs take.
     pub fn cell(&self, line: usize, column: usize) -> usize {
+        let line = self.line(line);
         let mut cell = 0;
-        for &ch in self.line(line).iter().take(column) {
-            cell = if ch == '\t' { (cell / TAB_WIDTH + 1) * TAB_WIDTH } else { cell + 1 };
+        for (at, &ch) in line.iter().enumerate().take(column) {
+            if !belongs_to_the_one_before(line, at) {
+                cell = if ch == '\t' { (cell / TAB_WIDTH + 1) * TAB_WIDTH } else { cell + 1 };
+            }
         }
         cell
+    }
+
+    /// How many signs of its line are in front of a place. A letter and the accent behind it
+    /// are one.
+    pub fn signs_before(&self, at: Position) -> usize {
+        let line = self.line(at.line);
+        (0..at.column.min(line.len())).filter(|&column| !belongs_to_the_one_before(line, column)).count()
     }
 
     /// The place in a line that is nearest to a cell: the opposite of
     /// [`Self::cell`].
     pub fn column_at_cell(&self, line: usize, cell: usize) -> usize {
+        let line = self.line(line);
         let mut at = 0;
-        for (column, &ch) in self.line(line).iter().enumerate() {
+        for (column, &ch) in line.iter().enumerate() {
+            if belongs_to_the_one_before(line, column) {
+                continue;
+            }
             let next = if ch == '\t' { (at / TAB_WIDTH + 1) * TAB_WIDTH } else { at + 1 };
             // Nearer to the front of the character than to its end.
             if cell * 2 < at + next {
@@ -252,7 +277,7 @@ impl Document {
             }
             at = next;
         }
-        self.line(line).len()
+        line.len()
     }
 
     /// Number of cells the longest line takes.
@@ -286,6 +311,12 @@ impl Document {
         } else {
             Position::new(at.line + breaks, last)
         }
+    }
+
+    /// Behind text that ends at `end`. If an accent follows that goes onto the
+    /// last letter of it, that is behind the accent.
+    fn behind(&self, end: Position) -> Position {
+        Position::new(end.line, end.column + usize::from(belongs_to_the_one_before(&self.lines[end.line], end.column)))
     }
 
     /// Takes the text from `start` to `end` out of the lines.
@@ -334,7 +365,7 @@ impl Document {
         self.take_out(start, end);
         self.put_in(start, text);
         self.chars = self.chars - removed.len() + text.len();
-        self.caret = Self::end_of(start, text);
+        self.caret = self.behind(Self::end_of(start, text));
         self.anchor = None;
         self.wanted_cell = None;
         self.redo.clear();
@@ -415,8 +446,8 @@ impl Document {
         self.replace(start, end, &[], false)
     }
 
-    /// The Backspace key: removes the selection, or the character in front
-    /// of the caret. Returns whether anything was removed.
+    /// The Backspace key: removes the selection, or the sign in front of the
+    /// caret. Returns whether anything was removed.
     pub fn backspace(&mut self) -> bool {
         if self.delete_selection() {
             return true;
@@ -427,8 +458,8 @@ impl Document {
         start != end && self.replace(start, end, &[], false)
     }
 
-    /// The Delete key: removes the selection, or the character behind the
-    /// caret. Returns whether anything was removed.
+    /// The Delete key: removes the selection, or the sign behind the caret.
+    /// Returns whether anything was removed.
     pub fn delete(&mut self) -> bool {
         if self.delete_selection() {
             return true;
@@ -475,7 +506,7 @@ impl Document {
             return false;
         };
         self.apply(change.at, &change.removed, &change.inserted);
-        self.caret = Self::end_of(change.at, &change.inserted);
+        self.caret = self.behind(Self::end_of(change.at, &change.inserted));
         self.anchor = None;
         self.revision = change.revision_after;
         self.undo.push(change);
@@ -484,10 +515,10 @@ impl Document {
 
     // --- Moving the caret -------------------------------------------------------
 
-    /// The place one character in front of `place`.
+    /// The place one sign in front of `place`.
     fn before(&self, place: Position) -> Position {
         if place.column > 0 {
-            Position::new(place.line, place.column - 1)
+            self.clamp(Position::new(place.line, place.column - 1))
         } else if place.line > 0 {
             Position::new(place.line - 1, self.lines[place.line - 1].len())
         } else {
@@ -495,10 +526,11 @@ impl Document {
         }
     }
 
-    /// The place one character behind `place`.
+    /// The place one sign behind `place`.
     fn after(&self, place: Position) -> Position {
-        if place.column < self.lines[place.line].len() {
-            Position::new(place.line, place.column + 1)
+        let line = &self.lines[place.line];
+        if place.column < line.len() {
+            Position::new(place.line, sign_at(line, place.column).1)
         } else if place.line + 1 < self.lines.len() {
             Position::new(place.line + 1, 0)
         } else {
@@ -577,12 +609,12 @@ impl Document {
         // Over what is between words, then over the word.
         loop {
             let previous = self.before(place);
-            if previous == place || (place.column > 0 && is_word(self.lines[place.line][place.column - 1])) {
+            if previous == place || (place.column > 0 && is_word(&self.lines[place.line], place.column - 1)) {
                 break;
             }
             place = previous;
         }
-        while place.column > 0 && is_word(self.lines[place.line][place.column - 1]) {
+        while place.column > 0 && is_word(&self.lines[place.line], place.column - 1) {
             place.column -= 1;
         }
         place
@@ -592,7 +624,7 @@ impl Document {
     fn word_end(&self, mut place: Position) -> Position {
         loop {
             let line = &self.lines[place.line];
-            if place.column < line.len() && is_word(line[place.column]) {
+            if place.column < line.len() && is_word(line, place.column) {
                 break;
             }
             let next = self.after(place);
@@ -601,7 +633,7 @@ impl Document {
             }
             place = next;
         }
-        while place.column < self.lines[place.line].len() && is_word(self.lines[place.line][place.column]) {
+        while place.column < self.lines[place.line].len() && is_word(&self.lines[place.line], place.column) {
             place.column += 1;
         }
         place
@@ -628,10 +660,10 @@ impl Document {
         let place = self.clamp(place);
         let line = &self.lines[place.line];
         let (mut start, mut end) = (place.column, place.column);
-        while start > 0 && is_word(line[start - 1]) {
+        while start > 0 && is_word(line, start - 1) {
             start -= 1;
         }
-        while end < line.len() && is_word(line[end]) {
+        while end < line.len() && is_word(line, end) {
             end += 1;
         }
         if start == end && end < line.len() {
@@ -659,23 +691,30 @@ impl Document {
 
     // --- Finding ------------------------------------------------------------
 
-    /// Where `needle` is in a line at or after `from`, if it is. Letters
-    /// match without regard to case.
-    fn find_in_line(&self, line: usize, needle: &[char], from: usize) -> Option<usize> {
-        let chars = &self.lines[line];
-        if needle.is_empty() || chars.len() < needle.len() {
-            return None;
-        }
+    /// Where these signs are in a line at or after `from`, if they are.
+    /// Letters match without regard to case.
+    fn find_in_line(&self, line: usize, needle: &[char], from: usize) -> Option<Range<usize>> {
+        let line = &self.lines[line];
         let same = |a: char, b: char| a == b || a.to_lowercase().eq(b.to_lowercase());
-        (from..=chars.len() - needle.len())
-            .find(|&start| needle.iter().enumerate().all(|(offset, &ch)| same(chars[start + offset], ch)))
+        (from..line.len()).filter(|&start| !belongs_to_the_one_before(line, start)).find_map(|start| {
+            let mut at = start;
+            for &wanted in needle {
+                let (sign, next) = if at < line.len() { sign_at(line, at) } else { return None };
+                if !same(sign, wanted) {
+                    return None;
+                }
+                at = next;
+            }
+            Some(start..at)
+        })
     }
 
     /// Looks for `needle` (which holds no line breaks) from the caret on,
     /// forwards or backwards, going around the ends of the document, and
-    /// selects what it finds. Returns whether it found anything.
+    /// selects what it finds. How an accent is written makes no difference.
+    /// Returns whether it found anything.
     pub fn find(&mut self, needle: &str, forward: bool) -> bool {
-        let needle: Vec<char> = needle.chars().collect();
+        let needle: Vec<char> = signs(needle).collect();
         if needle.is_empty() {
             return false;
         }
@@ -688,34 +727,34 @@ impl Document {
             (0..=count).find_map(|step| {
                 let line = (selection_end.line + step) % count;
                 let from = if step == 0 { selection_end.column } else { 0 };
-                let start = self.find_in_line(line, &needle, from)?;
-                (step < count || start < selection_end.column).then_some(Position::new(line, start))
+                let found = self.find_in_line(line, &needle, from)?;
+                (step < count || found.start < selection_end.column).then_some((line, found))
             })
         } else {
             // The last place in a line where the text is and ends at
             // `limit` or in front of it.
-            let last_in_line = |line: usize, limit: usize| -> Option<usize> {
+            let last_in_line = |line: usize, limit: usize| -> Option<Range<usize>> {
                 let mut last = None;
                 let mut from = 0;
-                while let Some(start) = self.find_in_line(line, &needle, from) {
-                    if start + needle.len() > limit {
+                while let Some(found) = self.find_in_line(line, &needle, from) {
+                    if found.end > limit {
                         break;
                     }
-                    last = Some(start);
-                    from = start + 1;
+                    from = found.start + 1;
+                    last = Some(found);
                 }
                 last
             };
             (0..=count).find_map(|step| {
                 let line = (selection_start.line + count - step % count) % count;
                 let limit = if step == 0 { selection_start.column } else { usize::MAX };
-                last_in_line(line, limit).map(|start| Position::new(line, start))
+                last_in_line(line, limit).map(|found| (line, found))
             })
         };
         match found {
-            Some(start) => {
-                self.move_to(start, false);
-                self.move_to(Position::new(start.line, start.column + needle.len()), true);
+            Some((line, found)) => {
+                self.move_to(Position::new(line, found.start), false);
+                self.move_to(Position::new(line, found.end), true);
                 true
             }
             None => false,

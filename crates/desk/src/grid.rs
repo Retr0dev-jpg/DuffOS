@@ -34,7 +34,7 @@ pub const MARGIN: i32 = 16;
 pub fn name_columns(name: &str, width: i32) -> usize {
     let columns = |room: i32| usize::try_from(room / width.max(1)).unwrap_or(0).max(4);
     let (usual, most) = (columns(CELL.0 - 4), columns(CELL.0));
-    let fills = |word: &str| (usual + 1..=most).contains(&word.chars().count());
+    let fills = |word: &str| (usual + 1..=most).contains(&duffos_text::width(word));
     if name.split(' ').any(fills) { most } else { usual }
 }
 

@@ -449,3 +449,82 @@ fn finding() {
     assert_eq!(document.selection(), Some((at(0, 2), at(0, 4))));
     assert!(!document.find("aaaaa", true));
 }
+
+#[test]
+fn a_letter_and_its_accent_are_one_sign() {
+    // "perché è così" as a Mac writes it, and as a keyboard does.
+    let (mac, plain) = ("perche\u{301} e\u{300} cosi\u{300}", "perché è così");
+    let mut document = document(mac);
+    assert_eq!((document.text().as_str(), document.len()), (mac, 16));
+    assert_eq!(document.widest_line(), 13);
+    // One step for each sign, there and back, and each of them one cell further on.
+    let mut places = Vec::new();
+    for cell in 0..=13 {
+        assert_eq!(document.cell(0, document.caret().column), cell);
+        assert_eq!((document.column_at_cell(0, cell), cell), (document.caret().column, document.signs_before(document.caret())));
+        places.push(document.caret());
+        document.move_right(false);
+    }
+    assert_eq!(document.caret(), at(0, 16));
+    for &place in places.iter().rev() {
+        assert_eq!(document.caret(), place);
+        document.move_left(false);
+    }
+    // Nobody can put the caret between the two.
+    document.move_to(at(0, 6), false);
+    assert_eq!(document.caret(), at(0, 5));
+    // Words are what they are.
+    document.move_word_right(false);
+    assert_eq!(document.caret(), at(0, 7));
+    document.move_word_left(false);
+    assert_eq!(document.caret(), at(0, 0));
+    document.select_word(at(0, 8));
+    assert_eq!(document.selected_text().as_deref(), Some("e\u{300}"));
+
+    // Both ways to write it are found with either, and never half of a sign.
+    for text in [mac, plain] {
+        for needle in ["COSÌ", "cosi\u{300}"] {
+            let mut document = super::tests::document(text);
+            for forward in [true, false] {
+                assert!(document.find(needle, forward));
+                assert_eq!(document.selected_text().unwrap(), text[text.find('c').map_or(0, |_| text.rfind(' ').unwrap() + 1)..]);
+            }
+            assert!(!document.find("i", true));
+            assert!(document.find("e", true));
+            assert_eq!(document.selection(), Some((at(0, 1), at(0, 2))));
+            assert!(document.find("e", true));
+            assert_eq!(document.selection(), Some((at(0, 1), at(0, 2))));
+        }
+    }
+
+    // Both go with one key, and come back with one step.
+    document.move_to_end(false);
+    assert!(document.backspace());
+    assert_eq!(document.text(), "perche\u{301} e\u{300} cos");
+    assert!(document.undo());
+    document.move_to(at(0, 5), false);
+    assert!(document.delete());
+    assert_eq!(document.text(), "perch e\u{300} cosi\u{300}");
+    assert!(document.undo());
+    assert_eq!(document.text(), mac);
+}
+
+#[test]
+fn a_letter_that_comes_in_front_of_an_accent_takes_it() {
+    let mut document = document("\u{301}!");
+    assert_eq!(document.widest_line(), 2);
+    assert!(document.insert("e"));
+    // The caret is behind both, so what is typed next does not part them.
+    assert_eq!((document.caret(), document.widest_line()), (at(0, 2), 2));
+    assert!(document.insert("x"));
+    assert_eq!(document.text(), "e\u{301}x!");
+    // What was between a letter and an accent goes, and it is the same.
+    let mut document = super::tests::document("ex\u{301}");
+    document.move_to(at(0, 2), false);
+    assert!(document.backspace());
+    assert_eq!((document.caret(), document.widest_line()), (at(0, 2), 1));
+    assert!(document.undo());
+    assert_eq!((document.text().as_str(), document.caret()), ("ex\u{301}", at(0, 2)));
+    assert!(document.redo());
+    assert_eq!(document.caret(), at(0, 2));
+}

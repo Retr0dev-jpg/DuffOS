@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use duffos_kcore::keyboard::{Key, KeyEvent};
 use duffos_lang::tr;
-use duffos_text::{Document, TAB_WIDTH};
+use duffos_text::{Document, TAB_WIDTH, sign_at};
 
 use crate::menu::MenuItem;
 use crate::once::InitCell;
@@ -246,11 +246,10 @@ pub fn edit_menu(document: &mut Document, id: u16) -> Edited {
 /// `first` on. Tabs are made into the blanks they stand for.
 pub fn cells_of(line: &[char], first: usize, cells: usize) -> String {
     let mut shown = String::new();
-    let mut cell = 0;
-    for &ch in line {
-        if cell >= first + cells {
-            break;
-        }
+    let (mut cell, mut at) = (0, 0);
+    while at < line.len() && cell < first + cells {
+        let (ch, next) = sign_at(line, at);
+        at = next;
         let (width, ch) = if ch == '\t' { (TAB_WIDTH - cell % TAB_WIDTH, ' ') } else { (1, ch) };
         for _ in 0..width {
             if cell >= first && cell < first + cells {

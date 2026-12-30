@@ -17,12 +17,18 @@
 //!
 //! What is in none of them is drawn as `?`. At a height whose file is not
 //! at hand, a character is that of 16 pixels, enlarged.
+//!
+//! A letter and an accent that is a character of its own, as in the names of
+//! files from a Mac, are one sign and stand in one cell: that of the letter
+//! with the accent. Whoever draws text goes through its [`signs()`].
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use noto_sans_mono_bitmap::{FontWeight, RasterHeight, RasterizedChar, get_raster, get_raster_width};
+
+pub use duffos_text::signs;
 
 use crate::color::Color;
 use crate::extra;
@@ -169,9 +175,9 @@ fn enlarge(small: &CellBitmap, height: usize, cell: &mut [u8]) {
     }
 }
 
-/// Width in pixels of `text` when it is drawn: one cell per character.
+/// Width in pixels of `text` when it is drawn: one cell per sign.
 pub fn text_width(text: &str) -> i32 {
-    text.chars().count() as i32 * CELL_W as i32
+    duffos_text::width(text) as i32 * CELL_W as i32
 }
 
 // --- Font files ------------------------------------------------------------------
@@ -379,6 +385,13 @@ mod tests {
         assert_eq!(rasterize('\u{A0}'), rasterize(' '));
         assert_eq!(rasterize('\u{AD}'), rasterize('-'));
         assert_ne!(rasterize('è'), rasterize('é'));
+    }
+
+    #[test]
+    fn a_letter_and_its_accent_take_one_cell() {
+        assert_eq!(text_width("Perche\u{301}"), 6 * CELL_W as i32);
+        // What the font has no picture of stays two.
+        assert_eq!(text_width("x\u{301}"), 2 * CELL_W as i32);
     }
 
     #[test]
