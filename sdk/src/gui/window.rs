@@ -447,6 +447,27 @@ impl Window {
         self.tell(call::WINDOW_SET, [abi::window::SIZE, value, 0, 0, 0, 0]);
     }
 
+    /// Gives the window the whole screen, without a title and in the place of the taskbar, or puts it
+    /// back where it stood. The program hears of it as [`WindowEvent::Resized`], unless there
+    /// was not enough memory for that; [`Window::is_full_screen`] says how it is.
+    ///
+    /// The user cannot end that by himself, so the program has to say how, with keys that he
+    /// expects: F11 and Escape. Other windows can always come in front, and the taskbar
+    /// is there again as long as one is.
+    ///
+    /// [`Error::NotAllowed`]: the program is not one of the system. It could look like the
+    /// panel in which the system asks for passwords.
+    pub fn set_full_screen(&self, is_full: bool) -> Result<(), Error> {
+        // SAFETY: the call takes numbers only.
+        unsafe { sys::ask(sys::about_window(call::WINDOW_SET, self.number), [abi::window::FULL_SCREEN, is_full as u64, 0, 0, 0, 0]) }.map(drop)
+    }
+
+    /// Whether the window has the whole screen now.
+    pub fn is_full_screen(&self) -> bool {
+        // One with a title has room for less.
+        system::info().screen.is_some_and(|screen| (screen.width as usize, screen.height as usize) == self.size())
+    }
+
     /// Has the background go with the colours the program draws with. A
     /// program can have asked for those before it heard of the change as an
     /// event. A background that only followed with the event would take away

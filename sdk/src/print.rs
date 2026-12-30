@@ -43,6 +43,7 @@ use duffos_registry::printers;
 
 pub use duffos_print::address::Address;
 pub use duffos_print::page::{Colours, DPI, Page, Paper};
+pub use duffos_print::picture::Place;
 pub use duffos_print::plain::Plain;
 pub use duffos_print::Language;
 pub use duffos_print::text::{CELL_H, CELL_W, Text};
@@ -50,7 +51,7 @@ pub use duffos_print::text::{CELL_H, CELL_W, Text};
 use crate::Error;
 use crate::files::{self as fs, FsError, WriteMode, path};
 use crate::gui::window::{Poster, Window};
-use crate::sync::Mutex;
+use crate::sync::{Condvar, Mutex};
 use crate::process::{self, Child};
 use crate::{env, lang, registry, test_line, time, usb, users};
 
@@ -284,6 +285,11 @@ struct Shared {
     /// Whoever writes to the disk holds this meanwhile. So nothing is written any more
     /// once somebody has cancelled, and what there was of the file is gone for good.
     stage: Mutex<Stage>,
+    /// All pages are drawn, and on so many of them something is missing: nothing goes on until
+    /// the user has said whether they are printed all the same.
+    doubt: Mutex<Option<u32>>,
+    /// He has.
+    answered: Condvar,
     /// The thread that prints has ended in the middle of it.
     is_abandoned: AtomicBool,
     window: Poster,
@@ -303,6 +309,8 @@ impl Progress {
             pages: order.count(),
             finished: AtomicU32::new(0),
             stage: Mutex::new(Stage::Waiting),
+            doubt: Mutex::new(None),
+            answered: Condvar::new(),
             is_abandoned: AtomicBool::new(false),
             window: window.poster(),
         }))
@@ -346,6 +354,35 @@ impl Progress {
     /// file.
     pub fn cancel(&self) {
         self.end(Err(Unfinished::Cancelled));
+        self.go_on();
+    }
+
+    /// Has the window ask whether the pages are printed although something is missing on so many
+    /// of them, and waits for the answer.
+    fn ask_about(&self, pages: u32) -> Result<(), Unfinished> {
+        {
+            let mut doubt = self.0.doubt.lock();
+            // Whoever gives it up looks here behind that: nobody would answer any more.
+            if self.is_over() {
+                return Err(Unfinished::Cancelled);
+            }
+            *doubt = Some(pages);
+        }
+        self.tell_for_sure();
+        drop(self.0.answered.wait_while(self.0.doubt.lock(), |doubt| doubt.is_some()));
+        if self.is_over() { Err(Unfinished::Cancelled) } else { Ok(()) }
+    }
+
+    /// On how many pages something is missing, as long as the user has not said whether they are
+    /// printed all the same.
+    pub(crate) fn doubt(&self) -> Option<u32> {
+        *self.0.doubt.lock()
+    }
+
+    /// He has said so, or has given it up: the thread that prints waits no longer.
+    pub(crate) fn go_on(&self) {
+        *self.0.doubt.lock() = None;
+        self.0.answered.notify_all();
     }
 
     /// The last words of a thread that prints and ends alone
@@ -362,6 +399,16 @@ impl Progress {
         // That one finds out by itself how far it is. If it has not looked at all that
         // it was told before, it will.
         let _ = self.0.window.post(PROGRESS);
+    }
+
+    /// The same where the window waits for it. If it has not looked at what it was told before,
+    /// there is no room; it will look.
+    fn tell_for_sure(&self) {
+        while self.0.window.post(PROGRESS) == Err(Error::Busy) {
+            if time::sleep_ms(10).is_err() {
+                return;
+            }
+        }
     }
 
     /// What is written goes into this file from now on, which nobody else has.
@@ -440,6 +487,8 @@ pub struct Job<'a> {
     page: Page,
     /// No page is in colour, whatever is on it.
     is_grey: bool,
+    /// On so many pages something is missing.
+    lacking: u32,
     band: Band,
     /// What was drawn last, as dots, and what was not handed to the disk yet.
     dots: Vec<u8>,
@@ -477,6 +526,13 @@ impl Job<'_> {
         self.progress.0.finished.fetch_add(1, Ordering::Relaxed);
         self.progress.tell();
         Ok(())
+    }
+
+    /// Says that something is missing on the page that was printed last: what could not be
+    /// drawn. The user hears of it when all pages are there, and before a printer gets them
+    /// or a file has its name: he may think better of it.
+    pub fn is_incomplete(&mut self) {
+        self.lacking += 1;
     }
 
     fn hand_over(&mut self) -> Result<(), Unfinished> {
@@ -535,9 +591,12 @@ pub fn run(title: &str, order: &Order, progress: &Progress, each: &mut dyn FnMut
         let mut written = Vec::new();
         let document = Document { title, pages: order.count(), both_sides: None };
         let writer = language.writer(&document, &mut written);
-        let mut job = Job { progress, writer, page, is_grey: !order.colour, band: Band::new(&page), dots: Vec::new(), written };
+        let mut job = Job { progress, writer, page, is_grey: !order.colour, lacking: 0, band: Band::new(&page), dots: Vec::new(), written };
         for number in order.pages.clone() {
             each(&mut job, number)?;
+        }
+        if job.lacking > 0 {
+            progress.ask_about(job.lacking)?;
         }
         job.writer.finish(&mut job.written);
         job.hand_over()?;
@@ -574,13 +633,8 @@ fn end(title: &str, order: &Order, progress: &Progress, result: Result<(), Unfin
         // Nobody waits for that.
         return;
     }
-    // This is the last thing the window hears of it, and it waits for it. If it has not
-    // looked at what it was told before, there is no room; it will look.
-    while progress.0.window.post(PROGRESS) == Err(Error::Busy) {
-        if time::sleep_ms(10).is_err() {
-            return;
-        }
-    }
+    // This is the last thing the window hears of it.
+    progress.tell_for_sure();
 }
 
 #[cfg(test)]

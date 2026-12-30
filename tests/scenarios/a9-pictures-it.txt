@@ -136,11 +136,27 @@ key left
 wait-serial "pictures| /Home/Lavori/faro.jpg, 600x900, Jpeg, fitted at " 30
 wait-idle
 shot a9-pictures-it-14-dark-faro
+key f11
+wait-serial "pictures| /Home/Lavori/faro.jpg, 600x900, Jpeg, fitted at {n} %, 2 of 8, on the whole screen" 30
+wait-idle
+shot a9-pictures-it-15-dark-whole
+key f10
+wait-idle
+shot a9-pictures-it-16-dark-whole-menu
+key esc
+key ctrl-p
+wait-serial "print| asked for \"faro.jpg\"" 10
+wait-idle
+shot a9-pictures-it-17-dark-print
+key esc
+key esc
+wait-serial " maximized" 10
+wait-serial "pictures| /Home/Lavori/faro.jpg, 600x900, Jpeg, fitted at {n} %, 2 of 8\n" 30
 key delete
 wait-serial "pictures| binned /Home/Lavori/faro.jpg" 10
 wait-serial "pictures| /Home/Lavori/foglia.png, 480x480, Png, fitted at " 30
 wait-idle
-shot a9-pictures-it-15-dark-deleted
+shot a9-pictures-it-18-dark-deleted
 key alt-f4
 wait-serial "Stopped pictures (window 5)" 10
 wait-serial "desktop| focus 3" 10

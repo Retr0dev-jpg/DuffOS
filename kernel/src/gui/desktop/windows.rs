@@ -68,6 +68,9 @@ pub(super) struct Managed {
     pub(super) place: Option<Place>,
     /// The frame the window goes back to when it leaves that place.
     pub(super) restore: Rect,
+    /// It has the whole screen, and its frame is around that, where nobody sees it. How it
+    /// stands afterwards is in the two above.
+    pub(super) is_whole: bool,
     pub(super) minimized: bool,
     /// When it was last used, as [`Desktop::used`] counts.
     used: u64,
@@ -109,6 +112,7 @@ impl Managed {
     /// How it stands on the screen.
     pub(super) fn stand(&self) -> Stand {
         match self.place {
+            _ if self.is_whole => Stand::Full,
             None => Stand::Loose,
             Some(Place::Full) => Stand::Full,
             Some(_) => Stand::Beside,
@@ -155,7 +159,7 @@ impl Managed {
     /// is nowhere to pull those to, and a pointer that is thrown to the top
     /// of the screen is to find the title there.
     pub(super) fn handles(&self, work: Rect) -> Edges {
-        let loose = self.place.is_none();
+        let loose = self.place.is_none() && !self.is_whole;
         Edges {
             left: loose || self.frame.x > work.x,
             right: loose || self.frame.right() < work.right(),
@@ -445,6 +449,7 @@ impl Desktop {
             frame,
             place: None,
             restore: frame,
+            is_whole: false,
             minimized: false,
             used: 0,
             backdrop: false,
@@ -479,6 +484,7 @@ impl Desktop {
                 frame,
                 place: None,
                 restore: frame,
+                is_whole: false,
                 minimized: false,
                 used: 0,
                 backdrop: true,
@@ -552,11 +558,12 @@ impl Desktop {
         let width = (width as i32).min(work.w - 2 * ASKED_MARGIN).max(min_width);
         let height = (height as i32).min(work.h - 2 * ASKED_MARGIN).max(min_height);
         let managed = &self.windows[index];
-        let old = if managed.place.is_some() { managed.restore } else { managed.frame };
+        let has_place = managed.place.is_some() || managed.is_whole;
+        let old = if has_place { managed.restore } else { managed.frame };
         let x = if old.right() <= work.right() { old.x.min(work.right() - width).max(work.x) } else { old.x };
         let y = if old.bottom() <= work.bottom() { old.y.min(work.bottom() - height).max(work.y) } else { old.y };
         let frame = Rect::new(x, y, width, height);
-        if self.windows[index].place.is_some() {
+        if has_place {
             self.windows[index].restore = frame;
             return;
         }

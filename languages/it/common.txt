@@ -1019,6 +1019,9 @@
 "Page {page} of {pages}" = "Pagina {page} di {pages}"
 "The document was not printed" = "Il documento non è stato stampato"
 "{name} could not be written. {why}" = "Non è stato possibile scrivere {name}. {why}"
+"Print all the same?" = "Stampare comunque?"
+"Something on 1 page could not be shown. It will be missing in print as well." = "1 pagina ha elementi che non sono visibili. Mancheranno anche nella stampa."
+"Something on {count} pages could not be shown. It will be missing in print as well." = "{count} pagine hanno elementi che non sono visibili. Mancheranno anche nella stampa."
 # Three in one line, below the list of the printers: 48 characters together.
 "Copies" = "Copie"
 "Both sides" = "Fronte e retro"

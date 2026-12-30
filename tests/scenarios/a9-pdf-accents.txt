@@ -1,0 +1,40 @@
+# Documents whose password has accents, typed on an Italian keyboard: one from a program that has
+# made the bytes of it as PDF before 2.0 says, and one from a program that has taken those of
+# UTF-8. A wrong one is asked for again.
+option features test-mirror,start-windows
+option add-file "../DuffOS Apps/pdf/tests/samples/accents-by-the-book.pdf" /Home/Read/Book.pdf
+option add-file "../DuffOS Apps/pdf/tests/samples/accents-as-utf-8.pdf" /Home/Read/Other.pdf
+wait-serial "shell? /> " 120
+line "reg set system/keyboard/layout = it"
+wait-log "[  OK  ] Set keyboard layout (Italian)" 20
+wait-serial "shell? /> " 20
+keyboard it
+line "/System/Apps/pdf.app /Home/Read/Book.pdf"
+wait-serial "dialog| Password: Book.pdf is locked with a password." 60
+type "perche 5 €"
+key ret
+wait-serial "dialog| Password: That is not the password. Try it once more." 30
+wait-idle
+shot a9-pdf-accents-01-wrong
+type "perché 5 €"
+key ret
+wait-serial "pdf| opened 1 pages of /Home/Read/Book.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+key ctrl-o
+wait-serial "picker| Open in /Home/Read" 10
+type "Other.pdf"
+key ret
+wait-serial "dialog| Password: Other.pdf is locked with a password." 60
+type "perché"
+key ret
+wait-serial "pdf| opened 1 pages of /Home/Read/Other.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-accents-02-opened
+key alt-f4
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+reject-serial "perch"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

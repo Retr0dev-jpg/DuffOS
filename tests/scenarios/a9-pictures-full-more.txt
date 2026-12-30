@@ -1,0 +1,104 @@
+# What stays true while Pictures has the whole screen. A program that has the camera is told of at the
+# upper right, where there is no taskbar, and no longer when it has let go of it. And when the screen gets
+# another size the picture is on all of it, while the window goes back to where it stood.
+option features test-mirror,start-windows
+option usb-lab camera
+option add-file tests/files/pictures/valley.jpg /Home/Trip/Alder.jpg
+wait-serial "[  OK  ] Found a camera on USB port {n:port}: Lab Camera [1209:0020], full-speed" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+wait-log "explorer| /Home: 4 items" 20
+mouse-to 1200 500
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-aside "desktop| camera sign: The camera is on: Camera" 30
+wait-serial "camera| shows Lab Camera, 320 x 240" 60
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "/System/Apps/pictures.app /Home/Trip/Alder.jpg"
+# (Its title may have the name of the picture already when the desktop first sees it.)
+wait-aside " Pictures at 102 74 902 674" 20
+wait-serial "pictures| /Home/Trip/Alder.jpg, 1200x900, Jpeg, fitted at " 60
+key f11
+wait-aside "desktop| taskbar gives way to the window in front" 10
+wait-serial "1 of 1, on the whole screen" 30
+sleep 1500
+shot a9-pictures-full-more-01-sign
+reject-serial "camera sign: gone"
+
+# Behind another window there is the taskbar, with the sign in it.
+key alt-tab
+wait-serial "desktop| taskbar is back" 10
+sleep 1000
+shot a9-pictures-full-more-02-taskbar
+key alt-tab
+wait-serial "desktop| taskbar gives way to the window in front" 10
+
+# The window of the camera is closed.
+key-down alt
+key tab
+key tab
+key-up alt
+wait-serial "desktop| focus 3" 10
+key alt-f4
+wait-aside "desktop| camera sign: gone" 20
+wait-aside "desktop| taskbar gives way to the window in front" 10
+wait-idle
+shot a9-pictures-full-more-03-no-sign
+
+# 1920x1080, chosen in Settings and kept.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "settings| Display: screen size automatic, now 1280x800" 20
+key tab
+wait-serial "keyboard on Sizes" 10
+key end
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+wait-serial "on row 1920x1080 of 31, keyboard on Sizes" 10
+key ret
+wait-serial "guard| screen size: 1920x1080" 20
+resized 1920 1080
+sleep 700
+key left
+key ret
+wait-serial "guard| closed" 10
+key alt-tab
+wait-serial "desktop| taskbar gives way to the window in front" 10
+wait-idle
+shot a9-pictures-full-more-04-larger
+key f11
+wait-serial "desktop| window 4 frame 102 74 902 674\n" 10
+wait-serial "pictures| /Home/Trip/Alder.jpg, 1200x900, Jpeg, fitted at 66 %, 1 of 1\n" 30
+wait-idle
+shot a9-pictures-full-more-05-window
+key alt-f4
+wait-aside "Stopped pictures (window {n})" 10
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

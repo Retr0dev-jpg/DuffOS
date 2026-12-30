@@ -70,7 +70,8 @@ wait-serial "explorer| the drag is over, nothing took it: selected sub" 10
 mouse-to 400 220
 mouse-double-click
 wait-serial "pdf| opened 26 pages of /Home/Read/Guide.pdf" 60
-wait-log "desktop| window 4 opened: PDF Viewer" 10
+# (Its title may have the name of the document already when the desktop first sees it.)
+wait-log "desktop| window 4 opened: " 10
 wait-idle
 shot a9-pdf-open-05-two
 key alt-f4

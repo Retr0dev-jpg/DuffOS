@@ -371,7 +371,7 @@ pub const NUMBERS: &[Number] = numbers! {
         power_control::BRIGHTNESS, power_control::BRIGHTER, power_control::DARKER, power_control::READ_NOW,
     ],
     // The desktop.
-    2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM, screen::LIVE],
+    2 => [window::SCALE, window::FULL_SCREEN, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM, screen::LIVE],
     // Sound.
     2 => [event::MEDIA],
     // Files that stay open.

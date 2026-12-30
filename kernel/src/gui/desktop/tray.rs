@@ -338,7 +338,8 @@ impl TraySign for LayoutSign {
 }
 
 /// The sign of the camera, while a program has one: whoever sits in front of it is to know, and by
-/// which program he is seen. No program can put a window over the taskbar, a menu does not hide the sign
+/// which program he is seen. No program can put a window over the taskbar, and where one of the system has the
+/// whole screen the sign is above that ([`Desktop::paint_camera_mark`]). A menu does not hide the sign
 /// ([`Desktop::camera_below_menu`]), and no program is asked whether it may be there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CameraSign {
@@ -497,7 +498,7 @@ impl Desktop {
             }
         }
         self.follow_sound();
-        if self.guard.is_full() {
+        if self.guard.is_full() || !self.has_taskbar() {
             self.add_damage(self.camera_mark_rect().inset(-1));
         }
     }
@@ -580,9 +581,9 @@ impl Desktop {
 
     /// Where the sign of the camera has to be painted again, because a menu lies over it: one that was
     /// open before the camera went on, or one of a program that is higher than the screen. No program
-    /// may hide the sign that way.
+    /// may hide the sign that way. Without a taskbar the sign is elsewhere, and above all menus.
     pub(super) fn camera_below_menu(&self) -> Option<Rect> {
-        let area = self.sign_rect(self.camera_sign()?);
+        let area = self.sign_rect(self.camera_sign().filter(|_| self.has_taskbar())?);
         // The shadow of a menu may fall on it: it is seen in there.
         let hides = |menu: &Menu| !menu.rect.intersect(&area).is_empty();
         let (_, menu) = self.menu.as_ref()?;
@@ -597,15 +598,17 @@ impl Desktop {
         }
     }
 
-    /// The place at the upper right that belongs to the camera while a full panel is all there is to
-    /// see: as wide as the screen, for what it says may have changed.
+    /// The place at the upper right that belongs to the camera while there is no taskbar: a full panel is
+    /// all there is to see, or a window has the whole screen. As wide as the screen, for what it says may
+    /// have changed.
     pub(super) fn camera_mark_rect(&self) -> Rect {
         let screen = self.screen();
         Rect::new(screen.x, screen.y + 8, screen.w, HINT_HEIGHT)
     }
 
     /// The sign of the camera where there is no taskbar: a program that has it goes on while the
-    /// computer is locked. It says its line by itself, because nothing can rest on it.
+    /// computer is locked, or behind a window that has the whole screen. It says its line by itself,
+    /// because nothing can rest on it.
     pub(super) fn paint_camera_mark(&self, painter: &mut Painter<'_, '_>) {
         let Some(sign) = self.camera_sign().map(|position| &self.signs[position]) else {
             return;

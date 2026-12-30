@@ -137,6 +137,8 @@ pub enum Cursor {
     Arrow,
     /// The bar that marks a place in text.
     Text,
+    /// None: whoever looks at a picture on the whole screen wants to see nothing else.
+    Hidden,
 }
 
 impl Cursor {
@@ -146,6 +148,7 @@ impl Cursor {
         match self {
             Cursor::Arrow => 0,
             Cursor::Text => 1,
+            Cursor::Hidden => 2,
         }
     }
 
@@ -154,6 +157,7 @@ impl Cursor {
     pub const fn from_number(number: u8) -> Self {
         match number {
             1 => Cursor::Text,
+            2 => Cursor::Hidden,
             _ => Cursor::Arrow,
         }
     }
@@ -686,7 +690,7 @@ mod tests {
 
     #[test]
     fn the_pointer_shapes_have_numbers() {
-        for cursor in [Cursor::Arrow, Cursor::Text] {
+        for cursor in [Cursor::Arrow, Cursor::Text, Cursor::Hidden] {
             assert_eq!(Cursor::from_number(cursor.number()), cursor);
         }
         assert_eq!(Cursor::from_number(200), Cursor::Arrow);

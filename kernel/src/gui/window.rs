@@ -706,6 +706,12 @@ impl Window {
         });
     }
 
+    /// Asks the desktop for the whole screen, or to be put back where the window stood. The program
+    /// hears of it as [`WindowEvent::Resized`].
+    pub fn ask_full_screen(&self, is_wanted: bool) {
+        desktop::post(desktop::Command::FullScreen { window: self.id, is_wanted });
+    }
+
     /// Asks the program to close the window, the way the close button does.
     pub fn request_close(&self) {
         // A program that is already asking the user is not asked again.

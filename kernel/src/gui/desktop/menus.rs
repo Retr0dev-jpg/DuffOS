@@ -14,6 +14,7 @@ use duffos_lang::{shown, tf, tr};
 use duffos_registry::programs;
 
 use super::geometry::Hit;
+use super::windows::Managed;
 use super::{Desktop, notice};
 use crate::apps::{self, Identity, Listed};
 use crate::gui::canvas::Rect;
@@ -491,11 +492,11 @@ impl Desktop {
         let Some(index) = self.index_of(id) else {
             return;
         };
-        let (minimized, place) = (self.windows[index].minimized, self.windows[index].place);
+        let Managed { minimized, place, is_whole, .. } = self.windows[index];
         let items = vec![
-            MenuItem::new(DO_RESTORE, tr("Restore")).enabled(minimized || place.is_some()),
+            MenuItem::new(DO_RESTORE, tr("Restore")).enabled(minimized || place.is_some() && !is_whole),
             MenuItem::new(DO_MINIMIZE, tr("Minimize")).enabled(!minimized),
-            MenuItem::new(DO_MAXIMIZE, tr("Maximize")).enabled(minimized || place != Some(Place::Full)),
+            MenuItem::new(DO_MAXIMIZE, tr("Maximize")).enabled(minimized || place != Some(Place::Full) && !is_whole),
             MenuItem::separator(),
             MenuItem::new(DO_CLOSE, tr("Close")).shortcut("Alt+F4").icon(Icon::Close),
         ];

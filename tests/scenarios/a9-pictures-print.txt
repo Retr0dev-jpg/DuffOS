@@ -1,0 +1,148 @@
+# Pictures prints what is seen, on one page: a wide photograph into a PDF, for which it is turned,
+# and once more on Letter as it was turned in the window; a high one, a picture with holes, on a printer
+# with colours and on one that has none; and one that moves. What came of it is read on this
+# computer, and looked at in the PDF Viewer, which needs more memory for a page of 300 dots to the inch in
+# colour than a computer with 512 MiB lets a program have. A large picture is in a9-pictures-print-large.
+option features test-mirror,start-windows
+option memory 1024
+option network lab
+option add-file tests/files/registry-printers.txt /System/Registry/system.txt
+option add-file tests/files/pictures/valley.jpg /Home/Trip/Alder.jpg
+option add-file tests/files/pictures/tower.jpg /Home/Trip/Birch.jpg
+option add-file tests/files/pictures/leaf.png /Home/Trip/Cedar.png
+option add-file tests/files/pictures/clock.gif /Home/Trip/Dogwood.gif
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+mouse-to 1270 700
+line "/System/Apps/pictures.app /Home/Trip/Alder.jpg"
+wait-serial "pictures| /Home/Trip/Alder.jpg, 1200x900, Jpeg, fitted at " 60
+key ctrl-p
+wait-serial "print| asked for \"Alder.jpg\" [Save as PDF | Office | Kitchen | " 10
+wait-serial "print| pages 1 to 1 on A4, 1 copies, in colour, with Office" 10
+wait-idle
+shot a9-pictures-print-01-panel
+
+# Thought better of: nothing has happened.
+key esc
+wait-idle
+reject-serial "pictures| Alder.jpg on paper"
+
+# From the menu, into a file.
+key f10
+wait-idle
+shot a9-pictures-print-02-menu
+key down
+key down
+key down
+key ret
+wait-serial "print| pages 1 to 1 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key home
+wait-serial "print| pages 1 to 1 on A4" 10
+key shift-tab
+key shift-tab
+key ret
+wait-serial "picker| Save as in /Home/Trip" 10
+type "Lying"
+key ret
+wait-serial "pictures| Alder.jpg on paper: 2008 x 2677 dots from 236,415 on, turned by 90, Rgb" 60
+wait-serial "print| \"Alder.jpg\", 1 pages on A4: /Home/Trip/Lying.pdf" 60
+wait-idle
+shot a9-pictures-print-03-saved
+
+# Turned by the user it is high, and lies on the paper as he sees it.
+type "r"
+wait-serial "turned by 90, 1 of 4" 20
+key ctrl-p
+wait-serial "print| pages 1 to 1 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key home
+wait-serial "print| pages 1 to 1 on A4" 10
+key shift-tab
+key shift-tab
+key shift-tab
+key ret
+wait-serial ": A4 | A5 | Letter | Legal" 10
+key down
+key down
+key down
+key ret
+wait-serial "print| pages 1 to 1 on Letter" 10
+key tab
+key ret
+wait-serial "picker| Save as in /Home/Trip" 10
+type "Turned"
+key ret
+wait-serial "pictures| Alder.jpg on paper: 2078 x 2771 dots from 236,264 on, turned by 90, Rgb" 60
+wait-serial "print| \"Alder.jpg\", 1 pages on Letter: /Home/Trip/Turned.pdf" 60
+
+# A high one stays as it is: on a printer in the network.
+key right
+wait-serial "pictures| /Home/Trip/Birch.jpg, " 60
+key ctrl-p
+wait-serial "print| pages 1 to 1 on A4, 1 copies, in colour, with Office" 10
+key ret
+wait-aside "pictures| Birch.jpg on paper: 2008 x 3012 dots from 236,248 on, turned by 0, Rgb" 60
+wait-aside "print| \"Birch.jpg\", 1 pages on A4: on their way to Office" 60
+wait-serial "print| says: Printed on Office. [Close]" 60
+lab-pages 1 "PWG raster, 1 page\n" "page 1: A4, colour, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+
+# One that prints no colours gets grey, and holes are white.
+key right
+wait-serial "pictures| /Home/Trip/Cedar.png, 480x480, Png" 60
+key ctrl-p
+wait-serial "print| pages 1 to 1 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key down
+wait-serial "print| pages 1 to 1 on A4, 1 copies, with Kitchen" 10
+key shift-tab
+key shift-tab
+key ret
+wait-aside "pictures| Cedar.png on paper: 2008 x 2008 dots from 236,750 on, turned by 0, Rgb" 60
+wait-serial "print| says: Printed on Kitchen. [Close]" 90
+lab-pages 2 "URF, 1 page\n" "page 1: A4, grey, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+
+# One that moves: the picture of that moment.
+key right
+wait-serial "pictures| /Home/Trip/Dogwood.gif, 200x200, Gif" 60
+key ctrl-p
+wait-serial "print| asked for \"Dogwood.gif\"" 20
+wait-serial "print| pages 1 to 1 on A4, 1 copies, in colour, with Office" 10
+key ret
+wait-aside "pictures| Dogwood.gif on paper: 2008 x 2008 dots from 236,750 on, turned by 0, " 60
+wait-serial "print| says: Printed on Office. [Close]" 60
+lab-pages 3 "PWG raster, 1 page\n" "page 1: A4, "
+wait-serial "desktop| focus 3" 10
+key alt-f4
+wait-aside "Stopped pictures (window {n})" 10
+
+line "/System/Apps/pdf.app /Home/Trip/Lying.pdf"
+wait-serial "pdf| opened 1 pages of /Home/Trip/Lying.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+key f
+wait-idle
+shot a9-pictures-print-04-lying
+key ctrl-o
+wait-serial "picker| Open in /Home/Trip" 10
+type "Turned.pdf"
+key ret
+wait-serial "pdf| opened 1 pages of /Home/Trip/Turned.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+key f
+wait-idle
+shot a9-pictures-print-05-turned
+key alt-f4
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-pages "/Home/Trip/Lying.pdf" "1 page\n" "page 1: A4, colour, 2480 x 3508 dots"
+host-pages "/Home/Trip/Turned.pdf" "1 page\n" "page 1: Letter, colour, 2550 x 3300 dots"
+host-missing "/Home/Trip/Lying.pdf.part"
+host-missing "/Home/Trip/Turned.pdf.part"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

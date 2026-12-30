@@ -43,6 +43,12 @@ pub fn client(window: Rect) -> Rect {
     )
 }
 
+/// The window whose program draws in `client`: what [`client`] undoes.
+pub fn around(client: Rect) -> Rect {
+    let title = BORDER + TITLE_HEIGHT;
+    Rect::new(client.x - BORDER, client.y - title, client.w + 2 * BORDER, client.h + title + BORDER)
+}
+
 /// Where a button is.
 pub fn button(window: Rect, button: FrameButton) -> Rect {
     let bar = title_bar(window);
@@ -160,5 +166,22 @@ impl Frame<'_> {
         let part = Rect::new(0, 0, client.w, client.h);
         let radius = (self.stand.radius() - 1).max(0);
         painter.canvas().copy_from_round_bottom(picture, part, client.x - ox, client.y - oy, radius);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_around_the_screen_shows_its_picture_and_nothing_else() {
+        let screen = Rect::new(0, 0, 640, 480);
+        let window = around(screen);
+        assert_eq!(client(window), screen);
+        assert!(title_bar(window).intersect(&screen).is_empty());
+        for each in BUTTONS {
+            assert!(button(window, each).intersect(&screen).is_empty(), "{each:?}");
+        }
+        assert_eq!(Stand::Full.covers(window).intersect(&screen), screen);
     }
 }

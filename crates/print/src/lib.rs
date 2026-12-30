@@ -9,7 +9,7 @@
 //! * [`raster`]: from what was drawn to lines of dots, and those as a printer wants
 //!   them: finer, coarser, grey, or only black and white.
 //! * [`text`]: letters that are large enough for paper; [`plain`]: a text of many lines
-//!   on as many pages as it takes.
+//!   on as many pages as it takes; [`picture`]: a picture on a page of its own.
 //! * [`pwg`]: PWG raster, which nearly every printer on a network reads. It is also what
 //!   a program leaves behind for the one that sends it, so it is read here as well.
 //! * [`urf`], [`pcl`], [`ps`], [`pdf`]: the other languages. Of a PDF the pages can be
@@ -78,6 +78,7 @@ mod packbits;
 pub mod page;
 pub mod pcl;
 pub mod pdf;
+pub mod picture;
 pub mod plain;
 pub mod ps;
 pub mod pwg;

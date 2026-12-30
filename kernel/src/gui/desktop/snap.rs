@@ -1,11 +1,12 @@
 //! Places: a window fills the screen, a half of it or a quarter, and comes
-//! loose again.
+//! loose again. And beyond that, the whole screen, for a window whose program asks for it.
 //!
 //! What a place is and how the pointer and the keys lead to it is plain
 //! logic, in `duffos_kcore::places`. Here a window is put into one, and the
 //! outline is kept that shows, while a window is dragged at an edge of the
 //! screen, where letting go would put it.
 
+use duffos_gfx::frame;
 use duffos_kcore::keyboard::Key;
 use duffos_kcore::places::{self, Change, Place};
 
@@ -67,10 +68,50 @@ impl Desktop {
         done
     }
 
-    /// Puts a window into a place, or, without one, gives it back the frame
-    /// it had before it had a place.
-    pub(super) fn put(&mut self, id: u32, place: Option<Place>) {
+    /// The frame of a window that has the whole screen.
+    pub(super) fn frame_around_screen(&self) -> Rect {
+        frame::around(self.screen())
+    }
+
+    /// Gives a window the whole screen, or puts it back where it stood before. If there is not
+    /// enough memory for that, everything stays as it was.
+    pub(super) fn fill_screen(&mut self, id: u32, is_wanted: bool) {
         let Some(index) = self.index_of(id) else {
+            return;
+        };
+        let managed = &mut self.windows[index];
+        if managed.is_whole == is_wanted || managed.backdrop || managed.is_tool() {
+            return;
+        }
+        if is_wanted && managed.place.is_none() {
+            managed.restore = managed.frame;
+        }
+        let (place, restore) = (managed.place, managed.restore);
+        let frame = if is_wanted {
+            self.frame_around_screen()
+        } else {
+            place.map_or(restore, |place| self.frame_in(index, place))
+        };
+        // Nobody holds it any more by a title or an edge that has moved.
+        if matches!(self.drag, Drag::Move { id: held, .. } | Drag::Resize { id: held, .. } if held == id) {
+            self.drag = Drag::None;
+        }
+        self.damage_window(index);
+        self.windows[index].is_whole = is_wanted;
+        if !self.set_frame(index, frame) {
+            self.windows[index].is_whole = !is_wanted;
+        }
+        self.damage_window(index);
+        self.tell_frame(index);
+        // Something else lies under the pointer now.
+        self.refresh_hover();
+    }
+
+    /// Puts a window into a place, or, without one, gives it back the frame
+    /// it had before it had a place. One that has the whole screen keeps it until its
+    /// program gives it back: it has said how that is done, and the desktop has not.
+    pub(super) fn put(&mut self, id: u32, place: Option<Place>) {
+        let Some(index) = self.index_of(id).filter(|&index| !self.windows[index].is_whole) else {
             return;
         };
         let managed = &self.windows[index];
@@ -100,6 +141,7 @@ impl Desktop {
         let managed = &self.windows[index];
         let Rect { x, y, w, h } = managed.frame;
         match managed.place {
+            _ if managed.is_whole => mirror!("window {} frame {x} {y} {w} {h} whole", managed.id()),
             Some(place) => mirror!("window {} frame {x} {y} {w} {h} {}", managed.id(), place.name()),
             None => mirror!("window {} frame {x} {y} {w} {h}", managed.id()),
         }
@@ -114,7 +156,7 @@ impl Desktop {
         let Some(index) = self.focus.and_then(|id| self.index_of(id)) else {
             return;
         };
-        if self.windows[index].backdrop {
+        if self.windows[index].backdrop || self.windows[index].is_whole {
             return;
         }
         let id = self.windows[index].id();

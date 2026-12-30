@@ -12,6 +12,7 @@
 #   cut.pdf      the guide, of which the end is missing, and with it the table of its objects
 #   nothing.pdf  begins like a document, and is none
 #   missing.pdf  a page with two pictures that are damaged
+#   lacking.pdf  three pages; on the first and the last one a picture is damaged
 #   bomb.pdf     three pages; the second one is 2 GiB when it is unpacked
 #   endless.pdf  two pages; the first one draws something ten thousand million times
 #   letters.pdf  a page with 400,000 letters in one place, and one that can be read
@@ -266,6 +267,17 @@ def missing():
     return paper.finish()
 
 
+def lacking():
+    paper = Paper()
+    picture = paper.stream('/Type /XObject /Subtype /Image /Width 200 /Height 100 /ColorSpace /DeviceRGB '
+                           '/BitsPerComponent 8 /Filter /DCTDecode', 'this is no photograph')
+    for number in 'one', 'two', 'three':
+        is_whole = number == 'two'
+        text = words([f'Page {number}.', '', 'Nothing is missing.' if is_whole else 'A picture belongs below this line.'])
+        paper.page(text if is_whole else text + 'q 200 0 0 100 72 500 cm /A Do Q', more=f'/XObject << /A {picture} 0 R >>')
+    return paper.finish()
+
+
 def bomb():
     paper = Paper()
     paper.page(words(['The page before the one that is too large.']))
@@ -322,6 +334,7 @@ write('locked.pdf', locked())
 write('cut.pdf', guide[:len(guide) * 6 // 10])
 write('nothing.pdf', b'%PDF-1.7\n' + bytes(range(256)) * 8)
 write('missing.pdf', missing())
+write('lacking.pdf', lacking())
 write('bomb.pdf', bomb())
 write('endless.pdf', endless())
 write('letters.pdf', letters())

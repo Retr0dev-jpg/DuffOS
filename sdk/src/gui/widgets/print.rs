@@ -843,12 +843,17 @@ struct ProgressPanel<'a> {
 
 /// Shows in the window how far the printing is that another thread does with
 /// [`crate::print::run`], until that is over or the user has given it up. If something goes
-/// wrong the user is told what. Returns whether everything was printed.
+/// wrong the user is told what, and if something is missing on some of the pages he is asked
+/// before they leave the program. Returns whether everything was printed.
 pub fn show_progress(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), progress: &Progress) -> bool {
     let mut panel = ProgressPanel { progress, rect: Rect::new(0, 0, 0, 0), hovered: false, pressed: false };
     // What is over by now does not need a panel.
-    if !progress.is_over() {
-        run_panel(window, behind, &mut panel, false);
+    while !progress.is_over() {
+        match progress.doubt() {
+            Some(pages) if prints_all_the_same(window, behind, pages) => progress.go_on(),
+            Some(_) => progress.cancel(),
+            None => run_panel(window, behind, &mut panel, false),
+        }
     }
     match progress.result() {
         Some(Ok(())) => true,
@@ -864,6 +869,17 @@ pub fn show_progress(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), p
         }
         _ => false,
     }
+}
+
+/// Asks whether pages are printed although something is missing on so many of them.
+fn prints_all_the_same(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), pages: u32) -> bool {
+    test_line!("print", "something is missing on {pages} pages");
+    let text = match pages {
+        1 => String::from(tr("Something on 1 page could not be shown. It will be missing in print as well.")),
+        count => tf!("Something on {count} pages could not be shown. It will be missing in print as well.", count = count),
+    };
+    let mut dialog = Dialog::confirm(tr("Print all the same?"), &text, &[tr("Print"), tr("Cancel")]).warning();
+    dialog.run(window, behind) == 0
 }
 
 impl ProgressPanel<'_> {
@@ -906,7 +922,7 @@ impl Panel for ProgressPanel<'_> {
 
     fn handle(&mut self, _: &Window, event: WindowEvent) -> Handled {
         match event {
-            WindowEvent::Posted(PROGRESS) if self.progress.is_over() => return Handled::Done,
+            WindowEvent::Posted(PROGRESS) if self.progress.is_over() || self.progress.doubt().is_some() => return Handled::Done,
             WindowEvent::Posted(PROGRESS) => {
                 let (finished, pages) = self.progress.pages();
                 test_line!("print", "{finished} of {pages} pages of {}", self.progress.name());
