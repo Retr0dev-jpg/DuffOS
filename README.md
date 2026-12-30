@@ -1740,6 +1740,9 @@ things go on at once; the File Explorer does one after the other. Cancel, Escape
 leaves nothing half there, and what was to be moved to another disk is still where it was. Once everything has arrived and is
 only being taken away from where it was, Cancel is grey: stopping then would leave it in both places.
 
+**Accents.** A letter and an accent behind it, as a Mac writes them, are drawn as one sign, and the caret goes
+over both: all letters of Latin-1 and Latin Extended-A. Names and texts stay on the disk as they are.
+
 **Copy and paste.** Ctrl+C, Ctrl+X and Ctrl+V work in every program and in
 every text field, and what is copied in one program can be pasted in
 another: a line from the Command Prompt into Notepad, a path from Notepad
@@ -2072,7 +2075,9 @@ Ubuntu spoils the accents in the names of one from MS-DOS. Before Archive
 unpacks anything it knows how much room that takes and says if there is not as
 much. **No name in an archive leads out of the folder that was chosen**, and
 nothing is unpacked into `/System` or `/Apps`: a file with such a name, or with
-one that a volume cannot have, is left out and named. The new archive is written
+one that a volume cannot have, is left out and named. In a ZIP from a Mac an accent is a character
+of its own; Archive puts it together with its letter, so that the name can be typed. A file that is there
+already and only looks the same is never replaced: the new one gets a number. The new archive is written
 beside the old one and takes its place at the end, so that a power cut or
 *Cancel* leaves the old one whole. Where a file is there already it asks as the File
 Explorer does, and begins with *Keep both* if the one that is there is newer or as
@@ -2102,7 +2107,9 @@ percent it is shown and which one of its folder it is.
 
 A photograph is turned as the camera was held. Where a picture has holes,
 squares in two colours show through. A picture is unpacked in memory, four
-bytes for each pixel, and one that the computer has no memory for is refused
+bytes for each pixel. A photograph (JPEG) for which the computer has not as much is
+read at a half, a quarter or an eighth of its size, and the bar says so, once more when it is
+made larger than what was read. Any other picture that is too large is refused
 with a sentence that says so. So is a file of a kind it does not know, by the
 name of the kind: WebP, HEIC, AVIF, TIFF and SVG among them.
 
@@ -9731,8 +9738,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **Pictures**: it shows BMP, PNG, JPEG and GIF, and changes nothing in a file.
   A picture needs four bytes of memory for each of its pixels, and a program
   has a quarter of the memory of the computer: with 1 GB that is enough for a
-  photograph of 24 million pixels and not for one of 100, and a JPEG in passes
-  takes two to three times as much for a moment. *Copy*
+  photograph of about 60 million pixels, and a larger one is read in a smaller size. A JPEG in passes
+  takes two to three times as much for a moment, at every size, and may still be refused, as are a PNG or
+  a BMP that is too large and a GIF that moves. *Copy*
   copies the file, not the picture.
 * **PDF Viewer**: it shows documents and changes nothing in them: no forms, no
   notes of one's own, no signatures, no films, no sound, no scripts. What is
