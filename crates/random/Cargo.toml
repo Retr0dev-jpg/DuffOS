@@ -3,6 +3,8 @@ name = "duffos-random"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Random numbers nobody can guess: what they are made from is collected and valued here, and the generator that hands them out."
 
 [dependencies]

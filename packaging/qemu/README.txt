@@ -94,3 +94,11 @@ it starts without a network and says so.
 
 The boot log is also sent to the first serial port. The scripts collect it
 in serial.log, next to these files.
+
+The licence
+-----------
+
+DuffOS is free software under the GNU General Public License, version 3, and
+comes without any warranty. The text is on the disk of the system
+(/System/Apps/licences.txt), with those of what others have written in it.
+The source: https://github.com/Retr0dev-jpg/DuffOS

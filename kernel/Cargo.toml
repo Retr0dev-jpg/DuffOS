@@ -3,6 +3,8 @@ name = "duffos-kernel"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "The DuffOS kernel: a single UEFI image that boots itself and runs the desktop."
 
 [dependencies]

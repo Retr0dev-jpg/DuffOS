@@ -30,14 +30,14 @@ fn of_all(paths: &Paths) -> Result<Parts> {
 
 /// The file for the volume.
 pub fn page(paths: &Paths) -> Result<String> {
-    Ok(of_all(paths)?.page(WHOLE)?)
+    Ok(duffos_licences::of_the_system(&of_all(paths)?)?)
 }
 
 /// `cargo xtask licences`: writes the file into the folder of what is built, and says which licences there are, what
 /// each of them wants, and which crates nobody is given.
 pub fn run(paths: &Paths) -> Result<()> {
     let mut parts = of_all(paths)?;
-    let page = parts.page(WHOLE)?;
+    let page = duffos_licences::of_the_system(&parts)?;
     for folder in [&paths.root, &programs::folder(paths)?] {
         parts.add_tool(folder, "xtask")?;
     }

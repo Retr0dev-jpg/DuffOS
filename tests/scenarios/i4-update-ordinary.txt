@@ -1,6 +1,7 @@
-# An ordinary build of the system takes no update, for nobody has made the keys of DuffOS
-# yet: not one that is signed with the key of the tests, which everybody has. It says so as
+# An ordinary build of the system takes an update only from whoever makes DuffOS, whose key it
+# knows: not one that is signed with the key of the tests, which everybody has. It says so as
 # it is. There are no lines for the test runner in such a build, but the log says it too.
+# (One that is signed with the key of DuffOS no scenario can bring: only its owner has it.)
 option update-file test-maker /Home/next.dsu
 wait-serial "Started desktop (1280x800, no window is open)" 120
 wait-idle
@@ -13,7 +14,7 @@ key ret
 wait-serial "Started command prompt (window 1)" 20
 wait-idle
 line "/System/Apps/update.app /Home/next.dsu"
-wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: this DuffOS knows no maker of updates yet" 60
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: it was signed by somebody unknown (635f 3569 f0e2 3ce8), and an update is only taken from the makers of DuffOS" 60
 wait-idle
 shot i4-update-ordinary
 # The window says it with the same words, above what one can do about it.
@@ -26,7 +27,7 @@ key ret
 wait-idle
 key ret
 wait-serial "Started programs and updates (window 3" 20
-wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: this DuffOS knows no maker of updates yet" 60
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: it was signed by somebody unknown (635f 3569 f0e2 3ce8), and an update is only taken from the makers of DuffOS" 60
 wait-idle
 shot i4-update-ordinary-window
 key alt-f4

@@ -11,9 +11,14 @@ use std::process::Command;
 use crate::json::Json;
 use crate::text;
 
-/// What the crates of DuffOS say about their own licence in `Cargo.toml`: nothing, because none has been
-/// chosen yet. A crate in the repositories that says something else was taken over from somebody.
-const OWN_LICENCE: &str = "";
+/// How the crates of DuffOS itself say in `Cargo.toml` where they are from. A crate in the repositories that says
+/// something else was taken over from somebody.
+const OWN_REPOSITORIES: [&str; 2] = ["https://github.com/Retr0dev-jpg/DuffOS", "https://github.com/Retr0dev-jpg/DuffOS-Apps"];
+
+/// The licences of those (`LICENSING.md`): of the system, and of what goes into the programs of others.
+const SYSTEM_LICENCE: &str = "GPL-3.0-only";
+const SDK_LICENCE: &str = "MIT";
+const SDK_TEXT: &str = include_str!("../../../LICENSE-MIT");
 
 /// The font: it has a licence of its own, and the crate that brings it does not have the text.
 const FONT: (&str, &str) = ("noto-sans-mono-bitmap", include_str!("../../../rootfs/System/Fonts/OFL.txt"));
@@ -58,6 +63,8 @@ pub struct Parts {
     locked: BTreeSet<Key>,
     /// What is wrong, a line each.
     faults: Vec<String>,
+    /// The version of the parts of DuffOS itself that go into the programs of others, if any of them is here.
+    sdk: Option<String>,
 }
 
 impl Parts {
@@ -89,6 +96,27 @@ impl Parts {
         let lock = std::fs::read_to_string(&file).map_err(|error| format!("{} cannot be read: {error}", file.display()))?;
         self.locked.extend(fetched_in(&lock));
         Ok(())
+    }
+
+    /// Adds the SDK of DuffOS, if anything of it is here: whoever makes a program has it from somebody else, too. In
+    /// the system itself it is no part of others.
+    pub(crate) fn add_the_sdk(&mut self) {
+        let Some(version) = self.sdk.clone() else { return };
+        let known = crate::known::in_text(&crate::known::words(SDK_TEXT)).expect("the text of the MIT licence is known");
+        let texts = vec![text::Text::new(known, SDK_TEXT)];
+        let part = Part { name: "duffos-sdk".into(), version, licence: SDK_LICENCE.into(), texts };
+        self.parts.insert(key(&part.name, &part.version), part);
+    }
+
+    /// Takes note of a crate of DuffOS itself. Each has to say which of the two licences it has.
+    fn add_own(&mut self, part: &Listed<'_>) {
+        match part.licence {
+            SYSTEM_LICENCE => {}
+            // The programs that have this licence have versions of their own.
+            SDK_LICENCE if part.name.starts_with("duffos-") => self.sdk = Some(part.version.into()),
+            SDK_LICENCE => {}
+            other => self.faults.push(format!("    {} {}: it is of DuffOS and says \"{other}\" about its licence", part.name, part.version)),
+        }
     }
 
     /// Adds what lines of `cargo tree` name to the helpers.
@@ -125,12 +153,13 @@ impl Parts {
     }
 }
 
-/// A line of `cargo tree`: `name v1.2.3 (proc-macro) (/its/folder)|licence`.
+/// A line of `cargo tree`: `name v1.2.3 (proc-macro) (/its/folder)|licence|where its source is kept`.
 #[derive(Debug, PartialEq)]
 struct Listed<'a> {
     name: &'a str,
     version: &'a str,
     licence: &'a str,
+    repository: &'a str,
     /// Where it lies, if it was not fetched from anywhere.
     folder: Option<&'a Path>,
 }
@@ -138,17 +167,18 @@ struct Listed<'a> {
 impl<'a> Listed<'a> {
     fn parse(line: &'a str) -> Option<Self> {
         // Behind a crate that was listed before stands a star.
-        let (package, licence) = line.trim_end().trim_end_matches(" (*)").rsplit_once('|')?;
+        let (line, repository) = line.trim_end().trim_end_matches(" (*)").rsplit_once('|')?;
+        let (package, licence) = line.rsplit_once('|')?;
         let (name, rest) = package.split_once(" v")?;
         let (version, rest) = rest.split_once(' ').unwrap_or((rest, ""));
         let rest = rest.trim_start_matches("(proc-macro)").trim_start();
         let folder = rest.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')).map(Path::new).filter(|path| path.is_absolute());
-        Some(Self { name, version, licence: licence.trim(), folder })
+        Some(Self { name, version, licence: licence.trim(), repository: repository.trim(), folder })
     }
 
     /// Whether it is of the repositories themselves.
     fn is_own(&self) -> bool {
-        self.folder.is_some_and(|folder| self.licence == OWN_LICENCE && !text::has_a_licence(folder))
+        self.folder.is_some_and(|folder| OWN_REPOSITORIES.contains(&self.repository) && !text::has_a_licence(folder))
     }
 }
 
@@ -184,6 +214,7 @@ impl Workspace {
         for line in list(&self.folder, packages, Some(target), "normal,no-proc-macro")?.lines().filter(|line| !line.is_empty()) {
             let listed = Listed::parse(line).ok_or_else(|| format!("cargo tree says {line:?}, which cannot be read"))?;
             if listed.is_own() {
+                parts.add_own(&listed);
                 continue;
             }
             let taken_over = listed.folder.map(|folder| (folder, false));
@@ -203,7 +234,7 @@ impl Workspace {
 
 /// The crates that these packages of a folder need for a target, or for this computer, as [`Listed`] reads them.
 fn list(folder: &Path, packages: &[&str], target: Option<&str>, edges: &str) -> Result<String, String> {
-    let mut args = vec!["tree", "--locked", "--edges", edges, "--prefix", "none", "--format", "{p}|{l}"];
+    let mut args = vec!["tree", "--locked", "--edges", edges, "--prefix", "none", "--format", "{p}|{l}|{r}"];
     args.extend(target.iter().flat_map(|target| ["--target", target]));
     args.extend(packages.iter().flat_map(|package| ["--package", package]));
     ask_cargo(folder, &args)
@@ -254,23 +285,50 @@ mod tests {
     fn the_lines_of_cargo_are_read() {
         let folder = if cfg!(windows) { r"C:\apps\pdf (new)" } else { "/apps/pdf (new)" };
         assert_eq!(
-            Listed::parse("adler2 v2.0.1|0BSD OR MIT OR Apache-2.0"),
-            Some(Listed { name: "adler2", version: "2.0.1", licence: "0BSD OR MIT OR Apache-2.0", folder: None })
+            Listed::parse("adler2 v2.0.1|0BSD OR MIT OR Apache-2.0|https://example.org/adler2"),
+            Some(Listed {
+                name: "adler2",
+                version: "2.0.1",
+                licence: "0BSD OR MIT OR Apache-2.0",
+                repository: "https://example.org/adler2",
+                folder: None
+            })
         );
-        let own = format!("hayro-font v0.6.0 ({folder})| (*)");
+        let unnamed = format!("hayro-font v0.6.0 ({folder})|| (*)");
         assert_eq!(
-            Listed::parse(&own),
-            Some(Listed { name: "hayro-font", version: "0.6.0", licence: "", folder: Some(Path::new(folder)) })
+            Listed::parse(&unnamed),
+            Some(Listed { name: "hayro-font", version: "0.6.0", licence: "", repository: "", folder: Some(Path::new(folder)) })
         );
-        let writes_code = format!("own v1.0.0-beta.1 (proc-macro) ({folder})|MIT");
+        let writes_code = format!("own v1.0.0-beta.1 (proc-macro) ({folder})|MIT|");
         assert_eq!(
             Listed::parse(&writes_code),
-            Some(Listed { name: "own", version: "1.0.0-beta.1", licence: "MIT", folder: Some(Path::new(folder)) })
+            Some(Listed { name: "own", version: "1.0.0-beta.1", licence: "MIT", repository: "", folder: Some(Path::new(folder)) })
         );
         // Where it was fetched from is no folder.
-        let git = Listed::parse("far v1.0.0 (https://example.org/far#0123)|MIT").unwrap();
+        let git = Listed::parse("far v1.0.0 (https://example.org/far#0123)|MIT|https://example.org/far").unwrap();
         assert_eq!((git.version, git.folder), ("1.0.0", None));
         assert_eq!(Listed::parse("nothing"), None);
+    }
+
+    #[test]
+    fn a_crate_of_duffos_says_which_of_the_two_licences_it_has() {
+        let own = |name, version, licence| Listed { name, version, licence, repository: OWN_REPOSITORIES[0], folder: Some(Path::new("/none")) };
+        let foreign = Listed { repository: "https://example.org/pdf", ..own("pdf", "1.0.0", "MIT") };
+        assert!(own("duffos-net", "0.7.0", "MIT").is_own() && !foreign.is_own());
+        let mut parts = Parts::default();
+        parts.add_own(&own("duffos-kernel", "0.7.0", "GPL-3.0-only"));
+        parts.add_the_sdk();
+        assert!(parts.all().unwrap().is_empty());
+        // A program has its own version, and what it is built with is named once.
+        for (name, version) in [("duffos-net", "0.7.0"), ("duffos-abi", "0.7.0"), ("clock", "2.2.0")] {
+            parts.add_own(&own(name, version, "MIT"));
+        }
+        parts.add_the_sdk();
+        let page = parts.page("Clock").unwrap();
+        assert!(page.contains("\nduffos-sdk 0.7.0 ") && page.contains("Copyright (c) 2026 Retr0dev-jpg"), "{page}");
+        assert_eq!(parts.all().unwrap().len(), 1);
+        parts.add_own(&own("duffos-new", "0.7.0", ""));
+        assert!(parts.all().unwrap_err().contains("duffos-new 0.7.0: it is of DuffOS"));
     }
 
     #[test]
@@ -285,7 +343,7 @@ mod tests {
         let folder = env::temp_dir().join(format!("duffos-licences-{}-parts", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("LICENSE"), "Mozilla Public License Version 2.0\n").unwrap();
-        let listed = |name, licence| Listed { name, version: "1.0.0", licence, folder: None };
+        let listed = |name, licence| Listed { name, version: "1.0.0", licence, repository: "", folder: None };
         let mut parts = Parts::default();
         parts.add(listed("good", "MPL-2.0"), &folder, true);
         let page = parts.page("Clock").unwrap();

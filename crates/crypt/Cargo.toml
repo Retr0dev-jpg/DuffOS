@@ -3,6 +3,8 @@ name = "duffos-crypt"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "The encrypted disk: a block device that encrypts what is written to another one, and decrypts what is read."
 
 [dependencies]

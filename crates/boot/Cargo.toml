@@ -3,6 +3,8 @@ name = "duffos-boot"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "How DuffOS starts: what the kernel came from, which volume belongs to it, what it is told, the boot record, and the entries of the firmware."
 
 [dependencies]

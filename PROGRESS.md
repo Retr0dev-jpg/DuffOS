@@ -10451,3 +10451,18 @@ Five pieces of the list of open points, each found by reading the code, shown to
 * **The encrypted disk in Install DuffOS** (10.11) is not begun: *Repair* does not ask for its password, and the power button does nothing while the start asks for it.
 * Between the end of the firmware's services and the first interrupt of the timer, some milliseconds, nobody notices a kernel that stands still, and neither does a computer with one processor if that one takes no interrupts. The power button leads back to the version before.
 * Nothing of the starts that hang has seen a real firmware.
+
+## What was built (phase 7, before the release of 0.7.0)
+
+* **DuffOS has a key.** Its owner has made it on a computer of their own; the public half (`72ae d129 90d1 ad9f`) is in `OF_DUFFOS`. So an ordinary build takes an update, a
+  catalogue and a package of DuffOS if they are signed with it, and of nobody else. The spare key is still to be made; any version that is signed with this one can bring it.
+* **DuffOS has a licence**: the GNU General Public License, version 3, for the system and its programs, and the MIT licence for what goes into the programs of others (the SDK, twenty crates,
+  the C library, the library `tls`) and for the samples. `LICENSING.md` in both repositories says which part has which, each `Cargo.toml` names it, a test holds that nothing under the MIT licence needs
+  something of the system, and `licences.txt` on the volume has both texts. A package has the licence of the SDK in it.
+* Two tests of the build machine could not be compiled on Windows, so `cargo test` stopped there.
+
+## Missing / open (before the release of 0.7.0)
+
+* No update was ever signed with the real key: the first one will be the first try.
+* The catalogue has no address of its own yet, and there is no spare key.
+* On Windows the build tool is compiled again (on GitHub, 31 December). No scenario has run there since 0.6.0, and `cargo test` was not run there again after the correction.

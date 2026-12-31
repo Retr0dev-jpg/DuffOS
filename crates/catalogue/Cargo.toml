@@ -3,6 +3,8 @@ name = "duffos-catalogue"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "The catalogue of the programs that can be had for DuffOS: reading it, what is newer than what is installed, and what a program needs, in the order of installing."
 
 [dependencies]

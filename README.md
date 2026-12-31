@@ -847,21 +847,23 @@ This section is for the owner of the project, and for whoever publishes a
 DuffOS of their own. Who only uses DuffOS, or builds it for a computer of their
 own, needs none of it, but for the key for Secure Boot at the end.
 
-**There is no key of DuffOS yet.** The place for it in the source, `OF_DUFFOS`
-in `crates/pack/src/keys.rs`, is empty. So this is how DuffOS behaves today:
+**DuffOS has one key, since version 0.7.0**, in short `72ae d129 90d1 ad9f`. Its public half
+is in the source, `OF_DUFFOS` in `crates/pack/src/keys.rs`; the secret one only its owner
+has. A spare one is still to be made. So this is how DuffOS behaves:
 
-* A package that somebody has signed is by "somebody unknown" until the user
-  trusts its maker. No package is one of DuffOS, and one that nobody has signed
-  is said to be that. All of them can be installed.
-* No update is taken, by any DuffOS but a test build: "This DuffOS knows no
-  maker of updates yet." A maker whom the user trusts does not count for this:
+* A package that is signed with it is by DuffOS. One that somebody else has signed is by "somebody unknown" until the user
+  trusts its maker, and one that nobody has signed
+  is said to be that. All of them can be installed. (None was signed with it so far.)
+* Only an update that is signed with it is taken. A maker whom the user trusts does not count for this:
   whoever makes programs does not make DuffOS.
-* No catalogue is used either, if somebody gives DuffOS the address of one: "This
-  DuffOS knows no maker of a catalogue yet, so it uses none."
+* The same goes for a catalogue, if somebody gives DuffOS the address of one. It has
+  none of its own yet.
+* A DuffOS that somebody builds with an empty list takes no update and no catalogue at all: "This DuffOS knows no
+  maker of updates yet."
 
 ### Making the two keys
 
-There are two, the main key and a spare. They have the same name in the source,
+There are to be two, the main key and a spare. They have the same name in the source,
 and are worth the same. What makes the spare a spare is that it is somewhere
 else.
 
@@ -875,21 +877,17 @@ else.
    ```
 
    It asks for a passphrase of 12 characters or more, twice. Take another one
-   for the spare. What is typed is not to show on the screen; on Windows that
-   was written after the description of PowerShell and never tried, so look the
-   first time.
+   for the spare. What is typed does not show on the screen; in the PowerShell of Windows
+   there are stars instead.
 2. For each of the two it prints a piece of source with the public half. Both
    pieces go into `OF_DUFFOS` in `crates/pack/src/keys.rs`.
-3. Two tests say today that there is no key,
-   `an_ordinary_build_knows_nobody_yet` in `crates/pack/src/keys/tests.rs` and
-   `an_ordinary_build_takes_no_update_yet` in
-   `crates/pack/src/system/tests.rs`: take them out. The scenario
-   `i4-update-ordinary` waits for the sentence that there is no maker of
-   updates; it is another one from then on.
+3. The test `an_ordinary_build_knows_the_maker_of_duffos_and_nobody_else` in
+   `crates/pack/src/keys/tests.rs` names the keys there are, so that none comes in
+   unnoticed: it changes with them.
 4. Commit the change of the source, and nothing else. Publish a version with it
-   in the usual way. **This first one has to be installed from its image**: the
-   DuffOS that people have knows no key, so it takes no update. The version
-   after it can come as an update.
+   in the usual way. **The first one, 0.7.0, has to be installed from its image**: a
+   DuffOS from before knows no key, so it takes no update. The versions
+   after it can come as an update, and the spare key with one of them.
 
 | What | Who may see it | Where it belongs |
 |---|---|---|
@@ -3593,11 +3591,10 @@ Reading it again...
 DuffOS 0.8.0 is ready. It is used from the next start.
 ```
 
-* **Only who makes DuffOS can sign it, and no DuffOS takes an update yet.** The
-  system knows a maker of updates by a key that is part of it, and there is
-  none so far (see [Keys of whoever publishes
-  DuffOS](#keys-of-whoever-publishes-duffos)). Until then the answer is "This
-  DuffOS knows no maker of updates yet."; what is above is a build for tests. A
+* **Only who makes DuffOS can sign it.** The
+  system knows a maker of updates by a key that is part of it, since version 0.7.0
+  (see [Keys of whoever publishes
+  DuffOS](#keys-of-whoever-publishes-duffos)). What is above is a build for tests. A
   maker of packages whom the user trusts does not count here, and there is no
   way around it.
 * It looks at the signature, whether the version is later than the one that
@@ -9031,7 +9028,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 4552 tests of the hardware-independent crates, of the SDK and
+* `cargo test`: 4556 tests of the hardware-independent crates, of the SDK and
   of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
   among them the FAT32 driver against an independent implementation, with power
   loss and disk failures at every single write (renaming included); the text
@@ -9153,7 +9150,7 @@ In short:
   step and up to no good; and an encrypted disk whose key lies in two places,
   each cut, damaged and unreadable in turn; the ciphers with the examples of
   their standards; and whatever reads a file or an answer from outside fed with
-  damaged data. (`cargo test` counts 4592, because 40 of them, for the ciphers, run
+  damaged data. (`cargo test` counts 4596, because 40 of them, for the ciphers, run
   once more in the form that the kernel uses.) Another 56 take long, or
   need a program that not everybody has, and are run by hand.
 * `cargo xtask test`: 1044 scripted sessions that boot the real images in QEMU
@@ -10055,3 +10052,14 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   computer that is too slow for the pictures loses some of them. What a program does
   with a picture that it was allowed to have nobody can see.
 * **Never run on physical hardware.**
+
+## Licence
+
+DuffOS is free software. The system and its programs are under the [GNU General
+Public License, version 3](LICENSE): everybody may use them, copy them, change
+them and sell them, and whoever hands on a changed DuffOS hands on its source as well. What
+goes into the programs of others, the SDK and the crates it is made of, is
+under the [MIT licence](LICENSE-MIT), and so are the C library and the samples. So **a
+program for DuffOS may have any licence**, also one that is not free.
+[LICENSING.md](LICENSING.md) says which part has which. What others have written keeps its
+own licence (see [Dependencies](#dependencies)).

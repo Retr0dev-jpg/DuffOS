@@ -3,6 +3,8 @@ name = "duffos-explorer"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "The DuffOS file explorer: what it shows and what it does with files, without any drawing."
 
 [dependencies]

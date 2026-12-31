@@ -10,6 +10,9 @@ const COLUMNS: usize = 72;
 /// The longest line of a licence: most of them were written for screens of this width.
 const TEXT_COLUMNS: usize = 80;
 
+/// What stands over the list of the parts.
+pub(crate) const PARTS: &str = "The parts\n";
+
 /// Room for the numbers of the texts of a part.
 const TEXTS: usize = 6;
 
@@ -89,7 +92,7 @@ fn page(whole: &str, parts: &[&Part]) -> String {
     write(&mut page, library, COLUMNS, 0);
     page.push('\n');
 
-    heading(&mut page, "The parts", "-");
+    heading(&mut page, PARTS.trim_end(), "-");
     let width = parts.iter().map(|part| label(part).chars().count()).max().unwrap_or(0);
     page.push_str(&format!("{:width$}  {:TEXTS$}  Licence\n", "Part", "Text"));
     for part in parts {

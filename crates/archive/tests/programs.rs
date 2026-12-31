@@ -323,6 +323,7 @@ fn what_other_programs_pack_is_unpacked_here() {
 
 /// Something is added to an archive from Linux: a program in it can still be run
 /// there, and a link is a link.
+#[cfg(unix)]
 #[test]
 fn what_is_taken_over_is_the_same_for_others() {
     use std::os::unix::fs::{PermissionsExt, symlink};

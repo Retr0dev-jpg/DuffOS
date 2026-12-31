@@ -1,8 +1,6 @@
 //! Scripts in a file with what they write and the number they end with, and
 //! the other shell that has to agree.
 
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -55,8 +53,11 @@ pub fn dash(script: &str, files: &[(&str, &[u8])], folder: &Path) -> (Vec<u8>, O
         if !name.is_empty() {
             let file = work.join(folder).join(name);
             std::fs::write(&file, text).unwrap();
+            // Where files have no such mark there is no `dash` either.
+            #[cfg(unix)]
             if name.ends_with(".app") {
-                std::fs::set_permissions(file, Permissions::from_mode(0o755)).unwrap();
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
             }
         }
     }

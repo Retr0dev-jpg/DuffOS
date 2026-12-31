@@ -3,6 +3,8 @@ name = "duffos-permits"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "What a program asks for, who it is, and what was said to that: read by the kernel, which goes by it, and by the programs that show and change it."
 
 [dependencies]

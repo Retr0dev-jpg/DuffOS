@@ -1,4 +1,4 @@
-# What others have written in DuffOS, and the licences they want beside it. The page "About" of Settings
+# What others have written in DuffOS, the licences they want beside it, and that of DuffOS itself. The page "About" of Settings
 # has a button that opens the file of the system in Notepad, and a package brings that of its own program.
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
@@ -47,3 +47,6 @@ reject-serial "kernel panic"
 host-file "/System/Apps/licences.txt" "smoltcp "
 host-file "/System/Apps/licences.txt" "https://crates.io/crates/ucs2/"
 host-file "/Apps/Clock/licences.txt" "The Noto Project Authors"
+host-file "/Apps/Clock/licences.txt" "duffos-sdk "
+# DuffOS itself is under the GNU General Public License, and says so with all its words.
+host-file "/System/Apps/licences.txt" "END OF TERMS AND CONDITIONS"

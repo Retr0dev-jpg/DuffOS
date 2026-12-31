@@ -15,7 +15,9 @@ Since 0.6.0 DuffOS has a network over Ethernet. It has a driver for the Intel ad
 * **The desktop.** Light and dark, letters with accents, Italian and English, windows that snap to the edges, notifications, another size of the screen without a restart where the virtual machine can. New programs: Calculator, Player, Camera, Pictures, PDF Viewer, Archive, Disks, Backup, *Programs and Updates*. Printing on the network, on USB and as PDF.
 * **For programs.** Threads, shared libraries, floating point, sockets, printing, a small C library (Lua runs with it).
 
-**Updating.** DuffOS 0.6.0 cannot be updated: it knows no updates. Copy what you want to keep, and install this version from its image. Packages made for 0.6.0 run on, and are asked about once.
+**Free software.** DuffOS is under the GNU General Public License, version 3, and what programs are built with is under the MIT licence: a program for DuffOS may have any licence. `LICENSING.md` in the repository says it for each part, and *Settings > About > Licences...* has the texts.
+
+**Updating.** DuffOS 0.6.0 cannot be updated: it knows no updates. Copy what you want to keep, and install this version from its image. Those after it can come as an update, which is signed with the key of DuffOS (`72ae d129 90d1 ad9f`). Packages made for 0.6.0 run on, and are asked about once.
 
 ## Downloads
 

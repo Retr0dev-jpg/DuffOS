@@ -20,11 +20,12 @@
 //!
 //! # The keys of DuffOS
 //!
-//! [`OF_DUFFOS`] is empty until the owner of the project has made them, on a
-//! computer of their own, with `cargo xtask keygen`, which prints the line that
-//! belongs here. There are to be two, with the same name: the main one and a spare
-//! that is kept elsewhere. Until then no update of the system and no catalogue is
-//! taken by any but a test build.
+//! The owner of the project has made the one in [`OF_DUFFOS`] on a computer of their
+//! own with `cargo xtask keygen`, which prints the line that belongs here. Only that
+//! owner has its secret half. A spare one with the same name, which is kept elsewhere,
+//! is still to come: any version that is signed with this one can bring it. If the
+//! list is empty, no update of the system and no catalogue is taken by any but a test
+//! build.
 //!
 //! # Without cryptography
 //!
@@ -74,8 +75,12 @@ pub struct Trusted {
     pub kinds: &'static [Kind],
 }
 
-/// The keys of DuffOS. There are none yet: see the head of this file.
-pub static OF_DUFFOS: &[Trusted] = &[];
+/// The keys of DuffOS. There is one so far: see the head of this file.
+pub static OF_DUFFOS: &[Trusted] = &[Trusted {
+    name: "DuffOS",
+    key: hex("ba9a1492c9fc62e8ccb3b49aa78f0646d36f6282b68039f2a35381c374f916e3"),
+    kinds: &[Kind::Package, Kind::System, Kind::Catalogue],
+}];
 
 /// The key of the tests. Its secret half lies in the repository
 /// (`tests/keys/test-maker.key`) for everybody to read, so it proves nothing: only

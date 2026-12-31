@@ -3,6 +3,8 @@ name = "duffos-media"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Sound in files, read: WAV, FLAC, MP3 and Ogg Vorbis, with what they say about the music. Nothing a file says about itself is trusted."
 
 [features]

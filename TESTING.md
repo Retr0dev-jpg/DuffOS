@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-4552 tests. (Who adds up what `cargo test` prints
+4556 tests. (Who adds up what `cargo test` prints
 finds 40 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
@@ -100,8 +100,8 @@ pairs of a key and a certificate for the firmware, `test` and `another`. They
 lie open in the repository, so a signature made with them says nothing. The
 kernel and the programs of a build with test features believe the first one, so
 that something signed can be tried at all; an ordinary build knows none of
-them, which `an_ordinary_build_knows_nobody_yet`,
-`an_ordinary_build_takes_no_update_yet` and the scenarios `s5-signed-ordinary`,
+them, which `an_ordinary_build_knows_the_maker_of_duffos_and_nobody_else`,
+`an_ordinary_build_takes_no_update_of_anybody_else` and the scenarios `s5-signed-ordinary`,
 `i4-update-ordinary` and `i5-catalogue-ordinary` hold. What an ordinary build is to believe is in the
 README, under "Keys of whoever publishes DuffOS". `tests/keys/lies` has three
 files with keys that say what they may not.
@@ -362,7 +362,7 @@ with the number of the area behind the letter:
 | `i3-next-firmware`, `i3-next-trial` | the settings of the computer, asked for in place of another wish and shown once; and a wish beside a new version that waits for its first start: safe mode goes first, the version is tried after that, and then the one before it is on the page with its number and is started once |
 | `i3-next-page`, `i3-next-page-it-640x480`, `i3-next-standard` | the page *Start* of Settings with the mouse; with the keys, in Italian and dark, on the smallest screen and in safe mode, where no text may be cut off; and a standard user, who is refused at the prompt and for whom the page has an administrator asked: left, it changes nothing, and with the password the start is asked for; at the prompt `admin && reboot safe` does it. A plain restart is his |
 | `i4-update`, `i4-update-fat32` | a new version of the system in one file on the volume: `update.app` checks who has made it, writes it beside the version that runs, and the next start tries it, with its own kernel, boot manager and programs; it is confirmed, and the version before stays for going back, on DuffFS only if that one can read it. Taken once more it is what runs already |
-| `i4-update-wrong`, `i4-update-ordinary`, `i4-update-image` | updates that are not taken: a wrong signature, somebody who does not make DuffOS, any at all in an ordinary build, as long as DuffOS has no keys, and on a system that runs from an image. Each is refused in words, English and Italian, and nothing is written |
+| `i4-update-wrong`, `i4-update-ordinary`, `i4-update-image` | updates that are not taken: a wrong signature, somebody who does not make DuffOS, one with the key of the tests in an ordinary build, and on a system that runs from an image. Each is refused in words, English and Italian, and nothing is written |
 | `i4-updates` | the window *Programs and Updates*, the whole way with the keyboard and the mouse: a new version from a file that is chosen in it, the restart, the first start that proves itself; then back to the version before, called off once, and there again |
 | `i4-updates-stop`, `-late` | an update that is being written, stopped with "Cancel" and by closing the window, which asks: nothing of it stays. Once the kernel goes to where the computer starts from it cannot be stopped, and the window says so. A notice when it is ready and the user is at work elsewhere; a file that is dropped on the window |
 | `i4-updates-room`, `-no-room`, `-full` | an EFI partition that is nearly full: the new kernel fits only if that of the version before goes, which the question says; one with no room at all; and a full volume, where the window says how much is missing, the user makes room, and it goes on |
@@ -377,7 +377,7 @@ with the number of the area behind the letter:
 | `i5-catalogue-wrong` | no network, no catalogue, the page of a hotel in its place, one without an end, no signature, a wrong one, somebody else's, one that is older than the last; a package that breaks off, stands still, is another one, has no end or is not there: a sentence and a line of the log for each, and nothing is installed |
 | `i5-catalogue-again`, `i5-catalogue-cut`, `-cut-2` | a window that closes although a server does not answer; what was fetched is not fetched twice; an installation that a program left unfinished; and the power that goes in the middle of a package, of which the next start leaves nothing |
 | `i5-catalogue-daily` | the look for new versions once a day, without a window: each is told of once, a click on the notice leads to its page, without a network it is made up for, and whoever does not want it unticks the box |
-| `i5-catalogue-ordinary` | an ordinary build: no address, no key, and a window that says so |
+| `i5-catalogue-ordinary` | an ordinary build: no address, and a window that says so; and a catalogue that is not of the maker of DuffOS, which is not used |
 | `i5-catalogue-many-it`, `i5-catalogue-it-640x480` | many programs at once, whose question still fits into the window; and both pages in Italian, on the smallest screen, in both themes. The pictures are to be looked at |
 | `s5-admin-updates`, `s5-admin-catalogue` | both for Bruno, who is no administrator: he sees which versions and which programs there are, and an administrator is asked once, before the first change or before anything is fetched. A no changes nothing |
 | `i3-recovery` | *Recovery* on a computer where nothing is broken, by keyboard alone: the next start is asked for it, and only that one; what cannot be done is grey and says why; it has the next start check the disk, and closed it leaves a system in safe mode |
@@ -690,7 +690,7 @@ with the number of the area behind the letter:
 | `p4-install-refused` | packages with a byte of the program changed, with a file named `../../Home/planted.txt`, cut in half, that are a text, that say another name than their program, or that do not exist; a package named `.txt` and a text named `.duff` in the File Explorer; a good package on a volume with less room than it needs; and a copy of the Installer, which is not the Installer. Each is refused with its reason, and no folder and no key is written; with the room back, the same package installs |
 | `p4-install-cut`, `-2` | the machine is switched off while the Installer copies a file of 8 MiB; the next start undoes the installation with a line in the log, nothing of it is left, and the program installs afterwards |
 | `s5-signed`, `s5-signed-trust`, `s5-signed-wrong` | packages that somebody has signed: the Installer says who, and from then on only the same maker replaces the program. "Trust this maker from now on", with a name of the user's choice that cannot be one of the system's. Signatures that are wrong, one of two, one made for something else, and files in `/System/Keys` that say what they may not |
-| `s5-signed-ordinary` | an ordinary build knows nobody, the maker of the tests neither |
+| `s5-signed-ordinary` | an ordinary build does not know the maker of the tests |
 | `s5-signed-users-more` | two packages in one window, opened by somebody who is no administrator: Anna is asked about each of them |
 | `s5-signed-users` | Bruno, who is no administrator, trusts a maker with the program he installs: the system asks once for both, and says so. Left, it has changed nothing; allowed, the next package of that maker is known, and the log says who has installed it |
 | `s5-signed-it`, `s5-signed-640x480` | the four faces of the Installer in Italian, light and dark, and on the smallest screen with the longest name a maker can have |
@@ -3742,11 +3742,11 @@ it gets, and then go on without it.
   free block while the programs change places, and a volume that was brought to
   the kernel of another version by hand are in the host tests alone, and the
   notice about the last one was never seen.
-- Real keys. Whoever makes DuffOS has none yet (`OF_DUFFOS` in
-  `crates/pack/src/keys.rs` is empty), so an ordinary build takes no update at
-  all, and everything about signatures was tried with the keys of the tests,
-  which are in the repository. The passphrase that is asked for in the
-  PowerShell of Windows was never typed.
+- The key of DuffOS. Only its owner has the secret half, so no test can sign with it:
+  everything about signatures was tried with the keys of the tests,
+  which are in the repository. The first update of 0.7.0 is the first that is
+  signed with the real one. (The key was made in the PowerShell of Windows, where the
+  passphrase shows as stars.)
 - What a program needs, with programs of others: in the scenarios Curves needs
   Clock, and nothing else needs anything; and the only catalogue is the one that
   the runner makes for a scenario.

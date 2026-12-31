@@ -40,12 +40,17 @@ fn unknown(secret: &[u8; 32]) -> Maker {
     Maker::Unknown { key: public_key(secret) }
 }
 
-/// The owner of the project makes them: a key that stands here before is one that
-/// somebody else has.
+/// The key that counts for all is the one that the owner of the project has made. Another
+/// one in its place is one that somebody else has.
 #[test]
-fn an_ordinary_build_knows_nobody_yet() {
-    assert!(OF_DUFFOS.is_empty());
-    assert_eq!(Keyring::of_the_system(false), Keyring::default());
+fn an_ordinary_build_knows_the_maker_of_duffos_and_nobody_else() {
+    let [main] = OF_DUFFOS else { panic!("the keys of DuffOS have changed: is that wanted?") };
+    assert_eq!(key_text(&main.key), "ed25519 ba9a1492c9fc62e8ccb3b49aa78f0646d36f6282b68039f2a35381c374f916e3");
+    assert_eq!(fingerprint(&main.key), "72ae d129 90d1 ad9f");
+    for kind in [Kind::Package, Kind::System, Kind::Catalogue] {
+        let holder = Keyring::of_the_system(false).holder(kind, &main.key);
+        assert_eq!(holder, Maker::Known { name: "DuffOS".into(), key: main.key, added: false });
+    }
     let test_maker = OF_TESTS[0].key;
     let ordinary = Keyring::of_the_system(false).holder(Kind::Package, &test_maker);
     assert_eq!(ordinary, Maker::Unknown { key: test_maker });

@@ -3,6 +3,8 @@ name = "duffos-pack"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "The package of a DuffOS program (.duff): its format, the reader that trusts nothing in it, and the writer."
 
 [features]

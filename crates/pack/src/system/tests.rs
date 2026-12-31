@@ -6,7 +6,7 @@ use duffos_lang::ENGLISH;
 use super::*;
 use crate::install::tests::{Fake, State};
 use crate::keys::OF_TESTS;
-use crate::sign::{Signature, block, public_key, sign, sign_package, sign_update};
+use crate::sign::{Signature, block, fingerprint, public_key, sign, sign_package, sign_update};
 use crate::versions;
 
 const RUNS: &str = "0.7.0";
@@ -282,17 +282,29 @@ fn with_signatures(unsigned: &[u8], signatures: &[Signature]) -> Vec<u8> {
     update
 }
 
-/// As long as nobody has made the keys of DuffOS, an ordinary build takes no update from
-/// anybody. When there is one, this test and `an_ordinary_build_knows_nobody_yet` go.
+/// An ordinary build takes no update but one of whoever makes DuffOS: not one that nobody has
+/// signed, and not one with the key of the tests, which everybody has.
 #[test]
-fn an_ordinary_build_takes_no_update_yet() {
+fn an_ordinary_build_takes_no_update_of_anybody_else() {
     let keys = Keyring::of_the_system(false);
     let unsigned = made(&description(), &files("0.8.0")).unwrap();
-    for update in [&unsigned, &sign_update(&unsigned, &EVE).unwrap(), &update()] {
-        let refusal = checked_with(&mut volume(), &keys, update).unwrap_err();
-        assert_eq!(refusal.to_string(), "this DuffOS knows no maker of updates yet");
+    let refused = |update: &[u8]| checked_with(&mut volume(), &keys, update).unwrap_err().to_string();
+    assert_eq!(refused(&unsigned), "it is not signed, and an update is only taken from the makers of DuffOS");
+    for (update, key) in [(sign_update(&unsigned, &EVE).unwrap(), public_key(&EVE)), (update(), public_key(&TESTS))] {
+        let who = format!("it was signed by somebody unknown ({})", fingerprint(&key));
+        assert_eq!(refused(&update), format!("{who}, and an update is only taken from the makers of DuffOS"));
     }
     assert_eq!(OF_TESTS[0].key, public_key(&TESTS));
+}
+
+/// Whoever builds a DuffOS without a key in it has one that takes no update from anybody.
+#[test]
+fn a_build_without_a_key_takes_no_update() {
+    let unsigned = made(&description(), &files("0.8.0")).unwrap();
+    for update in [&unsigned, &sign_update(&unsigned, &EVE).unwrap(), &update()] {
+        let refusal = checked_with(&mut volume(), &Keyring::default(), update).unwrap_err();
+        assert_eq!(refusal.to_string(), "this DuffOS knows no maker of updates yet");
+    }
 }
 
 #[test]
