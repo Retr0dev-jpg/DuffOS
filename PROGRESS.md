@@ -10461,6 +10461,11 @@ Five pieces of the list of open points, each found by reading the code, shown to
   something of the system, and `licences.txt` on the volume has both texts. A package has the licence of the SDK in it.
 * Two tests of the build machine could not be compiled on Windows, so `cargo test` stopped there.
 
+## Final checks (before the release of 0.7.0)
+
+* The complete run on GitHub for `main` (`8d7d294`, the programs at `7a8acdf`): 1040 scenarios passed with one processor and 1040 with four, 4 were left out each time, none failed; 4,928 tests.
+* On Windows (GitHub) `cargo test` is compiled again and ends in `duffos-aml`: a test of its limits needs more stack than a test thread has there. Not corrected.
+
 ## Missing / open (before the release of 0.7.0)
 
 * No update was ever signed with the real key: the first one will be the first try.
