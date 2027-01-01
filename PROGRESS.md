@@ -10466,6 +10466,11 @@ Five pieces of the list of open points, each found by reading the code, shown to
 * The complete run on GitHub for `main` (`8d7d294`, the programs at `7a8acdf`): 1040 scenarios passed with one processor and 1040 with four, 4 were left out each time, none failed; 4,928 tests.
 * On Windows (GitHub) `cargo test` is compiled again and ends in `duffos-aml`: a test of its limits needs more stack than a test thread has there. Not corrected.
 
+## The release of 0.7.0
+
+* 1 January 2027: the tag `v0.7.0` is on `8d7d294`, and `release.yml` has published the image, the two machines and their checksums in 50 minutes. The scenarios were left out, for they had passed on that commit.
+* The files were downloaded from the release: the checksums are right, and the live medium (192 MiB) and the machine for QEMU, with its own `run.sh`, start as far as the desktop in QEMU 8.2.2. The machine for VMware was not started.
+
 ## Missing / open (before the release of 0.7.0)
 
 * No update was ever signed with the real key: the first one will be the first try.
