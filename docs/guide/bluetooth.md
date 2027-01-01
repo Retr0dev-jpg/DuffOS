@@ -1,71 +1,46 @@
 # Bluetooth
 
-Keyboards and mice without a cable work on a computer that has an adapter for
-Bluetooth, inside it or as a stick. The page *Bluetooth* of Settings has a switch and
-one list: the devices that are paired, and behind them those that are near. It looks
-for a minute after it was opened, and again with **Look again**. A device that is new
-has to be told to show itself; most have a button for that, which is held down until a
-light blinks.
+**Code:** `kernel/src/bluetooth.rs`, `crates/bluetooth/`, `DuffOS-Apps/settings/src/pages/bluetooth.rs`
 
-**No real adapter, no real keyboard and no real mouse was ever connected to this.** It
-was written down and compared with the published specifications, and runs with an
-adapter and devices that the build tool plays (see [Real hardware](real-hardware.md)).
+Keyboards and mice without a cable work with an adapter for Bluetooth, inside the computer or as a stick. **No real adapter, keyboard or
+mouse was ever connected to this**, only some that the build tool plays.
+
+**Keep a keyboard with a cable.** Bluetooth does not work before DuffOS runs: not in the setup of the computer, not in the list that F8
+brings, not for the password of an [encrypted disk](encrypted-disk.md), and not in [safe mode](safe-mode-and-recovery.md).
+
+## Pairing a device
+
+1. Open the page *Bluetooth* of Settings. It looks for devices for a minute; **Look again** repeats that.
+2. Tell the device to show itself. Most have a button that you hold down until a light blinks.
+3. Choose the device and press **Pair**. A mouse is paired without a question. For a keyboard the page shows six digits: type them on
+   that keyboard, then Enter. If the keyboard has a display, compare the two numbers.
 
 | To | Do this |
 |---|---|
-| pair a keyboard | **Pair**: the page shows six digits, which are typed on the keyboard itself, and then Enter. One with a display shows a number too, and the page asks whether it is the same |
-| pair a mouse | **Pair**. Nothing is asked |
-| use a device again | press a key or move it: it comes back by itself. **Connect** calls it, **Disconnect** ends that |
-| forget one | **Remove**: the computer does not know it any more, and the key is gone from the disk |
-| switch all of it off | the switch at the top. If something is connected it asks first, for that may be all there is to type and point with |
+| use a paired device again | press a key or move it. **Connect** calls it, **Disconnect** ends that |
+| forget one | **Remove** |
+| switch all of it off | the switch at the top. It asks first if something is connected |
 
-* **Which adapters.** Those that say on the USB that they are one, by their class
-  (E0, 01, 01), and need nothing from their maker. **Many need a file of their maker,
-  those inside most notebooks among them, and DuffOS has none**: the page and the log
-  say so, with the name of the maker where it is known. One that only knows Bluetooth
-  Low Energy is refused as well. Of several, the first that works is used.
-* **Which devices.** Keyboards, mice and what is both, of the classic kind of
-  Bluetooth. Whatever only speaks Low Energy, as many small mice of today do, is in the
-  list with these words and cannot be paired. Headphones, telephones, files and all
-  the rest cannot be used.
-* **A device is paired with the computer, not with a user.** A keyboard has to work for
-  the name and the password, so it does on the panel for signing in and on the lock.
-  Where there are [users](users.md), an administrator is asked before a device is paired
-  or removed and before Bluetooth is switched on or off. It is also paired with *this*
-  adapter: with another one it has to be paired again.
-* **Where it does not work**: before DuffOS runs, so not in the setup of the computer
-  and not in the list that F8 brings; and in [safe mode](safe-mode-and-recovery.md). **Keep a keyboard
-  with a cable for that.**
-* **No program gets at it.** What a program sees is a key and a pointer, as from any
-  other keyboard. Only the programs of the system may ask which devices are near, and
-  of those Settings does: that says something about who is, and many names have the name
-  of their owner in them.
+A device is paired with the computer, not with a user, so it also works for signing in and on the lock. With [users](users.md) an
+administrator is asked before a device is paired or removed and before Bluetooth is switched on or off. With another adapter you have to
+pair again. Up to 32 devices can be paired, and seven connected at once.
 
-**Who can listen, and who can type.** All that is typed goes through the air, so this
-is what the system insists on: a device gets in only if it was paired, if it has shown
-on this very connection that it has the key, if the connection is encrypted, and if
-the key has at least 7 bytes that nobody can guess. Until then nothing of it is read.
-Something that calls itself like a paired device and has not its key is turned away,
-with a warning in the log, and is never paired anew by itself. If the encryption ends
-in the middle, what is typed from then on goes nowhere, and after ten seconds the
-connection ends.
+## Which adapters and devices work
 
-* **A keyboard that can neither show a number nor take one** proves nothing: nobody
-  can tell whether it is yours or that of somebody nearby who pretends to be it, and who
-  could then type on this computer. Settings asks whether you want it all the same, and
-  Enter alone says no. What counts there is what a device can do, not what it calls
-  itself. A mouse is paired without a question, and only what a mouse can do is read
-  of it.
-* **Keyboards from before 2007** (before Bluetooth 2.1) hang on six digits: whoever
-  listens while such a one is paired can work its key out afterwards.
-* Whoever stands nearby can disturb a pairing as often as he likes, and can pretend to
-  be the computer to a keyboard that takes any. A keyboard that shows that it waits for
-  a number is the better one.
-* The keys are on the disk of the computer as they are, in a file that no program may
-  read (see [The registry](registry.md#the-registry)). Whoever has the disk in his hands has them,
-  unless it is [encrypted](encrypted-disk.md).
+* **Many adapters need a file of their maker, most of those inside notebooks among them, and DuffOS has none.** The page and the log say
+  so. Of several adapters the first that works is used.
+* **Keyboards and mice of the classic kind of Bluetooth** work. Devices that speak only Low Energy, as many small mice do, are in the list
+  with these words and cannot be paired. Headphones, telephones and files do not work.
+* A touchpad works as a mouse. The battery of a device is not shown. A device with a fixed code other than `0000` cannot be paired.
 
-The log names each device that was paired, connected, turned away or removed, and has
-no key and nothing of what was typed. What does not work yet: the battery of a device
-is not shown, a touchpad by Bluetooth is a mouse, and a device with a fixed code other
-than `0000` cannot be paired.
+## How safe it is
+
+What you type goes through the air. DuffOS reads a device only if it was paired, has shown that it has the key, and the connection is
+encrypted with a key of at least 7 bytes. Something that only pretends to be your device is turned away, with a warning in
+[the log](log.md). Programs see only keys and a pointer, and cannot ask which devices are near.
+
+* **A keyboard that can neither show a number nor take one proves nothing**: it could be that of somebody nearby, who could then type on
+  your computer. Settings asks whether you want it all the same. Say no if in doubt.
+* **Keyboards from before Bluetooth 2.1 (2007)** depend on the six digits alone: whoever listens while you pair one can work out its key.
+* **The keys are on the disk as they are**, in a file that no program may read. Whoever has the disk has them, unless it is
+  [encrypted](encrypted-disk.md).
