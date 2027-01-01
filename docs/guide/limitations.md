@@ -36,7 +36,7 @@ What a computer needs is in [Real hardware](real-hardware.md#what-a-computer-nee
   other device needs a program of its own.
 * **Keyboards:** [seven layouts](input.md#keyboard-layouts), one at a time for all keyboards. You cannot type a character by its
   number. Keys for a browser or the calculator do nothing.
-* **Mouse:** a wheel that tilts has no use, and the middle button hardly any.
+* **Mouse:** a wheel that tilts and the button "forward" have no use, and the middle button hardly any.
 * **Touch screens:** one finger, no gestures.
 * **Touchpads:** only precision touchpads are more than a mouse. No scrolling to the side, no zoom, no gestures with three fingers
   but the tap. One on I2C can react a little late to the first touch, and if you take it off and put it back it needs a restart.
@@ -59,8 +59,7 @@ What a computer needs is in [Real hardware](real-hardware.md#what-a-computer-nee
 * **Pulling out the disk DuffOS runs from** ends all work with it until you restart, even if you put it back.
 * **File systems:** DuffFS and FAT32. NTFS, exFAT, FAT12, FAT16 and the file systems of Linux cannot be read, nor what BitLocker or
   LUKS has encrypted.
-* **DuffFS** can be read by no other system. The number of its files is limited, and nothing shows how many are left. See
-  [DuffFS](file-system.md).
+* **DuffFS** can be read by no other system. The number of its files is limited. See [DuffFS](file-system.md#limits).
 * **FAT32** has no owners and rights, and a file there can have 4 GB at most.
 * **Partitions** keep their size: nothing makes one larger or smaller. A disk with an old table (MBR) can only be begun anew as a
   whole, and partitions inside an extended one are not seen.
@@ -82,8 +81,8 @@ What a computer needs is in [Real hardware](real-hardware.md#what-a-computer-nee
 * **The live system** forgets everything at a restart. Some 10 MiB are free for your files, less on a small computer.
 * **Updates:** no web address is built in, so a new version comes as a file. An image or a stick cannot be updated, only written
   anew.
-* **Going back:** to the one version before, and never to one before 0.7.0 if the disk has DuffFS or is encrypted. The registry stays as
-  the newer version left it.
+* **Going back:** to the one version before, and never to one before 0.7.0 if the disk has DuffFS or is encrypted. The registry
+  stays as it is.
 * **The boot manager**, with the list of other systems and the version before, is only on a disk that DuffOS was installed on. An
   image or a stick has a shorter list, which the kernel itself shows.
 * **Recovery** is a program of the system: if no version starts, you need the medium. It cannot bring back a password. See
@@ -148,8 +147,8 @@ What a computer needs is in [Real hardware](real-hardware.md#what-a-computer-nee
 * **File Explorer:** the search looks at the names in the folder that is shown, not in those below it. There are no small pictures
   of the files. During a long copy its window does nothing else; open a second one.
 * **Notepad:** plain text in UTF-8, up to 1 MB. Long lines are not wrapped, and you cannot choose a font.
-* **Pictures:** BMP, PNG, JPEG and GIF, which it only shows. A picture needs four bytes of memory for each pixel: with 1 GB in the computer,
-  about 60 million pixels. *Copy* copies the file, not the picture.
+* **Pictures:** BMP, PNG, JPEG and GIF, which it only shows. A picture needs four bytes of memory for each pixel:
+  with 1 GB in the computer, about 60 million pixels. *Copy* copies the file, not the picture.
 * **PDF Viewer:** only shows: no forms, notes, signatures or films. A page is drawn with 4096 pixels on a side at most, so a large
   plan is not sharp at 400 %. A search stops at 10,000 places.
 * **Player:** WAV, FLAC, MP3 and Ogg Vorbis. No AAC, WMA or Opus, no saved lists, no equalizer.
@@ -192,6 +191,6 @@ What a computer needs is in [Real hardware](real-hardware.md#what-a-computer-nee
 * **A listening socket** takes one connection; for the next one the program listens again.
 * **HTTPS in the first thread:** the window stands still for about a tenth of a second when a connection begins. Use a second
   thread.
-* **The promise** covers programs that are built, not the source: [the functions of the SDK may change](../internals/user-space.md#the-promise).
+* **The promise** covers programs that are built, not the source: [the SDK may change](../internals/user-space.md#the-promise).
 * **Two repositories:** a change that needs both the system and its programs goes to both, the programs first. See
   [What the CI does](../building/ci.md).
