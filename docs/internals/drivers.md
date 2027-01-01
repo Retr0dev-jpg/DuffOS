@@ -1,67 +1,71 @@
-# Drivers and services
+# Interrupts, the clock and the screen
 
-* **Serial**: COM1, 16550, polled, used for the log only.
-* **Framebuffer**: the linear framebuffer the firmware's Graphics Output
-  Protocol provides, 32 bits per pixel, mapped write-combining. Its size
-  is chosen once, while the firmware's services are still there. It is only
-  ever written to: many writes go over the bus as one, and a read goes there
-  and back alone. The type that everything draws to it through
-  (`duffos_gfx::Screen`) has nothing to read with, and the boot console keeps
-  its letters itself, so that a full screen moves up without a look at what is
-  there.
-* **Screen size**: the firmware lists the sizes its graphics protocol offers,
-  and passes on the EDID of the screen if it has one, from which the kernel
-  reads the size the screen names as its own. The size set in Settings is read
-  through the firmware's file system protocol, because the kernel's own file
-  system starts much later, when the graphics protocol is gone. It stands in
-  `\DUFFOS\SETTINGS.TXT` on the partition the computer starts from, which the
-  firmware can read whatever file system the volume of the system has
-  (`kernel/src/bootfile.rs`); if that file says nothing, in the registry's file
-  `/System/Registry/system.txt`, as before, if the volume is FAT32. The kernel
-  takes the size from Settings if it is offered; else the screen's own size, if
-  it is at most 1920x1200, or the largest size offered that fits into both, of
-  the same shape where there is one; else, where the screen says nothing about
-  itself, the largest size offered up to 1280x800. One line of the log says
-  which size was taken and why, and one how many sizes Settings has to offer.
-* **Display adapters of virtual machines** (`drivers/screen/`; the registers in `duffos-kcore`,
-  tested against models of them): the DISPI registers of Bochs, which QEMU, Xen and VirtualBox have too,
-  and VMware's SVGA II, which VirtualBox and QEMU imitate. Only the adapter that has the picture of the firmware gets a driver, and only if
-  its pixels are laid out the same way. The task of the desktop changes the size between two pictures. The new
-  back buffer is taken first; what the adapter then says about offset, length of a line and
-  memory is checked before anything is drawn, and a size that did not come about is undone. SVGA II is told of every part
-  that was painted, and nobody waits for it. While a change is going on a panic draws nothing and writes to the
-  serial port and to the disk only.
-* **PCI**: configuration mechanism #1, all buses scanned, one log line per
-  device; the capabilities of a device, among them the ways it can
-  interrupt by message.
-* **Interrupts of devices** (`irq/`): the vectors 0x50 to 0x7F are given out in
-  one place, and all of them go to the first processor. A device on the PCI bus
-  interrupts by message (MSI-X, or MSI where it has only that): it writes a
-  number to an address, and needs no line. The disks on AHCI and NVMe
-  controllers, the USB controllers, the network adapters on PCI Express and in
-  chipsets and the controllers for sound do. The keyboard and the mouse on the
-  PS/2 ports interrupt by their lines, 1 and 12, and the firmware by the one
-  that it names in its tables, 9 on most computers. A PCI device that has
-  nothing but a line uses that. Where it ends is known to a method in the
-  tables of the firmware alone, which says it for each slot and pin (`_PRT`);
-  up to four devices can share one, so each is asked whether it was the one,
-  and a line that a thousand interrupts have come by without anybody having
-  pulled it is masked. In a start that leaves the programs of the tables out,
-  such a device is looked at instead: a hundred times a second, or all the time
-  while somebody waits for it. That a device can interrupt does not mean that
-  the interrupt arrives. No driver relies on it: one that does not hear from
-  its device looks at it, says so with a `[ WARN ]`, and goes on without
-  interrupts. At the shutdown the log says how many each device had.
+**Code:** `kernel/src/drivers/`, `kernel/src/irq/`, `kernel/src/display.rs`, `kernel/src/bootfile.rs`, `kernel/src/arch/`, `kernel/src/time.rs`, `crates/kcore/src/display.rs`, `crates/kcore/src/vectors.rs`
 
-* **Interrupts and time**: local APIC and I/O APIC; the legacy PICs are masked.
-  The local APIC is used in the mode the firmware left it in, xAPIC (mapped
-  registers) or x2APIC (model-specific registers). Its timer is calibrated
-  against the PIT, or against the ACPI PM timer on a machine without a working
-  PIT, and ticks at 100 Hz on every processor; the one of the first is the
-  clock of the system, those of the others only end the turns of the tasks. A
-  measurement is made again, five times at the most, until it is known to be
-  right: on a busy computer a virtual machine can be held up in the middle of
-  one, and used to take a processor for twice as fast as it is. A tick that the
-  first processor could not take in time is lost, which happens in virtual
-  machines on a busy computer; the time-stamp counter says how many there were,
-  and the clock makes up for them. That counter gives short delays as well.
+What all drivers share, and the devices that have no page of their own. The others:
+
+| Devices | Page |
+|---|---|
+| Disks | [Storage](storage.md) |
+| Keyboard, mouse, touchpad, USB, Bluetooth, sound | [Input, USB, Bluetooth and sound](input-and-usb.md) |
+| Network adapters | [Network](network.md) |
+| Battery, temperature, brightness, clock chip | [Firmware and power](firmware-and-power.md) |
+
+A driver here touches the device. What is calculated from its registers goes into `crates/kcore/`, where it is tested
+without the device. [Adding to the system](adding-to-the-system.md#keyboards-and-devices) says where a new driver is
+entered, [Untested hardware](../testing/untested-hardware.md) which ones have never met a real device.
+
+## Interrupts of devices
+
+A driver asks for the interrupt of its device with `irq::attach` and is told how it comes:
+
+| How | When |
+|---|---|
+| By message (MSI-X, or MSI) | the usual way for devices on the PCI bus |
+| By a line | the PS/2 ports (1 and 12), the firmware (mostly 9), and a PCI device that has nothing else |
+| Not at all | the driver looks at its device a hundred times a second, or all the time while somebody waits |
+
+* The vectors 0x50 to 0x7F are given out in `kernel/src/irq/` and nowhere else. All go to the first processor.
+* Where the line of a PCI device ends is known only to the programs in the tables of the firmware (`_PRT`). In a start
+  that leaves them out, such a device is looked at instead.
+* Up to four devices share a line, so a handler asks its own device first. A line that interrupts a thousand times without
+  anybody having pulled it is masked.
+* **Never rely on an interrupt.** A driver that hears nothing from its device looks for itself, says so with a `[ WARN ]`
+  line and goes on without.
+* At the shutdown the log says how many interrupts each device had.
+
+## Time
+
+* Each processor has the timer of its local APIC, at 100 Hz. That of the first one is the clock of the system. The
+  others only end the turns of tasks.
+* The timer is measured against the PIT, or the ACPI timer where there is no PIT, up to five times until the result is
+  sure: a virtual machine can be held up in the middle.
+* Ticks that were lost on a busy computer are made up for from the time-stamp counter. Short delays come from it too.
+* Local APICs work in the mode the firmware left them in, xAPIC or x2APIC. The old interrupt controllers are masked.
+
+## The screen
+
+The firmware gives a linear framebuffer of 32 bits per pixel. It is only ever written to, because reading goes over the
+bus pixel by pixel; `duffos_gfx::Screen` has nothing to read with.
+
+**The size at the start** is chosen while the firmware still runs. The first that fits is taken:
+
+1. the size from Settings, if the firmware offers it,
+2. the size the screen names as its own (EDID), up to 1920x1200, or the largest offered one that fits into both, of the
+   same shape if there is one,
+3. if the screen says nothing, the largest size offered up to 1280x800.
+
+Safe mode takes the largest up to 1024x768. A line `Screen size` in the log says which size was taken and why.
+
+The size from Settings is read from `\DUFFOS\SETTINGS.TXT` on the partition the computer starts from, since the registry
+cannot be read yet. `kernel/src/bootfile.rs` writes that copy when the setting changes.
+
+**A new size while the system runs** works with the display adapters of virtual machines only
+(`kernel/src/drivers/screen/`): the DISPI registers of Bochs (QEMU, Xen, VirtualBox) and VMware's SVGA II (also in
+VirtualBox and QEMU). What the adapter answers is checked before anything is drawn, and a size that did not come about is
+undone. A panic during the change goes to the serial port and the disk only.
+
+## PCI and the serial port
+
+* All PCI buses are searched through configuration mechanism 1, and the log has a line for each device.
+* COM1 (16550) carries the log, without interrupts.
