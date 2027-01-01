@@ -100,4 +100,4 @@ What each function does stands in the comments of `sdk/src/`. The programs that 
 ## Licence
 
 The SDK, the C library and the samples are under the MIT licence. A program that only uses DuffOS is no part of it:
-you choose its licence, and you may sell it and keep its source ([licence](../building/licence.md)).
+you choose its licence, and you may sell it and keep its source ([licence](../../LICENSING.md)).

@@ -1,6 +1,6 @@
 # Small programs
 
-**Code:** `DuffOS-Apps/notepad/`, `DuffOS-Apps/pictures/`, `DuffOS-Apps/pdf-viewer/`, `DuffOS-Apps/pdf/`, `DuffOS-Apps/player/`, `DuffOS-Apps/calc/`, `DuffOS-Apps/archive/`, `crates/picture/`, `crates/media/`, `crates/calc/`, `crates/archive/`
+**Code:** `DuffOS-Apps/notepad/`, `DuffOS-Apps/pictures/`, `DuffOS-Apps/pdf-viewer/`, `DuffOS-Apps/pdf/`, `DuffOS-Apps/player/`, `DuffOS-Apps/calc/`, `DuffOS-Apps/archive/`, `crates/picture/`, `crates/player/`, `crates/text/`, `crates/media/`, `crates/calc/`, `crates/archive/`
 
 These programs come with DuffOS: Notepad, Pictures, PDF Viewer, Player, Calculator and Archive. Open a file of their kind in the
 [File Explorer](file-explorer.md). Notepad, Player and Calculator are also in the Menu.

@@ -1,5 +1,7 @@
 # DuffFS, version 1
 
+**Code:** `crates/fs/src/duff/`, `crates/fs/tests/duff_reader/`
+
 The file system of DuffOS, as it is on the disk. This document is meant to be enough: whoever reads
 it can write a program that reads a volume, checks it or changes it, without looking at the driver
 (`crates/fs/src/duff`). Where the two differ, one of them has a fault. The reader and checker in

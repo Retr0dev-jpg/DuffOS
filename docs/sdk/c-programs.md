@@ -23,7 +23,7 @@ authors in it.
 ## A port of your own
 
 Make a folder `ports/<name>/` with a `port.txt`. `ports/lua/port.txt` is the example, and the head of
-`xtask/src/port.rs` explains every line.
+`DuffOS-Apps/xtask/src/port.rs` explains every line.
 
 | Lines | What they say |
 |---|---|

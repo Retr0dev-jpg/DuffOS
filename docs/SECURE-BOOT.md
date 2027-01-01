@@ -1,5 +1,7 @@
 # Secure Boot with a key of your own
 
+**Code:** `xtask/src/secure_boot.rs`, `xtask/src/secure_boot/`, `tests/secure-boot/`
+
 A computer with Secure Boot starts only programs that are signed with a key it knows. As
 it comes from the shop it knows keys of Microsoft and of its maker. **DuffOS has no
 signature of either of them.** Nobody but you can say that your computer is to trust it.

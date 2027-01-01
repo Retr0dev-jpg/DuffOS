@@ -1,6 +1,6 @@
 # Boot sequence
 
-**Code:** `kernel/src/main.rs`, `kernel/src/start/`, `kernel/src/boot/`, `crates/boot/src/options.rs`, `crates/boot/src/origin.rs`
+**Code:** `kernel/src/main.rs`, `kernel/src/start/`, `kernel/src/boot/`, `kernel/src/esp.rs`, `crates/boot/src/options.rs`, `crates/boot/src/origin.rs`
 
 What the kernel does between the firmware and the desktop, in which file, and what it can be told to do differently. How an installed system picks the version to start is in [Starting an installed
 system](../guide/starting.md), the lines of the log are in [What the boot log says](boot-log.md).
