@@ -1,32 +1,31 @@
 # Swap
 
-What programs have in memory and have not used for a while can go to the disk, so
-that they have more memory together than the computer has. There is nothing to do
-for it: *Install DuffOS* makes a partition for it where the room is large enough
-(see [Installing DuffOS](installing.md)), and every usual start uses it.
+**Code:** `kernel/src/mm/swap.rs`, `kernel/src/start/swap.rs`, `crates/fs/src/swap.rs`, `crates/setup/src/swap.rs`
 
-* **It is always encrypted**, with a key that is made at each start from random
-  numbers and kept in memory alone. When the computer is off, nobody can read what
-  is there any more, DuffOS neither. If the system has not collected enough chance
-  for a key, there is no swap; it is never written without.
-* **What goes** is memory that a program can write to and that nobody has used for
-  a round; the program the user works in is asked last. What comes back does so by
-  itself, when the program wants it. What windows show, the kernel and everything
-  that is in it stays in memory.
-* **A program may have** a quarter of the memory and the swap together, and 4 GiB at
-  most.
-* **It can be turned off** in Settings, on the page *About*, with **Swap...**: "Move
-  memory to the disk" or "Keep all of it in memory", from the next start on. The
-  page says how much there is and how much of it is free, and the Task Manager shows
-  it below the memory.
-* **Not used** is it in safe mode, and by a DuffOS that runs from a stick or from
-  the installation medium: that is a guest on the computer and writes nothing to the
-  disks it finds. A disk that can be taken out is never used for it.
-* **If the disk fails**, a program whose memory cannot be read back is ended, with a
-  notice that says so, and the others go on.
+With swap, memory that programs have not used for a while goes to the disk, so that programs can have more memory together than
+the computer has. You need not do anything: *Install DuffOS* makes a partition for it where the room is large enough (see
+[Installing DuffOS](installing.md#the-boxes)), and every usual start uses it.
 
-If everything is full, a program is ended as on a computer without swap (see **Task
-Manager** in [Using DuffOS](desktop.md)). Once, one of two
-programs that exchanged their pages with the disk was ended although there was room on
-it: a large file was opened just then. That is a fault, and not corrected yet. `cargo xtask image --swap 256` makes a
-disk image with such a partition.
+## Seeing it and turning it off
+
+The page *About* of Settings says how much there is and how much is free, and the [Task Manager](task-manager.md) shows it with the
+memory. **Swap...** on that page turns it off: "Move memory to the disk" or "Keep all of it in memory", from the next start on. In the
+registry that is `system/memory/swap`, `yes` or `no`.
+
+The log has the line `Started swap (...)`, or one that begins with `No swap:` and says why.
+
+## What to know
+
+* **It is always encrypted**, with a key that is made at each start and kept in memory alone. When the computer is off, nobody can
+  read what is there. Without enough randomness for a key there is no swap.
+* **Only memory of programs goes to the disk.** The program you work in is asked last. What the kernel has, and the pictures of the
+  windows, stay in memory.
+* **A program may have** a quarter of memory and swap together, and 4 GiB at most.
+* **There is none** in safe mode, in a DuffOS that runs from a stick or from the installation medium, or in an installation that got no
+  partition for it: one cannot be added later.
+* **If the disk fails**, a program whose memory cannot be read back is ended, and the others go on.
+* **If memory and swap are full**, a program is ended: see [When memory runs out](task-manager.md#when-memory-runs-out). **Known fault:**
+  a program was once ended although there was still room on the disk.
+
+How it works is in [Memory layout](../internals/memory-layout.md#swap). `cargo xtask image --swap 256` builds a disk image with such a
+partition of 256 MiB.
