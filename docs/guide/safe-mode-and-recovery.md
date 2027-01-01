@@ -49,7 +49,7 @@ system the list has more: see [Starting an installed system](starting.md#choosin
 Disks, USB keyboards and mice, notifications and the log work as always, and on a computer with [users](users.md) you sign in.
 The next start is a usual one, unless `OPTIONS.TXT` says `safe`.
 
-# Recovery
+## Recovery
 
 Recovery is for a computer that starts, but not as it should. You get there [as to safe mode](#getting-there). Everything
 that changes something asks first, says what stays, and with users needs an administrator. A row that is grey says why.
@@ -72,7 +72,7 @@ repair that makes the boot record new, the list comes at every start for five se
 
 *Restart* and *Shut down* are at the lower right. If you close the window, the icons come and the system goes on in safe mode.
 
-## When Recovery cannot help
+### When Recovery cannot help
 
 Recovery needs a volume that can be opened. Otherwise only a window with the Command Prompt comes, and a notice:
 
