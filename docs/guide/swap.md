@@ -24,8 +24,8 @@ The log has the line `Started swap (...)`, or one that says why there is none (`
 * **There is none** in safe mode, in a DuffOS that runs from a stick or from the installation medium, or in an installation that got no
   partition for it: one cannot be added later.
 * **If the disk fails**, a program whose memory cannot be read back is ended, and the others go on.
-* **If memory and swap are full**, a program is ended: see [When memory runs out](task-manager.md#when-memory-runs-out). **Known fault:**
-  a program was once ended although there was still room on the disk.
+* **If memory and swap are full**, a program is ended: see [When memory runs out](task-manager.md#when-memory-runs-out). If the
+  disk takes longer than twelve seconds to answer, this can happen although there is room on it.
 
 How it works is in [Memory layout](../internals/memory-layout.md#swap). `cargo xtask image --swap 256` builds a disk image with such a
 partition of 256 MiB.

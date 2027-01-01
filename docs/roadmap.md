@@ -21,17 +21,19 @@ None of them loses data.
 
 * **Command Prompt:** the first key after a program with a window ended can be lost. Closing the window ends the program
   in it without a question. `ls *.txt` with two files fails. Long lines break in the middle of a word.
-* **Copies** have the time of the copying and not that of the original. Nothing empties `/tmp`.
-* **Menu:** with many programs it does not scroll at 640x480.
-* **Programs and Updates** installs from a catalogue without saying what a program asks for. To be done before the first
-  catalogue is published, because the form of its file can still change now.
-* **Starting:** the list of the choices is shown at every start once the boot record had to be made anew. Nobody looks up
-  beforehand whether Secure Boot will refuse a new kernel. A wish for the next start (safe mode, Recovery) is lost if the
-  computer is switched off while it asks for the password of the disk.
-* **Printers:** two with the same serial number count as one. One that is not plugged in cannot be removed, and none can
-  be renamed. One that does not say its language has to be set in the Registry Editor.
-* **File Explorer and Archive:** Alt+Right and the "forward" button of a mouse do nothing. Counting for the properties
-  cannot be stopped. *Extract...* wants the folder typed.
+* **Copies** have the time of the copying and not that of the original, also what Archive unpacks and Backup brings back.
+  Nothing empties `/tmp`.
+* **Programs and Updates** says before the installation what the chosen program asks for, but not what the programs ask for
+  that come along with it, nor for those of *update all*.
+* **Starting:** the list of the choices is shown at every start once the boot record had to be made anew. Before an
+  update DuffOS warns that Secure Boot may refuse the new kernel, but it does not look up which keys the firmware knows. A
+  wish for the next start (safe mode, Recovery) is lost if the computer is switched off while it asks for the password of
+  the disk.
+* **Printers:** two USB printers of the same model with the same serial number count as one. A USB printer cannot be
+  removed, also when it is no longer plugged in, and its language has to be set in the Registry Editor if it does not say
+  it. No printer can be renamed.
+* **File Explorer and Archive:** Alt+Right and the "forward" button of a mouse do nothing. *Extract...* of
+  Archive wants the folder typed.
 * **Input:** scrolling sideways does nothing. A program cannot tell a key that is held from one that is pressed again.
 * **Network:** with two adapters one is chosen at the start, for good.
 
