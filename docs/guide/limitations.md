@@ -2,7 +2,7 @@
 
 **Code:** `kernel/src/drivers/`, `kernel/src/task/mod.rs`, `kernel/src/user/mod.rs`, `kernel/src/net/`, `crates/abi/src/`, `crates/registry/src/lib.rs`, `DuffOS-Apps/`
 
-What DuffOS 0.7.0 cannot do, by subject, with one line for each limit. What it can do is in
+What DuffOS 0.7.0 cannot do, by subject. What it can do is in
 [What there is in DuffOS](features.md), and what is planned in the [roadmap](../roadmap.md).
 
 **DuffOS was never run on a real computer.** In VMware only the versions up to 0.6.0 were tried. See
