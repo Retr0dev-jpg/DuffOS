@@ -37,7 +37,7 @@ What a crate does is at the top of its `src/lib.rs`.
 | Crate | What its tests cover |
 |---|---|
 | `duffos-kcore` | the logic of the drivers and the kernel: ACPI tables, AHCI, NVMe, xHCI, hubs, network adapters, I2C; scheduler, mutexes, lock order, threads, swap, heap; keyboard layouts, mouse, drag and drop, EDID. Made-up devices answer late, never or with lies |
-| `duffos-abi` | numbers and layouts of the system calls. `tests/frozen.rs` holds them against `contract-<version>.txt`, **which is never edited** |
+| `duffos-abi` | numbers and layouts of the system calls. `crates/abi/tests/frozen.rs` holds them against `contract-<version>.txt`, **which is never edited** |
 | `duffos-exe` | executables and libraries: good ones, damaged ones, cut ones, those of older versions |
 | `duffos-aml` | the programs in ACPI tables, with the answers of ACPICA, the interpreter of other systems |
 | `duffos-boot`, `duffos-bootui` | which disk is the root, boot options, the record of starts, updates and going back, Secure Boot; the list of choices |
