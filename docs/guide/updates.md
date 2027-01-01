@@ -1,52 +1,65 @@
 # Programs and Updates
 
-The last program of the Menu looks after new versions of DuffOS, on the page
-*Updates*, and after programs that one adds to it, on the page *Programs*. Ctrl+Tab
-goes from one to the other.
+**Code:** `DuffOS-Apps/update/`, `crates/catalogue/`, `crates/pack/src/system.rs`, `crates/pack/src/keys.rs`, `crates/registry/src/updates.rs`, `kernel/src/versions.rs`
 
-**There is no address to ask yet, and no key**: a DuffOS of today asks for
-nothing, and says so. What is described here from the network was seen in the
-tests, with a key and a server that are made for them (see [A catalogue on the
-network](../building/keys.md#a-catalogue-on-the-network)).
+*Programs and Updates*, the last program in the Menu, brings a new version of DuffOS (page *Updates*) and fetches programs
+(page *Programs*). Ctrl+Tab changes the page.
 
-* **Updates** names the version that runs and the one before. A file with a new
-  version (`DuffOS-<version>.dsu`) is opened with *From a file...*, dropped on the
-  window or opened in the File Explorer; the window says what it is, when it was
-  made and by whom, and what it costs if the version before has to make room. On a
-  computer with Secure Boot it also says whether the new version may be refused at the
-  next start: most likely, if nobody has signed its kernel for that, and perhaps, if
-  it is signed with another key than the one that runs. The keyboard is on *Cancel*
-  then.
-  *Install* writes it beside the one that runs. *Cancel* stops that at once, also while no server answers, and nothing of
-  it stays, until the next start is being prepared. Then there are *Restart now*
-  and *Later*. What the next start does with it is in [Starting an installed
-  system](starting.md).
-* **Go back...** has the version before used again from the next start on, for
-  good. The one that runs stays in its place, so the same way leads back; until the
-  restart *Keep this version* takes it back.
-* **With a catalogue** the page says whether there is a later DuffOS, and *Install*
-  fetches it, holds it against its sum and takes it.
-* **Programs** is a list with a box to search in: every program of the catalogue
-  with its version, what it is about, and how it stands, which is the size of what
-  would be fetched, *installed*, or a newer version. *Install* and *Update now* are
-  for the marked one, *Update all* for all that have a newer version. If a program
-  needs others, the question names them, and they come with it. Everything is
-  fetched first and installed then. What a program wants to be allowed is not said
-  here, as the Installer says it of a package: the system asks when the program
-  needs it (see [Permissions of programs](permissions.md)).
-* **Look for new versions once a day** is a box, and it is not ticked. The computer
-  looks while somebody uses it, says once for each version that it is there, and
-  installs nothing by itself.
+**No web address for updates is built in**, so DuffOS asks nobody by itself. Until there is one, new versions come as files.
 
-A catalogue is used only if whoever makes DuffOS has signed it, and never one that
-is older than one that was there before. Every file is held against the length and
-the sum that stand there. A program in it need not be signed itself, for the
-catalogue answers for it; but a version of another maker does not take the place of
-one that is installed. A network that shows a page of its own first, as in a
-hotel, is told from a catalogue, and nothing is installed then.
+## Installing a new version from a file
 
-On a computer with [users](users.md) an administrator is asked before anything is
-installed and before the box is ticked. A system that runs from an image cannot
-be updated here, but programs can be installed on it. At the prompt the same is
-`/System/Apps/update.app <file>`, and `update.app --check`, which says what is new.
-`/docs/update.txt` has all of it.
+A new version is one file, `DuffOS-<version>.dsu`, of some 30 MB.
+
+1. Open the file in the File Explorer, drop it on the window, or press **From a file...**.
+2. Read what the window says: the version, its date, who signed it, and whether an older version has to make room.
+3. Press **Install**. With [users](users.md) an administrator has to agree. You can go on working meanwhile; *Cancel* stops
+   it, and nothing of it stays.
+4. Press **Restart now**, or *Later*.
+
+The next start tries the new version. If it does not get to the desktop, the computer goes back to the version you had by
+itself (see [Starting an installed system](starting.md)). Your files, settings and installed programs stay.
+
+* **Only an update that is signed with the key of DuffOS is taken**, `72ae d129 90d1 ad9f`. There is no way around it, and a
+  maker whom you trust for packages does not count.
+* **Secure Boot:** the window warns you if the computer may refuse the new version. See
+  [Secure Boot with a key of your own](../SECURE-BOOT.md).
+* A system that runs from an image or a medium cannot be updated here: write the new image. Programs can be installed on it.
+* **No update between two published versions was ever taken**; it was tried only with versions made for tests, in QEMU.
+
+At the prompt:
+
+```
+/System/Apps/update.app /Home/DuffOS-0.8.0.dsu
+```
+
+This does the same without a question. If the version before has to go, or nobody has signed the new one for Secure Boot, it
+does nothing unless you add `-f`.
+
+## Going back
+
+**Go back...** uses the version before again from the next start on. The one you have stays on the disk, so you can change
+your mind the same way; until the restart, *Keep this version* takes it back. Only one earlier version is kept.
+
+To start the version before only once, see [The next start](starting.md#the-next-start).
+
+## With a catalogue
+
+A catalogue is a signed list of the newest DuffOS and of programs, in a folder on a web server. If somebody gives you the
+address of such a folder, an administrator sets it once:
+
+```
+reg set system/update/source = https://...
+```
+
+* **Updates** then says whether there is a later DuffOS, and *Install* fetches it.
+* **Programs** lists every program with its version and its state; type to search. *Install* and *Update now* are for the
+  marked program, *Update all* for all that have a newer version. The question shows what the program wants to do and which
+  other programs come with it.
+* **Look for new versions once a day** is off until you tick it. The computer then tells you once about each new version,
+  and installs nothing by itself. `update.app --check` looks at once.
+
+A catalogue has to be signed with the key of DuffOS too, and one that is older than the last one is refused. A program from
+another maker never replaces one that you have installed.
+
+How to make a catalogue is in [Keys of whoever publishes DuffOS](../building/keys.md#a-catalogue-on-the-network).
