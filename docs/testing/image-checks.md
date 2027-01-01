@@ -1,57 +1,53 @@
-# 3. A second opinion on the images
+# Checking the images with another system
 
-The disk image and the ISO image are written by the build tool, and DuffOS
-reads them with code from this repository. `scripts/check-images.sh` asks a
-system that shares none of that code:
+**Code:** `scripts/check-images.sh`, `crates/fs/tests/duff_reader/`, `xtask/src/image.rs`, `xtask/src/iso.rs`
+
+The build tool writes the disk image and the ISO image, and DuffOS reads them with code from the same repository: both
+could be wrong in the same way. This script has Linux read them, and for DuffFS, which Linux does not know, the program
+`duff-read`. Its author worked from [the description of DuffFS](../DUFFFS.md) and had not seen the driver.
+
+You need Linux, root (the images are attached as loop devices and mounted read-only), and `DuffOS Apps` beside this
+folder; the variable `DUFFOS_APPS` names another place. Install `dosfstools` for `fsck.vfat`. The script writes nothing
+to the images.
+
+## The images as they were built
 
 ```
 cargo xtask image && cargo xtask iso && sudo scripts/check-images.sh
 ```
 
-It needs Linux and root, because it attaches the images as loop devices and
-mounts them (read-only). Linux has to find the partition table of the disk
-image and both partitions; mount the first and find the kernel on it. The second
-has DuffFS, which no Linux knows: there the program `duff-read` reads, whose author
-had [docs/DUFFFS.md](../DUFFFS.md) before him and not the driver. (`cargo xtask
-image` builds it, as `target/debug/duff-read`. With `--file-system fat32` Linux
-mounts that partition as well.) On it have to be exactly the files of `rootfs/`,
-the programs, and what the build tool adds: for a new desktop the folder `/Home/Desktop` with its
-seven shortcuts, which the script writes out for itself, and the empty folder
-`/System/Recycle`; and the four font files in `/System/Fonts`, of which it
-knows how each begins and how long it is; the texts of the languages in
-`/System/Languages`, put together from both folders; and
-`/System/Versions/<version>` with the kernel, the boot manager and the list of
-their sums, which `sha256sum` writes once more. Linux also has to find the
-partition table of the ISO image; mount it as ISO 9660 and see its three files;
-find the boot volume at the place the partition table names and identical to
-the file `EFIBOOT.IMG`; mount the boot volume and find the kernel and
-`LIVE.IMG` on it; and find in `LIVE.IMG` a partition named `DuffOS` with the
-same files as the second partition of the disk image and one shortcut more on
-the desktop, *Install DuffOS*. Where `fsck.vfat` is installed, it checks each of
-the three FAT file systems first (four with `--file-system fat32`), and anything it
-would repair counts as a
-failure; `duff-read` checks the one with DuffFS. `fsck.vfat` has one remark on these volumes, which is not a fault: the count of
-free clusters is not filled in. The field is optional and `fatfs` leaves it
-open; DuffOS fills it in when it unmounts a volume.
+| Image | What has to be right |
+|---|---|
+| `build/duffos.img` | the partition table; the kernel on the boot partition; the volume of the system |
+| `build/duffos.iso` | the partition table; ISO 9660 with its three files; `efiboot.img` at the place that the table names; the kernel and `LIVE.IMG` in there; the volume in `LIVE.IMG` |
 
-The same script looks at what DuffOS writes:
+Each volume has to hold exactly this, byte for byte, and nothing else:
+
+* the files of `rootfs/`, and the programs where `programs.txt` in the folder of the programs puts them;
+* the texts of the languages, and in `/System/Versions/<version>` the kernel, the boot manager and the list of their sums;
+* the folder `/Home/Desktop` with its seven shortcuts (on the ISO image also *Install DuffOS*) and the empty folder
+  `/System/Recycle`;
+* the four font files and `/System/Apps/licences.txt`. The build tool leaves no copy of these, so the script looks at
+  their form: the head and the length of a font, a few sentences in the licences.
+
+If you add something that the build tool puts on the volume, add it to the script as well. It lists the shortcuts for
+itself on purpose.
+
+`fsck.vfat` checks every FAT volume, and whatever it would repair is a failure. Without it those volumes are only
+mounted and compared. Its remark that the count of free clusters is not filled in is no fault: the field is optional,
+and DuffOS fills it in when it unmounts.
+
+## The disk after DuffOS has used it
 
 ```
 cargo xtask test m4-shell && sudo scripts/check-images.sh written
 ```
 
-Without `--jobs`, that is: with several machines at once each has a disk of
-its own under `build/machines`, and the script would look at the one in
-`build`, to which nobody has written.
+`written` checks the volume in `build/duffos.img` after a scenario that ends with a shutdown, and reads every file to
+its end: `duff-read` does it for DuffFS, and for FAT32 `fsck.vfat`, which has to be installed then, and Linux.
 
-After a scenario that ends with a shutdown, the disk image holds the root
-file system as DuffOS left it. With `written`, `duff-read` checks that volume
-and reads every folder and every file to its end. If it is FAT32, `fsck.vfat`
-checks it (here it has to be installed), and Linux mounts it and reads
-everything.
+Run one scenario only. Several machines at once have their disks in `build/machines/`, and the script would look at a
+disk that nobody has written to.
 
-The first time `fsck.vfat` saw the images, in the CI, it reported every
-folder on them as damaged: the `fatfs` crate, which the build tool makes
-the file systems with, writes the entries `.` and `..` in a way that
-Linux, the firmware and DuffOS accept and the specification does not. The
-build tool now corrects that (see "Dependencies" in the README).
+With `--file-system fat32` behind `cargo xtask image` or `cargo xtask test` the volume is FAT32, and Linux itself
+mounts it.
