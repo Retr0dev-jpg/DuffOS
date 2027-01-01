@@ -7,7 +7,7 @@ with the icons *Computer*, *Home* and *Documents* on the desktop.
 
 ![The File Explorer showing the folder Documents](../pictures/file-explorer.png)
 
-(The picture is from an older version: *Desktop* is no longer a place at the left. It is a folder in Home.)
+(The picture is from an older version. *Desktop* is now only a folder in Home, and not a place at the left.)
 
 ## The window
 
@@ -109,6 +109,24 @@ it is in.
 
 Disks with FAT32 have no owners and rights, and on a stick or a second disk DuffOS does not apply them. At the prompt the
 command is `rights`; see [Command Prompt](command-prompt.md).
+
+## What is where on the disk
+
+| Folder | What it holds |
+|--------|---------------|
+| `/Home` | your files, with `Desktop`, `Documents` and `Pictures`. With [users](users.md), each has a folder in `/Users`, and `/Home` is your own |
+| `/Home/AppData` | what each installed program keeps; see [Permissions](permissions.md) |
+| `/Apps` | the programs you installed |
+| `/Volumes` | the open sticks and other disks, a folder for each |
+| `/docs`, `/samples` | the texts about the system; files and programs to try |
+| `/System/Apps`, `Libraries`, `Languages`, `Fonts` | the programs of the system and what they need |
+| `/System/Registry` | [the registry](registry.md) |
+| `/System/Logs` | [the log](log.md), and the reports of failures and of checks of the disk |
+| `/System/Certificates`, `/System/Keys` | your certificates for the [network](network.md); the makers of [programs](programs.md) you trust |
+| `/System/Versions` | the versions of DuffOS that the computer can [start](starting.md) |
+| `/Recovered` | files that a repair found without their folder |
+
+These folders have the same names in every language. The places at the left are translated, so *Documenti* leads to `Documents`.
 
 ## See also
 
