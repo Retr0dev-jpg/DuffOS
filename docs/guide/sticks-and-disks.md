@@ -1,146 +1,101 @@
 # Sticks and disks
 
-**Sticks and other disks.** A stick that is plugged in while the computer runs
-is opened by itself, and a notice says so: "STICK was opened. Click here to see
-what is on it." What was there when the computer started, another partition of
-the disk or a second one, stays closed until somebody opens it.
+**Code:** `DuffOS-Apps/explorer/`, `DuffOS-Apps/disks/`, `DuffOS-Apps/drives/`, `kernel/src/volumes/`, `crates/disks/`, `crates/fs/`
 
-*Computer* in the File Explorer has a card for each: first the disk DuffOS runs
-from, then the others that stay in the computer, and under *Removable disks*
-those that are plugged in. A disk with several partitions has a card for each
-that can hold files; what only a system wants to know of, such as the partition
-a computer starts from, is not shown. A card has the name of the disk, a bar
-and the room that is left on it, and the bar is red when less than a tenth is
-free. Where files cannot be opened and saved as usual, words stand there
-instead: *Not opened*, *Locked*, *Format NTFS, cannot be read*, *Unknown format,
-cannot be read* or *Not formatted*; *Can only be read* or *Damaged: can only be
-read* on one that is open; and *Being checked: 41%*, with a bar for the check.
+How you open a stick, a memory card or another disk, take it out again, check it and repair it, and how you divide and format
+disks with the program Disks. **No real stick was ever in DuffOS and no real disk was ever divided with it**, only those of an
+emulator.
+
+## Opening and taking out
+
+A stick that you plug in while the computer runs is opened by itself, and a notice says so. What was there when the computer
+started, and every other partition or disk, stays closed until you open it.
+
+*Computer*, at the left of the File Explorer, has a card for each disk: its name, a bar, and the room that is left. The bar is
+red when less than a tenth is free.
 
 | To | With the mouse | At the prompt |
 |----|----------------|---------------|
-| see what there is | *Computer*, at the left of the File Explorer | `disks`: the volumes with their names, formats, sizes and folders; with `-a` also what is for a system only, what is empty and what DuffOS does not know |
-| open one | one click on its card | `disks -o STICK` |
-| take a stick out | the picture at the right edge of its card, or *Safely remove* in its menu; then wait for "STICK can be taken out now." | `eject STICK` |
-| see whether one is damaged | *Check...* in its menu. It says how far it is, and can be hidden meanwhile; nothing on the disk can be opened until it is done, and then what was found is said | `check STICK` |
-| repair one that is | **Repair...**, which stands beside what the check has found | `check --repair STICK` |
-| divide one, or format it | *Manage disks...* in the menu beside the cards opens [Disks](#disks) | |
-| know more about one | *Properties*, or Alt+Enter: the name, the format, where it is, how it stands, what it contains (unless there are files of other users on it), its size and the room on it | `disks` |
-| have nothing opened by itself | *Settings*, *System*, the switch *Open disks that are plugged in* | `reg set system/storage/open removable disks = no` |
+| see what there is | *Computer* in the File Explorer | `disks`; `disks -a` also lists what is not for files or cannot be read |
+| open one | click its card | `disks -o STICK` |
+| take one out | the sign at the right edge of its card, or *Safely remove* in its menu; wait for "STICK can be taken out now." | `eject STICK` |
+| check one | *Check...* in its menu | `check STICK` |
+| repair one | **Repair...** beside what the check has found | `check --repair STICK` |
+| know more about one | *Properties* in its menu, or Alt+Enter | `disks` |
+| divide or format one | *Manage disks...* in the menu beside the cards opens [Disks](#disks) | |
+| have nothing opened by itself | *Settings*, *System*, *Open disks that are plugged in* | `reg set system/storage/open removable disks = no` |
 
-With the keyboard the arrow keys go from card to card, Enter opens one,
-Backspace leads back to them, and Shift+F10 opens the menu. From one disk to
-another files are carried like everywhere else, and then they are **copied**;
-with Shift held they are moved (see **Dragging** and **Copy and paste** below).
-The panels in which a program opens or saves a file have *Computer* above the
-top of a disk as well.
+With the keyboard, the arrow keys go from card to card, Enter opens one, Backspace leads back, and Shift+F10 opens the menu.
 
-* **Nothing on a stick is ever started by itself**, and no program on it comes
-  into the Menu.
-* DuffOS reads and writes FAT32, as most sticks have it, and its own DuffFS. A
-  stick with something else (NTFS, exFAT, the file systems of Linux) is left
-  alone, and a notice names the format. [Disks](#disks) can format it, which
-  erases what is on it.
-* A volume has the name it was given, or that of its disk: "Disk 1", or "Disk 1
-  partition 2". Where two are called the same, the second is "STICK 2".
-* Whatever is open has its files in the folder `/Volumes/<name>`, for every
-  program and for every command. That folder is for whoever types: the File
-  Explorer shows the disks instead, and the way to a file on a stick is
-  *Computer*, *STICK* and the folders below it.
-* ***Safely remove* closes every volume of that disk.** The stick is gone from
-  the list then, whether it is still plugged in or not; to have it back, pull
-  it out and plug it in again. If a program is still at work with something on
-  it, or if it is being checked, a message says so, and it stays open.
-* **Cards.** A card is opened when it is put into a reader, and is gone when it is taken
-  out; a reader with several slots shows each card as a disk of its own. A card that is
-  changed for another one, also in the middle of a copy, is a new disk: nothing that
-  was meant for the first one gets to it.
-* **A stick or a card whose switch against writing is on** can be read, and the
-  File Explorer, *Properties* and Disks say that it is write-protected. What would have
-  to be put in order on it is so in memory alone. After the switch was moved it is
-  opened anew. DuffOS itself starts from such a stick too, and says that nothing can be
-  saved.
-* **A disk with two partition tables that contradict each other** is not opened, and a
-  notice says why: whichever of the two one believes, the other may be in the way of
-  what is written. Such a disk was divided anew by a system that left the old table.
-* **A stick can be pulled out at any moment.** Whoever is copying to it is told
-  that the device is no longer connected, and a notice says so if something may
-  be missing. What was written in the last seconds may not be on it. When it
-  comes back it is checked first. *Safely remove* avoids all of that.
-* A window that shows a stick goes back to the disks when the stick goes, and
-  the line at its bottom says "The disk STICK was taken out." Notepad keeps the
-  text, and saving says that the disk is not there and offers **Save as...**;
-  Pictures keeps the picture, and Archive its list. Player plays to its end what it has read already, names one
-  song and stops, and plays the same list again when the same stick is back. A shortcut to a file on the stick says
-  that the disk is not open, and works again when it is.
-* **If a part of a folder cannot be read you are told.** The File Explorer shows what is left, with a line above it:
-  *Something in this folder cannot be read and is missing here.* A copy takes what can be read and names at the end
-  what is missing. To move such a folder to another disk, or to delete it, is refused: what cannot be seen would
-  be gone. Copy it, then have the disk repaired. At the prompt `ls`, `find`, `grep -r` and `cp -r` say it on a line of its own and end with an error
-  code; and [Backup](backup.md) says that files can be missing, and deletes no older backup then.
-* A volume that is damaged can be read and not written to, until it is repaired.
-  A check says beforehand what a repair would do: which files would lose their
-  end, and what has no folder any more. That goes to `/Recovered` on that volume, with a report in words,
-  `report.txt`: what was damaged, what is gone, and what has another name or place now. With users only an administrator can
-  read it, for it has the names of everybody's files. **A full disk can be repaired too**: DuffFS keeps 32 KB aside
-  for that. Where that is not enough damaged files are deleted to make room, but only if somebody has agreed to it, by *Repair...*
-  after a check that has named them, or by asking for a check of the disk of the system. What cannot be saved is lost:
-  so nothing is repaired without being asked for, and with [users](users.md) an
-  administrator is asked as well (at the prompt after `admin`). To open a disk,
-  to check it, to copy from it and to it and to take it out takes none; that
-  nothing is opened by itself is a setting of the whole computer, and does. The
-  disk of the system is not checked while it is in use, but when the computer
-  starts, if it has to be or if somebody has asked for it (see [The next
-  start](starting.md#the-next-start)).
-* What is deleted on another disk does not go to the Recycle Bin (see above).
-* The partition that a computer was started from is never opened, and a live
-  system leaves the disks of the computer alone until somebody opens one. So
-  the files of a DuffOS that does not start any more can be copied to a stick
-  from the ISO image.
-* *Locked* is for a volume that DuffOS has encrypted: a stick or another disk that
-  *Install DuffOS* has put an [encrypted DuffOS](encrypted-disk.md) on. **Open** has
-  the system ask for its password or its recovery key; no program hears what is
-  typed. Then it is like any other volume, until it is ejected, pulled out, or
-  **until somebody signs out**: the next user has to know the password himself.
-  Locking the screen closes nothing. What Windows or Linux has encrypted has a format
-  that cannot be read (BitLocker, LUKS).
-* **No stick from a shop has been in DuffOS yet**, only those of an emulator.
+* **Files** that you drag to another disk are copied; hold Shift to move them. What you delete on another disk does not go to
+  the [Recycle Bin](icons-and-recycle-bin.md): it is gone.
+* **For programs and commands** the files of an open disk are in `/Volumes/<name>`. A disk without a name is called "Disk 1" or
+  "Disk 1 partition 2"; of two with the same name the second is "STICK 2".
+* ***Safely remove* closes every volume of that disk.** If a program still works with something on it, or it is being checked, a
+  message says so and it stays open. To use the stick again, pull it out and plug it in.
+* **If you pull a stick out without that**, what was written in the last seconds may be missing. When it comes back it is checked
+  first. Notepad keeps your text and offers **Save as...**.
+* **Nothing on a stick is started by itself.**
 
+## Which disks can be used
+
+DuffOS reads and writes FAT32, which most sticks have, and its own [DuffFS](file-system.md). It leaves everything else alone
+(NTFS, exFAT, the file systems of Linux) and names the format. [Disks](#disks) can format such a stick, which erases it.
+
+* **Memory cards** work in a reader, and each slot is a disk of its own.
+* **Write-protected**: a stick or card whose switch is on can be read. Move the switch, and it is opened again.
+* **Locked**: the volume is an [encrypted DuffOS](encrypted-disk.md). Open it, and the system asks for its password or its
+  recovery key. It is locked again when you eject it, pull it out or sign out; locking the screen closes nothing. BitLocker and
+  LUKS cannot be read.
+* **Two partition tables that contradict each other**: the disk is not opened, because writing to it could destroy something.
+* **The partition the computer was started from** is never opened. A live system opens no disk of the computer by itself, but you
+  can: that is how you copy the files of a DuffOS that does not start any more to a stick.
+
+## When a disk is damaged
+
+A damaged volume can be read, but not written to until it is repaired.
+
+1. Copy what you need. A copy takes what can be read and names at the end what is missing.
+2. Choose *Check...*. Nothing on the disk can be opened meanwhile. It then says what a repair would do: which files would lose
+   their end, and what has no folder any more.
+3. Choose **Repair...**. What has lost its folder goes to `/Recovered` on that volume, with a report in words, `report.txt`. With
+   [users](users.md) only an administrator can repair a disk or read that report. At the prompt, type `admin` first.
+
+* **What cannot be saved is lost**, so no other disk is repaired without your yes. If a full disk has no room for the repair,
+  damaged files are deleted to make some; the check names them first.
+* **If part of a folder cannot be read**, the File Explorer shows a line above it that says so. DuffOS then refuses to move or
+  delete the folder, because what nobody sees would be gone. [Backup](backup.md) deletes no older backup then.
+* **The disk DuffOS runs from** is checked when the computer starts: if it has to be, or if you ask for it
+  (see [The next start](starting.md#the-next-start)).
 
 ## Disks
 
-A program of the Menu that shows the disks of the computer and what is on them,
-and changes it: the disks at the left, and for the marked one a bar in which every
-partition has its share, and a table with its number, its name, its format, its
-size, how much of it is free, and how it is doing. It is also behind *Manage
-disks...* in the menu of *Computer* in the File Explorer and on the page *System*
-of Settings.
+The program *Disks* in the Menu shows the disks at the left. For the marked one it has a bar, in which every partition has its
+share, and a table.
 
 | To | Do this |
 |---|---|
-| format a partition | **Format...**: FAT32, which every computer reads and where a file has 4 GB at most, or DuffFS, which DuffOS alone reads |
-| make one in free room | mark the room, **New...**, and choose how large |
-| take one away | **Delete...** |
-| look whether one is damaged, and repair it | **Check...**; for the one DuffOS runs from it offers to do it at the next start |
+| format a partition | **Format...**: FAT32, which every computer reads and where a file has 4 GB at most, or DuffFS, which only DuffOS reads |
+| make one in free room | mark the room, **New...**, choose how large |
+| delete one | **Delete...** |
+| check and repair one | **Check...**. For the one DuffOS runs from it offers to do so at the next start |
 | take a stick out | **Safely remove** |
 | begin anew with a disk | **Whole disk**, *New partition table...*, with one partition or none |
-| write the image of a disk to a stick, the ISO image of DuffOS for example | **Whole disk**, *Write an image to this disk...*. It is read back and compared |
-| keep a disk as a file | **Whole disk**, *Make an image of this disk...*, every byte of it. From a disk that is dying it takes first what can be read quickly, then the bad places once more in small pieces; what is missing is zeros in the image and stands in a list beside it, `<name>.missing.txt` |
-| put a table in order whose first copy is damaged | **Repair the table...**, which stands there only then. Nothing is lost |
+| write an image to a stick, such as the ISO image of DuffOS | **Whole disk**, *Write an image to this disk...*. It is read back and compared |
+| keep a whole disk as a file | **Whole disk**, *Make an image of this disk...* |
+| mend a table whose first copy is damaged | **Repair the table...**, which is there only then. Nothing is lost |
 
-* **Everything that is lost is said before**, with the name of the partition, the
-  disk and its size, and the answer that changes nothing is marked. Before a whole
-  disk is erased the word "erase" has to be typed.
-* **Some things are not touched at all**: the disk DuffOS runs from and the one the
-  computer was started from, disks that Windows uses together, and what another
-  program holds, which is named. Partitions of Windows and Linux are shown and can
-  be deleted, but not formatted. A disk with an older table (MBR) gets a new table
-  or an image, and nothing else. A grey button says why.
-* **If the power goes in the middle**, all other partitions are as they were. A disk
-  that was to get a new table or an image can have nothing on it then; it is done
-  once more.
-* On a computer with [users](users.md) everybody can look, and an administrator is
-  asked before the first change.
+**If a disk is dying, make an image of it before you try anything else.** The program first takes what can be read quickly, then
+tries the bad places again. What is missing is zeros in the image and is listed in `<name>.missing.txt` beside it.
 
-What it does not do: make a partition larger or smaller, say how healthy a disk is,
-or make an image of the disk DuffOS runs from, which changes while it is read. **No
-real disk was ever divided with it.** `/docs/disks.txt` says the same for the user.
+* **You are told what will be lost**, with the name of the partition, the disk and its size. Before a whole disk is erased you
+  have to type the word "erase". With [users](users.md) an administrator is asked before the first change.
+* **It does not touch** the disk DuffOS runs from, the one the computer was started from, disks that Windows uses together, and
+  what another program holds. Partitions of Windows and Linux can be deleted, but not formatted. A disk with the older kind of
+  table (MBR) can only get a new table or an image. A grey button says why.
+* **If the power goes in the middle**, all other partitions are as they were. A disk that was to get a new table or an image may
+  have nothing on it; do it again.
+* **It cannot** make a partition larger or smaller, say how healthy a disk is, encrypt one, or make an image of the disk DuffOS
+  runs from.
+
+`/docs/disks.txt` in DuffOS has the same, with the keys.
