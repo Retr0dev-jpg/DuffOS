@@ -1,63 +1,38 @@
-# Power
+# Switching off, battery and saving power
 
-**Switching the computer off**
+**Code:** `kernel/src/power.rs`, `kernel/src/economy.rs`, `kernel/src/acpi/`, `crates/power/`, `crates/shell/src/commands/power.rs`, `DuffOS-Apps/settings/src/pages/power.rs`
 
-*Shut down* and *Restart* are in the Menu, and `shutdown` and `reboot` do the
-same at the prompt. **The power button of the computer does what *Shut down*
-does**: a program with work that is not saved asks about it first, and *Cancel*
-leaves the computer on. While a shutdown is on its way another press changes
-nothing about it, and a press before the desktop is there is forgotten: it can
-be the one that has switched the computer on. If no desktop comes, the button
-is still there to shut the computer down with. Whoever holds it down for some
-seconds switches the computer off without the system, and nothing is saved.
+How to shut the computer down, what DuffOS does when the battery runs out or the computer gets too hot, and how to set the
+brightness and the speed of the processor.
 
-What the computer does when it comes back can be said beforehand, for one
-start: with a word behind the command, `reboot safe` for example, or on the
-page *Start* of Settings (see [The next start](starting.md#the-next-start)).
+**No real computer has run any of this yet.** Battery, brightness and heat were tried only with firmware tables written for the
+tests.
 
-What the button does can be chosen on the page *Power* of Settings, and so can
-what closing the lid of a laptop does; the registry has both, in
-`system/power/power button` and `system/power/lid`. *Shut down* and *Nothing*
-are what there is. If nothing was chosen, the button shuts the computer down and
-the lid does nothing: DuffOS cannot put a computer to sleep, and whoever
-closes a laptop for a moment does not want everything gone. Either way the log
-says that the button was pressed or the lid was closed. A button that is there
-to put the computer to sleep only has its line in the log.
+## Switching off and restarting
 
-On a computer with [users](users.md) *Lock* and *Sign out* are above the two in
-the Menu. The Windows key with L locks the screen. If the Menu has more rows
-than the screen has room for, they are closer together; if that is not enough the
-programs move, and these four always show.
+Use *Shut down* or *Restart* in the Menu, `shutdown` or `reboot` at the prompt, or the power button of the computer. A
+program with work that is not saved asks first, and *Cancel* leaves the computer on.
 
-Two things shut the computer down by themselves, a battery that is nearly empty
-and too much heat: see the next section.
+Holding the power button for some seconds switches the computer off without the system: nothing is saved.
 
-**Saving power**
+To restart into safe mode, for example, use `reboot safe` or the page *Start* of [Settings](settings.md); see
+[Starting](starting.md).
 
-While there is little to do the processors rest as deep as the computer allows, and
-while nobody works the clock does not tick: on a quiet desktop something happens some
-11 to 15 times in a second, where it was a hundred times for each processor. Nothing
-has to be switched on for that. On processors that can be told how fast they should be
-(those of Intel since about 2015), the page *Power* has a row *Processor*:
+You choose what the power button and closing the lid do on the page *Power* of Settings:
 
-| Choice | What it does |
-|---|---|
-| *Saving* | the processor is in no hurry: less power, less heat |
-| *Balanced* | what holds if nothing was chosen |
-| *Fast* | the full speed is there at once |
+| | If you choose nothing | Registry value (`shut down` or `nothing`) |
+|---|---|---|
+| power button | shuts the computer down | `system/power/power button` |
+| closing the lid | does nothing | `system/power/lid` |
 
-Below 20 % on the battery, and when the computer is getting too hot, it is *Saving*
-whatever was chosen, and the page says so. Where the processor cannot be told, the row
-is not there. The log says what the computer can do, in the line `Started processor
-power management (...)`, and at the shutdown how long the processors have rested. In
-safe mode and with `acpi=off` all of it is left alone. **How much power it saves has
-not been measured, and no real computer has run it yet**: the emulator has none of the
-deeper ways to rest and no speed to choose.
+**DuffOS cannot put a computer to sleep.** Closing the lid does not save power, and a sleep button does nothing but write a
+line to the log.
 
-**The battery, the brightness and the heat**
+On a computer with [users](users.md), *Lock* and *Sign out* are in the Menu too, and Windows key+L locks the screen.
 
-On a laptop the taskbar has the sign of the battery, the page *Power* of
-Settings says all there is to know about it, and so does the command `power`:
+## The battery
+
+The taskbar shows the battery and the page *Power* the details. At the prompt, `power` lists what the computer has:
 
 ```
 /> power
@@ -69,32 +44,47 @@ Lid               open
 Temperature       40 degrees, too hot from 100 on
 ```
 
-A line is there for what the computer has, and one for each battery. How long it
-lasts is not said in the first minute after the plug was moved, because the
-computers say anything until then. What is shown is half a minute old at most.
+The values are up to half a minute old. The time left is missing in the first minute after you plug in or pull the plug.
 
-| At | What happens while the computer runs on its battery |
-|----|-----------------------------------------------------|
-| 10 % | a notice, to plug the computer in |
+| Battery at | What happens without the plug |
+|----|---------|
+| 10 % | a notification: plug the computer in |
 | 5 % | another one |
-| 3 % | the computer is shut down as *Shut down* does it, with the question about work that is not saved. *Cancel* leaves it on |
-| 1 % | the computer is shut down and nobody is asked any more: what is not saved is lost, and the volume is in order |
+| 3 % | the computer shuts down; programs ask about work that is not saved, and *Cancel* leaves it on |
+| 1 % | the computer shuts down without asking: **what is not saved is lost** |
 
-**A computer that is too hot**, by what its own firmware calls critical, is shut
-down in the same way, and if it is still too hot a minute later it waits for no
-answer. Fans that are the system's to switch are switched on and off; most
-computers do that by themselves, and those are left alone.
+## Brightness
 
-**The brightness of the screen** goes with the keys for it, on the page *Power*,
-and with `power /brightness 60`, and is the same after the next start. It goes
-in the steps the firmware offers. It is offered on computers that have a battery
-or a lid, and only if the firmware has a program for it; if the screen does not
-follow twice, it is not offered any more until the next start. The darkest step
-can be black on some screens: the key for more light, or the command, brings the
-picture back.
+Use the brightness keys, the page *Power*, or `power /brightness 60`. The screen takes the nearest step that the firmware
+offers, and the choice is kept for the next start.
 
-All of it hangs on the programs that the firmware brings in its tables. In safe
-mode and with `acpi=off` they are not run, and there is neither a battery nor a
-brightness; a computer whose sensor is wrong and always says that it is too hot
-can be started that way. **No laptop has run any of this yet**, only tables that
-were written for the tests.
+You can set it only on computers with a battery or a lid whose firmware offers it. If the screen fails to follow twice,
+DuffOS stops offering it until the next start. The darkest step can be black on some screens: the key for more light or the
+command brings the picture back.
+
+## Saving power
+
+Idle processors rest as deep as the computer allows; you do not have to switch that on. On processors whose speed can be
+set (Intel, since about 2015) the page *Power* also has the row *Processor*:
+
+| Choice | Effect |
+|---|---|
+| *Saving* | less power and less heat |
+| *Balanced* | the default |
+| *Fast* | full speed at once |
+
+Below 20 % on the battery, and when the computer gets too hot, it is *Saving* whatever you chose, and the page says so. The
+registry value is `system/power/processor`. The log line `Started processor power management (...)` says what the computer can
+do. **How much power it saves has not been measured.**
+
+## Too much heat
+
+If the temperature reaches what the firmware calls critical, DuffOS shuts the computer down, and programs can ask about work
+that is not saved. If it is still too hot a minute later, it does not wait for an answer. DuffOS switches only those fans that
+the firmware leaves to the system.
+
+## If the firmware reports nonsense
+
+If a faulty sensor always says "too hot", start in [safe mode](safe-mode-and-recovery.md) or with `acpi=off`. DuffOS
+then does not run the programs in the firmware, so there is no battery sign, no brightness, no heat check and no control of the
+processor.
