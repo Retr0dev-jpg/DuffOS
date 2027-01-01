@@ -14,6 +14,8 @@
 //! cargo xtask dist             build everything and collect the files of a release
 //! cargo xtask volume <what>    make, read, change, check or repair a volume
 //! cargo xtask words            say which texts have no translation
+//! cargo xtask docs             write the table of docs/README.md anew, and say what the documents name
+//!                              that is not there
 //! cargo xtask licences         say what others have written in the system, under which licences
 //! cargo xtask keygen <file>    make a key that packages are signed with
 //! cargo xtask sign <file>...   sign packages, updates, and a catalogue of programs
@@ -29,6 +31,7 @@ mod acpi;
 mod catalogue;
 mod disks;
 mod dist;
+mod docs;
 mod fatfix;
 mod fonts;
 mod image;
@@ -166,6 +169,8 @@ COMMANDS:
     words                Say which texts of the system and its programs have no translation
                          in one of the languages in the folders `languages`, and what
                          is wrong in the files there. Builds nothing
+    docs                 Write the table in docs/README.md anew that leads from the code to its
+                         pages, and say which links and paths of the documents lead nowhere.
     licences             Say which crates of others are in the system and its programs, under
                          which licences and what those want, and which crates only take part
                          while they are built; write the file that goes on the volume
@@ -723,6 +728,10 @@ fn run() -> Result<()> {
         "words" => {
             reject_leftovers(&args)?;
             words::run(&paths)?;
+        }
+        "docs" => {
+            reject_leftovers(&args)?;
+            docs::run(&paths)?;
         }
         "licences" => {
             reject_leftovers(&args)?;
