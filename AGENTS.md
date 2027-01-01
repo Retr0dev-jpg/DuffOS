@@ -15,11 +15,14 @@ work on: [docs/README.md](docs/README.md) has a table that leads from a folder o
 |---|---|
 | `kernel/` | The kernel, which is also the UEFI application: hardware and glue |
 | `crates/` | Logic without hardware, in libraries that are tested on the build machine |
+| `bootmgr/` | What the firmware starts on an installed system: chooses the version |
 | `sdk/` | What programs are built with: the other half of the system calls |
 | `xtask/` | The build tool, `cargo xtask`, and the runner of the scenarios |
 | `rootfs/`, `languages/` | The files of the volume, and the translations |
 | `tests/scenarios/` | Scripts that start DuffOS in QEMU and use it. Each begins with a comment that says what it tests |
 | `packaging/`, `scripts/` | What a release is packed with, and small helpers |
+
+[The map of the repository](docs/internals/workspace.md) says what is in the parts of the kernel and in each crate.
 
 ## Rules
 

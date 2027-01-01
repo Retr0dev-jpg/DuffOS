@@ -14,6 +14,9 @@ cargo test --release -p duffos-fs -- --ignored # the long ones of a crate
 The programs have a few tests of their own, for their build tool, the PDF library, the C library and the alarms of
 Clock: run `cargo test` in `DuffOS Apps` too.
 
+On Windows `cargo test` ends in `duffos-aml`, where one test needs more stack than a thread has there
+([roadmap](../roadmap.md)).
+
 ## Long tests and other programs
 
 Some 50 tests are marked as ignored, each with its reason, because they take from half a minute to an hour or need

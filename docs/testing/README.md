@@ -12,7 +12,8 @@ and use them. Another system checks the images, and a person goes through what n
 | [Host tests](host-tests.md) | `cargo test` | the logic without hardware: several thousand tests |
 | [Scenarios](scenarios.md) | `cargo xtask test` | the whole system in QEMU, with keyboard, mouse, disks, network and power cuts: more than 1,000 of them, hours on one computer |
 | [Check of the images](image-checks.md) | `scripts/check-images.sh` | Linux and a second reader of DuffFS read what the build tool and DuffOS have written |
-| [Manual checklist](manual-checklist.md) | by hand | what needs eyes, a hand or VMware |
+| [Checklist for a virtual machine](manual-checklist.md) | by hand | what needs eyes, a hand or VMware |
+| [Installing and disks](manual-install.md), [devices](manual-hardware.md), [laptops, power and speed](manual-laptops.md) | by hand | what needs disks that may be lost, or a real computer |
 
 The CI runs the first three: see [What the CI does](../building/ci.md). `scripts/test.sh` runs the first two one after
 the other.
@@ -35,7 +36,7 @@ build tool and its libraries.
 ## What was tried outside QEMU
 
 **DuffOS was never run on a real computer.** What that means for each part is in
-[Code that has only met an emulator](untested-hardware.md); [A first try on a PC](first-pc.md) says how to begin.
+[Untested hardware](untested-hardware.md); [A first try on a PC](first-pc.md) says how to begin.
 
 In VMware Workstation 26 it ran up to version 0.6.0 and not since:
 
