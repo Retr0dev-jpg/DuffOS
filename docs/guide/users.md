@@ -2,9 +2,8 @@
 
 **Code:** `crates/guard/`, `kernel/src/users.rs`, `kernel/src/users/`, `kernel/src/rights.rs`, `kernel/src/password.rs`, `DuffOS-Apps/settings/src/pages/users.rs`
 
-A computer with DuffOS has no users at first: whoever sits in front of it uses everything and is asked for nothing. As soon
-as you make a user, everybody signs in, has files and settings of their own, and needs an administrator for what concerns
-the whole computer. When the last user is removed, all is as before.
+A computer with DuffOS has no users at first: whoever sits in front of it uses everything and is asked for nothing. With users,
+everybody signs in, has files and settings of their own, and needs an administrator for what concerns the whole computer. When the last user is removed, all is as before.
 
 **Passwords of users do not protect the disk.** Who takes the disk out or starts another system reads everything on it,
 unless the [disk is encrypted](encrypted-disk.md).
@@ -57,19 +56,16 @@ is asked about each time while the user who is signed in is no administrator.
 | Settings | for what is [everybody's](#what-is-yours-and-what-is-everybodys) |
 | the Installer, *Programs and Updates* | before something is installed, and before going back to another version |
 | *Install DuffOS* | at its start |
-| *Disks* | before the first change |
-| *Recovery* | for everything that changes something |
+| *Disks*, *Recovery* | before the first change |
 | the File Explorer | for files of the system, of an installed program or of another user, and before a disk is repaired |
 | the Registry Editor | for keys that are everybody's |
 | *Backup* | for the files of all users and the settings of the computer, not for your own files |
-| *Welcome* | before it changes something of the computer |
 | the Command Prompt | for `uninstall`. For anything else type `admin` first; that holds for this window |
 
 Notepad, Archive, Pictures and the desktop never ask. To change a file of the system, change a copy and move it there with the
 File Explorer. Programs that do not belong to the system cannot ask at all.
 
-Some things no program can do, whoever allows it: move, rename or remove the folders that the start needs (`/Home`, `/Apps`,
-`/tmp`, `/System`, `/Users` and the homes).
+Folders that the start needs, such as `/Home`, `/Apps` and `/System`, can never be moved, renamed or removed.
 
 ## What is yours, and what is everybody's
 
@@ -81,8 +77,7 @@ Some things no program can do, whoever allows it: move, rename or remove the fol
 | what programs may do for you | what programs may do for everybody |
 | what is backed up, where to and how often | disks, their password and recovery key, and what the next start does |
 
-What you have not set is as the computer has it. Everybody can switch the computer off, restart it, set the brightness, use
-sticks, and use the camera in *Camera*.
+Everybody can switch the computer off, restart it, set the brightness, use sticks, and use the camera in *Camera*.
 
 ## Where the files are
 
@@ -99,8 +94,7 @@ On [DuffFS](file-system.md), which a new installation has, every file has an own
 do with it.
 
 * Nobody gets into your home folder but an administrator, who is asked first.
-* A new file belongs to who makes it, and is as open as its folder. In `/tmp` others can read and change it until you
-  change its rights.
+* A new file belongs to who makes it, and is as open as its folder: in `/tmp` others can read and change it.
 * Change rights in the Properties of the File Explorer, or with `rights` at the [Command Prompt](command-prompt.md). Only an
   administrator can give a file to somebody else (`rights -u`).
 * A copy is a new file. A file that you move keeps its owner and rights.
