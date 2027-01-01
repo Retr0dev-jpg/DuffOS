@@ -25,6 +25,12 @@ const LEFT_OUT: [&str; 4] = ["target", "build", ".git", "frozen"];
 /// The files whose comments are read.
 const WITH_COMMENTS: [&str; 7] = ["rs", "toml", "sh", "ps1", "yml", "h", "c"];
 
+/// What looks like a path of this repository where it is named, and is one of another place.
+const NAMED_ELSEWHERE: [(&str, &str); 1] = [
+    // In the folder of a program on the volume.
+    ("sdk/src/lang.rs", "languages/it.txt"),
+];
+
 /// A document: where it is, from the root of the repository, and what it says.
 struct Page {
     path: String,
@@ -136,11 +142,16 @@ fn comment(line: &str) -> Option<&str> {
     ["//", "#", "*", "/*"].iter().find_map(|sign| line.strip_prefix(sign))
 }
 
-/// Whether a path is there: from the root, or from a folder above the file that names it.
+/// Whether a path is there: from the root, or from a folder above the file that names it. The ending of a source or of a
+/// script may be left out.
 fn is_there(root: &Path, from: &str, path: &str) -> bool {
+    if NAMED_ELSEWHERE.contains(&(from, path)) {
+        return true;
+    }
     let mut folder = Path::new(from).parent();
     while let Some(above) = folder {
-        if root.join(above).join(path).exists() {
+        let place = root.join(above);
+        if ["", ".rs", ".sh"].iter().any(|ending| place.join(format!("{path}{ending}")).exists()) {
             return true;
         }
         folder = above.parent();
