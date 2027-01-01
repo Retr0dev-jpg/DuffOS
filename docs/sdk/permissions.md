@@ -45,6 +45,8 @@ the panel names all its words at once, and the call waits for the answer.
 * The answer belongs to the program, not to its name. A signed program keeps it in its next version with the same key.
   An unsigned one counts as another program once its file has changed, unless the Installer replaced it.
 * Where nobody can answer, as in safe mode, nothing is allowed and nothing is remembered.
+* Only programs of the system can write `.profile` in the home folder (the first commands of the prompt) and shortcuts
+  (`.link`), whatever the user has allowed or chosen: the system starts what stands in them.
 * No permission opens `/System`, `/Apps`, the settings of the system or the keys of another program for changes, or the
   files of another user.
 

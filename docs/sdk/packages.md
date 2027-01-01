@@ -60,6 +60,8 @@ say that the program is good.
    DUFFOS_SIGNING_KEY=<folder>/anna.key cargo xtask pack clock
    ```
 
+   In PowerShell set the variable first: `$env:DUFFOS_SIGNING_KEY = "<folder>/anna.key"`.
+
 A package that is there already you sign in `DuffOS` with `cargo xtask sign <file> --key <file of the key>`. Up to four
 makers can sign one package; if one signature is wrong, the package is refused.
 

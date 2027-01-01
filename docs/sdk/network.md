@@ -129,7 +129,7 @@ drop(writer);
 * `poll::wait` waits for pipes, connections, programs, windows and sounds in one call, and says which has something:
 
 ```rust
-let mut things = [Wait::to_read(&window), Wait::to_read(&child), Wait::to_read(&reader)];
+let mut things = [Wait::to_read(&*window), Wait::to_read(&child), Wait::to_read(&reader)];
 poll::wait(&mut things, FOREVER)?;
 let [has_event, has_output, has_input] = things.map(|thing| thing.can_read());
 ```

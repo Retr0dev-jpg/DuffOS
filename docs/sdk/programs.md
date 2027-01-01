@@ -40,12 +40,12 @@ program. The first four must be there, in this order.
 | Line | What it says |
 |---|---|
 | `main` | The function the program begins with. It returns nothing, or the code the program ends with |
-| `id` | The name the system knows the program by: small letters, digits and `-`. Its registry keys are under `apps/<id>/` |
+| `id` | The name the system knows the program by: small letters, digits and `-`, beginning with a letter, 32 characters at most. Its registry keys are under `apps/<id>/` |
 | `name` | What people read in the Menu, on the title bar and in the Task Manager |
 | `version` | Usually `env!("CARGO_PKG_VERSION")` |
 | `about` | A sentence about the program, which the Installer shows |
 | `icon` | One of the system's pictures by name (`"gear"`), or a drawing of your own, see below |
-| `window: "640x400"` | The program has a window, of this size at first. Without it the program writes to whoever started it |
+| `window: "640x400"` | The program has a window, of this size at first. Without it the program writes to whoever started it, and has no window unless it opens one with `Window::open_new` |
 | `window_min: "320x200"` | The smallest size of the window |
 | `window_when_read: "no"` | No window when the program that starts it reads its output, as the Command Prompt does. `Window::open()` is `None` then. Example: `archive/` |
 | `window_unless: "-c"` | No window when this is the first argument and the program is given something to read, or is read from. Example: `prompt/` |

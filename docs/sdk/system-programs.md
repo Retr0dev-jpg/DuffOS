@@ -7,7 +7,8 @@ note has an `asks` line: then they may do just that. This page is about what onl
 is linked.
 
 Logic goes into a crate under `crates/` of `DuffOS`, where it is tested on the build machine; the folder of the program
-has its window.
+has its window. What else a new program of the system needs is in
+[Adding something to the system](../internals/adding-to-the-system.md#what-the-user-sees).
 
 ## Asking for an administrator
 
@@ -34,8 +35,8 @@ user, as Notepad does, should not.
 4. Keep the page small enough for the smallest window, or give it a bar.
 
 The list at the left, Tab and buttons are done for you in `page.rs` and `frame.rs`, a switch in `switch.rs`, a
-list to choose from in `choices/src/list.rs`. What Welcome asks as well (language, place, look) is in `choices/` too. The name in the list has room for 14
-characters; `name_in_list` gives a shorter one.
+list to choose from in `choices/src/list.rs`. What Welcome asks as well (language, place, look) is in `choices/` too.
+The name in the list has room for 14 characters; `name_in_list` gives a shorter one.
 
 | Your page | Look at |
 |---|---|
