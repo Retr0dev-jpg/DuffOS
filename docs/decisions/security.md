@@ -1,128 +1,327 @@
-# Decisions: Users, permissions, keys, encryption and the firewall
+# Decisions: users, permissions, keys, encryption and the firewall
 
-* **The system asks for a password where no program is.** The desktop shows the
-  panel itself, over everything, and while it is there no key, no click and no
-  movement gets to a program. It darkens the whole screen, which no program
-  can. It was built before the users, who found it ready.
-* **What was typed is nowhere afterwards.** The queue of the keys used to keep
-  the last 256 of them, whoever had taken them out; now it forgets each at
-  once. A scenario looks through the whole memory of the machine for the
-  password.
-* **A computer has no users until somebody wants them.** Most computers at home
-  have one person at them, who should not be made to think of a name and a
-  password before the first look. Without users every rule is as it was, and
-  nothing has moved on the disk.
-* **`/Home` is always one's own.** A program that saves to `/Home/Documents`
-  does it in the folder of whoever is signed in, without knowing. That is one
-  place in the kernel, where a path comes from a program, and not a rule for
-  whoever writes one.
-* **What is allowed is asked in one place, by the rules of a library.** A
-  program can forget to ask, and so can one of two calls that lead to the same
-  file. The library knows the zones of the disk and has a test for each; the
-  kernel finds out first what a name really leads to.
-* **An administrator is a user whose password can say yes**, not a program that
-  runs with more rights from the start. A program of the system gets the yes
-  for itself, until it ends. It asks when it was refused something for want of
-  one, and not before.
-* **Whoever types wrongly waits, and nobody is ever locked out.** Three are
-  free; then it takes longer each time, up to a minute. To close an account
-  after ten would be a way to lock somebody else out.
-* **A program asks after it was refused.** It tries what the user wants, and
-  only if an administrator is what is missing it has him asked. So the rules
-  stand in one place, a computer without users is no case of its own, and what
-  is refused for another reason asks nobody.
-* **A yes is for a window, and for the users only once.** With no end but that
-  of the program everybody can see how long it holds. But a change to the users
-  stays when the window is closed, so somebody who is no administrator gets
-  leave for each of them.
-* **Whoever opens what comes from strangers gets no rights.** Notepad, Archive
-  and Pictures do not ask for an administrator, for a mistake in how they read
-  a file would then be one with his rights.
-* **A signature may be missing, and may not be wrong.** A program can be
-  written and given away without asking anybody, so a package without one is
-  installed, and the user is told. One that is wrong says that somebody has
-  changed something, and refuses the package whoever else has signed it.
-* **The first maker stays the maker.** A program that was signed is replaced
-  only by the one whose key is recorded, and one key is recorded, not all that
-  a package has: the block with the signatures can be added to by anybody, and
-  who has added his own could take the program over with the next version.
-* **A user can trust a maker of programs, and nobody can make him trust a maker
-  of DuffOS.** What replaces the system has to be signed by a key that came
-  with it. The list in the source is short, has a spare in it, and an update
-  can take a key out of use.
-* **No key where everybody builds.** The CI builds what is published and signs
-  nothing. Whoever can change a workflow could read a key there; so a release
-  is signed by its owner at home.
-* **Secure Boot belongs to whoever owns the computer.** DuffOS asks for no
-  signature by Microsoft and hides nothing about that. Who wants Secure Boot
-  makes a key, and then nobody else's DuffOS starts there either.
-* **Whose a file is and which program wants it are two questions**, and both have
-  to be answered with yes. The zones of the disk stay as they are; the rights come
-  behind them, in the file system, where nothing can change between the look and
-  the deed.
-* **Rights are four yes or no**, for the owner and for all others, to read and to
-  change. There are no groups and no right to run, and the command is `rights` and
-  not `chmod`, which would promise them. In his home everything counts as the
-  user's own.
-* **What cannot be kept is not made up.** FAT32 has no place for an owner, so a
-  program that asks is told that, and not what might be. On a stick the owners do
-  not count, because number 2 there is somebody else on every computer.
-* **A program asks the system and not the user.** The system puts the question, in
-  a place no program can paint, with the file and the maker beside the name, and
-  the program only waits. What it is good for the user can see at that moment,
-  because it is in the middle of it. One that is installed is asked about before,
-  all at once, because there he decides anyway.
-* **A no is remembered like a yes.** Otherwise the program that asks most often
-  would get everything in the end.
-* **Who a program is, its maker says or its bytes do.** The name in the file is
-  what it calls itself. So an answer is for the key and the id where a signed
-  package has brought it, and otherwise for that very file and no other.
-* **Whoever is started may not do more than who has started him.** Else a program
-  without the network would have `curl` fetch for it.
-* **To point at a file is to give it.** Whoever drops a file on a window or chooses
-  it has said that this program is to have it, and a question after that would
-  only teach him to press *Allow*. It is that file and nothing beside it, until the
-  program ends. The panel that chooses is of the system, because a program that
-  draws its own could show one file and take another.
-* **The volume is encrypted, and not each file.** Then the names, the sizes and the
-  journal are hidden as well, and no file can be forgotten. Of what the computer has
-  to read before anybody can be asked, on the EFI partition, nothing is about a
-  user: a language, a layout, the size of the screen.
-* **It is decided when the volume is made.** To encrypt one that is in use, block by
-  block, would be a long time in which a power cut must do no harm; whoever
-  wants it installs anew and takes his files along.
-* **It hides and does not vouch.** A sum for each piece would take room and a second
-  write for each one, and a place for them that a power cut cannot tear. What that
-  means is said wherever the encryption is offered.
-* **The password does not encrypt anything itself.** It opens the key, which is
-  random; so it can be changed in a moment, and there can be two ways in. The price
-  is that an older copy of the disk keeps opening with the older password.
-* **The recovery key has to be typed back** before anything is written. What nobody has
-  written down is noticed then, and not on the day it is needed.
-* **No program is told a password**, the installer and Settings neither. They say
-  what they want, and the system asks.
-* **The password of the disk signs somebody in only if it is his as well.** The two
-  are looked at one after the other: that somebody can open the disk is no reason to
-  open an account.
-* **A guess at a disk costs more than one at a user.** Whoever sits before the computer
-  is made to wait; whoever has the disk is not, so the work is all there is against him.
-* **Signing out closes what the user has opened.** Otherwise a stick that Anna has
-  unlocked would be open to Bruno.
-* **A sector that cannot be read hides no volume.** The second copy counts for that too;
-  before, one bad sector at the beginning would have been the loss of everything.
+**Code:** `crates/guard/`, `crates/permits/`, `crates/secrets/`, `crates/crypt/`, `crates/pack/src/keys.rs`, `crates/net/src/firewall.rs`, `kernel/src/rights.rs`, `kernel/src/rights/`, `kernel/src/users.rs`, `kernel/src/password.rs`, `kernel/src/disklock.rs`
 
-The firewall is what the user has asked for, who did not want programs to be let out blindly. He has agreed to
-it point by point before it was built:
-* **It asks on the way out.** Most systems do not, because whoever is asked too often says yes to everything. So a
-  program can name its servers beforehand, one answer can be about all of the Internet, and three times no is the end of it.
-* **By the name, before anybody hears the name.** Whoever asks later has already let a question out, and a question for
-  `the-password-is-1234.example.com` arrives.
-* **All of the Internet does not contain the home.** A program that shows web pages needs the one and has no business with
-  the router.
-* **What the user takes back ends at once.** A rule that holds from the next connection on would be no answer to somebody who
-  sees one that he does not want.
-* **Whether a network is at home is asked when it matters** and not when the cable is plugged in. Until then it is public,
-  which nobody notices who has not opened anything.
-* **A program is not told that nobody can reach it.** It could do nothing with that but ask the user to switch the
-  firewall off.
-* **The log names no server.** It is for every program to read.
+The choices about who may do what, each with its question and what follows from it. How to use it is in
+[Users](../guide/users.md), [Permissions of programs](../guide/permissions.md), [An encrypted
+disk](../guide/encrypted-disk.md) and [Firewall](../guide/firewall.md).
+
+## Passwords
+
+### Only the system asks for a password
+
+**Question:** How does the user know that no program is listening?
+
+**Choice:** The desktop shows the panel itself and darkens the whole screen, which no program can. Until it is gone,
+no key and no click gets to a program.
+
+**What follows:** No program is ever told a password, the installer and Settings included. They say what they want,
+and the system asks.
+
+### What was typed is forgotten
+
+**Question:** Where could a password be left in memory?
+
+**Choice:** Nowhere: the queue of the keys forgets each key as soon as it was taken out. A scenario looks through the
+whole memory for the password.
+
+**What follows:** Code that handles keys must not keep copies.
+
+### Who types wrongly waits
+
+**Question:** What happens after wrong passwords?
+
+**Choice:** Three are free, then each takes longer, up to a minute. Closing an account would be a way to lock somebody
+else out.
+
+**What follows:** Nobody is ever locked out for good.
+
+## Users and administrators
+
+### No users until somebody wants them
+
+**Question:** Does a new computer need an account?
+
+**Choice:** No. Most computers at home have one person at them, who should not have to think of a password first.
+
+**What follows:** Without users the rules ask for nothing, and no file is moved.
+
+### `/Home` is always one's own
+
+**Question:** How do programs find the folder of the user?
+
+**Choice:** The kernel turns `/Home` into the folder of whoever is signed in, at the one place where paths come from
+programs.
+
+**What follows:** Programs need to know nothing about users.
+
+### An administrator says yes, and has no other rights
+
+**Question:** What is different about an administrator?
+
+**Choice:** Only that the password of this user can say yes. A program of the system tries first, and asks if an
+administrator is what is missing.
+
+**What follows:** The rules stand in one place, and no program runs with more rights from its start.
+
+### A yes holds until the program ends
+
+**Question:** How long does the yes of an administrator last?
+
+**Choice:** As long as the window, which everybody can see. But a change to the users stays when the window is closed,
+so somebody who is no administrator gets leave for each one.
+
+**What follows:** Close such a window when you are done.
+
+### Programs that open strangers' files never ask
+
+**Question:** May Notepad change a file of the system?
+
+**Choice:** No. Notepad, Archive and Pictures do not ask for an administrator, because a mistake in reading a file
+would then have those rights too.
+
+**What follows:** To change such a file, change a copy and move it with the File Explorer.
+
+### Signing out closes what was opened
+
+**Question:** What about a stick that Anna has unlocked?
+
+**Choice:** It is locked again when she signs out.
+
+**What follows:** Bruno, who signs in next, needs its password.
+
+## Files and their owners
+
+### Two questions, one library
+
+**Question:** Where is it decided whether a file may be touched?
+
+**Choice:** The crate `guard` says whether this program may go there, and the file system whether this user may. Both
+have to say yes, and the kernel first finds out what a name really leads to.
+
+**What follows:** No call can forget to ask. New rules go into the library, with a test.
+
+### Rights are four yes or no
+
+**Question:** How fine are the rights of a file?
+
+**Choice:** Reading and changing, for the owner and for all others. There are no groups and no right to run, and so
+the command is `rights` and not `chmod`.
+
+**What follows:** What needs groups cannot be said.
+
+### No owner is made up
+
+**Question:** Whose are the files on FAT32 or on a stick?
+
+**Choice:** Nobody's. FAT32 has no place for an owner, and on a stick user number 2 is somebody else on every
+computer.
+
+**What follows:** Whoever has the stick can read it, whatever its format, if it is not encrypted.
+
+## Permissions of programs
+
+### The system asks, not the program
+
+**Question:** Who puts the question whether a program may do something?
+
+**Choice:** The system, where no program can paint, with the file and the maker beside the name. It asks at the moment
+the program needs it; for a package, all at once before it is installed.
+
+**What follows:** The program only waits for the answer.
+
+### A no is remembered
+
+**Question:** Is a program that was refused asked about again?
+
+**Choice:** No, a no is kept like a yes. Otherwise the program that asks most often would get everything in the end.
+
+**What follows:** The user changes his mind in Settings.
+
+### Who a program is, its maker or its bytes say
+
+**Question:** To whom does an answer belong?
+
+**Choice:** To the key and the id, if a signed package brought the program, and otherwise to exactly that file. The
+name is only what a program calls itself.
+
+**What follows:** An unsigned program that changes is asked about again.
+
+### Nobody lends more than he has
+
+**Question:** Can a program have another one do what it may not?
+
+**Choice:** No. Whoever is started may not do more than who started him, or a program without the network would have
+`curl` fetch for it.
+
+**What follows:** A helper may be refused something that it could do by itself.
+
+### To point at a file is to give it
+
+**Question:** Does a program need a permission for the file the user opens with it?
+
+**Choice:** No: dropping or choosing a file is the yes, for that file and until the program ends. The panel for
+choosing belongs to the system, because a program could show one file and take another.
+
+**What follows:** Most programs need no permission for files at all.
+
+## Signatures and keys
+
+### A signature may be missing, but not wrong
+
+**Question:** Can an unsigned package be installed?
+
+**Choice:** Yes, and the user is told, for everybody may write programs without asking. A wrong signature says that
+something was changed, and the package is refused whoever else has signed it.
+
+**What follows:** A signature says who made a program, and not that it is good.
+
+### The first maker stays the maker
+
+**Question:** Who may replace an installed program?
+
+**Choice:** Only the one key that was recorded with it. Anybody can add a signature to a package, so the others in it
+do not count.
+
+**What follows:** A maker who loses the key cannot update those programs any more.
+
+### Only built-in keys replace the system
+
+**Question:** Can a user trust somebody else's DuffOS?
+
+**Choice:** Not for updates: these need a key that came with the system. Trust in a maker holds for packages only.
+
+**What follows:** There is one key now, and the spare is still to come. An update can take a key out of use; see
+[Keys](../building/keys.md).
+
+### The CI has no key
+
+**Question:** Who signs a release?
+
+**Choice:** Its owner, at home. The CI builds what is published and signs nothing, because whoever can change a
+workflow could read a key there.
+
+**What follows:** A release always has one step by hand.
+
+### Secure Boot belongs to the owner of the computer
+
+**Question:** Is DuffOS signed for Secure Boot?
+
+**Choice:** No, and it says so. Who wants Secure Boot makes a key of their own.
+
+**What follows:** Then nobody else's DuffOS starts there either, and updates have to be built at home; see [Secure
+Boot](../SECURE-BOOT.md).
+
+## The encrypted disk
+
+### The volume and not each file
+
+**Question:** What is encrypted?
+
+**Choice:** The whole volume, so names, sizes and the journal are hidden as well and no file can be forgotten.
+
+**What follows:** The EFI partition stays readable, and nothing about a user may be written there.
+
+### Decided when the volume is made
+
+**Question:** Can a disk in use be encrypted later?
+
+**Choice:** No. It would take long, and a power cut must do no harm in all that time.
+
+**What follows:** Whoever wants it installs anew and takes the files along.
+
+### It hides and does not vouch
+
+**Question:** Does encryption notice that somebody changed the disk?
+
+**Choice:** No. Sums would need room, a second write each time and a place that a power cut cannot tear.
+
+**What follows:** This is said wherever the encryption is offered.
+
+### The password opens the key
+
+**Question:** What does the password of the disk do?
+
+**Choice:** It opens a random key, which encrypts the volume. So it can be changed in a moment, and there can be a
+recovery key too.
+
+**What follows:** An older copy of the disk still opens with the older password.
+
+### The recovery key is typed back
+
+**Question:** How is it made sure that somebody has it?
+
+**Choice:** It has to be typed before anything is written.
+
+**What follows:** What nobody wrote down is noticed then, and not on the day it is needed.
+
+### A guess at the disk is expensive
+
+**Question:** What stops somebody who has the disk and guesses elsewhere?
+
+**Choice:** Only the work for each guess, so it is made larger than for the password of a user.
+
+**What follows:** Unlocking takes a noticeable moment, and a long password matters.
+
+### Disk and user are checked one after the other
+
+**Question:** Does the password of the disk sign somebody in?
+
+**Choice:** Only if it is also the password of that user. That somebody can open the disk is no reason to open an
+account.
+
+**What follows:** With two different passwords both are asked for.
+
+## The firewall
+
+### It asks on the way out
+
+**Question:** Should a program reach any server it likes?
+
+**Choice:** No, this was asked for: programs are not to be let out blindly. Whoever is asked too often says yes to
+everything, so a program can name its servers beforehand, one yes can hold for all of the Internet, and after three
+times no the questions end.
+
+**What follows:** Programs of the system are not asked about, but can be blocked.
+
+### It judges the name first
+
+**Question:** When is the question put?
+
+**Choice:** Before the name server hears the name. A question for `the-password-is-1234.example.com` would already
+tell somebody the password.
+
+**What follows:** Names are judged in the system calls, and not at the cable.
+
+### The Internet is not the home
+
+**Question:** Does "all of the Internet" contain the router?
+
+**Choice:** No. A program that shows web pages has no business with the devices at home.
+
+**What follows:** Those are asked about separately.
+
+### Taking back works at once
+
+**Question:** When does a changed rule count?
+
+**Choice:** Immediately, and open connections end.
+
+**What follows:** All that is open is judged again at every change.
+
+### A network is public until somebody says otherwise
+
+**Question:** When is the user asked whether a network is at home?
+
+**Choice:** When it matters, and not when the cable is plugged in.
+
+**What follows:** Whoever has opened nothing is never asked, and nobody can reach the computer.
+
+### A blocked listener is not told
+
+**Question:** Does a program learn that nobody can reach it?
+
+**Choice:** No. It could only ask the user to switch the firewall off.
+
+**What follows:** The page *Firewall* shows what was kept out. The log names no server, because every program can read
+it.
