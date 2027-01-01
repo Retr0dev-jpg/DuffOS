@@ -2,7 +2,7 @@
 //! package and in the catalogue of the programs that can be had.
 //!
 //! "At least this version" is the only thing that can be said about a version.
-//! Programs share no libraries here, so what is needed is another program or
+//! Programs share no libraries here but those of DuffOS, so what is needed is another program or
 //! DuffOS itself, and a newer one does what an older one did.
 
 use alloc::format;

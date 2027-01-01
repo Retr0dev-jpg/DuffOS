@@ -1,9 +1,9 @@
 //! Shutting the system down: turning the computer off or restarting it.
 //!
 //! A program asks for it with [`request`], and so does the power button of the
-//! computer ([`crate::acpi::task`]). The kernel's own task, which has
-//! nothing else to do once the boot sequence is over, waits for that in
-//! [`wait_for_request`] and then runs [`shut_down`]. That undoes the boot
+//! computer ([`crate::acpi::task`]). The kernel's own task, which looks
+//! after the system once the boot sequence is over, looks for that with
+//! [`requested`] and then runs [`shut_down`]. That undoes the boot
 //! sequence step by step, logging every step like the boot sequence does,
 //! and finally tells the hardware to power off or to reset.
 //!
