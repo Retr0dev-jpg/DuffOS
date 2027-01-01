@@ -25,7 +25,8 @@ The texts and the scripts in the packages come from `packaging/`.
 ## Making a release
 
 1. Set the version in `Cargo.toml` (`[workspace.package]`), here and in `DuffOS-Apps`. The kernel, its log and the names
-   of the files take it from there.
+   of the files take it from there. In `DuffOS-Apps` put it into the table of the `README.md` too: `cargo test` there
+   compares the two.
 2. Write `packaging/release-notes.md`, the text on the page of the release. `@VERSION@` in it becomes the version.
 3. Write the commit of the programs that you tested with into `scripts/apps-commit.txt`, and push that commit to their
    `main`. This prints it:
@@ -46,6 +47,9 @@ The texts and the scripts in the packages come from `packaging/`.
 
 `release.yml` then checks that the tag names the version in `Cargo.toml`, runs the CI for the tagged commit, compares
 the sums, and publishes the files that this run built and tested.
+
+When the version is out, name its tag in `SYSTEM` in `.github/workflows/release.yml` of `DuffOS-Apps`:
+[single programs](../sdk/releases.md) are built against that version.
 
 If you wait in step 5, the scenarios are not run a second time
 ([when they count](ci.md#scenarios-that-have-passed-already)). If the tag comes too early, or the `main` of the programs

@@ -3,7 +3,7 @@
 **Code:** `xtask/`, `scripts/`, `rust-toolchain.toml`
 
 From nothing to DuffOS in a window of QEMU. It is built on Windows 11 and on Linux (Ubuntu 24.04, in the
-[CI](ci.md)). The build tool also looks for QEMU where Homebrew puts it, but **macOS was never tried**.
+[CI](ci.md)). The build tool also looks for the firmware of QEMU where Homebrew puts it, but **macOS was never tried**.
 
 ## What you need
 
