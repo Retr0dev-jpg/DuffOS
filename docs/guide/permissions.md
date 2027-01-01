@@ -1,85 +1,89 @@
 # Permissions of programs
 
-A program of the system may do what whoever uses it may do, but for two that are
-held to what they need because they read what strangers send: `curl` to the
-network, and *Camera* to cameras and the folder Pictures. **Any other program,
-installed or simply started from its file, is held to what it asks for and the
-user has allowed.** Without asking it has:
+**Code:** `crates/permits/`, `crates/guard/`, `kernel/src/rights.rs`, `kernel/src/rights/`, `DuffOS-Apps/settings/src/pages/permissions.rs`
 
-* its window, sound that it plays, the time, notifications,
-* what it keeps for itself: its branch of the registry, and the folder
-  `/Home/AppData/<its id>`, which is made when it first writes there,
-* its own file, and the folder it was installed in,
-* `/docs`, `/samples` and `/readme.txt` to read, and what is in `/Apps` and
-  `/System`, the log too, but not the registry, the users and the two files with
-  secrets of the system; `/tmp` to read and to change,
-* and every file that the user points at (below).
+A program that did not come with DuffOS can only do what it asks for and you allow. You allow it when you install the
+program, or when it asks; you can take it back at any time in Settings.
 
-For more it has to name in its file what it needs, and the user has to allow it:
+## What a program may do without asking
 
-| The word in the file | What it is |
+* show its window, play sound, read the time, send notifications,
+* keep settings of its own, and files in `/Home/AppData/<its id>`,
+* read its own file and its own folder,
+* read `/docs`, `/samples`, `/readme.txt`, and what is in `/Apps` and `/System`, but not the registry, the list of
+  users or the secrets of the system,
+* read and change `/tmp`,
+* use [every file that you give it](#giving-a-program-a-file).
+
+## What you can allow
+
+| Permission | What the program may do |
 |---|---|
-| `files`, `files-read` | read and change all files of the user; only read them |
-| `documents`, `pictures` | read and change what is in Documents, and in Pictures |
-| `network` | use the network |
+| `files` | read and change all your files |
+| `files-read` | read all your files |
+| `documents`, `pictures` | read and change what is in Documents, or in Pictures |
+| `network` | use the network. The [firewall](firewall.md) also asks which servers |
 | `network-listen` | accept connections from the network |
 | `programs` | start other programs |
-| `printer` | use a printer on the USB directly. To have the system print something takes none |
-| `camera`, `usb` | use a camera; another device on the USB. As long as a program has a camera, the taskbar has a red sign that says which one it is (see [Camera](camera.md)) |
+| `printer` | use a printer on the USB directly. Printing through the system needs no permission |
+| `camera` | use a camera. Meanwhile the taskbar shows a red sign; see [Camera](camera.md) |
+| `usb` | use another device on the USB |
 | `microphone` | hear what is said in the room. DuffOS does not record sound yet |
 
-**With a package that the Installer installs this is settled by *Install*.** Any
-other program, one that *Programs and Updates* has fetched as well, asks when it
-needs something: the first time it does something of that kind the
-screen goes dark and the system asks, "Peek wants to", with everything the program
-asks for, the file it was started from, and the maker, or that nobody has checked
-it. The program waits meanwhile. *Allow* holds now and whenever it is started;
-*Refuse*, which is what Enter and Escape do, is told to the program, which goes on
-or ends as its maker has thought of it.
+**A program that may read your files and use the network can send them away.** If you do not want that, refuse one of the
+two.
 
-* **One is asked once.** The no is remembered like the yes, so no program can ask
-  until somebody gives in, and since somebody has started something there are
-  three questions at most. The answer holds for that very program: if its file
-  changes it is another one, and is asked about again. Only the next version of a
-  signed program keeps what was said, if it comes from the same maker, and so does
-  one that is installed over an older one.
-* **What is taken back holds at once**, also for a device on the USB that a program
-  has open: the system looks at every call. A camera is switched off when the program
-  asks for its next picture; one that asks for nothing any more keeps it, with the
-  sign in the taskbar, until it ends.
-* A program from before 0.7.0 does not say what it needs. It is asked about, or
-  shown by the Installer, with the four that it could do then: all files, the
-  network, connections from it, other programs.
-* No permission leads to the folders of the system, to the home folder of somebody
-  else or to the settings of other programs.
-* A program that is started by another one may not do more than that one.
-* Where nobody can answer, in safe mode for example, nothing is allowed and
-  nothing is remembered.
-* The samples come with the system and are not asked about.
+No permission leads to the folders of the system, to the home folder of another user or to the settings of other programs.
 
-**A file that the user points at needs no permission.** The program gets that very
-file, or a folder with what is in it, and nothing beside it: when the file is
-opened with it in the File Explorer, when it is named behind the program at the
-prompt, when it is dragged to a window of the program and let go there, when it is
-pasted there, and when it is chosen in the panel that opens for *Open* and *Save
-as*. That panel is a window of the system for such a program and says so: "Peek
-may use the file that you choose here, until it ends." What else is looked at in
-it the program does not see. A file that is only carried over a window, or that
-lies on the clipboard for something else, stays closed. All of it ends with the
-program.
+## When you are asked
 
-**Settings has all of it on the page *Permissions***: for each program a switch
-for everything it asks for, or, turned round with *Show the permissions*, for each
-permission the programs that ask for it. What is switched off a program has no
-more at the next thing it does, while it runs. *Forget* takes back what was said
-about it: it asks again. On a computer with [users](users.md) each of them switches
-for himself; with *For everybody on this computer* ticked the switches are those
-for all, a change takes an administrator, and what is refused there nobody can
-switch on for himself.
+* **When you install a package**, the Installer shows what the program wants. *Install* allows it.
+* **When you install from a catalogue**, [Programs and Updates](updates.md) shows it in its question, if the catalogue has
+  it. For programs that come along with another one, and with *Update all*, you are asked later.
+* **Any other program** asks the first time it needs something. The screen goes dark, and the system shows what the program
+  wants, its file and its maker. The program waits. *Allow* holds from now on. *Refuse*, which is what Enter and Escape
+  do, is told to the program.
 
-The log has a line for each answer, one for each file that a program is given, and
-one when a program is refused something, once for each kind of thing. It names the
-program and the file; on a computer with [users](users.md) it says only "a file of a
-user" of what is in a home folder. What all of this does not protect from: a
-program that may read all files and use the network can send them. That is what the
-two lines say together, and whoever does not want that refuses one of them.
+You are asked once, and a no is remembered like a yes. After you start a program there are three such questions at most.
+If the file of a program changes, it counts as another program and asks again; only a new version of a signed program from
+the same maker, or one installed over the old one, keeps your answers.
+
+A few special cases:
+
+* A program from before DuffOS 0.7.0 does not say what it needs. It is asked about with `files`, `network`,
+  `network-listen` and `programs`.
+* A program that another one starts may not do more than that one.
+* In safe mode nobody is asked: nothing new is allowed, and nothing is remembered.
+* The samples in `/samples` are not asked about.
+* Programs of the system may do what you may do. Only `curl` and Camera are held to less: `curl` to the network, Camera to
+  cameras and the folder Pictures.
+
+## Giving a program a file
+
+A file that you point at needs no permission. The program gets this file, or a folder with what is in it, until the
+program ends, and nothing beside it. You give a file to a program when you
+
+* open the file with it in the File Explorer,
+* write the name of the file behind the program at the prompt,
+* drag the file to its window and drop it there,
+* paste the file in its window,
+* choose the file in the panel for *Open* or *Save as*. That panel belongs to the system and says so; the program does not
+  see what else you look at there.
+
+A file that you only drag across a window stays closed to the program.
+
+## Changing your mind
+
+Open **Settings**, page **Permissions**. Choose a program to see a switch for everything it asks for. *Show the
+permissions* turns the page round: choose a permission to see the programs that ask for it.
+
+* What you switch off is gone at once, also while the program runs. A camera is switched off when the program asks for its
+  next picture.
+* *Forget* takes back all your answers about a program, so that it asks again.
+* On a computer with [users](users.md) everybody has their own switches. *For everybody on this computer* shows those that
+  hold for all; an administrator has to agree to a change there, and nobody can switch on for himself what is refused there.
+
+[The log](log.md) has a line for each answer, for each file that a program is given, and for each kind of thing that it is
+refused.
+
+To make a program that asks for something, see [What a program may do](../sdk/permissions.md).
