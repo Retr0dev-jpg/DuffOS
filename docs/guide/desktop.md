@@ -26,7 +26,7 @@ once: opening one again brings its window to the front. The others can be open s
 
 ## Windows
 
-![The DuffOS desktop with a File Explorer, a Command Prompt and a Notepad](../pictures/desktop.png)
+![The desktop of DuffOS with a Command Prompt, a File Explorer and a Calculator](../pictures/desktop.png)
 
 | To | Do this |
 |----|---------|

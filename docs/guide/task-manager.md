@@ -5,7 +5,7 @@
 The Task Manager shows what runs on the computer and what it takes, and ends programs. Press Ctrl+Shift+Esc to open it from
 anywhere; it is also in the Menu and in the menu of the taskbar.
 
-![The Task Manager with a program that does not respond](../pictures/task-manager.png)
+![The Task Manager with the programs and the tasks of the system](../pictures/task-manager.png)
 
 ## What to do with a program
 

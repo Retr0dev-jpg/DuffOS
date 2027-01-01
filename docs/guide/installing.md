@@ -9,6 +9,8 @@ so it has to be started from the ISO image, from [a stick](real-hardware.md), or
 copy of everything on it. [Checklist for installing and disks](../testing/manual-install.md) has the order in which to try
 things.
 
+![Install DuffOS asks for the disk: an empty one, and the one the system runs from, which cannot be chosen](../pictures/install-duffos.png)
+
 ## Step by step
 
 1. Start the computer from the medium. The live system has the icon *Install DuffOS* on its desktop; every system has

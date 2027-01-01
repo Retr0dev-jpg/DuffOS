@@ -8,4 +8,4 @@
 # the programs the version was tested with, which this prints:
 #
 #     git -C "../DuffOS Apps" rev-parse HEAD
-7a8acdf4a330619d770161bd206990ae8b4e2380
+fc4b9256183899125386a732dca5614fb3a99908

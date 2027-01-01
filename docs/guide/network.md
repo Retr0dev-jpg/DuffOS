@@ -5,6 +5,8 @@
 DuffOS reaches a network over a cable, through an Ethernet adapter of Intel or Realtek. **There is no Wi-Fi.** Plug the cable in:
 address and time come by themselves. Which program may go where is the matter of the [firewall](firewall.md).
 
+![The page "Network" of Settings](../pictures/network-settings.png)
+
 ## Is it connected?
 
 Rest the pointer on the sign beside the clock in the taskbar: it says how the network stands. A click opens the page *Network* of Settings.

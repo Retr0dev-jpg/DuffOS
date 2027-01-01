@@ -5,9 +5,7 @@
 The File Explorer shows your files and folders, and opens, copies, moves, renames and deletes them. Open it from the Menu, or
 with the icons *Computer*, *Home* and *Documents* on the desktop.
 
-![The File Explorer showing the folder Documents](../pictures/file-explorer.png)
-
-(The picture is from an older version. *Desktop* is now only a folder in Home, and not a place at the left.)
+![The File Explorer with the disks of the computer](../pictures/file-explorer.png)
 
 ## The window
 

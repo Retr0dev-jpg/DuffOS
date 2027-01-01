@@ -11,7 +11,7 @@ program with all its keys.
 
 ## Notepad
 
-![Notepad with a text file that has unsaved changes](../pictures/notepad.png)
+![Notepad with the file readme.txt](../pictures/notepad.png)
 
 Notepad edits plain text files of up to 1 MB. A star in the title means that there are changes you have not saved.
 
