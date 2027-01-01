@@ -51,7 +51,7 @@ let told = notify::show(&Notification {
     kind: Kind::Info,
     argument: Some("/Home/Backup"),
 });
-// Later, if the user has seen it in the window: notify::withdraw(number).
+// `told` has its number. Once the user has seen it in the window: notify::withdraw(number).
 ```
 
 * It stands at the lower right for eight seconds, and then in the list above the clock. One of `Kind::Problem` stays

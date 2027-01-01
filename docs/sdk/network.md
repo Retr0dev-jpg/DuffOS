@@ -1,9 +1,53 @@
-# The network
+# The network for programs
 
-Since DuffOS 0.6 a program reaches the network through the module `net`
-of the SDK. It needs no feature and no window, but a permission: `network` to
-ask for a name and to connect, `network-listen` to have others connect ([What a
-program may do](permissions.md)). `knock/` is the example:
+**Code:** `sdk/src/net.rs`, `sdk/src/web.rs`, `sdk/src/poll.rs`, `sdk/src/stream.rs`, `sdk/src/process.rs`, `crates/net/`, `crates/fetch/`, `crates/tls/`, `DuffOS-Apps/knock/`, `DuffOS-Apps/tls/`
+
+How a program fetches something from the web, speaks with other computers over TCP and UDP, and waits for several things
+at once. It needs the [permission](permissions.md#asking-for-more) `network` to ask for names and to connect, and
+`network-listen` to have others connect. Name the [servers you use](permissions.md#which-servers-a-program-uses) in the
+note; about others the firewall asks the user.
+
+## Fetching from the web
+
+Switch on the feature `web` in `Cargo.toml`:
+
+```toml
+duffos-sdk = { workspace = true, features = ["web"] }    # beside "gui" and "float", if it has them
+```
+
+```rust
+use duffos_sdk::lang::shown;
+use duffos_sdk::web::{self, Options};
+
+// 64 KB at most.
+let options = Options::up_to(64 * 1024);
+match web::to_memory("https://example.org/news.txt", &options, &mut |_| true) {
+    Ok((_, news)) => show(&news),
+    Err(error) => println!("{}", shown(&error)),
+}
+```
+
+| Function | What it does |
+|---|---|
+| `web::to_memory` | Fetches into memory |
+| `web::to_file` | Writes to `<file>.part`, and gives the file its name when all of it is there. After a break the next call goes on where it stopped, if the server still has the same |
+| `web::fetch` | Hands you every piece as it comes |
+| `web::Connection` | A connection, encrypted or not, for something else than HTTP |
+
+* **Going on:** the closure is asked about ten times a second, and `false` stops the fetching. In a program with a window
+  handle events there. Only while the firewall asks the user does it wait.
+* **In a thread of its own:** set `Options::beside`. Otherwise Ctrl+C or closing the window ends the fetching by itself.
+  Example: `update/src/fetch.rs`.
+* **Redirects:** five at most, and never from an encrypted address to one that is not. With `secure_only` every address has
+  to be encrypted.
+* **HTTPS:** the server has to show who it is, and there is no option to go on without. Trusted are the authorities that
+  Mozilla trusts and the certificates in `/System/Certificates`. The clock has to be right to the day. A certificate that
+  was taken back is not noticed.
+* **Most of the cryptography was never audited.** [Dependencies](../building/dependencies.md#https) names the crates.
+* The encryption is not in your program. It is the library `tls` of the system, which is opened with the first `https://`
+  address. If it is missing, only addresses without encryption work, and the error says so.
+
+## Connections (TCP)
 
 ```rust
 use duffos_sdk::net::Tcp;
@@ -21,118 +65,80 @@ fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error>
 }
 ```
 
-* `net::status()` says how the network stands: whether there is an
-  adapter DuffOS knows, whether the cable is in, the address with its
-  mask, gateway and name servers and who gave it, the time from the
-  network, and what was sent and received. `net::resolve_for` asks the name
-  servers (an address in writing is answered without asking), and
-  `net::resolve` does so for whoever does not say which port he wants to go to;
-  the firewall asks the user before, and can name the port with the first one.
-  A server that he has refused answers `Error::Blocked`.
-  `net::ping` sends one echo request, `net::neighbours` and
-  `net::sockets` are the lists `arp` and `netstat` show. `net::renew` and
-  `net::release`, which `ipconfig` and Settings use, are for the
-  programs of the system.
-* `Tcp`: `connect`, or `open`, `listen` and `accept`; then `send`,
-  `send_all` and `receive`, which gives 0 when the other side has closed.
-  A listening socket takes one connection and becomes that connection;
-  to take the next, the program listens again with a new one.
-* `Udp`: `open`, `bind` (port 0 lets the system choose one), `send_to`
-  and `receive_from`. A datagram carries `net::MAX_DATAGRAM` (1472)
-  bytes at most, and `net::MAX_DATAGRAM_SIX` (1232) to an address of IPv6.
-* **Two kinds of addresses.** The system speaks IPv4 and, where a router offers it, IPv6. `Tcp::connect_by_name`
-  tries whatever addresses a name has, and one that does not answer costs two seconds at most if another one follows. A
-  program that names the other computer needs no more than that, and the modules `web` and `tls` do it for you. If your
-  program shows or keeps addresses, use `net::IpAddress`: `net::resolve_all` gives all addresses of a name in the
-  order to try them, `Tcp::connect_first` connects to the first one that answers and says which one it was,
-  `Tcp::connect_any` to the one you give. `IpAddress::parse` reads both kinds. `Tcp::connect`, `net::resolve`,
-  `Udp::send_to` and the others with an `Ipv4` stay, and know that kind only: a program that uses them has no way to a
-  server that has IPv6 alone.
-* **To be reached over IPv6** open the socket with `Tcp::open_for_both()` or `Udp::open_for_both()`, and ask who
-  has come with `accept_any` and `receive_any`. (`accept` and `receive_from` answer `BadArgument` on such a socket, for they
-  could not say who it is.) With `Tcp::open` and `Udp::open` your program hears IPv4 only. The user is asked the same question in
-  both cases, once. `knock.app listen <port> both` is the example.
-* `net::status()` says `Connected` with an address of either kind; `address` is empty if there is IPv6 only, and
-  `net::status6()` has those addresses. `Error::NoNetwork` from a connection means that there is no way to an address of
-  that kind now.
-* Everything that waits takes the longest it may wait, in milliseconds,
-  and fails with `Error::TimedOut` after that. A wait also ends, with
-  `Error::Interrupted`, when the program is being ended, and in a
-  program with a window when the user presses Ctrl+C or closes the
-  window. `net::describe(error)` gives the sentence the system has for
-  an error ("the other computer refused the connection").
-* A program has `net::MAX_SOCKETS` (8) sockets at most. What it has open
-  is closed when it ends, however it ends: by returning, by a panic, or
-  ended by the system. A `Tcp` or a `Udp` that goes out of scope is
-  closed at once.
-* What a `Tcp` carries is not encrypted; for the web
-  there is the module of the next section. Without an adapter, a cable or an
-  address every call fails at once with the error that says which of them is
-  missing.
-* `net::words` has amounts of bytes and spans of time in the words the
-  system uses ("2.4 MB", "1 h 59 min"), and `net::Manual` checks an
-  address that a user typed against its mask and its gateway, with a
-  sentence for what is wrong. Settings uses both.
+* `receive` gives 0 when the other side has closed. What a `Tcp` carries is not encrypted.
+* **To have others connect:** `Tcp::open`, `listen`, `accept`. The socket then becomes that connection. To take the next one,
+  listen with a new socket. If the user lets nobody in, you are not told: nobody comes.
 
-# Pipes, other programs, and waiting for several things
+## Datagrams (UDP)
 
-`process::Command` starts a program with what it reads, where it writes, its folder and its variables;
-`stream::pipe()` makes a pipe whose ends can be given to it; `io::stdin()` reads what somebody types at the
-prompt, or what comes out of a `|`. `poll::wait` waits for pipes, connections, programs, windows and
-sounds in one call, and says which of them has something. `knock.app all` is the example: it waits for
-machines that connect, for datagrams and for lines that are typed, all at once. `fs::File` is a file that
-stays open: `Options` says for what, `Keep` keeps a part of it from others.
+`Udp::open`, then `bind` (port 0 lets the system choose), `send_to` and `receive_from`. A datagram carries 1472 bytes at most
+(`net::MAX_DATAGRAM`), and 1232 to an IPv6 address (`net::MAX_DATAGRAM_SIX`).
 
-# From the web
+## IPv4 and IPv6
 
-With the feature `web` a program fetches what an address on the web names,
-into memory or into a file. Its note asks for `network`:
+`Tcp::connect_by_name` and `web` use whatever addresses a name has. You need more only if you show or keep addresses, or let
+others connect:
 
-```toml
-duffos-sdk = { workspace = true, features = ["web"] }    # beside "gui" and "float", if it has them
-```
+| You want to | IPv4 only | Both |
+|---|---|---|
+| find the addresses of a name | `net::resolve_for` | `net::resolve_all`, in the order to try them |
+| connect | `Tcp::connect` | `Tcp::connect_any`, `Tcp::connect_first` for a list |
+| wait for connections | `Tcp::open`, `accept` | `Tcp::open_for_both`, `accept_any` |
+| use datagrams | `Udp::open`, `send_to`, `receive_from` | `Udp::open_for_both`, `send_any`, `receive_any` |
+
+`net::IpAddress` holds either kind, and `IpAddress::parse` reads both. `accept` and `receive_from` answer
+`Error::BadArgument` on a socket for both. `net::resolve` is for when you do not know the port yet; name the port if you can,
+because the question of the firewall then does too.
+
+## Time limits, errors and limits
+
+* Everything that waits takes the longest time in milliseconds, and fails with `Error::TimedOut` after it.
+* `Error::Interrupted` ends a wait when the program is being ended, and in a program with a window also at Ctrl+C or when
+  the window is closed.
+* `Error::NoNetwork` from a connection means that there is no way to an address of that kind now. `Error::Blocked` means
+  that the user has refused this server.
+* `net::describe(error)` has the sentence for the user.
+* A program has 8 sockets at most (`net::MAX_SOCKETS`). They are closed when they go out of scope, and when the program
+  ends, however it ends.
+
+## What the network is doing
+
+`net::status()` has the adapter, the cable, the IPv4 address and who gave it, the time from the network, and what was sent
+and received. `net::status6()` has the IPv6 addresses. With IPv6 alone the state is `Connected` and `address` is empty.
+
+`net::ping`, `net::neighbours` and `net::sockets` are what `ping`, `arp` and `netstat` show. `net::words` puts amounts and
+times into words ("2.4 MB"), and `net::Manual` checks an address that a user typed. `net::renew` and `net::release` are for
+programs of the system.
+
+## Pipes, other programs, and waiting for several things
 
 ```rust
-use duffos_sdk::lang::shown;
-use duffos_sdk::web::{self, Options};
-
-let options = Options::up_to(64 * 1024);
-match web::to_memory("https://example.org/news.txt", &options, &mut |_| true) {
-    Ok((_, news)) => show(&news),
-    Err(error) => println!("{}", shown(&error)),
-}
+let (reader, writer) = stream::pipe()?;
+let sort = Command::new("/Home/sort.app").stdin(&reader).capture().start()?;
+drop(reader);
+writer.write_all(b"Eve\nAnna\nBruno\n")?;
+// From here on nobody writes any more, and the other program comes to the end.
+drop(writer);
 ```
 
-* The program says how long the thing may be. It follows a server that points
-  elsewhere, five times at most, and never from an encrypted address to one
-  that is not.
-* `web::to_file` writes to `<file>.part` and gives the file its name when all
-  of it is there. What was cut off is gone on with the next time, if the server
-  can do that and still has the same.
-* The function that is handed over is asked at least ten times a second whether
-  to go on, but for the time in which the server is looked for and connected
-  to, twenty seconds at most. A program with a window handles there what waits
-  for it, and stands still for about a tenth of a second when an encrypted
-  connection begins. One that fetches in a thread of its own, while another one
-  looks after the window, says so with `Options::beside`: then closing the
-  window or Ctrl+C does not end the fetching by itself, and the program can ask
-  first (`update/src/fetch.rs`).
-* **An `https://` address is read from a server that shows who it is, or not at
-  all.** Trusted is whom Mozilla trusts, and whoever has a certificate in
-  `/System/Certificates`, where only the user and the programs of the system can
-  put one. The error is a sentence that says what is wrong, and there is no
-  option to go on anyway. A certificate that was taken back by whoever signed it
-  is not noticed. The clock of the computer has to be right to the day.
-* **Most of the cryptography was never audited.** It is that of the project
-  RustCrypto, under `rustls`, and right in its tests and in ours; the README of
-  the system says of each crate what is known about it.
-* A program with the feature is less than 100 KB larger. `curl`, `knock.app`,
-  Print, Programs and Updates and the Desktop have it. What encrypts is the library `tls` of the system, which is
-  opened with the first `https://` and is in memory once for all who use it. If
-  it is missing or too old, only addresses without encryption can be fetched,
-  and the error says so.
+* `process::Command` starts a program with its arguments, folder, variables and what it reads and writes. It needs the
+  permission `programs`.
+* `stream::pipe` makes a pipe. It holds 64 KiB; whoever writes more waits. **Drop the ends you gave away**, or you wait for
+  yourself.
+* `io::stdin` reads what is typed at the prompt, or what comes out of a `|`.
+* `poll::wait` waits for pipes, connections, programs, windows and sounds in one call, and says which has something:
 
-To add a program by hand instead of with `cargo xtask new`: a new folder
-with a `Cargo.toml` like the one of `hello` (note the `[[bin]]` section)
-and a `src/main.rs`, its name in `members` of the workspace's
-`Cargo.toml`, and a line in `programs.txt`.
+```rust
+let mut things = [Wait::to_read(&window), Wait::to_read(&child), Wait::to_read(&reader)];
+poll::wait(&mut things, FOREVER)?;
+let [has_event, has_output, has_input] = things.map(|thing| thing.can_read());
+```
+
+## Examples in knock
+
+| Command | What it shows |
+|---|---|
+| `knock.app tcp <machine> <port> <words>` | A connection; `udp` the same with a datagram |
+| `knock.app listen <port> both` | Waiting for a computer to connect, over IPv4 and IPv6 |
+| `knock.app all <machine> <port> <own port>` | Waiting for connections, datagrams and typed lines at once |
+| `knock.app page <address> [<file>]` | Fetching from the web |
