@@ -1,25 +1,33 @@
 # Running in QEMU
 
-```
-cargo xtask run                        # window; the serial log also appears in the terminal
-cargo xtask run --headless             # no window; serial log in build/serial.log
-cargo xtask run --iso                  # the ISO image in a CD drive, no disk
-cargo xtask run --usb                  # disk, keyboard and mouse on a USB controller
-cargo xtask run --memory 256           # guest RAM in MiB (default 512)
-cargo xtask run --accel whpx           # hardware virtualization on Windows (default: tcg)
-cargo xtask run --cpu Nehalem          # another CPU model
-cargo xtask run --smp 4                # so many processors (default 1); DuffOS uses all of them
-cargo xtask run --no-reboot            # leave QEMU when the guest restarts
-cargo xtask run --no-network           # no network adapter
-cargo xtask run --file-system fat32    # the volume of the system is FAT32 (default: duff, DuffFS)
-cargo xtask run --swap 256             # a partition of 256 MiB for memory that is moved to the disk
-```
+**Code:** `xtask/src/qemu.rs`, `xtask/src/qemu/`, `packaging/qemu/`
 
-The build tool looks for QEMU in the environment variable `QEMU`, in `PATH`
-and in `C:\Program Files\qemu`, and for the firmware in `OVMF_CODE` and
-`OVMF_VARS`, next to QEMU, and in the usual places of Linux distributions.
+`cargo xtask run` builds DuffOS and starts it in QEMU. Click into the window to give it the mouse; Ctrl+Alt+G gives it
+back. The log appears in the terminal and in `build/serial.log`.
 
-What it starts is equivalent to this, run inside `build/`:
+## Options
+
+| Option | Meaning |
+|---|---|
+| `--headless` | no window; the log goes only to `build/serial.log` |
+| `--iso` | start the ISO image from a CD drive, without a disk |
+| `--usb` | disk, keyboard and mouse on a USB controller, and no PS/2 |
+| `--memory <MiB>` | memory of the machine (default 512) |
+| `--smp <n>` | number of processors (default 1); DuffOS uses all of them |
+| `--cpu <model>` | another processor, such as `Nehalem` (default `max`; `qemu64` with `whpx`) |
+| `--accel whpx` | the hypervisor of Windows (default `tcg`, which is slower and works everywhere) |
+| `--no-network` | no network adapter |
+| `--no-reboot` | end QEMU when DuffOS restarts |
+| `--file-system fat32`, `--swap <MiB>` | how the disk image is made: see [Building](building.md#options) |
+
+## Where QEMU is looked for
+
+QEMU: the variable `QEMU`, then `PATH`, then `C:\Program Files\qemu`. The firmware: the variables `OVMF_CODE` and
+`OVMF_VARS` (set both), then the folders of QEMU, then the usual places of Linux distributions.
+
+## Starting it by hand
+
+This is what the build tool starts, in `build/`:
 
 ```
 qemu-system-x86_64 -machine q35 -accel tcg -cpu max -m 512M -rtc base=localtime \
@@ -32,56 +40,29 @@ qemu-system-x86_64 -machine q35 -accel tcg -cpu max -m 512M -rtc base=localtime 
     -serial file:serial.log
 ```
 
-The machine type has to be `q35`: its chipset has the AHCI controller the
-disk is attached to (`bus=ide.0` is the first port of that controller, not
-an IDE bus). The older default machine type `pc` has an IDE controller only,
-for which DuffOS has no driver. The disk can be an NVMe disk as well:
-`-device nvme,drive=disk0,serial=disk0` in place of the line with `ide-hd`.
-(The scenarios have an option for that, `--disk-bus nvme`; see
-[TESTING.md](../testing/README.md).)
+* **The machine has to be `q35`.** It has the AHCI controller that the disk is attached to. The older type `pc` has only
+  an IDE controller, for which DuffOS has no driver.
+* `ovmf-vars.fd` is a copy of the variables of the firmware, which the machine writes to.
+* `romfile=` leaves out a boot ROM that the adapter does not need here.
 
-The two lines before the last give the machine a network: an Intel 82574L
-adapter (`e1000e`; `e1000`, `e1000-82545em`, `igb` and `rtl8139` work as
-well) on QEMU's own "user" network, which needs no rights and no setup on
-the computer it runs on. QEMU is the DHCP server (it gives 10.0.2.15), the
-gateway (10.0.2.2) and the name server (10.0.2.3) of that network, and
-passes connections on to wherever the computer itself can reach. The gateway
-answers a ping; whether a machine beyond it does depends on what the
-computer lets QEMU send. On the development machine (Windows 11, QEMU 11.1)
-this was gone through once by hand: the address and the name server from
-QEMU, the clock set from `pool.ntp.org`, `nslookup` and `ping` with
-`example.com` (it answered), and its page with `curl`, on the screen and
-into a file. `romfile=` leaves out a boot ROM the adapter has no use for
-here. With `--no-network` the two lines are `-net none`, and the machine has
-no adapter.
+### Another disk
 
-The machine has nothing to play sound on. Two devices and a place where QEMU
-sends the sound give it that, added to the line above:
+For an NVMe disk put this in place of the line with `ide-hd`:
 
 ```
-    -audiodev wav,id=sound,path=sound.wav,out.frequency=48000 \
-    -device intel-hda -device hda-duplex,audiodev=sound \
+    -device nvme,drive=disk0,serial=disk0 \
 ```
 
-This writes what is played into a file, as the scenarios do. To hear it at once,
-the first line names what your QEMU has for your computer instead (`-audiodev
-help` lists that; for Windows it is `dsound`). That way was not tried.
-
-With `--iso` the two lines for the disk are replaced by a CD drive:
+For the ISO image, these two in place of the two lines for the disk:
 
 ```
     -drive id=cd0,if=none,format=raw,media=cdrom,readonly=on,file=duffos.iso \
     -device ide-cd,drive=cd0,bus=ide.1 \
 ```
 
-Here the kind of drive does not matter to DuffOS, only to the firmware,
-which does the reading: the same file was also started as the contents of a
-USB stick (`-device qemu-xhci -device usb-storage,drive=...`) and of a SATA
-disk.
+### USB
 
-With `--usb` the machine is the one a current PC started from a USB stick
-comes closest to: no SATA disk and no PS/2 controller, and everything on
-one xHCI controller. The line with `ide-hd` is replaced by these:
+`--usb` makes the machine that comes closest to a PC started from a stick. The line with `ide-hd` becomes:
 
 ```
     -machine i8042=off \
@@ -91,9 +72,28 @@ one xHCI controller. The line with `ide-hd` is replaced by these:
     -device usb-mouse,usb_version=1,id=usb-mouse,bus=xhci.0 \
 ```
 
-(`usb_version=1` makes keyboard and mouse full-speed devices; left to
-itself QEMU makes them high-speed ones, which hardly any real keyboard or
-mouse is.) Together with `--iso` the ISO image stays in its CD drive, and
-keyboard and mouse are the USB devices.
+`usb_version=1` makes keyboard and mouse full-speed devices, as nearly all real ones are. Together with `--iso` the ISO
+image stays in its CD drive.
 
-Click into the window to give it the mouse; Ctrl+Alt+G gives it back.
+### Network
+
+The machine is on QEMU's own "user" network, which needs no rights and no setup on your computer. QEMU gives DuffOS the
+address 10.0.2.15 and is the gateway (10.0.2.2) and the name server (10.0.2.3). DuffOS reaches what your computer
+reaches. The gateway answers a `ping`; whether others do depends on what your computer lets QEMU send.
+
+Instead of `e1000e` you can take `e1000`, `e1000-82545em`, `igb` or `rtl8139`. Without a network the two lines are
+`-net none`.
+
+### Sound
+
+The machine has nothing to play sound on. These lines add it, and write what is played into a file:
+
+```
+    -audiodev wav,id=sound,path=sound.wav,out.frequency=48000 \
+    -device intel-hda -device hda-duplex,audiodev=sound \
+```
+
+To hear it at once, replace the first line by what your QEMU has for your computer (`-audiodev help` lists it, for
+Windows `dsound`). **That was never tried.**
+
+The [scenarios](../testing/scenarios.md) start many more kinds of machines.
