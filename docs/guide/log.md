@@ -1,7 +1,9 @@
 # The log
 
-Before the desktop, DuffOS shows a full-screen text console with one line
-for every step of the boot, in this format:
+**Code:** `kernel/src/klog.rs`, `kernel/src/logfile.rs`, `kernel/src/crash.rs`, `kernel/src/panic.rs`
+
+DuffOS writes a line for every step of the start, for what goes wrong while it runs, and for the shutdown. Look here first if something
+does not work.
 
 ```
 [  OK  ] Started storage driver (AHCI, 1 disk)
@@ -10,74 +12,43 @@ for every step of the boot, in this format:
 [ INFO ] Disk 0 partition 2: basic data partition "DuffOS", 86.0 MiB, first sector 83968
 ```
 
+A line is written after the step, with what it really found. If a step fails, the line says why, and the start goes on if it can.
+
 ![The first screen of a boot log](../pictures/boot-log.png)
 
-The log is real. A line is written by the code that performs the step,
-after the step has finished, with what it actually found; there are no
-delays and no prepared text. If a step fails, the line says so and why, and
-the boot goes on if it can (for example without a disk) or stops with a
-line that says what is missing.
+## Where to read it
 
-Every line goes to four places:
+| Where | What is there |
+|---|---|
+| `dmesg` at the prompt | the log since the start: the last 128 KiB of it |
+| `/System/Logs/log.txt` | the log of this start, if DuffOS runs from a disk or a stick that it can write to. `log-1.txt` and `log-2.txt` are those of the two starts before |
+| `/System/Logs/failure.txt` | the report of a fatal error, `failure-1.txt` the one before |
+| `/System/Logs/check.txt` | what a check of the disk has found, if you asked for one |
+| the screen | during the start and the shutdown |
+| the serial port COM1 | everything, at 115200 baud, 8N1. QEMU and VMware write it to a file |
 
-1. a ring buffer of 128 KiB in the kernel, which `dmesg` prints;
-2. the serial port COM1 (115200 baud, 8N1), where QEMU and VMware write it
-   to a file;
-3. the screen, as long as the text console owns it (during boot and again
-   during shutdown);
-4. the file `/System/Logs/log.txt`, on a system that runs from a disk. On a
-   stick that lies on a volume with DuffFS, which other systems cannot read:
-   `cargo xtask volume read <the stick> /System/Logs/log.txt` can, on Linux, and in
-   DuffOS it can be copied to a second stick with FAT32. If the volume is encrypted,
-   the command takes `--password <password>`.
+To show somebody the log, copy the file to a stick with FAT32. If DuffOS does not start any more, Linux can read it from the disk or
+stick with the [tools of DuffOS](../building/building.md): `cargo xtask volume read <the stick> /System/Logs/log.txt`, with
+`--password <password>` if the volume is encrypted.
 
-A line is in the log once it is in the ring, and whoever wrote it goes on.
-The serial port and the screen are slow, and one task at a time shows there
-what has not been shown yet, in the order of the ring. The interrupts stay
-on meanwhile, unless the line comes from somebody who has them off anyway (a
-handler of an interrupt that has something to report). Whoever writes a line
-now and then does not wait; a task that writes more than can be shown does.
+What the single lines mean is in [What the boot log says](../internals/boot-log.md).
 
-**The file on the disk** is there so that somebody whose computer has no
-serial port, which is nearly everybody, can say later what happened. It is
-written when the volume is mounted, when the desktop shows, half a second
-after a warning or an error (not more often than every 30 seconds), every
-five minutes if there is something new, and at the shutdown. The next start
-makes it `log-1.txt` and the one before that `log-2.txt`. It holds 256 KiB
-at most; what comes after that is not in it, and its last line says so. It
-is written beside everything else and nobody waits for it; a disk that has
-just failed is left alone for a minute, one that refuses the log is not
-asked again, and with less than 1 MiB free nothing is written. What the last
-file cannot have: what comes after the volume is unmounted, and an error that
-stops the kernel, which has a file of its own (see below).
+**What can be missing in the file:** it is written at the start, soon after a warning or an error, every five minutes if there is something
+new, and at the shutdown. If the computer stands still, the last minutes may not be there. It holds 256 KiB at most and says so in its last
+line if more came. Nothing is written with less than 1 MiB free, or after a write has failed. A live system from the ISO image has no file.
 
-A shutdown is logged the same way, in the opposite order, down to the line
-that announces the power-off or the restart. This is the screen at the end
-of a shutdown; its upper half is the end of the boot log:
+## When DuffOS stops with a red bar
 
-![The end of a boot log followed by a complete shutdown log](../pictures/shutdown-log.png)
+A fatal error in the kernel stops the computer and shows a report on the whole screen: the reason, the place, the registers and the
+addresses on the stack.
 
-A fatal error (a Rust panic or a CPU exception in the kernel) stops the
-machine, with all its processors, and shows a full-screen report: the
-reason, the source location or the faulting address, the processor and the
-task that was running, all registers and the return addresses found on the
-stack. The same text goes to the serial port, after the lines of the log
-that had not been shown yet. `build/duffos-kernel.map` translates the
-"kernel image + offset" addresses of the report into function names; for the
-kernels of the scenarios it is `build/kernels/<features>.map`.
+1. **Read the last lines of the screen.** They say whether the report was saved. If not, photograph the screen.
+2. Start the computer again. A new version that was just installed gives way to the one before by itself (see
+   [Starting an installed system](starting.md)).
+3. If the report was saved, a notification says so, and it is in `/System/Logs/failure.txt`.
 
-**The report is kept** on a SATA or an NVMe disk: at the next start it is in
-`/System/Logs/failure.txt`, the one before it in `failure-1.txt`, and a
-notification says so. For that DuffOS keeps 64 KiB of the disk free
-(`/System/Logs/failure.raw`), and a kernel that has failed writes to those
-sectors and to no others, past the file system: it reads all of them first,
-and writes nothing if one of them does not say that it belongs to that file.
-A system that runs from a USB disk or from memory cannot do that. It says so
-at the start and once more on the screen of the report, which is then the
-only place besides the serial port.
+The report can be saved only if DuffOS runs from a SATA or an NVMe disk, not from a USB disk or from memory, and not if the error comes
+before the disk is used. DuffOS says at the start if it cannot.
 
-![The panic screen](../pictures/panic.png)
-
-The pictures were taken in QEMU. The panic was caused on purpose, with the
-`crash` command that only test builds have. (Its picture is older than the
-report on the disk: today the last lines say whether the report was saved.)
+If you built DuffOS yourself, `build/duffos-kernel.map` translates the addresses ("kernel image + offset") into names of functions.
+How the report gets to the disk is in [The report of a panic](../internals/firmware-and-power.md#the-report-of-a-panic).
