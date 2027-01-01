@@ -3,7 +3,8 @@
 **Code:** `kernel/src/drivers/`, `kernel/src/input.rs`, `kernel/src/touchpad.rs`, `kernel/src/audio/`, `kernel/src/bluetooth.rs`, `kernel/src/power.rs`, `crates/hid/`, `crates/bluetooth/`, `crates/print/`, `crates/uvc/`, `DuffOS-Apps/print/`, `DuffOS-Apps/camera/`
 
 The choices about devices, each with its question and what follows from it. How the code works is in [Input, USB,
-Bluetooth and sound](../internals/input-and-usb.md) and [Drivers](../internals/drivers.md).
+Bluetooth and sound](../internals/input-and-usb.md) and
+[Interrupts, the clock and the screen](../internals/drivers.md).
 
 ## Drivers
 

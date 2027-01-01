@@ -115,4 +115,4 @@ of user space and one of the program manager, and two that match them at the end
 
 A program that leaves events waiting for three seconds, and takes none for another of its windows either, counts as not
 responding. The processor time in the Task Manager is added up by the scheduler at every switch, by the time-stamp
-counter. More about programs is in [User space](user-space.md).
+counter. More about programs is in [How programs run](user-space.md).

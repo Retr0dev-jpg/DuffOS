@@ -54,7 +54,7 @@ refuses to say where the fingers are is used as a mouse, and the log says so. Wh
   ([Adding to the system](adding-to-the-system.md#keyboards-and-devices)).
 * In safe mode only hubs, keyboards, mice and disks work.
 
-USB disks are in [Storage](storage.md).
+USB disks are in [Disks and volumes](storage.md).
 
 **Devices for programs.** A program with the permission takes an interface for itself and moves bytes. Of what a camera
 sends, 240 packets are kept, each with its length and whether something was lost before it. When the program lets go, ends

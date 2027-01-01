@@ -10,7 +10,7 @@ what the next start is to do. **None of it was ever asked of a real computer.** 
 
 ACPI has two kinds of tables:
 
-* Tables with numbers (MADT, FADT, MCFG) are read early in the start.
+* Tables with numbers (such as MADT and FADT) are read early in the start.
 * Tables with programs (DSDT, SSDT) say which devices there are, and how one asks them and switches them on. `crates/aml`
   runs these, with a limit for time and memory. `kernel/src/acpi/firmware.rs` is how a driver asks them.
 

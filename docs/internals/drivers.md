@@ -6,7 +6,7 @@ What all drivers share, and the devices that have no page of their own. The othe
 
 | Devices | Page |
 |---|---|
-| Disks | [Storage](storage.md) |
+| Disks | [Disks and volumes](storage.md) |
 | Keyboard, mouse, touchpad, USB, Bluetooth, sound | [Input, USB, Bluetooth and sound](input-and-usb.md) |
 | Network adapters | [Network](network.md) |
 | Battery, temperature, brightness, clock chip | [Firmware and power](firmware-and-power.md) |
@@ -63,7 +63,7 @@ cannot be read yet. `kernel/src/bootfile.rs` writes that copy when the setting c
 **A new size while the system runs** works with the display adapters of virtual machines only
 (`kernel/src/drivers/screen/`): the DISPI registers of Bochs (QEMU, Xen, VirtualBox) and VMware's SVGA II (also in
 VirtualBox and QEMU). What the adapter answers is checked before anything is drawn, and a size that did not come about is
-undone. A panic during the change goes to the serial port and the disk only.
+undone. A panic during the change goes to the serial port and the disk only. **This was tried in QEMU only.**
 
 ## PCI and the serial port
 

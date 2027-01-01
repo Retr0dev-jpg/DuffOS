@@ -61,7 +61,8 @@ ended. [Swap](../guide/swap.md) is the page for users; this is how it works:
 
 * The task goes round over the programs like the hand of a clock: it takes the mark from each page that was used since the
   last round, and moves out those without one, up to sixteen with one request.
-* Code, constants, libraries and memory that programs share stay. So does all memory of the kernel.
+* Code, constants, libraries and memory that programs share stay, and so does all memory of the kernel. Of its other pages
+  each program keeps at least 64 (256 KiB).
 * Who asks for memory for a program and finds none has pages of that program moved out, then waits for the task, and is
   refused if that gets nowhere.
 * A page comes back by a page fault, or when a system call wants it, with up to seven that left together with it.
@@ -97,5 +98,5 @@ hold. The log says what happened:
 [  OK  ] Stopped Faults (program 10, 2 threads; it was ended from outside; 18320 KiB given back)
 ```
 
-To try it: `crash memory refuse` in a test build refuses requests on purpose
-(scenario `k-memory-refused`).
+To try it: `crash memory refuse <per mille>` in a test build refuses so many requests on purpose, and
+`crash memory refuse 0` ends that (scenario `k-memory-refused`).

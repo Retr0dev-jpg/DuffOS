@@ -2,8 +2,9 @@
 
 **Code:** `kernel/src/main.rs`, `kernel/src/start/`, `kernel/src/boot/`, `kernel/src/esp.rs`, `crates/boot/src/options.rs`, `crates/boot/src/origin.rs`
 
-What the kernel does between the firmware and the desktop, in which file, and what it can be told to do differently. How an installed system picks the version to start is in [Starting an installed
-system](../guide/starting.md), the lines of the log are in [What the boot log says](boot-log.md).
+What the kernel does between the firmware and the desktop, in which file, and what it can be told to do differently. How an
+installed system picks the version to start is in [Starting an installed system](../guide/starting.md), the lines of the log
+are in [What the boot log says](boot-log.md).
 
 ## Who starts the kernel
 
@@ -54,6 +55,16 @@ To add a step, put it into the phase it belongs to, after everything it needs, a
 5. Start the log on the disk, keep room for the report of a panic, and fetch the report of the last start if there is one.
 
 No other volume is opened in these steps.
+
+### The programs of this version
+
+The boot manager can have started another version than the last time. So before any program is read, the kernel looks at the
+`version.txt` in `/System/Apps`, `Libraries`, `Languages` and `Fonts`. A folder of another version changes places with the one
+that is kept in `/System/Versions/<version>`. That is two moves; if the power goes between them, the next start makes the
+second. A folder without a `version.txt`, as on an image, stays (`crates/pack/src/versions.rs`).
+
+Once the start counts as a good one, `kernel/src/versions.rs` puts in order what an update has left: the boot manager is
+replaced by that of this version, and versions that nobody can need any more are deleted.
 
 ### What is open at the end
 
