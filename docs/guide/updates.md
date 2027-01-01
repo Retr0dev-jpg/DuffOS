@@ -46,7 +46,7 @@ To start the version before only once, see [The next start](starting.md#the-next
 ## With a catalogue
 
 A catalogue is a signed list of the newest DuffOS and of programs, in a folder on a web server. If somebody gives you the
-address of such a folder, an administrator sets it once:
+address of such a folder, set it at the prompt. With users, type `admin` before it:
 
 ```
 reg set system/update/source = https://...
