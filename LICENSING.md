@@ -35,5 +35,5 @@ The crates that DuffOS uses have licences of their own, and so has the font
 `/System/Apps/licences.txt` on the disk of DuffOS has their texts.
 
 The secret half of the key that updates of DuffOS are signed with is not part of
-the source. Whoever makes a DuffOS of their own signs with a key of their own (see "Keys
-of whoever publishes DuffOS" in the README).
+the source. Whoever makes a DuffOS of their own signs with a key of their own (see
+[Keys](docs/building/keys.md)).
