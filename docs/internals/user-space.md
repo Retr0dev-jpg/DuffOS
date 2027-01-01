@@ -13,14 +13,14 @@ A program is an ELF executable, linked to run at any address, for `x86_64-unknow
 system has to know without running it: `id`, name, version, the version of the system calls, the window, the picture,
 the files it opens and [what it asks for](../sdk/permissions.md).
 
-`crates/exe` reads the file. It refuses one whose parts overlap or lie outside the memory of a program, that wants
-memory which is writable and executable at once, or that has no note.
+`crates/exe` reads the file and refuses one that has no note, whose parts lie where they may not, or that wants memory
+which is writable and executable at once.
 
 * **Places.** The image, the memory a program asks for and its stack begin at random addresses at each start
   ([Memory layout](memory-layout.md)). The kernel itself is always where the firmware has put it.
 * **Shared pages.** Code and constants are in memory once for all runs of the same file, compared to the last byte
-  (`kernel/src/user/shared.rs`). Who shares pages can measure which of them the other one uses. So a program that is told
-  secrets writes `share: "no"` into its note, as the PDF Viewer does.
+  (`kernel/src/user/shared.rs`). A program that is told secrets writes `share: "no"` into its note, as the PDF Viewer does,
+  because who shares pages can measure which of them the other one uses.
 * **Libraries.** A program can open a library by name and gets a table of functions. Only files in `/System/Libraries`
   are taken, because a library has the rights of the program it is in. There is one, `tls.dlib`, which
   `duffos_sdk::web` opens with the first `https://`.
@@ -60,7 +60,7 @@ How things look, the words of the log and what the registry holds are not part o
   has a `[ WARN ]` line with the reason, whoever started the program is told it, and the desktop shows a notice if it had
   a window.
 * **Ending always works.** "End it" is a mark that is looked at on the way out of every system call and interrupt. So a
-  program that never calls the kernel is gone within a tick of 10 ms. Every wait in a call has to end when it is set.
+  program that never calls the kernel is gone within a tick of 10 ms. A new call that waits has to look at it too.
 * The Task Manager asks a program to close and ends it after three seconds. At the shutdown it has ten.
 * Whatever a program had open is closed by the kernel: files, pipes, connections, USB devices, claimed disks.
 
@@ -95,8 +95,8 @@ the panel of the kernel, and the yes holds for that program until it ends.
 
 ## Direct access to devices
 
-* **Disks as such** (`duffos_sdk::disk`) are for programs of the system, as administrator. Reading is free; for writing
-  a program claims a part first. A claim is refused if an open volume or another program has the place.
+* **Disks as such** (`duffos_sdk::disk`) are for programs of the system, as administrator. Before it writes, a
+  program claims a part, which is refused if an open volume or another program has the place.
 * **USB devices** that no driver uses (`duffos_sdk::usb`) take the permission `printer`, `camera` or `usb`. Keyboards,
   mice, disks, hubs, and adapters for sound, network and Bluetooth are never given out, and nothing is in safe mode.
 
