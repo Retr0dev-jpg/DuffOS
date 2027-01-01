@@ -49,6 +49,7 @@ addresses on the stack.
 
 The report can be saved only if DuffOS runs from a SATA or an NVMe disk, not from a USB disk or from memory, and not if the error comes
 before the disk is used. DuffOS says at the start if it cannot.
+The file `/System/Logs/failure.raw`, of 64 KiB, is the room kept free for the report; leave it there.
 
 If you built DuffOS yourself, `build/duffos-kernel.map` translates the addresses ("kernel image + offset") into names of functions.
 How the report gets to the disk is in [The report of a panic](../internals/firmware-and-power.md#the-report-of-a-panic).

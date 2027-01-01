@@ -12,7 +12,7 @@ The page *About* of Settings says how much there is and how much is free, and th
 memory. **Swap...** on that page turns it off: "Move memory to the disk" or "Keep all of it in memory", from the next start on. In the
 registry that is `system/memory/swap`, `yes` or `no`.
 
-The log has the line `Started swap (...)`, or one that begins with `No swap:` and says why.
+The log has the line `Started swap (...)`, or one that says why there is none (`No swap: ...`).
 
 ## What to know
 
