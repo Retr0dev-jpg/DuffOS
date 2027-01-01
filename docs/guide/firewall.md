@@ -55,8 +55,8 @@ Above the lists is what happens where you have said nothing:
 
 *Answer pings at home*, on the page *Network*, says whether other devices at home can ping the computer.
 
-With [users](users.md) everybody has rules of his own. An administrator can write some for everybody, which nobody can open for himself,
-and only he can change the mode.
+With [users](users.md) everybody has their own rules. An administrator can write some for everybody, which nobody else can loosen,
+and only an administrator can change the mode.
 
 At the prompt, `firewall` shows how things stand, and `firewall programs`, `connections` and `kept` show the lists. `firewall end <number>`
 ends a connection; `firewall network home` or `public` says what the network is.

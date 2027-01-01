@@ -42,7 +42,7 @@ system the list has more: see [Starting an installed system](starting.md#choosin
 | Processors | one |
 | Swap | not used |
 | Backup | none is made by itself. You can open the program and put files back |
-| Keyboard | your layouts and the American one; System+Space changes the layout |
+| Keyboard | your layouts and the American one; the Windows key with the space bar changes the layout |
 | Battery, brightness, temperature, lid | not there. The power button works |
 | Touchpad on I2C | not found: use a mouse |
 
@@ -56,7 +56,7 @@ that changes something asks first, says what stays, and with users needs an admi
 
 | Row | What it does |
 |---|---|
-| Go back to DuffOS 0.6.0 (the version before) | uses the version before again from the next start on. The one that runs stays, and the same way leads back |
+| Go back to DuffOS ... (the version before) | uses the version before again from the next start on. The one that runs stays, and the same way leads back |
 | Check the disk | the next start looks through the whole volume and repairs it. If the disk is too full for that, damaged files may be deleted. A notification and `/System/Logs/check.txt` say what was found. The same as `reboot check` |
 | Put the settings back | the settings of the computer and your own are as on a new one. The old ones go into a folder `old` beside them |
 | Take a program off | removes an installed program |
@@ -65,7 +65,8 @@ that changes something asks first, says what stays, and with users needs an admi
 | Command Prompt | opens the prompt |
 
 *Put the settings back* keeps your files, the installed programs, the language, the keyboard, the time zone, the place of the
-backups and the paired Bluetooth devices.
+backups and the paired Bluetooth devices. All else goes: printers that you added, a network address set by hand, the firewall, and
+what you allowed to programs, which ask again.
 
 *Go back* and *Repair the start* work only on a DuffOS that was installed on a disk, not on a medium or an image. After a
 repair that makes the boot record new, the list comes at every start for five seconds. Nothing takes that back yet.

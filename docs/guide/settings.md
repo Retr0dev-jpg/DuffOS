@@ -36,8 +36,8 @@ on a sign in the taskbar. What you change takes effect at once and is kept.
 
 With the keyboard, Up and Down choose the page, Tab goes to what is on it, and Space or Enter presses it.
 
-Two settings wait for the next start: the number of processors, and swap. What you choose on the page *Start* holds for one
-start only.
+The number of processors and swap wait for the next start, and on a real computer so does the size of the screen. What you choose on
+the page *Start* holds for one start only.
 
 ## The size of the screen
 
@@ -61,6 +61,12 @@ same time. Summer time then comes and goes by itself, and the page says when.
 *Automatic* uses the clock of the computer as it is. A fixed zone such as `+01:00`, set in the registry, has no summer time.
 
 To set the clock by hand, switch off the time from the network, fill in the fields and press **Set**.
+
+## What stays English
+
+Most samples, the texts in `/docs`, the log, the report of a failure, the names of commands and the keys of the registry are English in
+every language. So are the names of the standard folders on the disk: *Documenti* in the File Explorer leads to `Documents`. A text
+without a translation is shown in English.
 
 ## With several users
 

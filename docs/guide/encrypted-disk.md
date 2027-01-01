@@ -5,7 +5,7 @@
 DuffOS can encrypt the partition that holds the system and your files. Without the password of the disk or its recovery key
 nobody can read them while the computer is switched off.
 
-**Who loses both the password and the recovery key has lost the files.** There is no other way in. Keep a
+**Whoever loses both the password and the recovery key has lost the files.** There is no other way in. Keep a
 [backup](backup.md), and keep the paper with the recovery key away from the computer, for it opens the disk like the password.
 
 **No real computer has started from an encrypted disk yet**; it was tried only in QEMU, and nobody from outside has checked
@@ -18,7 +18,7 @@ You can only do it when you install DuffOS, and only with DuffFS, not with FAT32
 1. In [*Install DuffOS*](installing.md), tick *Encrypt the disk*, or *Encrypt the new partition* beside another system.
 2. Write down the **recovery key**, 40 letters and digits in eight groups. It is shown this once.
 3. Type the key on the next page.
-4. Type the **password of the disk** twice. Take a long one: who has the disk can guess on another computer, where nothing
+4. Type the **password of the disk** twice. Take a long one: whoever has the disk can guess on another computer, where nothing
    makes them wait.
 
 To encrypt a stick, install DuffOS on it. *Disks* cannot make an encrypted volume, and a DuffOS that is already there cannot
@@ -49,7 +49,7 @@ present password or recovery key. The old one then no longer opens the disk.
 
 If the page says that the change is not complete, keep both the old and the new one, and try again.
 
-**A new password does not reach old copies.** Who copied the disk earlier and knows the old password can open that copy, and
+**A new password does not reach old copies.** Whoever copied the disk earlier and knows the old password can open that copy, and
 with the key in it later copies too. If your password became known, install again and copy your files back.
 
 ## An encrypted stick or second disk
@@ -59,7 +59,7 @@ type `disks -o <name>` at the prompt, and give its password. It is closed when y
 
 ## What it protects, and what it does not
 
-Everything on the volume is encrypted: files, names, sizes, folders, registry, logs. Who has the disk can still see
+Everything on the volume is encrypted: files, names, sizes, folders, registry, logs. Whoever has the disk can still see
 
 * that there is an encrypted DuffOS, how large it is, how many passwords and keys open it, and about how much was ever written,
 * the partition that the computer starts from: the kernel, language, keyboard layout and size of the screen,

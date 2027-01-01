@@ -81,7 +81,7 @@ permissions* turns the page round: choose a permission to see the programs that 
   next picture.
 * *Forget* takes back all your answers about a program, so that it asks again.
 * On a computer with [users](users.md) everybody has their own switches. *For everybody on this computer* shows those that
-  hold for all; an administrator has to agree to a change there, and nobody can switch on for himself what is refused there.
+  hold for all; an administrator has to agree to a change there, and nobody can switch on for themselves what is refused there.
 
 [The log](log.md) has a line for each answer, for each file that a program is given, and for each kind of thing that it is
 refused.

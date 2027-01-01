@@ -57,7 +57,7 @@ reg set system/update/source = https://...
   marked program, *Update all* for all that have a newer version. The question shows what the program wants to do and which
   other programs come with it.
 * **Look for new versions once a day** is off until you tick it. The computer then tells you once about each new version,
-  and installs nothing by itself. `update.app --check` looks at once.
+  and installs nothing by itself. `/System/Apps/update.app --check` at the prompt looks at once.
 
 A catalogue has to be signed with the key of DuffOS too, and one that is older than the last one is refused. A program from
 another maker never replaces one that you have installed.

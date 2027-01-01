@@ -87,4 +87,4 @@ encrypted disk.
 | `/System/Apps`, `/System/Libraries`, `/System/Languages`, `/System/Fonts` | what belongs to the version that runs |
 | `/System/Versions/<version>` | what belongs to the other version |
 
-How the start works inside is in [Booting](../internals/boot.md).
+How the start works inside is in [Boot sequence](../internals/boot.md).

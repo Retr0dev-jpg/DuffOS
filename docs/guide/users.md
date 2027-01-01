@@ -5,7 +5,7 @@
 A computer with DuffOS has no users at first: whoever sits in front of it uses everything and is asked for nothing. With users,
 everybody signs in, has files and settings of their own, and needs an administrator for what concerns the whole computer. When the last user is removed, all is as before.
 
-**Passwords of users do not protect the disk.** Who takes the disk out or starts another system reads everything on it,
+**Passwords of users do not protect the disk.** Whoever takes the disk out or starts another system reads everything on it,
 unless the [disk is encrypted](encrypted-disk.md).
 
 ## Making and changing users
@@ -94,7 +94,7 @@ On [DuffFS](file-system.md), which a new installation has, every file has an own
 do with it.
 
 * Nobody gets into your home folder but an administrator, who is asked first.
-* A new file belongs to who makes it, and is as open as its folder: in `/tmp` others can read and change it.
+* A new file belongs to whoever makes it, and is as open as its folder: in `/tmp` others can read and change it.
 * Change rights in the Properties of the File Explorer, or with `rights` at the [Command Prompt](command-prompt.md). Only an
   administrator can give a file to somebody else (`rights -u`).
 * A copy is a new file. A file that you move keeps its owner and rights.

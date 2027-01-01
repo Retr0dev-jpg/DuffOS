@@ -89,7 +89,7 @@ share, and a table.
 tries the bad places again. What is missing is zeros in the image and is listed in `<name>.missing.txt` beside it.
 
 * **You are told what will be lost**, with the name of the partition, the disk and its size. Before a whole disk is erased you
-  have to type the word "erase". With [users](users.md) an administrator is asked before the first change.
+  have to type a word that the question names ("erase" in English). With [users](users.md) an administrator is asked before the first change.
 * **It does not touch** the disk DuffOS runs from, the one the computer was started from, disks that Windows uses together, and
   what another program holds. Partitions of Windows and Linux can be deleted, but not formatted. A disk with the older kind of
   table (MBR) can only get a new table or an image. A grey button says why.

@@ -6,7 +6,8 @@
 so it has to be started from the ISO image, from [a stick](real-hardware.md), or from another disk.
 
 **It was never run on a real computer, nor beside a real Windows or Linux.** Take a disk that may be lost, or have a
-copy of everything on it. [A first try on a PC](../testing/first-pc.md) has the order in which to try things.
+copy of everything on it. [Checklist for installing and disks](../testing/manual-install.md) has the order in which to try
+things.
 
 ## Step by step
 
@@ -15,7 +16,7 @@ copy of everything on it. [A first try on a PC](../testing/first-pc.md) has the 
 2. *Where should DuffOS go?* Choose the disk. Each one is shown with its size, how it is connected and what is on it.
 3. *What should be done with this disk?* Choose one of the [ways](#the-ways) below. One that cannot be used is grey
    and says why.
-4. *Ready to install* shows the disk as it will be and says everything that will be done, what is lost first, in
+4. *Ready to install* shows the disk as it will be and says everything that will be done; what is lost comes first, in
    red. Tick the [boxes](#the-boxes) you want. Until here nothing was written, and *Cancel* ends the
    program.
 5. Only if you encrypt the disk: write down the recovery key of 40 letters and digits, type it again, and choose the

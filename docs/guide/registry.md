@@ -44,11 +44,11 @@ At the left are the folders, at the right the values. Settings that are not stor
 | `user/...` | what you allow programs (`user/permissions/...`); with users, also your own settings | programs of the system |
 | `secret/...` | secrets of the system. `secret/bluetooth` has the keys of paired devices | programs of the system; `secret/bluetooth` only the system itself |
 
-With users, each has his own `types`, `user` and `apps`. Your own settings have the name they have in `system`: `user/desktop/colour` goes
+With users, each has their own `types`, `user` and `apps`. Your own settings have the name they have in `system`: `user/desktop/colour` goes
 before `system/desktop/colour`. [Settings](settings.md#with-several-users) lists which settings are your own.
 
 The branches are text files in `/System/Registry`: `system.txt`, `types.txt`, `user.txt`, `secret.txt` and `apps/<name>.txt`. With users,
-[each has a folder for his](users.md). If a line or a file is damaged, the system ignores it, writes a line to the log and uses the
+[each has a folder for theirs](users.md#where-the-files-are). If a line or a file is damaged, the system ignores it, writes a line to the log and uses the
 defaults.
 
 **`secret.txt` is not encrypted.** No program can open it, but whoever takes the disk out can read it. An
@@ -83,7 +83,7 @@ The keys of the network are in [The network](network.md).
 
 ## Updates, backup and camera
 
-With users, each has his own backup keys, under `user/backup/`; those below are for the backup of everybody.
+With users, each has their own backup keys, under `user/backup/`; those below are for the backup of everybody.
 
 | Key | What it holds | Default |
 |-----|---------------|---------|

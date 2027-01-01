@@ -76,7 +76,7 @@ sata0:0.fileName = "DuffOS-<version>.iso"
 ```
 
 Nothing is kept after a restart. To keep a system, add an empty hard disk on the SATA controller as well and
-[install DuffOS](installing.md) on it.
+[install DuffOS](installing.md) on it. **Nobody has tried that in VMware.**
 
 ## With a USB controller
 

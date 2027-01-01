@@ -50,7 +50,7 @@ put into.
 If the disk is locked, press F5 or choose it again to type the password; a daily backup does not ask, and says that the disk is locked.
 
 With [users](users.md) you back up your own files, and nobody gets at yours through DuffOS. An administrator can choose *The files of
-all users* behind *Whose*, which also takes the settings of the computer. Such a backup is made only when he starts it.
+all users* behind *Whose*, which also takes the settings of the computer. Such a backup is made only when the administrator starts it.
 
 **Without DuffOS** you can still put the files together on any computer: the text files in `snapshots` say which pieces in `objects`
 belong to which file. A piece has 16 MiB at most; one whose name ends with `.gz` is packed with gzip.
