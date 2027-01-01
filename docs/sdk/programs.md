@@ -1,4 +1,9 @@
-# A program
+# The parts of a program
+
+**Code:** `sdk/src/`, `crates/exe/src/manifest.rs`, `DuffOS-Apps/hello/`, `DuffOS-Apps/peek/`
+
+A program has a note that says what it is, a function it begins with, and the modules of the SDK for the rest. There is
+no standard library, but `core` and `alloc` are there: `Box`, `Vec`, `String` and `format!` work.
 
 ```rust
 #![no_std]
@@ -8,18 +13,17 @@ use duffos_sdk::{env, fs, println};
 
 duffos_sdk::program! {
     main: main,
-    id: "hello",
-    name: "Hello",
+    id: "show",
+    name: "Show",
     version: env!("CARGO_PKG_VERSION"),
 }
 
 fn main() -> i32 {
-    println!("Hello from {}", env::path());
     for path in env::arguments() {
         match fs::read_to_string(path) {
             Ok(text) => println!("{text}"),
             Err(error) => {
-                println!("{path}: {error}");
+                println!("{path}: {}", fs::describe(error));
                 return 1;
             }
         }
@@ -28,182 +32,85 @@ fn main() -> i32 {
 }
 ```
 
-* There is no standard library. `core` and `alloc` are there: `Box`,
-  `Vec`, `String` and `format!` work, on memory the SDK asks the system
-  for.
-* `program!` names the function the program begins with and says what the
-  program is. All of it goes into a note inside the file, and the system
-  starts no file without that note; the Menu, the File Explorer and the
-  Installer read the note without starting the program. The macro adds the
-  version of the system calls the program was built against. A program goes
-  on running when the system gets newer, as the file it is (the promise of
-  DuffOS 0.7, in `crates/abi/src/lib.rs` of its repository); one that was
-  built for a newer system than the one at hand is refused, by the system
-  and by the Installer, and the words say so.
+## The note
 
-  | Line | What it says |
-  |---|---|
-  | `main` | The function the program begins with. It returns nothing, or the code the program ends with. |
-  | `id` | The name the system knows the program by: small letters, digits and `-`. Its keys in the registry are under `apps/<id>/`. |
-  | `name` | What people read: in the Menu, on the title bar, in the Task Manager. |
-  | `version` | Usually `env!("CARGO_PKG_VERSION")`, the version in `Cargo.toml`. |
-  | `window: "640x400"` | The program has a window, of this size at first. Without this line it writes to whoever started it and has no window, unless it opens one while it runs ([Several windows](threads-and-windows.md#several-windows)). |
-  | `window_min: "320x200"` | The window cannot be made smaller than this. |
-  | `window_when_read: "no"` | No window when the program is started by one that reads its output, as the Command Prompt does. `Window::open()` is `None` then. `archive` is the example: a window from the File Explorer, lines at the prompt. |
-  | `window_unless: "-c"` | No window when the first argument is this word and the program is started with something to read, or by one that reads what it writes. `Window::open()` is `None` then. `prompt` is the example: `prompt.app -c "..."` is what `sh -c` is elsewhere. |
-  | `prompt: "yes"` | A program without a window that belongs into the Command Prompt. It can be packed and installed, and is started at the prompt by its `id`; chosen in the Menu, on the desktop or in the File Explorer it opens a prompt in which it runs. |
-  | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock`, `peek` and `pictures`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. Never an emoji: see the rule below the table. |
-  | `single: "yes"` | There is one window of the program at a time: starting it again brings that window to the front. |
-  | `opens: "txt, md"` | The endings of the files the program opens; `"*"` for every file. The File Explorer offers the program under "Open with" for them, and hands it the path of the file as its first argument. |
-  | `needs: "clock >= 2.1.0, system >= 0.7.0"` | What has to be there before the program can be installed: other programs by their id, each with the first version that will do or without one, and `system` for DuffOS itself; 32 at most. See [What a program needs](packages.md#what-a-program-needs). |
-  | `asks: "network, files-read"` | What the program may do beyond its window, its settings and its own folders. The user is asked once whether he allows it, and a call that needs a word he has not allowed, or that is not named here, answers `Error::NotAllowed`. The words: `files`, `files-read`, `documents`, `pictures`, `network`, `network-listen`, `programs`, `printer`, `camera`, `usb`, `microphone`. Without the line the program asks for nothing. See [What a program may do](permissions.md). |
-  | `reaches: "api.example.com, *.example.com:443"` | Which servers the program uses, 16 at most. The user allows them when he installs it; about any other one he is asked. See [Which servers a program uses](permissions.md#which-servers-a-program-uses). |
-  | `share: "no"` | The program shares nothing with a copy of itself. Without this line its code and its constants are in memory once, however often it runs, and every run is at a place of its own all the same. For a program that is told secrets, such as a password: a copy that somebody else has started could find out otherwise, by measuring how fast its own code is there, which part of it was used last. |
-  | `about` | A sentence about the program. It goes into the package, and the Installer shows it, translated if the program has it in the language of the user. |
+The lines of `program!` go into the file. The Menu, the File Explorer and the Installer read them without starting the
+program. The first four must be there, in this order.
 
-  **No emoji as icons** (a rule of the project). The picture of a program
-  and every picture inside its window (on a button, in a list, beside an
-  item of a menu) is one of the system's pictures (`gui::icons`, by name)
-  or a drawing of the program's own, made of the shapes above. No emoji,
-  and no other character, stands in for an icon; the font of the system
-  has none of them. A picture the system lacks is drawn: as the program's
-  own, or, for a program of the system, as a new picture in
-  `crates/gfx/src/icons.rs` of the DuffOS repository.
+| Line | What it says |
+|---|---|
+| `main` | The function the program begins with. It returns nothing, or the code the program ends with |
+| `id` | The name the system knows the program by: small letters, digits and `-`. Its registry keys are under `apps/<id>/` |
+| `name` | What people read in the Menu, on the title bar and in the Task Manager |
+| `version` | Usually `env!("CARGO_PKG_VERSION")` |
+| `about` | A sentence about the program, which the Installer shows |
+| `icon` | One of the system's pictures by name (`"gear"`), or a drawing of your own, see below |
+| `window: "640x400"` | The program has a window, of this size at first. Without it the program writes to whoever started it |
+| `window_min: "320x200"` | The smallest size of the window |
+| `window_when_read: "no"` | No window when the program that starts it reads its output, as the Command Prompt does. `Window::open()` is `None` then. Example: `archive/` |
+| `window_unless: "-c"` | No window when this is the first argument and the program is given something to read, or is read from. Example: `prompt/` |
+| `prompt: "yes"` | A program without a window for the Command Prompt. It can be packed and installed, and is started there by its `id`; opened elsewhere, it gets a prompt to run in |
+| `single: "yes"` | One window at a time: starting it again brings that window to the front |
+| `opens: "txt, md"` | The endings of the files it opens, `"*"` for all. "Open with" offers it for them, and the path is its first argument |
+| `needs: "clock >= 2.1.0, system >= 0.7.0"` | What must be there to install it, 32 at most ([packages](packages.md)) |
+| `asks: "network, files-read"` | The [permissions](permissions.md) it asks for |
+| `reaches: "api.example.com"` | The [servers](permissions.md#which-servers-a-program-uses) it uses, 16 at most |
+| `share: "no"` | Shares no memory with a copy of itself. For a program that is told secrets: another copy could otherwise measure which part of the code was used last |
 
-* What the SDK offers: `env` (arguments, the path of the program, its current
-  folder), `io` and the macros `print!` and `println!` (the output goes to
-  whoever started the program: the window of the prompt, or the file after
-  `>`), `fs` (whole files and parts of them, folders, the volume; `replace`
-  puts a file in the place of another one in one step, so that a power cut
-  leaves the old one or the new one whole; `sync` waits until everything is on
-  the disk), `time`, `random` (see "Random numbers and universal time" below),
-  `appearance` (how the user wants things to look) and `lang` (the texts in the
-  language of the user; see "Themes" and "Texts in other languages" below),
-  `notify` (telling the user something when the window is not in front; see
-  "Notifications" below), `sound` (playing; see "Sound" below), `power` (the
-  battery, the plug, the temperature and the brightness; see "The battery and
-  the brightness" below), `mem`, `system` (the computer: its version, its
-  processors, how its memory is used, `system::memory()`, how many touchpads
-  there are), `cpu` (what the processor can do that not every one can),
-  `process` (ending, starting another program, reading what it writes, waiting
-  for it, and `set_level`, by which a program says that nobody waits for its
-  work), `thread` and `sync` (several things at the same time; see "Threads"
-  below), `registry` (the program's own keys, `apps/<id>/...`, and reading the
-  settings of the system), `programs` (what a file says about its program, the
-  programs the system knows, the kind of a file), `packages` (reading,
-  installing and removing packages, who has signed one, and which programs need
-  another: only a program of the system may write where they go; checking a
-  signature takes the feature `signatures`), `library` (opening a library of the
-  system; `web` does it by itself), `net` (the network; see "The network"
-  below). With the feature `float` also `float::math`, and with the feature
-  `web` also `web`, which fetches from the web (see "From the web" below). With
-  the feature `catalogue` also `catalogue`, which fetches the list of what there
-  is on the network, checks who has signed it and says what is newer than what
-  is installed; `update/src/programs.rs` is the example.
-* With the feature `gui` of the SDK: `gui::window` (the windows, their events,
-  drawing into them, menus; see "Several windows" below), `gui::canvas`,
-  `painter`, `font`, `theme` and `icons` (the drawing code the desktop itself
-  draws with), `gui::resize` and `gui::view` (a picture made larger and
-  smaller, and how it lies in a part of a window), `gui::widgets` (buttons,
-  text fields, scroll bars, dialogs, which can carry a box to tick under their
-  text, ask for a password (`Dialog::masked`) or stay with a bar for as long as
-  something goes on (`Dialog::run_while`), the file picker, which reaches every
-  disk and opens one that is closed, the chooser of "Open with", the panel to
-  print, and `Slider`, a knob on a line for how loud, how bright or how far
-  something is), `print` (see "Printing" below), `gui::text` (text that is
-  being edited), `gui::keyboard` (the layouts the keyboard can have),
-  `clipboard`, `drag` (things carried from one window to another with the
-  mouse; see "Dragging" below), `files` (copying, moving and deleting with a
-  report of what was done), `volumes` (sticks and other disks; see "Other
-  volumes" below), and some that are for the programs of the system only:
-  `boot` (how this system was started, in safe mode for instance, whether
-  Secure Boot is on and who has signed the kernel, which version one could go
-  back to, what the next start can be asked for and `set_next_start`, which
-  asks for it once, and what the computer starts, as its firmware has it),
-  `disk` (the disks as such: a program can read any sector, and write to the
-  part it has claimed; Install DuffOS works with it), `usb` (devices on the USB
-  that no driver of the system wants: a program takes an interface for itself
-  and moves bytes over it, or takes the packets of a stream as they come
-  (`Interface::stream`), each with its length and whether something was lost before
-  it; the list is for every program, and one that is not of
-  the system takes a device with the word `printer`, `camera` or `usb`;
-  `prompt/src/usb.rs`, `print/src/usb.rs` and `camera/src/eye.rs` are the examples), `users` (who uses
-  the computer, making and changing them, locking the screen, signing out; whoever is needed
-  for it is asked by the system, and no password comes by the program),
-  `bluetooth` (how the adapter stands, the devices that are paired and those
-  that are near, looking for some, pairing, connecting and forgetting one;
-  `settings/src/pages/bluetooth.rs` is the example, and it needs no `gui`),
-  `rights` (having an administrator asked; see below), `update` (reading,
-  checking and writing a new version of the system, `prepare`, which says
-  whether the next start can try one that lies in `/System/Versions` and what
-  it would cost, `enter`, which has it do so, `versions` and `go_back`, which
-  name the ones that are there and return to the one before; `update/` is the
-  example), with the feature `permissions`, `permissions` (what each
-  program asks for and what was said to that; Settings and the Installer work
-  with it), and, with the feature `disk-lock`, `disklock` (whether the disk of
-  the system is encrypted, having its password or its recovery key changed, and
-  the lock of a new encrypted volume; a recovery key as it is written down and
-  typed back. The passwords are asked for by the system; Settings and Install
-  DuffOS work with it).
-* The keys a program is told of are those of the layout the user has chosen:
-  `Key::Character` is the letter that came out, whatever key it is on, and
-  Ctrl+Z is the key that says Z. The right Alt key, where it brings the third
-  sign of a key, is no Alt for a program.
-* A path that does not begin with `/` is read from the current folder of
-  the program, which is the folder the prompt was in when it started it.
-* A program begins with one thread and can start more, which run on as many
-  processors as the computer has. Each may use the floating-point and vector
-  registers, and finds in them what it left there, whatever other threads and
-  programs do and whichever processor it goes on with; the scenarios of the
-  system show that. The compiler does without them unless the program asks for
-  them; see "Floating-point numbers" below.
-* What a program writes to a file is on the disk some seconds later by
-  itself. One that tells the user that something is safe calls `fs::sync`
-  first, as Notepad does before it says "Saved".
-* A program that panics, in whichever thread, prints where and why and ends
-  with code 101, but for a thread that was begun to end alone (see "Threads"
-  below). A program that does what it may not (touches memory that is not its
-  own, runs an instruction that is the kernel's) is ended by the system, which
-  writes the reason to the log and hands it to whoever started the program. If
-  the program had a window, the desktop says so in a notification.
-* **A program can be ended without having done anything wrong**, when the memory
-  of the whole computer runs out. It is not asked, and what is not saved is
-  lost. One of others goes before one of the system; among those one without
-  unsaved work (`set_unsaved`) before one that has some, one that is behind
-  before the one the user works in, and then the one that has the most memory.
-  Before it comes to that, programs that want more memory get none, and what
-  programs have not used for a while is moved to the disk, encrypted, if the
-  computer has a partition for it (`system::memory()` says how much room there
-  is and how much is taken). A program need not know of that; its memory comes
-  back when it touches it, only later than usual.
-* A program that is not of the system may do little without being allowed to:
-  see [What a program may do](permissions.md).
-* **A computer can have users**, and a program need not know. `/Home` is the
-  home of whoever is signed in, in every path that a program names or is told,
-  and `/System/Recycle` the bin of that one; the keys under `apps/<its id>/`
-  are that user's too. So nothing of one user is found under these names by a
-  program that another one has started, and what belongs to all users of a
-  program has no place yet. Where the files really are (`/Users/anna`) is not
-  worth writing down anywhere: it changes when the first user comes and when
-  the last one goes. When a user signs out every program is asked to end as at
-  a shutdown.
-* **Files have an owner and rights** on a volume with DuffFS, which is what the
-  system runs from unless it was installed with FAT32. A file that a program
-  makes belongs to whoever is signed in, and in most programs that is all there
-  is to it. `fs::access` says whose a file is and who else may read or change
-  it, and `fs::set_access` changes that, for its owner or an administrator;
-  both answer `Error::Unsupported` where nothing of the kind is kept, on FAT32
-  and on every volume but the one of the system. `files/src/owners.rs`, with
-  the boxes in *Properties*, is the example.
-* **A program of the system that changes something for everybody**, or a file
-  outside the home and `/tmp`, gets `Error::NotAllowed` on a computer with
-  users. `rights::with_administrator(&said!("Change the size of the screen"),
-  || ...)` does it, and if an administrator is what is missing has the system
-  ask for one, with that reason, and does it again. The password goes to the
-  system and to no program, a yes holds until the program ends, and what comes
-  back after a no is `Error::Cancelled`, about which nothing is to be said. On
-  a computer without users nobody is asked. A program from elsewhere cannot ask
-  at all, and one that opens files of others for the user, as Notepad does,
-  should not. A setting that is a matter of taste belongs to the user:
-  `registry::settings_key(system::THEME)` says where it is to be written, and
-  `system::read` looks in both places.
+A drawing stands on a grid of 64 by 64, in layers of one colour (`#RRGGBB`, or `tint` for the colour of text). The
+shapes are `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`; `clock/` and `peek/`
+have examples. **Use no emoji and no other character as an icon**, neither here nor inside your window: the font of the
+system has none of them. `gui::icons` has pictures by name.
+
+## The modules of the SDK
+
+A feature is switched on in the `Cargo.toml` of the program:
+`duffos-sdk = { workspace = true, features = ["gui"] }`.
+
+| Feature | Modules |
+|---|---|
+| none | `env`, `io`, `stream`, `fs`, `time`, `random`, `mem`, `process`, `thread`, `sync`, `poll`, `registry`, `programs`, `packages`, `system`, `cpu`, `power`, `net`, `sound`, `notify`, `appearance`, `lang`, `drag`, `library`, `usb` |
+| `gui` | `gui::window`, `gui::canvas`, `gui::painter`, `gui::font`, `gui::theme`, `gui::icons`, `gui::widgets` (buttons, fields, scroll bars, sliders, dialogs, the file picker), `gui::text`, `gui::keyboard`, `gui::view`, `gui::resize`, `clipboard`, `files` (copying, moving, deleting), `volumes`, `print` |
+| `float` | `float::math`. The program also needs the word `float` in [`programs.txt`](building.md#the-list-of-programs) |
+| `web` | `web`, which fetches over HTTP and HTTPS |
+| `signatures` | Checking in `packages` who has signed one |
+
+For [programs of the system](system-programs.md) there are more: `boot`, `disk` and `update` (with `gui`), `users`,
+`rights`, `bluetooth`, `firewall`, and the features `permissions`, `disk-lock` and `catalogue`.
+
+## Files
+
+* A path that does not begin with `/` starts in the current folder of the program, which is the folder the prompt was
+  in.
+* What you write is on the disk some seconds later. Call `fs::sync` before you tell the user that something is safe.
+* `fs::replace` puts a file in the place of another in one step: a power cut leaves the old one or the new one whole.
+* On DuffFS a file has an owner and rights. A file that you make belongs to whoever is signed in. `fs::access` and
+  `fs::set_access` read and change that; on FAT32 and on other volumes they answer `Error::Unsupported`.
+
+## Users
+
+A computer can have users, and a program need not know. `/Home` is always the home of whoever is signed in, and the
+keys under `apps/<id>/` are that user's. Never store the real path (`/Users/anna`): it changes when the first user comes
+and when the last one goes. There is no place yet for what belongs to all users of a program. Signing out asks every
+program to end, as a shutdown does.
+
+## Keys
+
+A program is told what the layout of the user makes of a key: `Key::Character` is the letter that came out, and Ctrl+Z
+is the key that says Z. The right Alt key is no Alt for a program where it brings the third sign of a key.
+
+## How a program ends
+
+| What happens | What follows |
+|---|---|
+| `main` comes back | The program ends with its code, whatever its other threads do |
+| It panics | It prints where and why, and ends with code 101 |
+| It does what it may not, such as touching memory that is not its own | The system ends it, writes the reason to the log and tells whoever started it. If it had a window, a notification says so |
+| **The memory of the computer runs out** | The system may end it without asking, and what is not saved is lost |
+
+Before the last one happens, programs that want more memory get none, and memory that was not used for a while goes to
+the [swap partition](../guide/swap.md), if there is one. Programs from elsewhere are ended before those of the system,
+those without unsaved work before those with some, those in the background before the one in use, and then the largest.
+So call `set_unsaved` on your window when there is something to lose. `system::memory()` says how full the computer is.
+
+If nobody waits for what your program is doing, say so with `process::set_level`.
