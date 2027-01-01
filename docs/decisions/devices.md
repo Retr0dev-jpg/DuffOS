@@ -234,12 +234,13 @@ is refused.
 
 ### A document that is cut off is cleared in the printer
 
-**Question:** What if printing stops in the middle of a page?
+**Question:** What if printing over a cable stops in the middle of a page?
 
-**Choice:** The printer is told to throw the rest away. Otherwise it would print half a page with the next document,
-on the paper of somebody else.
+**Choice:** The printer is told to forget what it has, at the latest before the next document. Otherwise it would
+print half a page with the next document, on the paper of somebody else.
 
-**What follows:** Every new way to a printer has to do the same.
+**What follows:** This also holds when the program was ended or the cable pulled out: `print.app` finds out before it
+sends the next document.
 
 ## Cameras
 
