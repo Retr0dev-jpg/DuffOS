@@ -15,7 +15,7 @@
 //! Installer, Archive, Pictures and the PDF Viewer, which are started by opening
 //! a file; the Desktop, which the system starts itself and which draws the icons on the
 //! background; Welcome, which the system starts on a computer that DuffOS has just been
-//! installed on; and Message, which other programs start when they have
+//! installed on; Recovery, which has a start of its own; and Message, which other programs start when they have
 //! something to ask. Every key adds a program behind them, and such a
 //! program is in the Menu. What a program is called and which picture stands
 //! for it is not stored here: the file of the program says so itself, in its

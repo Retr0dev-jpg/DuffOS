@@ -351,7 +351,7 @@ const NOT_OFFERED: FsError = FsError::Unsupported("its file system does not do t
 /// The second half of the trait is what several parts of the system have
 /// agreed to need. Those operations have a default that answers
 /// [`FsError::Unsupported`], so that a file system says itself what it does
-/// not do; the comment of each says which step of `PLAN-PHASE-7.md` fills it.
+/// not do.
 pub trait FileSystem {
     /// Lists a folder, or says why something in it may be missing from the list: whoever
     /// calls this has all of it. The entries `.` and `..` are not included.

@@ -15,7 +15,7 @@
 //! The two folders each get a `README.txt`; the texts and the scripts are the
 //! files in `packaging/`. The folders are not packed into archives here:
 //! that is left to the tools of whoever publishes them (see
-//! `.github/workflows/release.yml`), so that this tool needs no code for an
+//! `.github/workflows/ci.yml`), so that this tool needs no code for an
 //! archive format.
 //!
 //! The packages among the samples have versions of their own. If one of them was

@@ -52,7 +52,7 @@ The machine has no USB controller, on purpose: without one, VMware makes
 keyboard and mouse PS/2 devices, which is the simplest machine DuffOS runs
 on. The disk is on a SATA controller. DuffOS also has drivers for a USB 3
 controller with a keyboard, a mouse and a disk on it; VMware's own USB
-mouse is not one it can use, though. The README of the repository
+mouse was not tried yet, though. docs/guide/vmware.md in the repository
 describes a machine with a USB controller.
 
 The network adapter is an Intel 82574L ("e1000e") on VMware's NAT

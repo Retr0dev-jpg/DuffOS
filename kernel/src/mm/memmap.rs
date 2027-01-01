@@ -19,7 +19,7 @@ pub const MAX_REGIONS: usize = 512;
 pub enum RegionKind {
     /// Free RAM the kernel may allocate.
     Usable,
-    /// RAM used by UEFI boot services. Left untouched (see the README).
+    /// RAM used by UEFI boot services. Left untouched (see docs/internals/memory-layout.md).
     BootServices,
     /// The kernel image and data allocated by it before exiting boot services.
     Loader,

@@ -28,7 +28,7 @@ const SECTOR_SIZE: u64 = 512;
 /// * `ethernet0`: an Intel 82574L (`e1000e`) on VMware's NAT network, which
 ///   gives the machine an address and the host's way out. `e1000` in its
 ///   place is an Intel 82545EM, which DuffOS knows as well.
-/// * Sound and floppy are left out because DuffOS does not use them.
+/// * Sound and floppy are left out: the first was never tried in VMware, and DuffOS does not use the other.
 const VMX: &str = r#".encoding = "UTF-8"
 config.version = "8"
 virtualHW.version = "14"

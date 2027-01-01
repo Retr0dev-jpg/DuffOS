@@ -46,7 +46,7 @@ The disk is on the SATA controller of this machine, and keyboard and mouse
 are the PS/2 devices QEMU gives it. The network adapter is an Intel 82574L
 ("e1000e") on QEMU's own network; "romfile=" keeps the firmware from
 looking for a system to start on the network. DuffOS also has drivers for a disk, a
-keyboard and a mouse on a USB controller (xHCI); the README of the
+keyboard and a mouse on a USB controller (xHCI); docs/building/qemu.md in the
 repository shows the options for such a machine. The disk can be an NVMe
 disk as well, with "-device nvme,drive=disk0,serial=disk0" in place of the
 line with "ide-hd". Other kinds of disk controllers (IDE, SCSI) are not

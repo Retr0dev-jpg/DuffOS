@@ -26,7 +26,7 @@
 //! [`Net::leads_to`] says whether there is a way to an address of either kind; one of them can be there without the other,
 //! and what is open with one goes on when the other one goes.
 //!
-//! What is small here, and said in the README: a listening socket takes
+//! What is small here, and said in docs/guide/limitations.md: a listening socket takes
 //! one connection at a time, with nobody queued behind it; a datagram
 //! carries 1472 bytes at most, and 1232 over IPv6, because the stack does not cut datagrams
 //! into pieces; a program has eight sockets at most.
