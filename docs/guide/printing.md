@@ -1,65 +1,68 @@
 # Printing
 
-**Printing**
+**Code:** `DuffOS-Apps/print/`, `DuffOS-Apps/settings/src/pages/printers.rs`, `crates/print/`, `sdk/src/print.rs`, `crates/registry/src/printers.rs`
 
-*Print* in Notepad, in the PDF Viewer and in Pictures (Ctrl+P) opens a panel that is the
-same in all of them: on what to print, on which paper (A4, A5, Letter or Legal), and
-all the pages or those from one number to another. For a printer that can do it
-there are also the number of copies, both sides of the sheet, and colour.
-**Save as PDF** is always the first thing in the list and needs no printer: it
-asks for a folder and a name, and writes a file that other computers can open
-and print. If something on a page of a PDF could not be shown, you are asked before it is printed.
+You can print from Notepad, Pictures and the PDF Viewer, on a printer on a USB cable or on the network, or into a PDF file.
 
-**A printer on a USB cable** is in the list while it is plugged in, a moment
-after somebody looks at the list: DuffOS asks it what it is, and the first
-printer there is at all becomes the one that is chosen beforehand. It is known
-again by its serial number, whichever port it is in. *Printers* in Settings
-shows "USB cable" beside it and cannot remove it, for it would be back at once.
-A printer that knows only a language of its own maker, as many cheap ones do,
-is refused with a sentence that says so; if it is on the network as well, it
-can often be used from there. In safe mode there are none.
+**No page was ever printed on paper.** All printers so far were those of the tests. With a real one, the second side of a sheet and
+printers on a cable are the likeliest to go wrong; see [Real hardware](real-hardware.md).
 
-**A printer on the network is added** on the page *Printers* of Settings, by
-its address; its own menu says that, or a page it prints about itself. Those on
-the network are not found by themselves.
+## Print a document
 
-| Address | What it is for |
+1. Press Ctrl+P, or choose *Print* in the menu.
+2. Choose the printer, the paper (A4, A5, Letter or Legal) and the pages. If the printer can do it, choose also the copies, both
+   sides and colour.
+3. You can close the program as soon as the pages are made. A small window stays until the printer is done.
+
+The small window says what is wrong at the printer: no paper, a jam, an open cover, no toner. Put it right, and printing goes on
+by itself, even hours later. *Cancel* stops the document. At the end the window says *Printed*, or *Sent* if the printer does not
+report back; those at port 9100 never do, and most on a cable do not. The log has a line for each document.
+
+What comes out:
+
+* **Notepad** prints the text as it is in the window, saved or not, with the name of the file and the page number above. A page of
+  A4 has 63 lines of 83 characters; longer lines go on below.
+* **Pictures** prints one picture on one page, turned if it is wide.
+* **PDF Viewer** makes each page as large as the paper allows. If part of a page could not be shown, it asks before it prints.
+
+## Save as PDF
+
+*Save as PDF* is always the first in the list and needs no printer. It asks for a folder and a name.
+
+Each page in the file is a picture with 300 dots to an inch, so you cannot search or select its text. A page of text takes about
+0.8 MB, a page full of colours up to 26 MB. If you cancel, or the disk is full, no half file stays behind, and a file that had the
+name before is unchanged.
+
+## A printer on a USB cable
+
+Plug it in. It is in the list a moment later, and the first printer you have becomes the standard one. DuffOS knows it again at any
+port by its serial number. *Printers* in Settings shows it while it is plugged in, and cannot remove it.
+
+Cheap printers often understand only a language of their own maker. DuffOS refuses such a printer and says so. If it is also on the
+network, try it there. In safe mode there are no printers on a cable.
+
+## A printer on the network
+
+DuffOS does not search the network for printers, so you need the address. The printer's own menu, its label or a page it prints
+about itself says it.
+
+1. Open *Settings*, *Printers*, and press **Add a printer...**.
+2. Type the address and press **Look for it**.
+3. Give it a name and press **Add**. To change the name later, remove the printer and add it again.
+
+Usually the plain address is enough. You can also say how DuffOS is to speak to the printer:
+
+| Address | What it means |
 |---|---|
-| `192.168.1.20`, or a name | what one types: the printer is looked for in the ways that are usual |
-| `ipp://...` | IPP, which most printers on a network speak. The printer says what it is, what it can do and what is wrong with it |
-| `ipps://...` | the same over an encrypted connection. **A printer that has signed its certificate itself, as most have, is refused**, with a sentence that names the address without encryption |
-| `socket://...` | port 9100, for a printer that cannot be asked and prints what comes. Its manual says whether it reads PCL or PostScript; Settings asks for that |
+| `192.168.1.20`, or a name | DuffOS tries the usual ways |
+| `ipp://...` | IPP, which most network printers speak. The printer says what it can do and what is wrong |
+| `ipps://...` | the same, encrypted. **Most printers are refused here**, because they sign their certificate themselves; the message names the address without encryption |
+| `socket://...` | port 9100, for printers that only take what comes. Settings asks whether yours reads PCL or PostScript; its manual says so |
 
-The page also has a test page, the printer that is chosen beforehand, and the
-paper that is in the printers. A printer has no other name than the one it was
-added with: for another one it is removed and added again.
+The page also has **Use as standard**, **Print a test page**, **Remove**, and the paper that is in the printers.
 
-What is printed goes on without the program it comes from, which can be closed.
-A small window of its own stays until the paper is out. It says how far the
-printer is and what is wrong there: no paper, a jam, an open cover, no toner;
-when that is put right it goes on by itself, also after hours. *Cancel* takes
-the document back. A printer at port 9100 tells nothing, and most on a cable do
-not say when a page is out, so the window ends with *Sent* there and not with
-*Printed*. A printer on a cable whose document was cut off, by *Cancel* or by
-pulling the cable, is told to forget what it has, so that the next one begins
-on a clean sheet. The log has a line for each document.
+## For the technically minded
 
-What a printer gets is what it can read: the PDF document itself, if it is one
-and the printer reads that; otherwise pictures of the pages, as PWG raster,
-URF, PCL 5 or PostScript. **None of it was ever on paper**: the printers so far
-are those of the tests, and what is likeliest to go wrong with a real one is
-the second side of a sheet, or a cable that brings something else than the
-standard says (see [Real hardware](real-hardware.md)).
-
-Notepad prints the text as it is in the window, saved or not, with the name of
-the file and the number of the page above it; a page of A4 has 63 lines of 83
-characters, and a longer line goes on below. The PDF Viewer makes each page as
-large as the paper has room for, and turns one that is wide if the paper is
-high. While the pages are made, a panel shows how far it is, and *Cancel* or
-Escape ends it. A PDF file gets its name when all of it is on the disk: a
-printing that is stopped, or for which the disk has no room, leaves nothing
-behind, and a file of that name stays as it was.
-
-What is in such a file is a picture of each page, 300 dots to an inch. So a
-page of text takes about 0.8 MB, one full of colours up to 26, and in the file
-no text can be searched or marked.
+A PDF document goes to the printer as it is, if the printer reads PDF. Otherwise DuffOS sends pictures of the pages, as PWG raster,
+URF, PCL 5 or PostScript. The printers are kept under `system/printers` in the [registry](registry.md#printers). How a program prints
+is in [Printing and dragging](../sdk/printing-and-dragging.md).
