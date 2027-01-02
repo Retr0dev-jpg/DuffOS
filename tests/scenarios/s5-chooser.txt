@@ -138,7 +138,7 @@ wait-serial "shell? /> " 20
 
 # When the program ends, the panel goes with it.
 line "Home/mine.app choose open"
-wait-aside "desktop| focus {n:panel} Message" 30
+wait-aside "desktop| window {n:panel} opened: " 30
 wait-serial "picker| Open in /Home: " 30
 wait-idle
 key alt-tab

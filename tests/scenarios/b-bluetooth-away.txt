@@ -49,7 +49,10 @@ usb-lab near keyboard
 usb-lab key x up
 usb-lab type "echo back\n"
 wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
-wait-serial "shell! echo back\nshell| back\nshell? /> " 20
+# Settings can say in between that the keyboard is back: hence line by line.
+wait-serial "shell! echo back" 20
+wait-serial "shell| back" 20
+wait-serial "shell? /> " 20
 
 # Nobody can read the keys, not even whoever may read everything else.
 line "cat /System/Registry/secret.txt"
