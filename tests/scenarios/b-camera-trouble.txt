@@ -4,6 +4,7 @@
 # each of them comes a good one, and Camera shows that.
 option features test-mirror,crash-test,start-windows
 option usb-lab camera
+option clock 2026-12-20 12:00:00
 wait-serial "[  OK  ] Found a camera on USB port {n:port}: Lab Camera [1209:0020], full-speed" 120
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20
